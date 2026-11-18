@@ -6,7 +6,7 @@
 
 项目代码采用 [MIT License](LICENSE)；第三方资源的原有许可见 [第三方声明](docs/third-party-notices.md)。
 
-应用更新见 [Changelog](CHANGELOG.md)，版本号、Tag 和 Release 的维护见 [版本发布](docs/operations/github-actions.md#版本发布)。CI/CD 与 Mac mini 手动部署见 [GitHub Actions CI/CD](docs/operations/github-actions.md)。公开仓库的 GitHub Actions 不会自动更新维护者的 Mac mini。
+应用更新见 [Changelog](CHANGELOG.md)，日常变化维护在 Unreleased，版本号整理和 Tag 触发发布见 [版本发布](docs/operations/github-actions.md#版本发布)。开发与合并流程见 [GitHub Actions CI/CD](docs/operations/github-actions.md)，macOS 服务安装与更新见 [永久运行副本](docs/operations/service-composition.md#永久运行副本)。
 
 ## 官方集成
 
@@ -39,11 +39,11 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-本机配置放在已忽略的 `.env.local`，运行时数据保存在 `data/`。仅使用长桥 CLI 时无需编译原生扩展；使用 SDK 前先按[工具链](docs/operations/toolchain.md#原生产物)构建原生产物。
+本机配置放在已忽略的 `.env.local`，运行时数据保存在 `data/`。远程开发时，在 `.env.local` 或启动环境中设置实际的 `PAD_PUBLIC_ORIGIN`，开发域名白名单从该配置读取；`pnpm dev:tailnet` 沿用同一配置，不内置访问地址。入口格式与认证要求见 [认证传输](docs/operations/auth-transport.md)。仅使用长桥 CLI 时无需编译原生扩展；使用 SDK 前先按[工具链](docs/operations/toolchain.md#原生产物)构建原生产物。
 
 需要 Mac 登录后持续采集时，使用独立生产运行副本和正式数据目录，无需每天手动启动开发服务器；准备、迁移及任务命令见 [后台自动采集](docs/operations/service-composition.md#后台自动采集)。
 
-Mac mini 的正式版与公开仓库分离。维护者需要发布时，在 Mac mini 的仓库工作副本执行 `pnpm deploy:manual <main-commit-sha>`；脚本只部署 `main` 上的固定提交，并沿用正式数据与采集周期。构建失败保留旧版，启动检查失败恢复旧任务。流程与回退边界见 [永久运行副本](docs/operations/service-composition.md#永久运行副本)。
+在 macOS 上更新已安装的服务时，从仓库工作副本执行 `pnpm deploy:manual <main-commit-sha>`；脚本只部署已通过主分支构建的固定提交，并沿用已安装服务的配置、数据与采集周期。构建失败保留旧版，启动检查失败恢复旧任务。前置条件与回退边界见 [永久运行副本](docs/operations/service-composition.md#永久运行副本)。
 
 清除构建目录或首次检出后，可单独生成路由类型并检查类型，无需完整构建：
 
@@ -71,7 +71,7 @@ pnpm exec tsc --noEmit --incremental false
 | [landing/](landing/) | 独立 GitHub Pages 介绍页及其资源，不参与应用构建 |
 | [scripts/](scripts/README.md) | 持续维护的开发、设计与运维脚本；入口、辅助模块和检查范围见索引 |
 | [docs/](docs/README.md) | 现行规范、源码导航与唯一待办入口 |
-| [.github/workflows/](.github/workflows/) | PR 验证、main 构建、介绍页发布与安全检查工作流 |
+| [.github/workflows/](.github/workflows/) | PR 验证、main 构建、Tag 发布、介绍页发布与安全检查工作流 |
 | `data/` | 本机业务数据、凭证和备份，已忽略，不作为临时目录清理 |
 | `dist/plugins/` | 已忽略的官方集成构建产物，由应用构建命令生成 |
 | `tmp/` / `output/` | 已忽略的临时计划、一次性脚本与检查证据 |

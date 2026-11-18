@@ -11,11 +11,10 @@ const nextConfig: NextConfig = {
   pageExtensions: process.env.APP_ENV === "test"
     ? ["tsx", "ts", "test-route.ts"]
     : ["tsx", "ts"],
-  // 允许通过当前设备的 Tailscale HTTPS 入口使用开发服务器。
-  allowedDevOrigins: [
-    "xiaoxmacbook-pro.tail72342.ts.net",
-    "xiaox-mac-mini.tail72342.ts.net",
-  ],
+  // 远程开发入口与认证共用本机配置，只允许实际配置的主机名。
+  allowedDevOrigins: process.env.PAD_PUBLIC_ORIGIN?.trim()
+    ? [new URL(process.env.PAD_PUBLIC_ORIGIN.trim()).hostname]
+    : [],
   async headers() {
     // 主页对所有者渲染敏感内容：禁止任何缓存存储，
     // 退出登录后回退导航不得恢复已验证视图。

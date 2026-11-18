@@ -1,6 +1,13 @@
 # 更新日志
 
-按应用版本记录变化，最新版本与 `package.json` 一致。准备中的版本标为“未发布”，历史开发版本按功能主题归纳。发布规则见 [版本发布](docs/operations/github-actions.md#版本发布)。
+日常变化先记入 `Unreleased`，确定发版时再整理为带版本号和发布日期的章节。最新版本与 `package.json` 一致，历史开发版本按功能主题归纳。发布规则见 [版本发布](docs/operations/github-actions.md#版本发布)。
+
+## [Unreleased]
+
+### 改进
+
+- 日常维护待发布记录，发版命令统一整理版本和日期；推送版本 Tag 后自动校验主分支检查，并从 Changelog 创建 GitHub Release。
+- 远程开发入口改由本机 `PAD_PUBLIC_ORIGIN` 配置，开发命令与域名白名单不再内置个人设备地址。
 
 ## [0.2.0] - 2026-11-17
 
