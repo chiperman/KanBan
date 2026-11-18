@@ -38,12 +38,12 @@ export const EVM_WATCH_WALLET = {
     },
   ] satisfies AssetSourceFieldDescription[],
   startLabel: "验证公开地址",
-  fieldHelp: "仅查公开地址，无需私钥或签名。",
+  fieldHelp: "仅查询公开地址余额，无需私钥或签名。",
 };
 
 export const MANUAL_ASSET_SOURCE = {
   id: "manual" as const,
-  label: "手工记录资产",
+  label: "手工资产记录",
   fields: [] satisfies AssetSourceFieldDescription[],
   fieldHelp: undefined,
 };
@@ -62,10 +62,6 @@ export function formatAmount(amount: string, fixed = false): string {
 
 export function isEvmProvider(value: ProviderSelectionId | ""): value is EvmChain | "evm" {
   return value === "evm" || value === "ethereum" || value === "bsc";
-}
-
-export function stepLabel(step: FlowStep, current: FlowStep, label: string): string {
-  return step === current ? `${label}（当前步骤）` : label;
 }
 
 export type SelectedProvider =

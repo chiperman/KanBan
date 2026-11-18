@@ -13,6 +13,7 @@ import { VibeNotice } from "@/ui/vibe/vibe-notice";
 
 import {
   EVM_CHAINS,
+  EVM_WATCH_WALLET,
   type EvmChain,
   type ProviderSelectionId,
   type Reauthorization,
@@ -20,10 +21,9 @@ import {
   type SourceFields,
 } from "./shared";
 
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 export function SourceConfigureStep({
-  configureTitle,
   configurationTitle,
   providerId,
   isEvm,
@@ -50,7 +50,6 @@ export function SourceConfigureStep({
   start,
   startLabel,
 }: {
-  configureTitle: RefObject<HTMLHeadingElement | null>;
   configurationTitle: string;
   providerId: ProviderSelectionId | "";
   isEvm: boolean;
@@ -79,7 +78,7 @@ export function SourceConfigureStep({
 }) {
   return (
     <section aria-labelledby="source-flow-configure-title" className="asset-source-flow__panel">
-      <h2 id="source-flow-configure-title" ref={configureTitle} tabIndex={-1}>
+      <h2 id="source-flow-configure-title" tabIndex={-1}>
         {configurationTitle}
       </h2>
       {providerId !== "manual" ? (
@@ -87,8 +86,10 @@ export function SourceConfigureStep({
           {providerId === "longbridge"
             ? "仅连接只读账户权限。"
             : isEvm
-              ? "仅使用公开地址，无需私钥。"
-              : "仅使用具有读取权限的授权。"}
+              ? EVM_WATCH_WALLET.fieldHelp
+              : providerId === "bit"
+                ? "仅用于读取资产，不会交易或转移资金。"
+                : "请使用只读 API 凭证。"}
         </p>
       ) : null}
       {providerId === "longbridge" ? (
@@ -106,7 +107,7 @@ export function SourceConfigureStep({
           autoFocus
           disabled={pending}
           fieldId="manual-asset-label"
-          label="资产名称"
+          label="来源名称"
           maxLength={40}
           onChange={(event) => setManualLabel(event.currentTarget.value)}
           placeholder="例如：A股"
@@ -185,7 +186,7 @@ export function SourceConfigureStep({
               })}
             </fieldset>
           ) : null}
-          {selectedProvider.fieldHelp ? (
+          {!isEvm && selectedProvider.fieldHelp ? (
             <p className="source-field-help">{selectedProvider.fieldHelp}</p>
           ) : null}
         </div>
@@ -197,7 +198,7 @@ export function SourceConfigureStep({
           </VibeButton>
         ) : (
           <VibeButton disabled={pending} onClick={leaveFlow} type="button" variant="text">
-            取消返回
+            取消
           </VibeButton>
         )}
         <VibeButton
