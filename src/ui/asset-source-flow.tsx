@@ -451,10 +451,14 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
         : selectedProvider !== null &&
           selectedProvider.fields.every((field) => (fields[field.id] ?? "").trim().length > 0) &&
           (isReauthorizing || providerId !== "evm" || evmChains.length > 0);
+  const flowTitleLabel = reauthorization?.sourceLabel ?? "";
+  const flowTitleLead = isEvm ? "管理" : "重新授权";
+  const flowTitleTrail = isEvm ? "公开地址" : "";
+  const flowTitleBefore = /^[A-Za-z0-9]/.test(flowTitleLabel) ? " " : "";
+  const flowTitleAfter =
+    flowTitleTrail !== "" && /[A-Za-z0-9]$/.test(flowTitleLabel) ? " " : "";
   const flowTitle = isReauthorizing
-    ? providerId === "longbridge"
-      ? `管理 ${reauthorization.sourceLabel} 连接`
-      : `重新授权 ${reauthorization.sourceLabel}`
+    ? `${flowTitleLead}${flowTitleBefore}${flowTitleLabel}${flowTitleAfter}${flowTitleTrail}`
     : "新增资产来源";
   const configurationTitle =
     providerId === "longbridge"

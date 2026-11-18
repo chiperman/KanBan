@@ -83,7 +83,7 @@ export function renderValuePlot({
   const maximum = Math.max(...values);
   const padding =
     maximum === minimum ? Math.max(Math.abs(maximum) * 0.1, 1) : (maximum - minimum) * 0.08;
-  const axisMinimum = minimum - padding;
+  const axisMinimum = minimum >= 0 ? Math.max(0, minimum - padding) : minimum - padding;
   const axisMaximum = maximum + padding;
   const axisValue = (value: number) =>
     isSensitiveHidden

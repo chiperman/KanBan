@@ -71,6 +71,7 @@ export function AssetSourceTrend({
           enabledSymbols: trendBenchmark.enabledSymbols,
         }}
         currency={trendCurrency}
+        dateAxisPresentation="compact"
         formatAmount={formatAmount}
         formatDay={formatShanghaiDayLabel}
         isSensitiveHidden={!showSensitiveInfo}

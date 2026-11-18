@@ -206,10 +206,7 @@ export function EvmTokenPreferenceSettings({
       data-testid="evm-token-preference-settings"
     >
       <div className="evm-token-settings__head">
-        <div>
-          <h2 id="evm-token-settings-title">资产范围</h2>
-        </div>
-        <span className="evm-token-settings__scope">WATCH WALLETS</span>
+        <h2 id="evm-token-settings-title">资产范围</h2>
       </div>
 
       {sources.length === 0 ? (

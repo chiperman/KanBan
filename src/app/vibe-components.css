@@ -180,8 +180,9 @@
 }
 
 .vibe-date-field__clear {
+  min-width: var(--vibe-control-height-compact);
   padding: 0 6px;
-  height: 34px;
+  height: var(--vibe-control-height-compact);
   border: 0;
   background: transparent;
   color: var(--primary);
@@ -197,8 +198,8 @@
 
 .vibe-date-field__month-button {
   position: relative;
-  width: 34px;
-  height: 34px;
+  width: var(--vibe-control-height-compact);
+  height: var(--vibe-control-height-compact);
   border: 0;
   background: transparent;
   color: var(--primary);
@@ -207,7 +208,7 @@
 
 .vibe-date-field__month-button::before {
   position: absolute;
-  top: 11px;
+  top: 14px;
   width: 10px;
   height: 10px;
   border-top: 0.5px solid currentColor;
@@ -247,7 +248,7 @@
 
 .vibe-date-field__day {
   min-width: 0;
-  min-height: 34px;
+  min-height: var(--vibe-control-height-compact);
   padding: 0;
   border: 0.5px solid transparent;
   border-radius: var(--r-sm);
@@ -1657,6 +1658,10 @@ body:has(.page-locked)::before {
   position: relative;
   width: calc(var(--vibe-space-4) * 3.5);
   margin: 0;
+}
+
+.vibe-table-pagination__jump > .vibe-button {
+  min-width: var(--vibe-control-height);
 }
 
 .vibe-table-pagination__jump .vibe-field__label {

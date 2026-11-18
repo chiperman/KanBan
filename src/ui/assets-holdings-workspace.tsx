@@ -437,7 +437,7 @@ export function AssetsHoldingsWorkspace({
                             <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}`} aria-label={`查看 ${assetSourceDisplayName(source)} 来源详情`}>
                               {assetSourceDisplayName(source)}
                             </VibeEntityLink>
-                            <small>{holding.sourceProduct ?? ASSET_CLASS_OPTIONS.find(({ value }) => value === holding.assetClass)?.label ?? holding.assetClass}</small>
+                            <small>{ASSET_CLASS_OPTIONS.find(({ value }) => value === holding.assetClass)?.label ?? holding.assetClass}</small>
                           </div>
                         </td>
                         <td data-label="市值">
