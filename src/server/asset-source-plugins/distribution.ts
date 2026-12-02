@@ -43,6 +43,7 @@ interface Catalog {
 }
 
 interface DownloadOptions {
+  accept?: string;
   limit: number;
   timeout?: number;
 }
@@ -433,7 +434,7 @@ export class PluginDistribution {
   private async githubReleases(repository: string): Promise<{ tag: string; assets: { name: string }[] }[]> {
     const raw: unknown = JSON.parse((await this.download(
       `https://api.github.com/repos/${repository}/releases?per_page=100`,
-      { limit: 2 * 1024 * 1024, timeout: 8_000 },
+      { accept: "application/vnd.github+json", limit: 2 * 1024 * 1024, timeout: 8_000 },
     )).toString("utf8"));
     if (!Array.isArray(raw)) throw new PluginManagementError("GitHub 发行列表无效");
     return raw.flatMap((release) => {
@@ -457,7 +458,7 @@ export class PluginDistribution {
     try {
       const response = await this.request(url, {
         signal: AbortSignal.timeout(options.timeout ?? 30_000),
-        headers: { Accept: url.includes("api.github.com") ? "application/vnd.github+json" : "application/octet-stream" },
+        headers: { Accept: options.accept ?? "application/octet-stream" },
         cache: "no-store",
       });
       if (!response.ok || !response.body) {
