@@ -1,5 +1,6 @@
 "use client";
 
+import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LongbridgeConnectionMode } from "@/server/asset-sources/longbridge-connection";
 import {
@@ -217,8 +218,7 @@ export function LongbridgeConnectionSummary({ sourceId, permissions, lastAttempt
       <VibeLink href={`/asset-sources/${encodeURIComponent(sourceId)}/reauthorize`} variant="outline">管理连接方式</VibeLink>
       <VibeButton type="button" variant="text" disabled={checking} aria-live="polite" onClick={() => void reload()}>{checking ? "检测中…" : "重新检测"}</VibeButton>
     </div>
-    {status ? <details className="asset-source-detail__disclosure">
-      <summary>连接详情</summary>
+    {status ? <VibeDisclosure className="asset-source-detail__disclosure" summary="连接详情">
       <dl>
         <div><dt>最近读取方式</dt><dd>{status.lastUsed ? `${status.lastUsed.transport.toUpperCase()}${status.lastUsed.fallback ? "（备用）" : ""}` : "尚无读取记录"}</dd></div>
         {status.mode !== "sdk" ? <>
@@ -227,7 +227,7 @@ export function LongbridgeConnectionSummary({ sourceId, permissions, lastAttempt
         </> : null}
         {status.mode !== "cli" ? <div><dt>SDK 授权</dt><dd><VibeStatusTag tone={stale ? "warning" : checking ? "muted" : sdkIssue ? "error" : "success"}>{checking ? "正在验证…" : `${stale ? "上次：" : ""}${sdkIssue ?? "已授权，账户一致"}`}</VibeStatusTag></dd></div> : null}
       </dl>
-    </details> : null}
+    </VibeDisclosure> : null}
   </div>;
 }
 
@@ -278,10 +278,17 @@ export function LongbridgeConnectionSettings({ sourceId, mode, onMode, onReady, 
     <VibeSelectField fieldId="longbridge-connection-mode" label="连接方式" disabled={pending || checking || checkingCli || loginPending} value={mode} onValueChange={value => onMode(value as LongbridgeConnectionMode)} options={[
       { value: "cli", label: "CLI（推荐）" }, { value: "sdk", label: "SDK" }, { value: "both", label: "CLI 优先，SDK 备用" },
     ]} />
-    {visibleError ? <VibeNotice tone="error" role="alert">
+    {visibleError ? <VibeNotice
+      actions={error ? (
+        <VibeButton type="button" variant="text" disabled={checking || pending || loginPending} onClick={() => void reload()}>
+          重新检测连接
+        </VibeButton>
+      ) : null}
+      role="alert"
+      tone="error"
+    >
       {visibleError}
       {error && status && checkedAt ? ` 以下为 ${formatShanghaiDateTime(checkedAt)} 的上次完整检测结果；请重新检测通过后继续。` : null}
-      {error ? <VibeButton type="button" variant="text" disabled={checking || pending || loginPending} onClick={() => void reload()}>重新检测连接</VibeButton> : null}
     </VibeNotice> : null}
     {mode !== "sdk" ? <section className="longbridge-connection-settings__transport" aria-labelledby="longbridge-cli-heading" aria-busy={cliChecking || loginPending}>
       <div className="longbridge-connection-settings__copy">

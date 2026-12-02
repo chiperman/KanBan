@@ -19,6 +19,7 @@ interface StoredExternalServiceConfiguration {
   ethereumRpcUrlReference: string | null;
   bscRpcUrlReference: string | null;
   verifiedAt: string | null;
+  pendingSecretReferences: string[];
 }
 
 
@@ -29,7 +30,24 @@ function empty(): StoredExternalServiceConfiguration {
     ethereumRpcUrlReference: null,
     bscRpcUrlReference: null,
     verifiedAt: null,
+    pendingSecretReferences: [],
   };
+}
+
+function uniqueReferences(references: string[]): string[] {
+  return [...new Set(references)];
+}
+
+function activeReferences(
+  configuration: StoredExternalServiceConfiguration,
+): Set<string> {
+  return new Set(
+    [
+      configuration.coinGeckoDemoApiKeyReference,
+      configuration.ethereumRpcUrlReference,
+      configuration.bscRpcUrlReference,
+    ].filter((reference): reference is string => reference !== null),
+  );
 }
 
 function status(
@@ -124,6 +142,16 @@ export class FileExternalServiceConfiguration
       ) {
         throw new Error("外部服务配置验证时间无效");
       }
+      if (
+        record.pendingSecretReferences !== undefined &&
+        (!Array.isArray(record.pendingSecretReferences) ||
+          !record.pendingSecretReferences.every(
+            (reference): reference is string =>
+              typeof reference === "string" && reference.length > 0,
+          ))
+      ) {
+        throw new Error("外部服务配置待清理凭证无效");
+      }
       return {
         version: 1,
         coinGeckoDemoApiKeyReference: reference(
@@ -139,6 +167,7 @@ export class FileExternalServiceConfiguration
           "BSC RPC",
         ),
         verifiedAt: record.verifiedAt ?? null,
+        pendingSecretReferences: record.pendingSecretReferences ?? [],
       };
     } catch (error) {
       if (isMissingFile(error)) return empty();
@@ -176,19 +205,19 @@ export class FileExternalServiceConfiguration
   }
 
   status(): Promise<ExternalServiceConfigurationStatus> {
-    return this.serialize(async () => status(await this.load()));
+    return this.serialize(async () => status(await this.retryPending(await this.load())));
   }
 
   coinGeckoDemoApiKey(): Promise<string | null> {
     return this.serialize(async () => {
-      const value = await this.load();
+      const value = await this.retryPending(await this.load());
       return this.secret(value.coinGeckoDemoApiKeyReference, "CoinGecko");
     });
   }
 
   rpcUrl(chain: EvmChain): Promise<string | null> {
     return this.serialize(async () => {
-      const value = await this.load();
+      const value = await this.retryPending(await this.load());
       return this.secret(
         chain === "ethereum"
           ? value.ethereumRpcUrlReference
@@ -202,7 +231,7 @@ export class FileExternalServiceConfiguration
     input: ExternalServiceConfigurationInput,
   ): Promise<ExternalServiceConfigurationStatus> {
     return this.serialize(async () => {
-      const current = await this.load();
+      const current = await this.retryPending(await this.load());
       const requested = {
         coinGeckoDemoApiKey: text(
           input.coinGeckoDemoApiKey,
@@ -248,8 +277,21 @@ export class FileExternalServiceConfiguration
       const normalizedBscRpcUrl = rpcUrl(values.bscRpcUrl, "BSC RPC URL");
 
       const createdReferences: string[] = [];
+      let persisted = false;
+      let next: StoredExternalServiceConfiguration;
       try {
-        const next: StoredExternalServiceConfiguration = {
+        const retiredReferences = [
+          requested.coinGeckoDemoApiKey === undefined
+            ? null
+            : current.coinGeckoDemoApiKeyReference,
+          requested.ethereumRpcUrl === undefined
+            ? null
+            : current.ethereumRpcUrlReference,
+          requested.bscRpcUrl === undefined
+            ? null
+            : current.bscRpcUrlReference,
+        ].filter((reference): reference is string => reference !== null);
+        next = {
           version: 1,
           coinGeckoDemoApiKeyReference:
             requested.coinGeckoDemoApiKey === undefined
@@ -267,37 +309,64 @@ export class FileExternalServiceConfiguration
               ? current.bscRpcUrlReference
               : await this.put(normalizedBscRpcUrl, createdReferences),
           verifiedAt: this.now().toISOString(),
+          pendingSecretReferences: uniqueReferences([
+            ...current.pendingSecretReferences,
+            ...retiredReferences,
+          ]),
         };
+        // 先持久化待清理引用，再删除旧凭证，避免删除失败后失去重试入口。
         await this.write(next);
-        await Promise.all([
-          current.coinGeckoDemoApiKeyReference !== null &&
-          current.coinGeckoDemoApiKeyReference !==
-            next.coinGeckoDemoApiKeyReference
-            ? this.secrets.remove(current.coinGeckoDemoApiKeyReference).catch(
-              () => undefined,
-            )
-            : undefined,
-          current.ethereumRpcUrlReference !== null &&
-          current.ethereumRpcUrlReference !== next.ethereumRpcUrlReference
-            ? this.secrets.remove(current.ethereumRpcUrlReference).catch(
-              () => undefined,
-            )
-            : undefined,
-          current.bscRpcUrlReference !== null &&
-          current.bscRpcUrlReference !== next.bscRpcUrlReference
-            ? this.secrets.remove(current.bscRpcUrlReference).catch(
-              () => undefined,
-            )
-            : undefined,
-        ]);
-        return status(next);
+        persisted = true;
+        return status(await this.retryPending(next));
       } catch (error) {
-        await Promise.all(createdReferences.map((reference) =>
-          this.secrets.remove(reference).catch(() => undefined),
-        ));
+        if (persisted) throw error;
+        const failedCreatedReferences: string[] = [];
+        for (const reference of createdReferences) {
+          try {
+            await this.secrets.remove(reference);
+          } catch {
+            failedCreatedReferences.push(reference);
+          }
+        }
+        if (failedCreatedReferences.length > 0) {
+          await this.write({
+            ...current,
+            pendingSecretReferences: uniqueReferences([
+              ...current.pendingSecretReferences,
+              ...failedCreatedReferences,
+            ]),
+          });
+        }
         throw error;
       }
     });
+  }
+
+  private async retryPending(
+    configuration: StoredExternalServiceConfiguration,
+  ): Promise<StoredExternalServiceConfiguration> {
+    if (configuration.pendingSecretReferences.length === 0) return configuration;
+    const active = activeReferences(configuration);
+    const pending = configuration.pendingSecretReferences.filter(
+      (reference) => !active.has(reference),
+    );
+    const failed: string[] = [];
+    for (const reference of pending) {
+      try {
+        await this.secrets.remove(reference);
+      } catch {
+        failed.push(reference);
+      }
+    }
+    if (
+      failed.length === configuration.pendingSecretReferences.length &&
+      pending.length === configuration.pendingSecretReferences.length
+    ) {
+      return configuration;
+    }
+    const next = { ...configuration, pendingSecretReferences: failed };
+    await this.write(next);
+    return next;
   }
 
   private async put(value: string, created: string[]): Promise<string> {

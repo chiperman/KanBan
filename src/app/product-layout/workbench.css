@@ -60,7 +60,7 @@
 }
 
 @media (max-width: 639px) {
-  .vibe-coverage > summary {
+  .vibe-coverage > .vibe-disclosure__trigger {
     grid-template-columns: minmax(0, 1fr) auto 18px;
     gap: var(--vibe-space-2);
   }
@@ -508,7 +508,7 @@
 .workbench-page-header__actions > .asset-source-refresh-control {
 
   width: auto;
-  min-width: 112px;
+  min-width: var(--workbench-header-control-width);
 }
 
 .workbench-page-header__actions > .vibe-menu > .vibe-menu__trigger {
@@ -519,7 +519,7 @@
   width: 144px;
 }
 
-.workbench-page-header__actions .asset-refresh-controls > .vibe-button {
+.workbench-page-header__actions .asset-refresh-controls > .asset-refresh-button {
 
   width: auto;
   min-width: 0;

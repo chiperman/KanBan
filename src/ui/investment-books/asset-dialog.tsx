@@ -33,6 +33,7 @@ export function AssetDialog({
   const [sourceId, setSourceId] = useState(members[0]?.sourceId ?? "");
   const selectedMember = members.find((row) => row.sourceId === sourceId);
   const [day, setDay] = useState(initialDay ?? currentDay);
+  const [dateCleared, setDateCleared] = useState(false);
   const savedAmount = (id: string, date: string) =>
     manualRecords.find((row) => row.sourceId === id && row.day === date)?.amount ?? "";
   const [amount, setAmount] = useState(() => savedAmount(sourceId, day));
@@ -45,6 +46,7 @@ export function AssetDialog({
   function switchSelection(id: string, date: string) {
     setSourceId(id);
     setDay(date);
+    setDateCleared(false);
     const saved = savedAmount(id, date);
     setAmount(saved);
     setOriginalAmount(saved);
@@ -107,8 +109,11 @@ export function AssetDialog({
         fieldId="book-asset-day"
         label="资产日期"
         max={currentDay}
-        value={day}
-        onValueChange={(date) => requestSelection(sourceId, date)}
+        value={dateCleared ? "" : day}
+        onValueChange={(date) => {
+          setDateCleared(date === "");
+          if (date) requestSelection(sourceId, date);
+        }}
       />
       <VibeAmountField
         key={`${sourceId}/${day}`}

@@ -1,5 +1,7 @@
 "use client";
 
+import { RadioGroup } from "@ui-sdk/react/radio";
+import { VibeRadioControl } from "@/ui/vibe/vibe-choice-control";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { RecordSaveOutcomeUnknown, RecordValuationConflict } from "@/ui/financial-record-requests";
@@ -183,17 +185,20 @@ export function FinancialRecordDialog({
           {conflicts.map((conflict, index) => (
             <fieldset key={conflict.key} className="financial-record-dialog__conflict" disabled={pending || needsCheck}>
               <legend>{conflict.day}</legend>
-              <div className="financial-record-dialog__options">
+              <RadioGroup<BookValuationChoice["choice"]>
+                aria-label={conflict.day}
+                className="financial-record-dialog__options"
+                disabled={pending || needsCheck}
+                name={`${titleId}-conflict-${index}`}
+                required
+                value={choices[conflict.key] ?? null}
+                onValueChange={(choice) => {
+                  if (choice !== null) setChoices(previous => ({ ...previous, [conflict.key]: choice }));
+                }}
+              >
                 {(["existing", "incoming"] as const).map(choice => (
                   <label key={choice} className="vibe-choice financial-record-dialog__option">
-                    <input
-                      type="radio"
-                      name={`${titleId}-conflict-${index}`}
-                      value={choice}
-                      required
-                      checked={choices[conflict.key] === choice}
-                      onChange={() => setChoices(previous => ({ ...previous, [conflict.key]: choice }))}
-                    />
+                    <VibeRadioControl value={choice} />
                     <span className="financial-record-dialog__option-copy">
                       <span>{choice === "existing" ? conflict.existingLabel : conflict.incomingLabel}</span>
                       <span className="financial-record-dialog__amount">
@@ -204,7 +209,7 @@ export function FinancialRecordDialog({
                     </span>
                   </label>
                 ))}
-              </div>
+              </RadioGroup>
             </fieldset>
           ))}
         </div>

@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
-import { VibeButton } from "./vibe-button";
+import { Pagination, PaginationNext, PaginationPrevious } from "@ui-sdk/react/pagination";
+import { useEffect, useId, useState } from "react";
+import { VibeButton, VibeButtonSurface } from "./vibe-button";
 import { VibeField } from "./vibe-field";
 import { VibeIcon } from "./vibe-icon";
 
@@ -16,14 +17,20 @@ interface TablePaginationControls {
   setPageInput(value: string): void;
 }
 
-export function useTablePagination<T>(items: readonly T[], scope = "") {
-  const [state, setState] = useState({ scope, page: 1, input: null as string | null });
+export function useTablePagination<T>(items: readonly T[], scope = "", initialItemIndex = -1) {
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  const currentPage = state.scope === scope ? Math.min(state.page, pageCount) : 1;
+  const initialPage = initialItemIndex >= 0 && initialItemIndex < items.length
+    ? Math.floor(initialItemIndex / PAGE_SIZE) + 1
+    : 1;
+  const [state, setState] = useState({ scope, page: initialPage, input: null as string | null });
+  const currentPage = state.scope === scope ? Math.min(state.page, pageCount) : initialPage;
   const pageInput = state.scope === scope && state.page === currentPage ? state.input : null;
-  if (state.scope !== scope || state.page !== currentPage) {
+
+  useEffect(() => {
+    if (state.scope === scope && state.page === currentPage) return;
     setState({ scope, page: currentPage, input: null });
-  }
+  }, [currentPage, scope, state.page, state.scope]);
+
   const controls: TablePaginationControls = {
     currentPage,
     pageCount,
@@ -54,14 +61,21 @@ export function VibeTablePagination({
   const fieldId = useId();
   if (total === 0) return null;
   return (
-    <nav aria-label={label} className="vibe-table-pagination">
+    <Pagination
+      aria-label={label}
+      className="vibe-table-pagination"
+      page={currentPage}
+      pageCount={pageCount}
+      onPageChange={changePage}
+    >
       <span className="vibe-table-pagination__summary" role="status">
         第 {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, total)} 条，共 {total} 条
       </span>
       <div className="vibe-table-pagination__actions">
-        <VibeButton type="button" variant="outline" shape="square" aria-label="上一页" disabled={currentPage === 1} onClick={() => changePage(currentPage - 1)}>
-          <VibeIcon name="arrow-left" />
-        </VibeButton>
+        <PaginationPrevious
+          aria-label="上一页"
+          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-left" /></VibeButtonSurface>}
+        />
         <form className="vibe-table-pagination__jump" onSubmit={event => {
           event.preventDefault();
           changePage(Number(pageInput ?? currentPage));
@@ -70,10 +84,11 @@ export function VibeTablePagination({
           <span>/ {pageCount} 页</span>
           <VibeButton type="submit" variant="text">跳转</VibeButton>
         </form>
-        <VibeButton type="button" variant="outline" shape="square" aria-label="下一页" disabled={currentPage === pageCount} onClick={() => changePage(currentPage + 1)}>
-          <VibeIcon name="arrow-right" />
-        </VibeButton>
+        <PaginationNext
+          aria-label="下一页"
+          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-right" /></VibeButtonSurface>}
+        />
       </div>
-    </nav>
+    </Pagination>
   );
 }

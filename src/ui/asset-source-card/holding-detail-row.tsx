@@ -108,7 +108,7 @@ function HoldingMarketValueQuantityCell({
         <strong className={holding.marketValue === null ? "holding-value-unavailable" : undefined}>
           {holding.marketValue === null
             ? quoteUnavailable
-              ? "期权行情未接入"
+              ? "持仓行情未接入"
               : "未估值"
             : displayedMarketValue === null
               ? "无法折算"
@@ -332,7 +332,7 @@ export function HoldingDetailRow({
           <td>
             {holding.marketValue === null
               ? quoteUnavailable
-                ? "期权行情未接入"
+                ? "持仓行情未接入"
                 : "未估值"
               : (() => {
                   const value = formatDisplayMoney(holding.marketValue, holding.currency);

@@ -100,7 +100,7 @@ test("断开保留快照，重连核对账户并保留来源身份、卡片与�
     const updated = { ...authorization, snapshot: {
       ...authorization.snapshot, total: { amount: "150", currency: "USD" },
     } };
-    assert.equal(await database.reconnectAssetSource(source.id, "binance", updated, "fixture-new"), "fixture-old");
+    await database.reconnectAssetSource(source.id, "binance", updated, "fixture-new");
     const current = (await database.listSources())[0];
     assert.equal(current.id, source.id);
     assert.equal(current.lifecycle, "connected");
@@ -109,6 +109,45 @@ test("断开保留快照，重连核对账户并保留来源身份、卡片与�
     assert.deepEqual(await database.listAssetCards(), cards);
     assert.deepEqual(await database.listDailyAssetSnapshots(), baselines);
     assert.deepEqual(await database.listDailyAssetTrendObservations(), trends);
+    const pendingCleanups = await database.listPendingAssetSourceCleanups();
+    assert.equal(pendingCleanups.length, 1);
+    assert.deepEqual(pendingCleanups, [{
+      id: pendingCleanups[0].id,
+      sourceId: source.id,
+      credentialReference: "fixture-old",
+      longbridgeAccount: null,
+    }]);
+  });
+});
+
+test("永久删除来源同时清理长桥来源元数据", async () => {
+  await fixture(async (database, sql) => {
+    await database.connectLongbridge({
+      credentials: "fixture-reference", permissions: ["account", "positions"],
+      account: { id: "fixture-account", label: "长桥" }, snapshot: authorization.snapshot,
+    }, "fixture-reference", capturedAt);
+    const source = (await database.listSources())[0];
+    const keys = [
+      `longbridge_account:${source.id}`,
+      `longbridge_transport:${source.id}`,
+      `longbridge_daily_assets:${source.id}`,
+    ];
+    const account = { memberId: "123", accountChannel: "fixture" };
+    sql.prepare("INSERT INTO schema_metadata (key, value) VALUES (?, ?), (?, ?), (?, ?)").run(
+      keys[0], JSON.stringify(account),
+      keys[1], JSON.stringify({ reference: "fixture-reference", status: { transport: "cli", fallback: false, at: capturedAt } }),
+      keys[2], JSON.stringify({ sourceId: source.id, account }),
+    );
+    assert.equal(database.longbridgeAccount(source.id)?.memberId, "123");
+    assert.equal(database.longbridgeTransport(source.id)?.transport, "cli");
+
+    await database.deleteAssetSourceData(source.id);
+
+    for (const key of keys) {
+      assert.equal(sql.prepare("SELECT 1 FROM schema_metadata WHERE key = ?").get(key), undefined);
+    }
+    assert.equal(database.longbridgeAccount(source.id), null);
+    assert.equal(database.longbridgeTransport(source.id), null);
   });
 });
 

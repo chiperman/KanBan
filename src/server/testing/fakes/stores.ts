@@ -9,6 +9,7 @@ import type {
   DailyAssetSnapshot,
   DailyAssetSourceSnapshot,
   DailyAssetSnapshots,
+  DailyAssetTrendObservation,
   FormalDailySettlement,
   FormalDailySettlementRunner,
   FormalDailySettlements,
@@ -97,6 +98,14 @@ export class InMemoryDailyAssetSnapshots implements DailyAssetSnapshots {
 
   async listTrendObservations(): Promise<DailyAssetSnapshot[]> {
     return this.trendObservations;
+  }
+
+  async readBaseline(day: string): Promise<DailyAssetSnapshot | undefined> {
+    return this.snapshots.find(row => row.day === day);
+  }
+
+  async readTrendObservation(day: string): Promise<DailyAssetTrendObservation | undefined> {
+    return this.trendObservations.find(row => row.day === day);
   }
 
   async listImportedSourceHistoryObservations(): Promise<

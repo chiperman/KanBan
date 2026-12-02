@@ -31,6 +31,8 @@
 
 UI、交互、视觉样式或设计评审先读 [DESIGN](DESIGN.md) 及受影响的主题规范，复用现有组件和 Token。上游核对与验证范围由该文档维护，设计待办统一进入 backlog。
 
+使用 UI SDK 前，遵循 `ui-sdk` 技能指引（若已安装），并阅读 `node_modules/@ui-sdk/react/docs/llms.txt`。自建组件时，再按标题搜索同目录下的 `core.md`，并阅读 `rendering.md`。
+
 ### 产品体验
 
 开发或评审面向用户的功能时，优先检查以下三点，并在本次任务范围内落实：

@@ -2,6 +2,7 @@ import type {
   AssetRefreshIntent,
   AssetRefreshReport,
 } from "@/server/ports";
+import { manualRefreshReportSatisfies } from "@/domain/asset-refresh-manual";
 
 const FULL_REFRESH_INTERVAL_MS = 60 * 60 * 1_000;
 
@@ -117,6 +118,7 @@ export class AssetRefreshCoordinator {
   private recoveryTimer: unknown = null;
   private recovering = false;
   private fullRequest: Promise<void> | null = null;
+  private fullRequestReport: AssetRefreshReport | null = null;
   private readonly sourceRequests = new Map<string, Promise<void>>();
   private fullActivity = idleStatus();
   private readonly sourceActivities = new Map<string, AssetRefreshStatus>();
@@ -169,7 +171,9 @@ export class AssetRefreshCoordinator {
       if (source.kind === "manual" || source.lifecycle === "disconnected") return false;
       const activity = this.sourceActivities.get(source.id);
       if (activity?.state === "success") return false;
-      return activity?.state === "error" || source.sync?.error != null;
+      return activity?.state === "error" ||
+        source.sync?.error != null ||
+        source.sync?.status === "expired";
     });
   }
 
@@ -272,6 +276,7 @@ export class AssetRefreshCoordinator {
     this.clearRecoveryTimer();
     this.recovering = false;
     this.fullRequest = null;
+    this.fullRequestReport = null;
     this.sourceRequests.clear();
     this.fullActivity = idleStatus();
     this.sourceActivities.clear();
@@ -305,15 +310,31 @@ export class AssetRefreshCoordinator {
     if (!plan.shouldRequest) return Promise.resolve();
 
     if (intent.reason !== "manual-source" && this.fullRequest !== null) {
-      return this.fullRequest;
+      const running = this.fullRequest;
+      return intent.reason === "manual-global"
+        ? running.then(() => {
+          return this.fullRequestReport !== null && manualRefreshReportSatisfies(this.fullRequestReport)
+            ? undefined
+            : this.request(intent);
+        })
+        : running;
     }
     if (intent.reason === "manual-source") {
-      if (this.fullRequest !== null) return this.fullRequest;
+      if (this.fullRequest !== null) {
+        const running = this.fullRequest;
+        return running.then(() => {
+          return this.fullRequestReport !== null && manualRefreshReportSatisfies(
+            this.fullRequestReport,
+            [intent.sourceId],
+          ) ? undefined : this.request(intent);
+        });
+      }
       const running = this.sourceRequests.get(intent.sourceId);
       if (running !== undefined) return running;
     }
 
     const startedAt = this.options.now().toISOString();
+    if (intent.reason !== "manual-source") this.fullRequestReport = null;
     const generation = this.generation;
     const activity: AssetRefreshStatus = {
       state: "refreshing",
@@ -333,6 +354,7 @@ export class AssetRefreshCoordinator {
       (report) => {
         if (generation !== this.generation) return;
         if (intent.reason !== "manual-source") {
+          this.fullRequestReport = report;
           if (report.attemptedAt !== undefined) {
             this.attemptedAt = report.attemptedAt;
           } else if (report.skipped === undefined) {
@@ -390,6 +412,7 @@ export class AssetRefreshCoordinator {
       },
       () => {
         if (generation !== this.generation) return;
+        if (intent.reason !== "manual-source") this.fullRequestReport = null;
         if (intent.reason !== "manual-source") {
           this.attemptedAt = startedAt;
         }

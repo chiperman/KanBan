@@ -1,5 +1,6 @@
 "use client";
 
+import { ToggleGroup } from "@ui-sdk/react/toggle";
 import type { ReactNode } from "react";
 
 import {
@@ -7,7 +8,7 @@ import {
   type MarketBenchmarkSymbol,
 } from "@/domain/market-benchmark";
 import { retryMarketBenchmarkCandles, type MarketBenchmarkDataState } from "@/ui/market-benchmark";
-import { VibeButton } from "@/ui/vibe/vibe-button";
+import { VibeButton, VibeToggle } from "@/ui/vibe/vibe-button";
 
 function assetLabel(assetScopeLabel: string): string {
   return assetScopeLabel.endsWith("资产")
@@ -51,14 +52,6 @@ export function MarketBenchmarkControls({
 }) {
   const assetsLabel = assetLabel(assetScopeLabel);
 
-  function toggle(symbol: MarketBenchmarkSymbol) {
-    onEnabledSymbolsChange(
-      enabledSymbols.includes(symbol)
-        ? enabledSymbols.filter((item) => item !== symbol)
-        : [...enabledSymbols, symbol],
-    );
-  }
-
   const comparisonReady = enabledSymbols.length > 0 &&
     dataState.kind === "ready" && dataState.comparison.reason === null;
   const stateTitle = returnComparison
@@ -99,20 +92,18 @@ export function MarketBenchmarkControls({
             : "\u00a0"}
         </span>
       </div>
-      <div
+      <ToggleGroup<MarketBenchmarkSymbol>
         aria-label="市场指数"
         className="investment-performance__benchmark-controls"
-        role="group"
+        multiple
+        value={enabledSymbols}
+        onValueChange={onEnabledSymbolsChange}
       >
-        {MARKET_BENCHMARKS.map((benchmark) => {
-          const selected = enabledSymbols.includes(benchmark.symbol);
-          return (
-            <VibeButton
-              aria-pressed={selected}
+        {MARKET_BENCHMARKS.map((benchmark) => (
+            <VibeToggle
+              value={benchmark.symbol}
               className="investment-performance__benchmark-toggle"
               key={benchmark.symbol}
-              onClick={() => toggle(benchmark.symbol)}
-              type="button"
               variant="outline"
             >
               <span
@@ -120,10 +111,9 @@ export function MarketBenchmarkControls({
                 className={`benchmark-color-swatch benchmark-color-swatch--${benchmark.symbol === ".SPX.US" ? "spx" : "ndx"}`}
               />
               {benchmark.label}
-            </VibeButton>
-          );
-        })}
-      </div>
+            </VibeToggle>
+        ))}
+      </ToggleGroup>
       {!returnComparison || stateDescription ? (
         <BenchmarkState title={stateTitle} tone={enabledSymbols.length > 0 && dataState.kind === "failed" ? "error" : enabledSymbols.length > 0 && dataState.kind === "ready" && !comparisonReady ? "warning" : "muted"}>
           {stateDescription}

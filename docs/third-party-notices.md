@@ -83,6 +83,12 @@ The landing page also bundles monochrome brand artwork from Simple Icons
 scope, and the bundled CC0 notice are recorded in
 [landing/assets/brands/](../landing/assets/brands/README.md).
 
+## UI SDK
+
+- Source: <https://github.com/vercel-labs/ui>
+- License: Apache-2.0
+- Usage: React interactions in the dashboard and a local bundle of the Web Tabs entry in the standalone landing page. The [bundled license](../landing/assets/ui-sdk-LICENSE.txt) accompanies the script.
+
 ## Radix Colors
 
 - Source: <https://github.com/radix-ui/colors>

@@ -1,66 +1,102 @@
 "use client";
 
-import { createPortal } from "react-dom";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Button } from "@ui-sdk/react/button";
+import { Calendar } from "@ui-sdk/react/calendar";
+import {
+  CalendarDay,
+  CalendarGrid,
+  CalendarHeading,
+  CalendarNext,
+  CalendarPrevious,
+  CalendarWeekday,
+  CalendarWeekdays,
+  CalendarWeeks,
+  createDatePickerController,
+  DatePicker,
+  DatePickerContent,
+  DatePickerInput,
+  DatePickerTrigger,
+} from "@ui-sdk/react/date-picker";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
+import { restoreFocusAfterOutsidePress } from "@/ui/vibe/restore-focus-after-outside-press";
 import { useCloseOnFieldDisabled } from "@/ui/vibe/use-close-on-field-disabled";
+import { useNarrowViewport } from "@/ui/vibe/use-narrow-viewport";
+import { VibeSelect } from "@/ui/vibe/vibe-field";
 
-const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+const calendarSettings = {
+  locale: "zh-CN",
+  timeZone: "Asia/Shanghai",
+  weekStartsOn: 0,
+  weekdayFormat: "narrow",
+  showOutsideDays: false,
+} as const;
 
-function dateForDay(day: string): Date {
-  return new Date(`${day}T00:00:00.000Z`);
+function CalendarNavigation({ clear }: { clear?: () => void }) {
+  return (
+    <div className="vibe-date-field__head-actions">
+      {clear ? <Button type="button" className="vibe-date-field__clear" onClick={clear}>清空</Button> : null}
+      <CalendarPrevious className="vibe-date-field__month-button is-previous" aria-label="上个月"><span /></CalendarPrevious>
+      <CalendarNext className="vibe-date-field__month-button is-next" aria-label="下个月"><span /></CalendarNext>
+    </div>
+  );
 }
 
-function dayForDate(date: Date): string {
-  return [
-    date.getUTCFullYear(),
-    String(date.getUTCMonth() + 1).padStart(2, "0"),
-    String(date.getUTCDate()).padStart(2, "0"),
-  ].join("-");
+function CalendarMonthControls({ fieldId, month, min, max, onMonthChange }: {
+  fieldId: string;
+  month: string;
+  min?: string;
+  max: string;
+  onMonthChange(month: string): void;
+}) {
+  const [year, monthOfYear] = month.split("-");
+  const minMonth = min?.slice(0, 7);
+  const maxMonth = max.slice(0, 7);
+  const firstYear = minMonth ? Number(minMonth.slice(0, 4)) : Math.min(1900, Number(year));
+  const lastYear = Number(maxMonth.slice(0, 4));
+  const years = Array.from({ length: lastYear - firstYear + 1 }, (_, index) => {
+    const value = String(firstYear + index).padStart(4, "0");
+    return { value, label: `${value}年` };
+  });
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const value = String(index + 1).padStart(2, "0");
+    const optionMonth = `${year}-${value}`;
+    return {
+      value,
+      label: `${index + 1}月`,
+      disabled: optionMonth > maxMonth || (minMonth !== undefined && optionMonth < minMonth),
+    };
+  });
+
+  function chooseYear(nextYear: string) {
+    const nextMonth = `${nextYear}-${monthOfYear}`;
+    onMonthChange(nextMonth > maxMonth ? maxMonth : minMonth && nextMonth < minMonth ? minMonth : nextMonth);
+  }
+
+  return (
+    <div className="vibe-date-field__month-controls">
+      <VibeSelect variant="compact" hideLabel fieldId={`${fieldId}-year`} label="年份" options={years} value={year} onValueChange={chooseYear} />
+      <VibeSelect variant="compact" hideLabel fieldId={`${fieldId}-month`} label="月份" options={months} value={monthOfYear} onValueChange={(next) => onMonthChange(`${year}-${next}`)} />
+    </div>
+  );
 }
 
-const EMPTY_LABEL = "未设置";
-
-/** 无效日期仅用此月份保持可格式化；调用方提供的范围仍决定可选日期。 */
-const FALLBACK_MONTH = new Date(Date.UTC(1970, 0, 1));
-
-function monthStart(day: string): Date {
-  const date = dateForDay(day);
-  if (!Number.isFinite(date.getTime())) return FALLBACK_MONTH;
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
-}
-
-function clampDay(day: string, min: string | undefined, max: string): string {
-  if (min !== undefined && min > max) return max;
-  return min !== undefined && day < min ? min : day > max ? max : day;
-}
-
-function calendarDay(value: string, min: string | undefined, max: string, today: string): string {
-  const month = monthStart(value || max);
-  const fallback = monthStart(today).getTime() === month.getTime() ? today : dayForDate(month);
-  return clampDay(value || fallback, min, max);
-}
-
-function shiftMonth(day: string, offset: number): string {
-  const current = dateForDay(day);
-  const month = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + offset, 1));
-  const lastDay = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)).getUTCDate();
-  month.setUTCDate(Math.min(current.getUTCDate(), lastDay));
-  return dayForDate(month);
-}
-
-function monthLabel(month: Date): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "UTC",
-    year: "numeric",
-    month: "long",
-  }).format(month);
-}
-
-function displayDay(day: string): string {
-  if (day === "") return EMPTY_LABEL;
-  return day.replaceAll("-", " / ");
+function DateGrid() {
+  return (
+    <CalendarGrid>
+      <CalendarWeekdays>
+        {(index) => <CalendarWeekday index={index} />}
+      </CalendarWeekdays>
+      <CalendarWeeks>
+        {(cell) => (
+          <CalendarDay value={cell.date} className="vibe-date-field__day">
+            <span>{Number(cell.date.slice(-2))}</span>
+          </CalendarDay>
+        )}
+      </CalendarWeeks>
+    </CalendarGrid>
+  );
 }
 
 export function VibeDateField({
@@ -82,289 +118,272 @@ export function VibeDateField({
   onValueChange(value: string): void;
   value: string;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const calendarRef = useRef<HTMLElement>(null);
-  const activeDayRef = useRef<HTMLButtonElement>(null);
-  const focusDayRef = useRef(false);
   const [open, setOpen] = useState(false);
-  const expanded = open && !disabled;
   const today = formatShanghaiDateTime(new Date()).slice(0, 10);
-  const [activeDay, setActiveDay] = useState(() => calendarDay(value, min, max, today));
-  // 范围变化只收拢导航位置，不改写表单中已经选择的日期。
-  const availableDay = clampDay(activeDay, min, max);
-  if (activeDay !== availableDay) setActiveDay(availableDay);
-  const monthKey = availableDay.slice(0, 7);
-  const month = useMemo(() => monthStart(`${monthKey}-01`), [monthKey]);
-  const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
-  const [position, setPosition] = useState({ top: 0, left: 0, width: 0 });
-  const maxMonth = monthStart(max);
-  const minMonth = min ? monthStart(min) : undefined;
-  const days = useMemo(() => {
-    const firstWeekday = month.getUTCDay();
-    const count = new Date(
-      Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0),
-    ).getUTCDate();
-    return Array.from({ length: firstWeekday + count }, (_, index) =>
-      index < firstWeekday
-        ? null
-        : new Date(
-          Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), index - firstWeekday + 1),
-        ),
-    );
-  }, [month]);
-
-  useEffect(() => {
-    setPortalRoot(
-      rootRef.current?.closest<HTMLElement>(".vibe-dialog-overlay") ?? document.body,
-    );
-  }, []);
+  const openingDay = value || (today > max ? max : min && today < min ? min : today);
+  const [month, setMonth] = useState(openingDay.slice(0, 7));
+  const errorId = `${fieldId}-error`;
 
   useCloseOnFieldDisabled(triggerRef, open, setOpen);
 
-  useEffect(() => {
-    if (!expanded || !portalRoot) return;
-    const updatePosition = () => {
-      const trigger = triggerRef.current;
-      if (!trigger) return;
-      const rect = trigger.getBoundingClientRect();
-      const width = Math.min(Math.max(rect.width, 300), 360, window.innerWidth - 24);
-      const height = calendarRef.current?.getBoundingClientRect().height ?? 336;
-      const left = Math.min(
-        Math.max(12, rect.left),
-        window.innerWidth - width - 12,
-      );
-      const preferredTop = rect.bottom + 8;
-      const nextPosition = {
-        top: Math.max(12, Math.min(
-          preferredTop + height > window.innerHeight - 12
-            ? rect.top - height - 8
-            : preferredTop,
-          window.innerHeight - height - 12,
-        )),
-        left,
-        width,
-      };
-      setPosition((current) =>
-        current.top === nextPosition.top && current.left === left && current.width === width
-          ? current
-          : nextPosition,
-      );
-    };
-    updatePosition();
-    const frame = window.requestAnimationFrame(() => {
-      updatePosition();
-      if (triggerRef.current?.matches(":disabled")) return;
-      const calendar = calendarRef.current;
-      const target =
-        calendar?.querySelector<HTMLButtonElement>('.vibe-date-field__day[tabindex="0"]:not(:disabled)') ??
-        calendar?.querySelector<HTMLButtonElement>("button:not(:disabled)") ??
-        calendar;
-      target?.focus();
-    });
-    const observer = new ResizeObserver(updatePosition);
-    if (triggerRef.current) observer.observe(triggerRef.current);
-    if (calendarRef.current) observer.observe(calendarRef.current);
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        !rootRef.current?.contains(target) &&
-        !calendarRef.current?.contains(target)
-      ) {
-        setOpen(false);
-      }
-    };
-    const onFocusIn = (event: FocusEvent) => {
-      const target = event.target as Node;
-      if (
-        !rootRef.current?.contains(target) &&
-        !calendarRef.current?.contains(target)
-      ) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      const calendars = document.querySelectorAll(".vibe-date-field__calendar");
-      if (calendars.item(calendars.length - 1) !== calendarRef.current) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("focusin", onFocusIn);
-    // 日历是表单中的上层弹层，先于外层 dialog 消费 Escape。
-    document.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      observer.disconnect();
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("focusin", onFocusIn);
-      document.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    };
-  }, [expanded, portalRoot]);
-
-  useEffect(() => {
-    if (!expanded || triggerRef.current?.matches(":disabled")) return;
-    const active = document.activeElement;
-    if (
-      focusDayRef.current ||
-      active === document.body ||
-      (active instanceof HTMLElement && active.matches(":disabled"))
-    ) activeDayRef.current?.focus();
-    focusDayRef.current = false;
-  }, [availableDay, expanded]);
-
-  function chooseDay(day: string) {
-    // Portal 不继承表单 fieldset 的禁用状态，写入前以原字段为准。
-    if (!triggerRef.current?.matches(":disabled")) onValueChange(day);
-    setOpen(false);
-    triggerRef.current?.focus();
-  }
-
-  function moveMonth(offset: number) {
-    if (triggerRef.current?.matches(":disabled")) {
-      setOpen(false);
-      return;
-    }
-    setActiveDay(clampDay(shiftMonth(availableDay, offset), min, max));
-  }
-
-  function navigateDay(event: ReactKeyboardEvent<HTMLButtonElement>, day: string) {
-    const date = dateForDay(day);
-    let nextDay: string;
-    if (event.key === "PageUp" || event.key === "PageDown") {
-      nextDay = shiftMonth(day, (event.key === "PageUp" ? -1 : 1) * (event.shiftKey ? 12 : 1));
-    } else {
-      const offset = {
-        ArrowLeft: -1,
-        ArrowRight: 1,
-        ArrowUp: -7,
-        ArrowDown: 7,
-        Home: -date.getUTCDay(),
-        End: 6 - date.getUTCDay(),
-      }[event.key];
-      if (offset === undefined) return;
-      date.setUTCDate(date.getUTCDate() + offset);
-      nextDay = dayForDate(date);
-    }
-    event.preventDefault();
-    if (triggerRef.current?.matches(":disabled")) return;
-    nextDay = clampDay(nextDay, min, max);
-    if (nextDay === availableDay) return;
-    focusDayRef.current = true;
-    setActiveDay(nextDay);
-  }
-
-  const calendar = expanded && portalRoot ? createPortal(
-    <section
-      ref={calendarRef}
-      aria-label={`选择${label}`}
-      className="vibe-date-field__calendar"
-      id={`${fieldId}-calendar`}
-      role="dialog"
-      style={position}
-      tabIndex={-1}
-      onKeyDown={(event) => {
-        if (event.key !== "Tab") return;
-        const controls = [...(calendarRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])]
-          .filter((button) => button.tabIndex >= 0);
-        const boundary = event.shiftKey ? controls?.[0] : controls?.[controls.length - 1];
-        if (document.activeElement !== boundary) return;
-        setOpen(false);
-        // 从原字段继续浏览器的 Tab 顺序，避免跳到 Portal 末尾。
-        triggerRef.current?.focus();
+  return (
+    <DatePicker
+      {...calendarSettings}
+      className="vibe-date-field"
+      data-vibe-component="calendar"
+      disabled={disabled}
+      max={max}
+      min={min}
+      month={month}
+      onMonthChange={setMonth}
+      open={open && !disabled}
+      required={!clearable}
+      today={today}
+      value={value || null}
+      onOpenChange={(next, details) => {
+        setOpen(next);
+        if (!next && details.reason === "outside-press") restoreFocusAfterOutsidePress(triggerRef.current);
+      }}
+      onValueChange={(next) => {
+        if (triggerRef.current?.matches(":disabled")) return;
+        if (typeof next === "string") onValueChange(next);
+        else if (next === null) onValueChange("");
       }}
     >
-      <header className="vibe-date-field__calendar-head">
-        <strong aria-live="polite" aria-atomic="true">{monthLabel(month)}</strong>
-        <span className="vibe-date-field__head-actions">
-          {clearable && !disabled ? <button
-            aria-label="清空日期"
-            className="vibe-date-field__clear"
-            onClick={() => chooseDay("")}
-            type="button"
-          >清空</button> : null}
-          <button
-            aria-label="上个月"
-            className="vibe-date-field__month-button is-previous"
-            disabled={disabled || (minMonth !== undefined && month <= minMonth)}
-            onClick={() => moveMonth(-1)}
-            type="button"
-          />
-          <button
-            aria-label="下个月"
-            className="vibe-date-field__month-button is-next"
-            disabled={disabled || month >= maxMonth}
-            onClick={() => moveMonth(1)}
-            type="button"
-          />
-        </span>
-      </header>
-      <div className="vibe-date-field__weekday-row" aria-hidden="true">
-        {WEEKDAYS.map((weekday) => <span key={weekday}>{weekday}</span>)}
-      </div>
-      <div className="vibe-date-field__day-grid" role="group" aria-label={monthLabel(month)}>
-        {days.map((date, index) => {
-          if (date === null) return <span key={`blank-${index}`} />;
-          const day = dayForDate(date);
-          const selected = value !== "" && day === value;
-          const isToday = day === today;
+      <label className="vibe-field__label" htmlFor={fieldId}>{label}</label>
+      <DatePickerInput
+        id={fieldId}
+        className="vibe-date-field__trigger vibe-date-field__input"
+        placeholder="YYYY-MM-DD"
+        render={(props, { invalid }) => (
+          <>
+            <span className="vibe-date-field__input-shell vibe-date-field__input-shell--with-button">
+              <input
+                {...props}
+                required={!clearable}
+                aria-describedby={invalid ? errorId : undefined}
+                onKeyDown={(event) => {
+                  props.onKeyDown?.(event);
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+                }}
+              />
+              <DatePickerTrigger ref={triggerRef} className="vibe-date-field__calendar-button" aria-label={`选择${label}`}>
+                <span className="vibe-date-field__calendar-icon" aria-hidden="true" />
+              </DatePickerTrigger>
+            </span>
+            {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">请输入可选日期，格式为 YYYY-MM-DD。</p> : null}
+          </>
+        )}
+      />
+      <DatePickerContent
+        className="vibe-date-field__calendar"
+        aria-label={`${label}日历`}
+        anchor={`#${fieldId}`}
+        align="start"
+        sideOffset={8}
+        collisionPadding={12}
+      >
+        <div className="vibe-date-field__calendar-head">
+          <CalendarMonthControls fieldId={fieldId} month={month} min={min} max={max} onMonthChange={setMonth} />
+          <CalendarNavigation clear={clearable && value ? () => {
+            if (!triggerRef.current?.matches(":disabled")) onValueChange("");
+            setOpen(false);
+          } : undefined} />
+        </div>
+        <CalendarHeading className="vibe-date-field__sr-only" />
+        <DateGrid />
+      </DatePickerContent>
+    </DatePicker>
+  );
+}
+
+export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
+  fieldId: string;
+  max: string;
+  value: [startDay: string, endDay: string];
+  onValueChange(value: [startDay: string, endDay: string]): void;
+}) {
+  const narrow = useNarrowViewport();
+  const [controller] = useState(createDatePickerController);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const inlineOpen = narrow && calendarOpen;
+  const [activeField, setActiveField] = useState<"start" | "end">("start");
+  const [month, setMonth] = useState((value[0] || max).slice(0, 7));
+  const clickedInput = useRef<HTMLInputElement | null>(null);
+  const openingFromInput = useRef(false);
+  const startId = `${fieldId}-start`;
+  const endId = `${fieldId}-end`;
+  const activeId = activeField === "start" ? startId : endId;
+  const hintId = `${fieldId}-hint`;
+  const calendarId = `${fieldId}-calendar`;
+
+  function openFromInput(input: HTMLInputElement, day: string) {
+    if (!calendarOpen || clickedInput.current !== input) setMonth((day || max).slice(0, 7));
+    clickedInput.current = input;
+    if (narrow) setCalendarOpen(true);
+    else if (!calendarOpen) {
+      openingFromInput.current = true;
+      controller.setOpen(true);
+    }
+  }
+
+  function closeInlineCalendar() {
+    setCalendarOpen(false);
+    document.getElementById(activeId)?.focus({ preventScroll: true });
+  }
+
+  function handleInlineEscape(event: KeyboardEvent<HTMLDivElement>) {
+    if (!narrow || !inlineOpen || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    if (event.currentTarget.querySelector('[data-slot="select-trigger"][aria-expanded="true"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeInlineCalendar();
+  }
+
+  const calendar = <>
+    <div className="vibe-date-field__calendar-head">
+      <CalendarMonthControls fieldId={fieldId} month={month} max={max} onMonthChange={setMonth} />
+      <CalendarNavigation />
+    </div>
+    <CalendarHeading className="vibe-date-field__sr-only" />
+    <DateGrid />
+    <p className="vibe-date-field__calendar-hint">先点开始日期，再点结束日期。</p>
+  </>;
+
+  return (
+    <DatePicker
+      {...calendarSettings}
+      mode="range"
+      required
+      max={max}
+      value={value}
+      month={month}
+      open={!narrow && calendarOpen}
+      onMonthChange={(next, details) => {
+        // SDK 在区间日历打开时按起始日定位。由输入框打开时，保留该字段对应的月份。
+        if (openingFromInput.current && details.reason === "imperative") details.cancel();
+        else setMonth(next);
+      }}
+      controller={controller}
+      onKeyDownCapture={handleInlineEscape}
+      onOpenChange={(open, details) => {
+        if (narrow) {
+          details.cancel();
+          return;
+        }
+        if (!open && (details.reason === "focus-out" || details.reason === "outside-press")) {
+          const target = details.event instanceof FocusEvent && details.event.type === "focusout"
+            ? details.event.relatedTarget
+            : details.event?.target;
+          if (target instanceof HTMLInputElement && (target.id === startId || target.id === endId)) {
+            details.cancel();
+            return;
+          }
+        }
+        setCalendarOpen(open);
+      }}
+      onOpenChangeComplete={(open) => {
+        openingFromInput.current = false;
+        if (open) clickedInput.current?.focus({ preventScroll: true });
+        else clickedInput.current = null;
+      }}
+      onValueChange={(next, details) => {
+        if (Array.isArray(next)) onValueChange(next);
+        if (details.reason === "input-commit") {
+          if (narrow) setCalendarOpen(false);
+          else controller.close();
+        }
+      }}
+    >
+      <div
+        className="investment-performance__custom-range-fields"
+        onKeyDown={(event) => {
+          // 输入框提交日期后，仍由用户单独确认应用区间。
+          if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+        }}
+      >
+        {(["start", "end"] as const).map((field, index) => {
+          const end = field === "end";
+          const inputId = end ? endId : startId;
+          const errorId = `${inputId}-error`;
           return (
-            <button
-              ref={day === availableDay ? activeDayRef : undefined}
-              aria-label={`${day}${isToday ? "，今天" : ""}`}
-              aria-current={isToday ? "date" : undefined}
-              aria-pressed={selected}
-              className={[
-                "vibe-date-field__day",
-                selected ? "is-selected" : "",
-                isToday ? "is-today" : "",
-              ].filter(Boolean).join(" ")}
-              disabled={disabled || day > max || (min !== undefined && day < min)}
-              key={day}
-              onClick={() => chooseDay(day)}
-              onFocus={() => setActiveDay(day)}
-              onKeyDown={(event) => navigateDay(event, day)}
-              tabIndex={day === availableDay ? 0 : -1}
-              type="button"
-            >
-              {date.getUTCDate()}
-            </button>
+            <div key={field} className="vibe-date-field">
+              <label className="vibe-field__label" htmlFor={inputId}>{end ? "结束日期" : "开始日期"}</label>
+              <DatePickerInput
+                id={inputId}
+                end={end}
+                className="vibe-date-field__trigger vibe-date-field__input"
+                placeholder="YYYY-MM-DD"
+                render={(props, { invalid }) => (
+                  <>
+                    <span className="vibe-date-field__input-shell">
+                      <input
+                        {...props}
+                        aria-controls={inlineOpen ? calendarId : props["aria-controls"]}
+                        aria-describedby={invalid ? `${hintId} ${errorId}` : hintId}
+                        data-calendar-active={inlineOpen && activeField === field ? "" : undefined}
+                      />
+                      <span className="vibe-date-field__calendar-icon" aria-hidden="true" />
+                    </span>
+                    {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">
+                      {end ? "请输入有效日期，结束日期须在开始日期至今天之间。" : "请输入有效日期，开始日期不能晚于今天或结束日期。"}
+                    </p> : null}
+                  </>
+                )}
+                onFocus={() => setActiveField(field)}
+                onClick={(event) => openFromInput(event.currentTarget, value[index])}
+                onKeyDownCapture={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.altKey && event.key === "ArrowDown") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openFromInput(event.currentTarget, value[index]);
+                  } else if (!narrow && event.key === "Escape" && controller.isOpen()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    controller.close({ reason: "escape-key", event: event.nativeEvent });
+                  }
+                }}
+              />
+            </div>
           );
         })}
       </div>
-    </section>,
-    portalRoot,
-  ) : null;
-
-  return (
-    <div ref={rootRef} className="vibe-date-field" data-vibe-component="calendar">
-      <span className="vibe-field__label" id={`${fieldId}-label`}>{label}</span>
-      <button
-        aria-controls={`${fieldId}-calendar`}
-        aria-expanded={expanded}
-        aria-haspopup="dialog"
-        aria-labelledby={`${fieldId}-label ${fieldId}-value`}
-        ref={triggerRef}
-        className="vibe-date-field__trigger"
-        disabled={disabled}
-        id={fieldId}
-        onClick={() => {
-          setActiveDay(calendarDay(value, min, max, today));
-          setOpen((current) => !current);
-        }}
-        type="button"
-      >
-        <span id={`${fieldId}-value`}>{displayDay(value)}</span>
-        <span className="vibe-date-field__calendar-icon" aria-hidden="true" />
-      </button>
-      {calendar}
-    </div>
+      <p className="vibe-date-field__hint" id={hintId}>输入 YYYY-MM-DD 后按 Enter，或从日历选择。</p>
+      {narrow ? inlineOpen && (
+        <Calendar
+          {...calendarSettings}
+          id={calendarId}
+          role="region"
+          aria-label="选择起止日期"
+          className="vibe-date-field__calendar vibe-date-field__calendar--range vibe-date-field__calendar--inline"
+          mode="range"
+          max={max}
+          value={value}
+          month={month}
+          onMonthChange={setMonth}
+          onValueChange={(next) => {
+            if (!Array.isArray(next) || next.length !== 2) return;
+            controller.setValue([next[0], next[1]]);
+            closeInlineCalendar();
+          }}
+        >
+          {calendar}
+        </Calendar>
+      ) : (
+        <DatePickerContent
+          className="vibe-date-field__calendar vibe-date-field__calendar--range"
+          aria-label="选择起止日期"
+          anchor={`#${activeId}`}
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
+          finalFocus={`#${activeId}`}
+        >
+          {calendar}
+        </DatePickerContent>
+      )}
+    </DatePicker>
   );
 }

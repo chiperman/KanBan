@@ -270,6 +270,7 @@ export class ReadOnlyFormalSettlementSourceCapture
   constructor(
     private readonly secrets: SecretStore,
     private readonly refresher: AssetSourceRefresher,
+    private readonly clock: Clock,
     private readonly timeoutMs = 60_000,
     private readonly assetSources?: AssetSources,
   ) {}
@@ -290,7 +291,7 @@ export class ReadOnlyFormalSettlementSourceCapture
       isLongbridgeExternalReference(credentialReference);
     const guard = this.assetSources?.refreshGuard;
     const token = randomUUID();
-    const lease = () => ({ sourceId: input.source.id, token, now: new Date().toISOString() });
+    const lease = () => ({ sourceId: input.source.id, token, now: this.clock.now().toISOString() });
     if (guard && !await guard.claim({ ...lease(), leaseMs: this.timeoutMs + 5_000 })) throw new Error("来源正在刷新，等待下次日结检查");
     const controller = new AbortController();
     const assertCurrent = async () => {

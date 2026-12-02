@@ -240,6 +240,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--vibe-space-3) var(--vibe-space-6);
+  border-block-end: 0.5px solid var(--line);
 }
 
 .investment-books__navigation > .workspace-view-navigation {
@@ -250,29 +251,50 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--vibe-space-4);
   margin-block: 0;
-  padding: var(--vibe-space-6);
+  padding: 0;
   border-top: 0;
-  border-radius: var(--r-md);
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
 }
 
-.investment-books__summary-toolbar {
-  display: grid;
-  align-items: center;
-  gap: var(--vibe-space-4) var(--vibe-space-6);
+.investment-books__chart {
   min-width: 0;
+  padding: var(--vibe-space-4) var(--vibe-space-6) var(--vibe-space-5);
+  border: 0.5px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--surface);
 }
 
-.investment-books__summary-toolbar .source-performance__heading {
-  flex-direction: row;
-  align-items: baseline;
-  gap: var(--vibe-space-1) var(--vibe-space-4);
+.investment-books__chart-toolbar,
+.investment-books__curve-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vibe-space-1);
 }
 
-.investment-books .source-performance__heading h2,
-.investment-books__chart-heading h2,
+.investment-books__chart-toolbar {
+  justify-content: space-between;
+  gap: var(--vibe-space-2) var(--vibe-space-4);
+  padding-block-end: var(--vibe-space-2);
+  border-block-end: 0.5px solid var(--line);
+}
+
+.investment-books__chart-toolbar .asset-trend-panel__range {
+  max-width: calc(4 * var(--vibe-space-24));
+  margin: 0;
+}
+
+.investment-books__chart .asset-trend-tooltip {
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+
+.investment-books__chart .asset-trend-tooltip :is(strong, .asset-trend-tooltip-amount, .vibe-live-counter) {
+  font-family: var(--f-mono);
+  font-variation-settings: normal;
+  letter-spacing: normal;
+}
+
+.investment-books__metric-title,
 .investment-books__section-heading h2 {
   margin: 0;
   font-family: var(--f-head);
@@ -294,7 +316,7 @@
   padding-block-start: var(--vibe-space-2);
 }
 
-.investment-books__reconciliation > summary {
+.investment-books__reconciliation > .vibe-disclosure__trigger {
   min-height: var(--vibe-control-height);
   gap: var(--vibe-space-3);
   letter-spacing: normal;
@@ -317,7 +339,7 @@
   font-size: var(--vibe-type-body-sm);
 }
 
-.investment-books__reconciliation > summary::after {
+.investment-books__reconciliation > .vibe-disclosure__trigger::after {
   flex: 0 0 auto;
 }
 
@@ -393,25 +415,49 @@
 }
 
 .investment-books__metrics {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: var(--vibe-space-6) var(--vibe-space-8);
-  padding-block: var(--vibe-space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--vibe-space-4) var(--vibe-space-6);
+  max-width: calc(10 * var(--vibe-space-24));
+  padding-block: var(--vibe-space-3);
 }
 
 .investment-books__metrics > article {
   display: grid;
-  align-content: start;
-  gap: var(--vibe-space-2);
+  min-width: 0;
+  gap: var(--vibe-space-1);
 }
 
-.investment-books__metrics > article + article {
-  padding-inline-start: 0;
-  border-inline-start: 0;
+.investment-books__metric-label,
+.investment-books__metric-date {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--vibe-type-caption);
+  line-height: 1.5;
+}
+
+.investment-books__metric-date {
+  font-family: var(--f-mono);
 }
 
 .investment-books__metrics .vibe-metric {
-  justify-content: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--vibe-space-1) var(--vibe-space-2);
   margin: 0;
+  font-family: var(--f-ui);
+  font-size: var(--vibe-type-subheading);
+  font-weight: 400;
+  font-variation-settings: normal;
+  letter-spacing: normal;
+  line-height: 1.4;
+}
+
+.investment-books__metrics > article:first-child .vibe-metric {
+  font-size: var(--vibe-type-heading);
+  font-weight: 600;
 }
 
 .investment-books__metric-unavailable {
@@ -429,10 +475,9 @@
   gap: var(--vibe-space-2) var(--vibe-space-4);
 }
 
-@media (min-width: 640px) {
-  .investment-books__summary-toolbar .source-performance__heading {
-    flex-direction: column;
-    align-items: flex-start;
+@media (max-width: 1023px) {
+  .investment-books__metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -447,9 +492,12 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .investment-books .workbench-page-header__actions:has(.asset-refresh-issue-icon) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .investment-books .workbench-page-header__actions > .vibe-button,
-  .investment-books .workbench-page-header__actions > .asset-refresh-controls,
-  .investment-books .workbench-page-header__actions .asset-refresh-controls > .vibe-button {
+  .investment-books .workbench-page-header__actions > .asset-refresh-controls {
     width: 100%;
   }
 
@@ -461,6 +509,14 @@
     display: grid;
     width: 100%;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .investment-books__metrics {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+
+  .investment-books__chart {
+    padding-inline: var(--vibe-space-3);
   }
 }
 

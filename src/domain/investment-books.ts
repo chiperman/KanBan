@@ -51,9 +51,15 @@ export interface InvestmentBookStore {
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void>;
   saveBookAsset(sourceId: string, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
   voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string): Promise<void>;
-  importBookHistory(bookId: InvestmentBookId, value: unknown, choices?: unknown, capturedAt?: string): Promise<void>;
-  confirmBookMember(sourceId: string, fromDay: string, toDay: string | null): Promise<void>;
+  importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
+  confirmBookMember(
+    sourceId: string,
+    fromDay: string,
+    toDay: string | null,
+    capturedAt: string,
+  ): Promise<void>;
   resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void>;
+  removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]): Promise<void>;
 }
 export type BookValuationConflict = {
   key: string;
@@ -86,19 +92,56 @@ export function investmentBook(id: unknown) {
 }
 export const sourceBookId = sourceInvestmentBookId;
 /** 手工账本按当天来源范围汇总余额；缺少任一必要来源时不能拿部分金额对账。 */
+function manualBookAssetAmounts(
+  state: InvestmentBookState,
+  bookId: InvestmentBookId,
+  records: readonly ManualAssetRecord[],
+  days: readonly string[],
+): Map<string, string | null> {
+  const members = state.members.filter(member => member.bookId === bookId);
+  const recordsBySource = new Map<string, Map<string, ManualAssetRecord>>();
+  for (const record of records) {
+    const byDay = recordsBySource.get(record.sourceId) ?? new Map<string, ManualAssetRecord>();
+    if (!byDay.has(record.day)) byDay.set(record.day, record);
+    recordsBySource.set(record.sourceId, byDay);
+  }
+  const timelines = new Map<string, ManualAssetRecord[]>();
+  for (const [sourceId, byDay] of recordsBySource) {
+    timelines.set(sourceId, [...byDay.values()].toSorted((left, right) => left.day.localeCompare(right.day)));
+  }
+  const indexes = new Map<string, number>();
+  const latest = new Map<string, ManualAssetRecord | undefined>();
+  const result = new Map<string, string | null>();
+  const currency = investmentBook(bookId).currency;
+  for (const day of [...new Set(days)].toSorted()) {
+    for (const member of members) {
+      const timeline = timelines.get(member.sourceId) ?? [];
+      let index = indexes.get(member.sourceId) ?? 0;
+      while (index < timeline.length && timeline[index].day <= day) {
+        latest.set(member.sourceId, timeline[index]);
+        index += 1;
+      }
+      indexes.set(member.sourceId, index);
+    }
+    const activeMembers = members.filter(member =>
+      (member.fromDay === null || member.fromDay <= day) &&
+      (member.toDay === null || day < member.toDay));
+    const rows = activeMembers.map(member => latest.get(member.sourceId));
+    result.set(day, activeMembers.length && activeMembers.every(member => member.confirmed) &&
+      rows.every(row => row?.currency === currency)
+      ? decimalAdd(...rows.map(row => row!.amount))
+      : null);
+  }
+  return result;
+}
+
 export function manualBookAssetAmount(
   state: InvestmentBookState,
   bookId: InvestmentBookId,
   records: readonly ManualAssetRecord[],
   day: string,
 ): string | null {
-  const members = state.members.filter(member => member.bookId === bookId &&
-    (member.fromDay === null || member.fromDay <= day) && (member.toDay === null || day < member.toDay));
-  const rows = members.map(member => records.filter(row => row.sourceId === member.sourceId && row.day <= day)
-    .toSorted((a, b) => b.day.localeCompare(a.day))[0]);
-  return members.length && members.every(member => member.confirmed) &&
-    rows.every(row => row?.currency === investmentBook(bookId).currency)
-    ? decimalAdd(...rows.map(row => row.amount)) : null;
+  return manualBookAssetAmounts(state, bookId, records, [day]).get(day) ?? null;
 }
 export function activeBookRecords(state: InvestmentBookState, bookId: InvestmentBookId) {
   return state.records.filter(row => row.bookId === bookId && !row.voidedAt);
@@ -389,8 +432,9 @@ export function analyzeInvestmentBook(input: {
   }
   if (!book.automatic) {
     const days = [...new Set(input.manualRecords.filter(row => members.some(member => member.sourceId === row.sourceId)).map(row => row.day))];
+    const amounts = manualBookAssetAmounts(input.state, book.id, input.manualRecords, days);
     for (const day of days) {
-      values.set(day, { day, amount: manualBookAssetAmount(input.state, book.id, input.manualRecords, day), basis: "手动资产金额" });
+      values.set(day, { day, amount: amounts.get(day) ?? null, basis: "手动资产金额" });
     }
   }
   // Canonical explicit totals replace the day's automatic/manual evidence; never add them together.
@@ -415,6 +459,8 @@ export function analyzeInvestmentBook(input: {
   const opening = records.find(row => row.kind === "opening");
   const unresolved = input.state.unassignedLegacyIds.length > 0;
   const pendingFX = records.filter(row => (row.kind === "deposit" || row.kind === "withdrawal") && row.currency !== book.currency);
+  const firstPendingFXDay = pendingFX.reduce<string | null>((day, row) =>
+    day === null || row.day < day ? row.day : day, null);
   const fundingProjectionAvailable = !unresolved && pendingFX.length === 0;
   const firstRecordDay = records.map(row => row.day).toSorted()[0] ?? null;
   const firstAssetPointDay = [...values.values()]
@@ -424,14 +470,31 @@ export function analyzeInvestmentBook(input: {
   const firstTrendDay = [firstRecordDay, firstAssetPointDay]
     .filter((day): day is string => day !== null)
     .toSorted()[0] ?? null;
+  const fundingFlows = records
+    .filter(row => row.kind === "deposit" || row.kind === "withdrawal")
+    .map(row => ({
+      day: row.day,
+      time: Date.parse(row.day),
+      amount: row.kind === "withdrawal" ? `-${row.amount}` : row.amount,
+    }))
+    .toSorted((left, right) => left.day.localeCompare(right.day));
+  let fundingIndex = 0;
+  let netFunding = "0";
+  const activeFundingFlows: typeof fundingFlows = [];
   const points: BookPoint[] = [...values.values()].filter(row => row.day <= input.currentDay).sort((a,b) => a.day.localeCompare(b.day)).map(value => {
-    const valid = opening && value.day >= opening.day && !unresolved && !pendingFX.some(row => row.day <= value.day);
-    const flows = records.filter(row => (row.kind === "deposit" || row.kind === "withdrawal") && row.day <= value.day);
-    const signed = (row: BookRecord) => row.kind === "withdrawal" ? `-${row.amount}` : row.amount;
-    const netInvestment = valid ? decimalAdd(opening.amount, ...flows.map(signed)) : null;
+    while (fundingIndex < fundingFlows.length && fundingFlows[fundingIndex].day <= value.day) {
+      const flow = fundingFlows[fundingIndex];
+      activeFundingFlows.push(flow);
+      netFunding = decimalAdd(netFunding, flow.amount);
+      fundingIndex += 1;
+    }
+    const valid = opening && value.day >= opening.day && !unresolved &&
+      (firstPendingFXDay === null || firstPendingFXDay > value.day);
+    const netInvestment = valid ? decimalAdd(opening.amount, netFunding) : null;
     const profit = value.amount === null || netInvestment === null ? null : decimalSubtract(value.amount, netInvestment);
     const span = opening ? Date.parse(value.day) - Date.parse(opening.day) : 0;
-    const denominator = valid && span > 0 ? decimalAdd(opening.amount, ...flows.map(row => decimalMultiply(signed(row), decimalDivide(String(Date.parse(value.day) - Date.parse(row.day)), String(span))))) : null;
+    const denominator = valid && span > 0 ? decimalAdd(opening.amount, ...activeFundingFlows.map(flow =>
+      decimalMultiply(flow.amount, decimalDivide(String(Date.parse(value.day) - flow.time), String(span))))) : null;
     const returnRatio = profit === null ? null : span === 0 && decimalCompare(profit, "0") === 0 ? "0" :
       denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
     return { day: value.day, total: value.amount, netInvestment, profit, returnRatio, basis: value.basis };

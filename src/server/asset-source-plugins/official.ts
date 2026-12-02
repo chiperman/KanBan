@@ -23,6 +23,10 @@ export function isOfficialPluginId(id: string): boolean {
   return officialPluginIds.has(id);
 }
 
+export function isExternalPluginId(id: string): boolean {
+  return /^plugin:[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(id) && !isOfficialPluginId(id);
+}
+
 export function officialPluginRepositoryUrl(): string {
   return `https://github.com/${OFFICIAL_PLUGIN_REPOSITORY}`;
 }

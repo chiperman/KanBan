@@ -1,5 +1,8 @@
 "use client";
 
+import { VibeCheckbox } from "@/ui/vibe/vibe-choice-control";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+
 import type { AssetHolding } from "@/server/ports";
 import { supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
 import {
@@ -9,7 +12,7 @@ import {
   AssetProductCoverage,
 } from "@/ui/asset-product-coverage";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
-import { VibeButton } from "@/ui/vibe/vibe-button";
+import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeSegmentedBar, VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
@@ -28,7 +31,7 @@ export function AssetSourceHoldings({
   hideSmallCryptoHoldings,
   holdingsDetailExpanded,
   onSmallHoldingFilterChange,
-  onToggleHoldingsDetail,
+  onHoldingsDetailOpenChange,
   onShowCandlesticks,
   assetScopeHref,
   profitColorScheme,
@@ -42,7 +45,7 @@ export function AssetSourceHoldings({
   hideSmallCryptoHoldings: boolean;
   holdingsDetailExpanded: boolean;
   onSmallHoldingFilterChange: (value: boolean) => void;
-  onToggleHoldingsDetail: () => void;
+  onHoldingsDetailOpenChange: (open: boolean) => void;
   onShowCandlesticks?: (holding: AssetHolding) => void;
   assetScopeHref?: string;
   profitColorScheme: ProfitColorScheme;
@@ -105,10 +108,9 @@ export function AssetSourceHoldings({
       </p>
       {supportsSmallHoldingFilter ? (
         <label className="crypto-small-holding-filter">
-          <input
-            type="checkbox"
+          <VibeCheckbox
             checked={hideSmallCryptoHoldings}
-            onChange={(event) => onSmallHoldingFilterChange(event.target.checked)}
+            onCheckedChange={(checked) => onSmallHoldingFilterChange(checked === true)}
           />
           <span>
             隐藏低于 1 的持仓
@@ -151,38 +153,25 @@ export function AssetSourceHoldings({
           无匹配持仓
         </p>
       ) : null}
-      <section
-        aria-label={`${source.label} ${
-          source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"
-        }`}
+      <Collapsible
+        render={<section />}
+        aria-label={`${source.label} ${source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"}`}
         className="asset-holdings-disclosure"
+        open={holdingsDetailExpanded}
+        onOpenChange={onHoldingsDetailOpenChange}
       >
-        <VibeButton
-          aria-controls={`asset-holdings-detail-${source.id}`}
-          aria-expanded={holdingsDetailExpanded}
-          aria-label={`${holdingsDetailExpanded ? "收起" : "展开"}${
-            source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"
-          }`}
+        <CollapsibleTrigger
+          aria-label={`${holdingsDetailExpanded ? "收起" : "展开"}${source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"}`}
           className="asset-holdings-detail-toggle"
           data-testid="asset-holdings-detail-toggle"
-          onClick={onToggleHoldingsDetail}
-          type="button"
-          variant="text"
-        >
-          <span className="asset-holdings-detail-toggle__title">
-            {source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"}
-          </span>
-          <span
-            aria-hidden="true"
-            className="asset-holdings-detail-toggle__action"
-          />
-        </VibeButton>
-        <div
-          className="asset-holdings-detail"
-          data-expanded={holdingsDetailExpanded}
-          data-testid="asset-holdings-detail"
-          id={`asset-holdings-detail-${source.id}`}
-        >
+          render={<VibeButtonSurface variant="text">
+            <span className="asset-holdings-detail-toggle__title">
+              {source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"}
+            </span>
+            <span aria-hidden="true" className="asset-holdings-detail-toggle__action" />
+          </VibeButtonSurface>}
+        />
+        <CollapsiblePanel className="asset-holdings-detail" data-testid="asset-holdings-detail" keepMounted>
           {searchedHoldings.length === 0 ? (
             <p
               className="trend-empty"
@@ -250,8 +239,8 @@ export function AssetSourceHoldings({
               <VibeTablePagination label={`${source.label}持仓明细分页`} pagination={pagination.controls} />
             </div>
           ) : null}
-        </div>
-      </section>
+        </CollapsiblePanel>
+      </Collapsible>
       <UnreadableEvmAssets
         sourceId={source.id}
         tokens={unreadableEvmTokens}
@@ -281,7 +270,7 @@ export function AssetSourceHoldings({
             ) : null}
             {quoteUnavailableCount > 0 ? (
               <VibeStatusTag className="asset-sync-status" tone="muted">
-                {quoteUnavailableCount} 项期权行情未接入，账户总额已包含
+                {quoteUnavailableCount} 项持仓行情未接入，账户总额已包含
               </VibeStatusTag>
             ) : null}
             {source.lifecycle === "disconnected" ? (

@@ -8,25 +8,14 @@
 
 应用更新见 [Changelog](CHANGELOG.md)，日常变化维护在 Unreleased，版本号整理和 Tag 触发发布见 [版本发布](docs/operations/github-actions.md#版本发布)。开发与合并流程见 [GitHub Actions CI/CD](docs/operations/github-actions.md)，macOS 服务安装与更新见 [永久运行副本](docs/operations/service-composition.md#永久运行副本)。
 
-## 官方集成
+## 插件市场
 
-外部接入按平台分模块维护，但随 KanBan 应用一起提供：Binance、OKX、Bitget、BIT / Matrixport、Ethereum 观察钱包、BNB 观察钱包、长桥和 CoinGecko。
+打开 **设置 → 插件市场**，浏览官方集成、社区收录和已安装的外部插件。
 
-无需设置 Passkey 即可预览：进入演示模式后点击“官方集成”，或打开 `/settings?view=plugins&mode=demo`。演示使用虚构版本和状态，不读取本机账户或插件数据。
+- 官方集成随 KanBan 版本升级，包括 Binance、OKX、Bitget、BIT / Matrixport、Ethereum 观察钱包、BNB 观察钱包、长桥和 CoinGecko。通过卡片上的“添加账户”完成只读授权。CoinGecko 提供参考价格，无需添加账户。
+- 第三方插件可从社区目录、明确的 GitHub Release 或本地 `.tar.gz` 包安装。确认前核对来源、声明能力和文件校验值。社区收录仅表示目录登记。确认安装会在运行 KanBan 的电脑上执行插件代码。
 
-### 使用官方集成
-
-1. 打开 **设置 → 官方集成**，查看当前版本包含的平台、版本和源码仓库。
-2. 账户接入直接点击“添加账户”，填写只读凭证或完成授权，核对预览后确认。CoinGecko 提供参考价格服务，无需添加账户。
-3. 官方集成随 KanBan 版本统一升级，不在正式数据目录中安装、更新、停用或卸载插件。
-
-官方版本不会读取第三方商城、GitHub 插件仓库或本地插件包，也不会执行应用运行期间下载的未知代码。官方接入代码和依赖在同一个版本中构建并由 CI 验证。
-
-### 开发自己的接入
-
-官方仓库只提供协议、数据结构和源码示例，不提供第三方插件商城、导入入口或在线开发功能。希望维护自定义接入的开发者应在自己的 KanBan Fork 或独立应用中实现，并使用独立数据目录和测试凭证；自定义代码不属于官方发行版的信任范围。
-
-接入协议与代码边界见[集成开发说明](docs/operations/plugin-development.md)。
+可在演示模式打开 `/settings?view=plugins&mode=demo`，浏览样例官方集成。开发、安装校验及运行边界见[集成开发说明](docs/operations/plugin-development.md)。
 
 ## 开发入口
 

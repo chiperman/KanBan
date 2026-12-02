@@ -1,12 +1,17 @@
+"use client";
+
+import { Button } from "@ui-sdk/react/button";
+import { Toggle } from "@ui-sdk/react/toggle";
 import type {
   AnchorHTMLAttributes,
   ButtonHTMLAttributes,
+  ComponentProps,
   Ref,
   ReactNode,
 } from "react";
 import Link from "next/link";
 
-type VibeButtonVariant = "primary" | "outline" | "text";
+type VibeButtonVariant = "primary" | "outline" | "text" | "tab";
 type VibeButtonSize = "regular" | "compact";
 type VibeButtonShape = "default" | "square";
 type VibeButtonTone = "default" | "danger";
@@ -51,7 +56,11 @@ function actionClasses(
     .join(" ");
 }
 
-export function VibeButton({
+export function VibeButton(props: VibeButtonProps) {
+  return <VibeButtonSurface {...props} sdk />;
+}
+
+export function VibeButtonSurface({
   children,
   className,
   ref,
@@ -60,21 +69,34 @@ export function VibeButton({
   shape = "default",
   tone = "default",
   wrap = false,
+  sdk = false,
   ...props
-}: VibeButtonProps) {
+}: VibeButtonProps & { sdk?: boolean }) {
+  const presentation = {
+    ref,
+    className: actionClasses(variant, size, shape, tone, wrap, className),
+    "data-vibe-component": "button",
+    "data-vibe-variant": variant,
+    "data-vibe-size": size,
+    "data-vibe-shape": shape,
+    "data-vibe-tone": tone,
+  };
+  return sdk
+    ? <Button {...presentation} {...props} onClick={props.onClick as ComponentProps<typeof Button>["onClick"]}>{children}</Button>
+    : <button {...presentation} {...props}>{children}</button>;
+}
+
+type VibeToggleProps = Omit<VibeButtonProps, "onClick" | "type" | "value"> &
+  Pick<ComponentProps<typeof Toggle>, "onPressedChange" | "pressed" | "value">;
+
+export function VibeToggle({ children, onPressedChange, pressed, value, ...props }: VibeToggleProps) {
   return (
-    <button
-      ref={ref}
-      className={actionClasses(variant, size, shape, tone, wrap, className)}
-      data-vibe-component="button"
-      data-vibe-variant={variant}
-      data-vibe-size={size}
-      data-vibe-shape={shape}
-      data-vibe-tone={tone}
-      {...props}
-    >
-      {children}
-    </button>
+    <Toggle
+      onPressedChange={onPressedChange}
+      pressed={pressed}
+      value={value}
+      render={<VibeButtonSurface {...props}>{children}</VibeButtonSurface>}
+    />
   );
 }
 

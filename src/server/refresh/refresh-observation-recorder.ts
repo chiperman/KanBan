@@ -25,7 +25,7 @@ export class RefreshObservationRecorder {
     );
     const successfulIds = new Set(sources.filter((_, index) => outcomes[index] === "success").map(source => source.id));
     const next = buildDailyAssetSnapshot(connectedSources, attemptedAt, successfulIds);
-    const previous = (await this.dailySnapshots.listTrendObservations()).find(row => row.day === next.day);
+    const previous = await this.dailySnapshots.readTrendObservation(next.day);
     const dailySnapshot = mergeDailyTrendObservation(previous, next);
     await this.dailySnapshots.record(
       dailySnapshot,

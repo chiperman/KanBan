@@ -1,5 +1,7 @@
 "use client";
 
+import { RadioGroup } from "@ui-sdk/react/radio";
+import { VibeRadioControl } from "@/ui/vibe/vibe-choice-control";
 import { useId } from "react";
 
 import { TrendDotPattern } from "@/ui/trend-dot-pattern";
@@ -27,17 +29,11 @@ export function TrendAppearanceSettings() {
   return (
     <fieldset className="settings-choice-group">
       <legend>走势图点阵</legend>
-      <div className="settings-choice-list">
+      <RadioGroup aria-label="走势图点阵" className="settings-choice-list" value={showTrendDots ? "dots" : "line"} onValueChange={(next) => { if (next !== null) setShowTrendDots(next === "dots"); }}>
         {OPTIONS.map((option) => (
           <label className="settings-choice" key={option.value}>
-            <input
-              aria-labelledby={`${id}-${option.value}-label`}
-              type="radio"
-              name={`${id}-trend-appearance`}
-              value={option.value}
-              checked={showTrendDots === option.showDots}
-              onChange={() => setShowTrendDots(option.showDots)}
-            />
+            <VibeRadioControl value={option.value}
+              aria-labelledby={`${id}-${option.value}-label`} />
             <span className="settings-choice-copy">
               <strong id={`${id}-${option.value}-label`}>{option.label}</strong>
             </span>
@@ -64,7 +60,7 @@ export function TrendAppearanceSettings() {
             </span>
           </label>
         ))}
-      </div>
+      </RadioGroup>
     </fieldset>
   );
 }

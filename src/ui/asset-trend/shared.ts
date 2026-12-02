@@ -52,6 +52,8 @@ export type AssetTrendBenchmark = {
 export const TREND_CHART_ANIMATION_DURATION = 600;
 // Recharts rounds measured axis widths; leave room for fractional glyph bounds.
 export const TREND_CHART_AXIS_INSET = 4;
+// The rolling readout can retain a digit and separator after the target axis narrows.
+export const TREND_CHART_COUNTER_AXIS_INSET = TREND_CHART_AXIS_INSET + 16;
 // Keep event shapes above the cursor and active dot.
 export const FUNDING_EVENT_Z_INDEX = 1300;
 
@@ -76,6 +78,7 @@ export function percentage(value: number, signed = false): string {
 }
 
 export type AssetTrendChartProps = {
+  animateCurrencyChange?: boolean;
   ariaLabel: string;
   benchmark?: AssetTrendBenchmark | null;
   chartHeight?: number;
@@ -93,16 +96,17 @@ export type AssetTrendChartProps = {
   points: AssetTrendChartPoint[];
   showCurrency?: boolean;
   showDotFill?: boolean;
+  showLineGlow?: boolean;
   lineType?: "linear" | "monotone" | "stepAfter";
   plotPresentation?: "default" | "minimal";
   variant?: "source" | "total";
 };
 
-export type ResolvedChartProps = Required<Omit<AssetTrendChartProps, "benchmark" | "chartHeight">> &
+export type ResolvedChartProps = Required<Omit<AssetTrendChartProps, "benchmark" | "chartHeight" | "showLineGlow">> &
   Pick<AssetTrendChartProps, "chartHeight">;
 export type PlotFrameProps = {
   dateAxis: ReactNode;
   benchmarkLegend: ReactNode;
   dotFillId: string;
-  glowId: string;
+  glowId?: string;
 };

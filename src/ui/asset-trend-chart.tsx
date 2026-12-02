@@ -19,6 +19,7 @@ export {
 export type { AssetTrendChartPoint, AssetTrendEvent } from "./asset-trend/shared";
 
 export function AssetTrendChart({
+  animateCurrencyChange = false,
   ariaLabel,
   benchmark,
   chartHeight,
@@ -33,12 +34,13 @@ export function AssetTrendChart({
   points,
   showCurrency = true,
   showDotFill = true,
+  showLineGlow = true,
   lineType = "monotone",
   plotPresentation = "default",
   variant = "total",
 }: AssetTrendChartProps) {
   const dotFillId = `asset-trend-dots-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-  const glowId = `${dotFillId}-glow`;
+  const glowId = showLineGlow ? `${dotFillId}-glow` : undefined;
 
   const benchmarkVisible =
     benchmark?.comparison?.reason === null && benchmark.enabledSymbols.length > 0;
@@ -112,6 +114,7 @@ export function AssetTrendChart({
     });
   }
   return renderValuePlot({
+    animateCurrencyChange,
     ariaLabel,
     currency,
     currentDay,

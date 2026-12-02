@@ -41,4 +41,10 @@ export class SqliteMetadataStore {
       .prepare(`DELETE FROM schema_metadata WHERE key IN (${placeholders})`)
       .run(...keys);
   }
+
+  listByPrefix(prefix: string): Array<{ key: string; value: string }> {
+    return this.database
+      .prepare("SELECT key, value FROM schema_metadata WHERE key LIKE ? ORDER BY key")
+      .all(`${prefix}%`) as Array<{ key: string; value: string }>;
+  }
 }

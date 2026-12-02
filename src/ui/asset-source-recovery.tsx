@@ -5,7 +5,6 @@ import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { sourceRecoveryAction, sourceSyncFailureReason } from "@/ui/asset-source-status";
 import { formatShanghaiShortDateTime } from "@/ui/shanghai-date-time";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
-import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 
 export function AssetSourceRecoveryAction({ source, emphasis = false, hideManageLink = false }: {
   source: RefreshableAssetSource;
@@ -45,9 +44,7 @@ export function AssetRefreshIssues({ hideSourceNames = false }: { hideSourceName
     {hideSourceNames ? <p>{failed.length} 个来源未更新，详情已隐藏。</p> : <ul aria-label="未更新的资产来源">
       {failed.map(source => <li key={source.id}>
         <div className="asset-refresh-issues__source">
-          <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>
-            {source.displayName ?? source.id}
-          </VibeEntityLink>
+          <span>{source.displayName ?? source.id}</span>
           <p>{issueDetail(source)}</p>
         </div>
         <AssetSourceRecoveryAction emphasis source={source} />

@@ -66,7 +66,11 @@ export function useAssetSourceCommand() {
         onConfirmed();
         startRefresh(() => {
           if (command.action === "delete-source-data") {
-            router.push("/settings?view=data#asset-sources");
+            router.push(
+              result.outcome === "confirmed" && result.cleanupPending
+                ? "/settings?view=data&notice=source-cleanup-pending#asset-sources"
+                : "/settings?view=data#asset-sources",
+            );
           }
           router.refresh();
         });

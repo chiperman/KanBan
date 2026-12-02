@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
@@ -37,6 +37,11 @@ export interface LongbridgeDailyAssetsStore {
   saveLongbridgeDailyAssets(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string): Promise<unknown>;
 }
 
+function archiveDirectory(dataDir: string, account: LongbridgeAccountIdentity): string {
+  if (!/^[a-zA-Z0-9_-]+$/.test(account.accountChannel) || !/^\d+$/.test(account.memberId)) throw new Error("长桥账户身份无效");
+  return path.join(dataDir, "provider-history", "longbridge", `${account.accountChannel}-${account.memberId}`);
+}
+
 
 /** 不导入 invest_amount 或收益字段，也不从美元金额反推历史汇率。 */
 export function dailyAssetAmount(row: LongbridgeDailyAsset, now: string): string {
@@ -54,9 +59,8 @@ export function dailyAssetAmount(row: LongbridgeDailyAsset, now: string): string
 
 /** 原始新接口证据按账户保存；重试替换同日文件，不创建旧记录副本。 */
 export async function archiveDailyAsset(dataDir: string, row: LongbridgeDailyAsset): Promise<void> {
-  if (!/^[a-zA-Z0-9_-]+$/.test(row.account.accountChannel) || !/^\d+$/.test(row.account.memberId)) throw new Error("长桥账户身份无效");
   dailyAssetQuery(row.day);
-  const directory = path.join(dataDir, "provider-history", "longbridge", `${row.account.accountChannel}-${row.account.memberId}`);
+  const directory = archiveDirectory(dataDir, row.account);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const file = path.join(directory, `${row.day}.json`);
   const pending = `${file}.${randomUUID()}.tmp`;
@@ -64,11 +68,19 @@ export async function archiveDailyAsset(dataDir: string, row: LongbridgeDailyAss
   await rename(pending, file);
 }
 
+export async function removeArchivedDailyAssets(dataDir: string, account: LongbridgeAccountIdentity): Promise<void> {
+  await rm(archiveDirectory(dataDir, account), { recursive: true, force: true });
+}
+
 /** 仅处理显式启用的来源；共用网页刷新和后台入口，每轮最多补七个已结束自然日。 */
 export class LongbridgeDailyAssets {
   private running: Promise<void> | null = null;
   constructor(private readonly store: LongbridgeDailyAssetsStore, private readonly dataDir: string, private readonly clock: Clock,
     private readonly readDailyAsset: (source: AssetSourceSummary, account: LongbridgeAccountIdentity, day: string, signal: AbortSignal) => Promise<unknown>) {}
+
+  removeArchive(account: LongbridgeAccountIdentity): Promise<void> {
+    return removeArchivedDailyAssets(this.dataDir, account);
+  }
 
   run(): Promise<void> {
     if (this.running) return this.running;

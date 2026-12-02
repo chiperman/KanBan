@@ -1,23 +1,24 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
+import { useShortcut } from "@ui-sdk/react/shortcuts";
+import { useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createPortal } from "react-dom";
 
 import { WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
-import { VibeButton } from "@/ui/vibe/vibe-button";
-import { VibeField } from "@/ui/vibe/vibe-field";
+import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
-import type { VibeTooltipTriggerProps } from "@/ui/vibe/vibe-tooltip";
+import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 
 interface NavigationTarget {
   id: string;
   label: string;
 }
 
-interface Command {
+interface WorkbenchCommand {
   id: string;
   label: string;
   keywords: string;
@@ -35,86 +36,45 @@ function navigationTargets(): NavigationTarget[] {
 
 export function CommandMenu({
   refreshEnabled,
-  "aria-describedby": describedBy,
-}: VibeTooltipTriggerProps & { refreshEnabled: boolean }) {
+}: { refreshEnabled: boolean }) {
   const router = useRouter();
   const refresh = useAssetRefresh();
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
   const [targets, setTargets] = useState<NavigationTarget[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
   const menuId = useId();
-  const resultsId = `${menuId}-results`;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const invokerRef = useRef<HTMLElement | null>(null);
-  const returnFocusFrameRef = useRef<number | null>(null);
+  const returnFocusRef = useRef(true);
 
   function close(returnFocus = true) {
+    returnFocusRef.current = returnFocus;
     setOpen(false);
-    setQuery("");
-    if (returnFocus) {
-      const invoker = invokerRef.current;
-      returnFocusFrameRef.current = requestAnimationFrame(() => {
-        const destination = invoker?.isConnected && !invoker.matches(":disabled")
-          ? invoker
-          : triggerRef.current;
-        destination?.focus();
-        returnFocusFrameRef.current = null;
-      });
-    }
   }
 
-  function show() {
-    if (returnFocusFrameRef.current !== null) {
-      cancelAnimationFrame(returnFocusFrameRef.current);
-      returnFocusFrameRef.current = null;
-    }
-    invokerRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
+  function show(invoker = document.activeElement) {
+    invokerRef.current = invoker instanceof HTMLElement ? invoker : null;
+    returnFocusRef.current = true;
     setTargets(navigationTargets());
-    setQuery("");
-    setActiveId(null);
     setOpen(true);
   }
 
-  useEffect(() => () => {
-    if (returnFocusFrameRef.current !== null) {
-      cancelAnimationFrame(returnFocusFrameRef.current);
-    }
-  }, []);
+  function toggleShortcut(event: KeyboardEvent) {
+    if (event.isComposing || event.repeat) return;
+    if (open) close();
+    else show();
+  }
 
-  useEffect(() => {
-    function shortcut(event: globalThis.KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing) return;
-      if (open && event.key === "Escape") {
-        event.preventDefault();
-        close();
-        return;
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        if (open) close();
-        else show();
-      }
-    }
-    window.addEventListener("keydown", shortcut);
-    return () => window.removeEventListener("keydown", shortcut);
-  }, [open]);
+  const shortcutOptions = {
+    allowInInput: true,
+    layer: open ? contentRef : undefined,
+    description: "快捷命令",
+  };
+  useShortcut("meta+k", toggleShortcut, shortcutOptions);
+  useShortcut("ctrl+k", toggleShortcut, shortcutOptions);
 
-  useEffect(() => {
-    if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const frame = requestAnimationFrame(() => searchRef.current?.focus());
-    return () => {
-      cancelAnimationFrame(frame);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [open]);
-
-  const commands = useMemo<Command[]>(() => {
+  const commands = useMemo<WorkbenchCommand[]>(() => {
     const navigation = [
       ...[...WORKBENCH_DESTINATIONS, { href: "/settings?view=data", label: "数据与维护" }].map(({ href, label }) => ({
         id: `workbench:${href}`,
@@ -148,7 +108,7 @@ export function CommandMenu({
         },
       })),
     ];
-    const actions: Command[] = [];
+    const actions: WorkbenchCommand[] = [];
     if (refreshEnabled && refresh.canRefresh) {
       actions.push({
         id: "refresh",
@@ -172,163 +132,85 @@ export function CommandMenu({
     return [...navigation, ...actions];
   }, [refresh, refreshEnabled, router, targets]);
 
-  const normalized = query.trim().toLocaleLowerCase("zh-CN");
-  const filtered = commands.filter((command) =>
-    `${command.label} ${command.keywords}`.toLocaleLowerCase("zh-CN").includes(normalized),
-  );
-  const activeCommand = filtered.find((command) => command.id === activeId) ?? filtered[0];
-  const activeOptionId = activeCommand
-    ? `${menuId}-option-${encodeURIComponent(activeCommand.id)}`
-    : undefined;
-
-  if (activeId !== null && !filtered.some((command) => command.id === activeId)) {
-    setActiveId(null);
-  }
-
-  useEffect(() => {
-    if (open && activeOptionId) {
-      document.getElementById(activeOptionId)?.scrollIntoView({
-        block: "nearest",
-        inline: "nearest",
-        behavior: "instant",
-      });
-    }
-  }, [open, activeOptionId]);
-
-  function keyboard(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      return;
-    }
-    if (event.target === searchRef.current && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-      event.preventDefault();
-      if (filtered.length === 0) return;
-      const direction = event.key === "ArrowDown" ? 1 : -1;
-      const currentIndex = filtered.findIndex((command) => command.id === activeCommand?.id);
-      setActiveId(filtered[(currentIndex + direction + filtered.length) % filtered.length].id);
-      return;
-    }
-    if (event.target === searchRef.current && event.key === "Enter") {
-      event.preventDefault();
-      activeCommand?.action();
-      return;
-    }
-    if (event.key === "Tab") {
-      const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>(
-        'input, button',
-      )].filter((element) =>
-        element.tabIndex >= 0 && !element.matches(":disabled") && element.getClientRects().length > 0,
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      } else if (!event.currentTarget.contains(document.activeElement)) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-  }
-
   return (
-    <>
-      <VibeButton
-        ref={triggerRef}
-        type="button"
-        className="command-menu-trigger"
-        aria-label="打开快捷命令"
-        aria-describedby={describedBy}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={show}
-        variant="outline"
+    <Dialog open={open} onOpenChange={(next) => next ? show(triggerRef.current) : close()}>
+      <VibeTooltip label="快捷命令 · ⌘K / Ctrl K" side="right">
+        <DialogTrigger
+          ref={triggerRef}
+          className="command-menu-trigger"
+          aria-label="打开快捷命令"
+          aria-keyshortcuts="Meta+K Control+K"
+          render={
+            <VibeButtonSurface variant="outline">
+              <VibeIcon name="search" />
+              <span className="workbench-control-label">快捷命令</span>
+              <kbd>⌘K</kbd>
+            </VibeButtonSurface>
+          }
+        />
+      </VibeTooltip>
+      <DialogBackdrop className="command-menu-backdrop" />
+      <DialogContent
+        ref={contentRef}
+        className="command-menu-panel"
+        data-vibe-component="command-menu"
+        data-vibe-surface="command-panel"
+        initialFocus={() => searchRef.current}
+        onKeyDownCapture={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          // 命令搜索默认先清空查询，工作台的 Esc 直接关闭面板。
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }}
+        finalFocus={() => {
+          if (!returnFocusRef.current) return null;
+          const invoker = invokerRef.current;
+          return invoker?.isConnected && !invoker.matches(":disabled") ? invoker : triggerRef.current;
+        }}
       >
-        <VibeIcon name="search" />
-        <span className="workbench-control-label">快捷命令</span>
-        <kbd>⌘K</kbd>
-      </VibeButton>
-      {open ? createPortal(
-        <div
-          className="command-menu-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="快捷命令"
-          data-vibe-component="command-menu"
-          onKeyDown={keyboard}
-          onMouseDown={(event) => {
-            if (event.currentTarget === event.target) close();
-          }}
+        <header className="command-menu-head">
+          <DialogTitle className="command-menu-eyebrow">快捷命令</DialogTitle>
+          <DialogClose render={<VibeButtonSurface variant="text">关闭</VibeButtonSurface>}>关闭</DialogClose>
+        </header>
+        <Command
+          className="command-menu-command"
+          loop
+          autoHighlight
+          filter={(item, query) =>
+            `${item.label} ${item.keywords?.join(" ") ?? ""}`.toLocaleLowerCase("zh-CN")
+              .includes(query.trim().toLocaleLowerCase("zh-CN"))
+          }
+          announcement={(change) => change.type === "results" && change.count > 0 ? `${change.count} 条命令` : null}
         >
-          <div className="command-menu-panel" data-vibe-surface="command-panel">
-            <header className="command-menu-head">
-              <div>
-                <p className="command-menu-eyebrow">快捷命令</p>
-              </div>
-              <VibeButton
-                type="button"
-                onClick={() => close()}
-                variant="text"
-              >
-                关闭
-              </VibeButton>
-            </header>
-            <div className="command-menu-search">
-              <VibeField
-                ref={searchRef}
-                fieldId={`${menuId}-search`}
-                label="搜索命令"
-                type="search"
-                role="combobox"
-                aria-autocomplete="list"
-                aria-expanded="true"
-                aria-controls={resultsId}
-                aria-activedescendant={activeOptionId}
-                autoComplete="off"
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setActiveId(null);
-                }}
-              />
-            </div>
-            <div className="command-menu-results">
-              <div className="command-menu-list" id={resultsId} role="listbox" aria-label="命令">
-                {filtered.map((command) => (
-                  <VibeButton
-                    key={command.id}
-                    className="command-menu-item"
-                    id={`${menuId}-option-${encodeURIComponent(command.id)}`}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={command.id === activeCommand?.id}
-                    onMouseMove={() => setActiveId(command.id)}
-                    onMouseDown={(event) => {
-                      if (event.button === 0) event.preventDefault();
-                    }}
-                    onClick={command.action}
-                    variant="text"
-                  >
-                    <span>{command.label}</span>
-                  </VibeButton>
-                ))}
-              </div>
-              {filtered.length === 0 ? (
-                <p className="command-menu-empty" role="status">无匹配命令</p>
-              ) : null}
-            </div>
+          <div className="command-menu-search">
+            <label className="vibe-field__label" htmlFor={`${menuId}-search`}>搜索命令</label>
+            <CommandInput
+              ref={searchRef}
+              id={`${menuId}-search`}
+              className="vibe-field__input"
+              render={<input type="search" />}
+              autoComplete="off"
+            />
           </div>
-        </div>,
-        document.body,
-      ) : null}
-    </>
+          <div className="command-menu-results">
+            <CommandList className="command-menu-list" aria-label="命令">
+              {commands.map((command) => (
+                <CommandItem
+                  key={command.id}
+                  value={command.id}
+                  label={command.label}
+                  keywords={[command.keywords]}
+                  className="command-menu-item"
+                  onSelect={command.action}
+                  render={<VibeButtonSurface variant="text" type="button" tabIndex={-1}>{command.label}</VibeButtonSurface>}
+                />
+              ))}
+            </CommandList>
+            <CommandEmpty className="command-menu-empty">无匹配命令</CommandEmpty>
+          </div>
+        </Command>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { fullRefreshLeaseMs } from "@/server/refresh/asset-refresh-state";
 import type { LongbridgeSdkRenewal } from "@/server/asset-sources/longbridge-keychain-sdk";
-import type { AssetFullRefreshState, AssetRefreshReport, AssetSourceSummary, AssetSources, AssetSynchronization, Clock, DailyAssetSnapshots, FormalDailySettlementRunner } from "@/server/ports";
+import type { AssetFullRefreshState, AssetRefreshReport, AssetSourceSummary, AssetSourceSyncState, AssetSources, AssetSynchronization, Clock, DailyAssetSnapshots, FormalDailySettlementRunner } from "@/server/ports";
 
 export const COLLECTION_INTERVAL_MS = 60 * 60_000;
 const RETRY_OFFSETS = [5 * 60_000, 15 * 60_000];
@@ -52,10 +52,15 @@ export interface CollectionStatus {
   nextCollectionAt: string | null;
   day: string;
   firstCompleteAt: string | null;
-  sources: { id: string; label: string; observedAt: string | null; lastSuccessfulAt: string; error: string | null; }[];
+  sources: {
+    id: string;
+    label: string;
+    observedAt: string | null;
+    sync: Pick<AssetSourceSyncState, "status" | "lastSuccessfulAt" | "error" | "diagnostic">;
+  }[];
 }
 
-/** 独立于网页会话的定时入口；检查不等于采集，状态查询不触发任何读取。 */
+/** 独立于网页会话的定时入口。 */
 export class BackgroundAssetCollection {
   constructor(
     private readonly store: BackgroundCollectionStore,
@@ -110,11 +115,10 @@ export class BackgroundAssetCollection {
   async read(): Promise<CollectionStatus> {
     const now = this.clock.now();
     const day = shanghaiDay(now);
-    const [state, sources, trends, baselines, cycle] = await Promise.all([
-      this.store.readCollectionState(), this.sources.list(), this.observations.listTrendObservations(),
-      this.observations.list(), this.refreshState.read(),
+    const [state, sources, today, baseline, cycle] = await Promise.all([
+      this.store.readCollectionState(), this.sources.list(), this.observations.readTrendObservation(day),
+      this.observations.readBaseline(day), this.refreshState.read(),
     ]);
-    const today = trends.find(row => row.day === day);
     const targets = sources.filter(source => source.kind !== "manual" && source.lifecycle !== "disconnected");
     const nextFull = cycle.attemptedAt ? Date.parse(cycle.attemptedAt) + COLLECTION_INTERVAL_MS : now.getTime();
     const retry = cycle.attemptedAt && state?.cycleAt === cycle.attemptedAt && state.nextRetryAt &&
@@ -125,13 +129,17 @@ export class BackgroundAssetCollection {
       health: !state ? "unknown" : now.getTime() - Date.parse(state.checkedAt) < 3 * 60_000 ? "running" : "stopped",
       day,
       nextCollectionAt: targets.length ? new Date(Math.min(nextFull, retry)).toISOString() : null,
-      firstCompleteAt: baselines.find(row => row.day === day && row.complete && (row.status ?? "complete") === "complete")?.capturedAt ?? null,
+      firstCompleteAt: baseline?.complete && (baseline.status ?? "complete") === "complete" ? baseline.capturedAt : null,
       sources: targets.map(source => {
         const observation = today?.sources.find(row => row.sourceId === source.id && row.complete &&
           (row.status ?? "complete") === "complete" && shanghaiDay(row.capturedAt) === day);
-        return { id: source.id, label: source.displayName || source.label, observedAt: observation?.capturedAt ?? null,
-          lastSuccessfulAt: source.sync.lastSuccessfulAt,
-          error: source.sync.status === "expired" ? source.sync.error ?? "采集失败，请检查来源授权" : null };
+        const { status, lastSuccessfulAt, error, diagnostic } = source.sync;
+        return {
+          id: source.id,
+          label: source.displayName || source.label,
+          observedAt: observation?.capturedAt ?? null,
+          sync: { status, lastSuccessfulAt, error, diagnostic },
+        };
       }),
     };
   }

@@ -24,6 +24,7 @@ import {
 import { decimalCompare } from "@/domain/decimal";
 import { convertCurrencyAmount } from "@/domain/valuation";
 import { validateBookLegacyCoverage, validateInvestmentBookState, type InvestmentBookState } from "@/domain/investment-books";
+import { isRecord } from "@/shared/guards";
 
 const BACKUP_FORMAT = "personal-asset-dashboard-business-data";
 export const BACKUP_FORMAT_VERSION = 9;
@@ -149,10 +150,6 @@ type LegacyBackupDocument = {
     snapshots: DailyAssetSnapshot[];
   };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function normalizedFieldName(value: string): string {
   return value.replace(/[^a-z0-9]/gi, "").toLowerCase();

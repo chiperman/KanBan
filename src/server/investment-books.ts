@@ -8,6 +8,7 @@ import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-rec
 import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
 import { decimalCompare } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { dailyAssetRecordId } from "@/server/asset-sources/longbridge-daily-assets";
 import type { AssetSourceSummary, InvestmentCashflow } from "@/server/ports";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
@@ -69,6 +70,65 @@ export class InvestmentBookLedger {
     }
     if (changed) this.write(state);
     return state;
+  }
+
+  removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]): void {
+    const state = this.read();
+    const removedSourceRecordKeys = new Set(
+      (sourceRecordIds ?? this.readModel.listSourceInvestmentRecordsSync()
+        .filter(record => record.sourceId === sourceId)
+        .map(record => record.id))
+        .map(recordId => `source-record:${recordId}`),
+    );
+    const historyPrefixes = state.imports
+      .filter(history => history.sourceId === sourceId)
+      .map(history => `${bookHistoryPrefix(history)}:`);
+    const removedRecordIds = new Set(
+      state.records
+        .filter(record =>
+          (record.origin === "import" && historyPrefixes.some(prefix => record.originKey.startsWith(prefix))) ||
+          (record.origin === "manual" && removedSourceRecordKeys.has(record.originKey)) ||
+          (record.origin === "provider" && record.id === dailyAssetRecordId(sourceId, record.day)),
+        )
+        .map(record => record.id),
+    );
+    let addedCorrection = true;
+    while (addedCorrection) {
+      addedCorrection = false;
+      for (const record of state.records) {
+        if (record.replacesId && removedRecordIds.has(record.replacesId) && !removedRecordIds.has(record.id)) {
+          removedRecordIds.add(record.id);
+          addedCorrection = true;
+        }
+      }
+    }
+    const hasSourceData = state.members.some(member => member.sourceId === sourceId) ||
+      state.imports.some(history => history.sourceId === sourceId) || removedRecordIds.size > 0;
+    if (!hasSourceData) return;
+
+    state.members = state.members.filter(member => member.sourceId !== sourceId);
+    state.imports = state.imports.filter(history => history.sourceId !== sourceId);
+    state.records = state.records.filter(record => !removedRecordIds.has(record.id));
+    const removedCashflowIds = state.legacyLinks
+      .filter(link => removedRecordIds.has(link.recordId))
+      .map(link => link.cashflowId);
+    state.legacyLinks = state.legacyLinks.filter(link => !removedRecordIds.has(link.recordId));
+    const unassigned = new Set(state.unassignedLegacyIds);
+    for (const cashflowId of removedCashflowIds) unassigned.add(cashflowId);
+    state.unassignedLegacyIds = [...unassigned];
+
+    const historyThroughDay: InvestmentBookState["historyThroughDay"] = {};
+    for (const history of state.imports) {
+      const prefix = `${bookHistoryPrefix(history)}:`;
+      const record = state.records.find(row => row.origin === "import" && row.originKey.startsWith(prefix));
+      if (!record) continue;
+      const current = historyThroughDay[record.bookId];
+      if (current === undefined || history.reconciliation.asOf > current) {
+        historyThroughDay[record.bookId] = history.reconciliation.asOf;
+      }
+    }
+    state.historyThroughDay = historyThroughDay;
+    this.writeCommand(state);
   }
   write(state: InvestmentBookState): void {
     validateInvestmentBookState(state);
@@ -151,7 +211,7 @@ export class InvestmentBookLedger {
     row.voidedAt = capturedAt;
     this.writeCommand(state);
   }
-  import(bookId: InvestmentBookId, value: unknown, choices?: unknown, capturedAt = new Date().toISOString()): void {
+  import(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): void {
     const history = parseInvestmentBookCommandInput(() => parseSourceInvestmentHistory(value));
     const book = parseInvestmentBookCommandInput(() => investmentBook(bookId));
     if (history.currency !== book.currency) throw new InvestmentBookCommandError("导入币种与账本不一致");
@@ -185,13 +245,19 @@ export class InvestmentBookLedger {
     state.historyThroughDay[bookId] = [state.historyThroughDay[bookId] ?? "", history.reconciliation.asOf].sort().at(-1)!;
     this.writeCommand(state);
   }
-  confirmMember(sourceId: string, fromDay: string, toDay: string | null): void {
+  confirmMember(
+    sourceId: string,
+    fromDay: string,
+    toDay: string | null,
+    capturedAt: string,
+  ): void {
     const state = this.read();
     const member = state.members.find(row => row.sourceId === sourceId);
     if (!member) throw new InvestmentBookCommandError("账本来源不存在");
     const source = this.readModel.listSourcesSync().find(source => source.id === sourceId);
     if (toDay === null && (!source || sourceBookId(source) !== member.bookId)) throw new InvestmentBookCommandError("来源已删除或类别已改变，请填写退出日期");
-    if (fromDay > shanghaiDay(new Date()) || (toDay && toDay > shanghaiDay(new Date()))) throw new InvestmentBookCommandError("来源日期不能晚于今天");
+    const currentDay = shanghaiDay(capturedAt);
+    if (fromDay > currentDay || (toDay && toDay > currentDay)) throw new InvestmentBookCommandError("来源日期不能晚于今天");
     member.fromDay = fromDay;
     member.toDay = toDay;
     member.confirmed = true;

@@ -1,5 +1,6 @@
 "use client";
 
+import { Input } from "@ui-sdk/react/input";
 import { useRef, useState, type FormEvent } from "react";
 
 import type {
@@ -142,7 +143,7 @@ export function ExternalServiceSettings({
                     {stateText(service.configured, service.verifiedAt)}
                   </dd>
                   <dd className="external-service-statuses__input">
-                    <input
+                    <Input
                       autoComplete="off"
                       disabled={pending}
                       className="vibe-field__input"

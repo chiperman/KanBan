@@ -5,15 +5,15 @@ import {
   ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
-  YAxis,
 } from "recharts";
 
 import { FundingEventLegend, FundingEventOverlay } from "./funding-events";
-import { CurveLine, TrendEffects, TrendExtentLabels } from "./plot-parts";
+import { CurveLine, matchTrendPointsByDay, TrendEffects, TrendExtentLabels } from "./plot-parts";
 import type { ChartDatum, ResolvedChartProps } from "./shared";
 import {
   TREND_CHART_ANIMATION_DURATION,
   TREND_CHART_AXIS_INSET,
+  TREND_CHART_COUNTER_AXIS_INSET,
 } from "./shared";
 import {
   TrendChartSurface,
@@ -23,10 +23,12 @@ import {
   trendTooltipRows,
   trendTooltipSizing,
 } from "./tooltip";
+import { TrendValueAxis } from "./value-axis";
 
 import type { PlotFrameProps } from "./shared";
 
 export function renderValuePlot({
+  animateCurrencyChange,
   ariaLabel,
   currency,
   currentDay,
@@ -96,15 +98,15 @@ export function renderValuePlot({
   const axisMinimum = minimum >= 0 ? Math.max(0, minimum - padding) : minimum - padding;
   const axisMaximum = maximum + padding;
   const axisValue = (value: number) =>
-    isSensitiveHidden
-      ? "••••••"
-      : currency === "%"
-        ? `${formatAmount(String(value))}%`
-        : formatAmount(String(value));
+    currency === "%" ? `${formatAmount(String(value))}%` : formatAmount(String(value));
   const lastValueIndex = data.reduce(
     (lastIndex, point, index) => (point.value === null ? lastIndex : index),
     -1,
   );
+  const showEndMarker = lastValueIndex >= 0 && (minimalPlot || !data[lastValueIndex].events?.length);
+  const markerFollowsCurve = animateCurrencyChange && showEndMarker && data.length > 1;
+  const animatedCurrency = animateCurrencyChange && !minimalPlot ? currency : undefined;
+  const axisInset = animatedCurrency ? TREND_CHART_COUNTER_AXIS_INSET : TREND_CHART_AXIS_INSET;
   const tooltipSizing = trendTooltipSizing(data.map(tooltipRows));
 
   return (
@@ -123,29 +125,21 @@ export function renderValuePlot({
               top: minimalPlot ? 32 : 12,
               right: minimalPlot ? 8 : variant === "source" ? 12 : 20,
               bottom: minimalPlot ? 32 : 6,
-              left: minimalPlot ? 0 : TREND_CHART_AXIS_INSET,
+              left: minimalPlot ? 0 : axisInset,
             }}
             role="img"
           >
             <TrendEffects dotsId={dotFillId} glowId={glowId} />
-            {minimalPlot ? null : (
+            {minimalPlot || animateCurrencyChange ? null : (
               <CartesianGrid horizontal vertical={false} stroke="var(--line)" strokeDasharray="0" />
             )}
             {dateAxis}
-            <YAxis
-              axisLine={false}
+            <TrendValueAxis
+              animatedCurrency={animatedCurrency}
               domain={[axisMinimum, axisMaximum]}
+              formatValue={axisValue}
               hide={minimalPlot}
-              tick={{
-                className: "asset-trend-axis-tick",
-                fill: "var(--muted)",
-                fontFamily: "var(--f-display)",
-                fontSize: 12,
-                fontWeight: 500,
-              }}
-              tickFormatter={axisValue}
-              tickLine={false}
-              width={minimalPlot ? 0 : "auto"}
+              isSensitiveHidden={isSensitiveHidden}
             />
             <TrendChartTooltip
               content={(props) => (
@@ -159,6 +153,7 @@ export function renderValuePlot({
               <CurveLine
                 dot={historicalObserved === 1}
                 dataKey="historicalValue"
+                matchByDay={animateCurrencyChange}
                 name={historicalSeries?.label}
                 stroke="var(--secondary)"
                 strokeDasharray="5 4"
@@ -176,6 +171,7 @@ export function renderValuePlot({
                 fillOpacity={1}
                 animationDuration={TREND_CHART_ANIMATION_DURATION}
                 animationEasing="ease-out"
+                animationMatchBy={animateCurrencyChange ? matchTrendPointsByDay : undefined}
                 isAnimationActive="auto"
                 stroke="none"
                 type={lineType}
@@ -184,7 +180,9 @@ export function renderValuePlot({
             <CurveLine
               activeDot
               dataKey="value"
-              filter={`url(#${glowId})`}
+              filter={glowId ? `url(#${glowId})` : undefined}
+              matchByDay={animateCurrencyChange}
+              showEndMarker={markerFollowsCurve}
               stroke="var(--display)"
               strokeWidth={minimalPlot ? 3 : 2.4}
               type={lineType}
@@ -196,7 +194,7 @@ export function renderValuePlot({
                 minimum={formatAmount(amounts[values.indexOf(minimum)])}
               />
             ) : null}
-            {lastValueIndex >= 0 && (minimalPlot || !data[lastValueIndex].events?.length) ? (
+            {showEndMarker && !markerFollowsCurve ? (
               <ReferenceDot
                 fill="var(--surface)"
                 r={5}

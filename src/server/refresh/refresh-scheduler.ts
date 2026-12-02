@@ -1,3 +1,4 @@
+import { manualRefreshReportSatisfies } from "@/domain/asset-refresh-manual";
 import type { AssetRefreshReport, AssetRefreshRequest, AssetSynchronization } from "@/server/ports";
 
 export interface UnifiedRefreshPlan {
@@ -73,7 +74,7 @@ export class RefreshScheduler implements AssetSynchronization {
     const requested = new Set(sourceIds);
     if (this.active?.kind === "unified") {
       if (this.active.full) {
-        return this.joinFull(this.active, () => this.scheduleSources([...requested]));
+        return this.joinFull(this.active, () => this.scheduleSources([...requested]), requested);
       }
       if (this.containsAll(this.active.sourceIds, requested)) {
         return this.active.promise;
@@ -92,7 +93,7 @@ export class RefreshScheduler implements AssetSynchronization {
       (job): job is UnifiedJob => job.kind === "unified" && job.full,
     );
     if (pendingFull !== undefined) {
-      return this.joinFull(pendingFull, () => this.scheduleSources([...requested]));
+      return this.joinFull(pendingFull, () => this.scheduleSources([...requested]), requested);
     }
 
     return this.enqueueUnified(false, false, requested);
@@ -101,10 +102,13 @@ export class RefreshScheduler implements AssetSynchronization {
   private joinFull(
     job: UnifiedJob,
     retry: () => Promise<AssetRefreshReport>,
+    sourceIds?: ReadonlySet<string>,
   ): Promise<AssetRefreshReport> {
     if (!job.automatic) return job.promise;
-    // An automatic cycle check can skip without satisfying the manual request.
-    return job.promise.then((report) => report.skipped === "not-due" ? retry() : report);
+    return job.promise.then(
+      (report) => manualRefreshReportSatisfies(report, sourceIds ? [...sourceIds] : undefined) ? report : retry(),
+      () => retry(),
+    );
   }
 
   private enqueueUnified(

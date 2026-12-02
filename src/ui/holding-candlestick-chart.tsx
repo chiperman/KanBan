@@ -10,6 +10,7 @@ import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButton } from "@/ui/vibe/vibe-button";
+import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { lockOnUnauthorizedResponse, OWNER_SESSION_EXPIRED_MESSAGE, readJsonResult } from "@/ui/owner-request-lock";
@@ -230,13 +231,18 @@ export function HoldingCandlestickChart({ currency, name, onClose, onRetryRealti
   return (
     <VibeDialog
       actions={
-        <div aria-label="K线周期" className="holding-candlestick-chart__periods" role="group">
+        <VibeRadioGroup<LongbridgeHoldingCandlePeriod> label="K线周期" className="holding-candlestick-chart__periods" value={period} onValueChange={setPeriod}>
           {PERIODS.map((item) => (
-            <VibeButton aria-pressed={period === item.value} className="vibe-button--range" data-candle-period={item.value} key={item.value} onClick={() => setPeriod(item.value)} size="compact" type="button" variant="text">
-              {item.label}
-            </VibeButton>
+            <VibeRadio
+              key={item.value}
+              value={item.value}
+              className="vibe-button--range"
+              data-candle-period={item.value}
+              size="compact"
+              variant="text"
+            >{item.label}</VibeRadio>
           ))}
-        </div>
+        </VibeRadioGroup>
       }
       aria-label={`查看 ${name} K线`}
       className="holding-candlestick-dialog"
@@ -250,7 +256,15 @@ export function HoldingCandlestickChart({ currency, name, onClose, onRetryRealti
     >
       <div className="holding-candlestick-chart" data-testid="holding-candlestick-chart">
         {realtimeState && onRetryRealtime ? <LongbridgeRealtimeNotice state={realtimeState} retry={onRetryRealtime} sourceId={sourceId} /> : null}
-        {error ? <VibeNotice role="alert" tone="error">{current ? `历史行情更新失败，保留上次数据：${error}` : error}{current ? <VibeButton disabled={loading} onClick={reload} size="compact" type="button" variant="text">重试</VibeButton> : null}</VibeNotice> : null}
+        {error ? <VibeNotice
+          actions={current ? (
+            <VibeButton disabled={loading} onClick={reload} size="compact" type="button" variant="text">重试</VibeButton>
+          ) : null}
+          role="alert"
+          tone="error"
+        >
+          {current ? `历史行情更新失败，保留上次数据：${error}` : error}
+        </VibeNotice> : null}
         {current ? (
           <div aria-busy={loading}>
             <HoldingCandlestickPlot candles={current.candles} currency={currency} key={`${sourceId}:${symbol}:${period}`} period={period} profitColorScheme={profitColorScheme} realtimeQuote={quote ?? undefined} symbol={symbol} trend={current.trend} />

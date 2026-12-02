@@ -1,5 +1,7 @@
 "use client";
 
+import { Toggle } from "@ui-sdk/react/toggle";
+
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from "react";
 
 import {
@@ -223,13 +225,12 @@ export function LockedComputer({ children, reducedMotion }: {
           ))}
         </g>
       </svg>
-      <button
-        aria-label={powered ? "关闭电脑" : "开启电脑"}
-        aria-pressed={powered}
+      <Toggle
+        aria-label="电脑电源"
+        pressed={powered}
         className="locked-computer-power"
-        onClick={togglePower}
+        onPressedChange={togglePower}
         style={{ left: `${POWER_POINT[0] / 6.8}%`, top: `${POWER_POINT[1] / 6}%` }}
-        type="button"
       />
     </div>
   );

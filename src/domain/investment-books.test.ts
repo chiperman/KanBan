@@ -162,3 +162,16 @@ test("A股沿用周度手动余额，导入重叠日只算一个总额，待归�
   state.unassignedLegacyIds.push("uncertain");
   assert.equal(analyze().current?.profit, null);
 });
+
+test("账本资金记录顺序变化不影响收益", () => {
+  const manual = { ...source("a", "manual"), manualAssetClass: "securities" as const };
+  const state = migrateInvestmentBooks({ sources: [manual], histories: [], cashflows: [], sourceRecords: [] });
+  state.records.push(
+    { id: "valuation", bookId: "a-shares", day: "2026-10-18", kind: "valuation", amount: "150", currency: "CNY", note: "", recordedAt: at, origin: "manual", originKey: "manual:valuation" },
+    { id: "deposit", bookId: "a-shares", day: "2026-10-10", kind: "deposit", amount: "50", currency: "CNY", note: "", recordedAt: at, origin: "manual", originKey: "manual:deposit" },
+    { id: "opening", bookId: "a-shares", day: "2026-10-01", kind: "opening", amount: "100", currency: "CNY", note: "", recordedAt: at, origin: "manual", originKey: "manual:opening" },
+  );
+  const result = analyzeInvestmentBook({ state, bookId: "a-shares", sources: [manual], observations: [], manualRecords: [], currentDay: "2026-10-18" });
+  assert.equal(result.current?.netInvestment, "150");
+  assert.equal(result.current?.profit, "0");
+});

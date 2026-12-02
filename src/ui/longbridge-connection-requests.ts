@@ -4,6 +4,7 @@ import {
   OWNER_SESSION_EXPIRED_MESSAGE,
   readJsonResult,
 } from "@/ui/owner-request-lock";
+import { isRecord } from "@/shared/guards";
 
 export type ConnectionStatus = Awaited<ReturnType<LongbridgeConnections["status"]>>;
 type CliStatus = ConnectionStatus["cli"];
@@ -12,10 +13,6 @@ export class ConnectionStatusReadError extends Error {
   constructor(message: string, readonly clearSnapshot = false) {
     super(message);
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isNullableString(value: unknown): value is string | null {

@@ -8,6 +8,7 @@ import {
   OWNER_SESSION_EXPIRED_MESSAGE,
   readJsonResult,
 } from "@/ui/owner-request-lock";
+import { isRecord } from "@/shared/guards";
 
 type SecurityChangeResult =
   | { outcome: "confirmed" }
@@ -22,10 +23,6 @@ interface PasskeyStatus {
 export interface RecoverySetupOptions {
   secret: string;
   provisioningUri: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isSuccess(value: unknown): value is Record<string, unknown> & { ok: true } {

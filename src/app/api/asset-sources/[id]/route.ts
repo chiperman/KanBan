@@ -66,12 +66,17 @@ export async function DELETE(
   if ("response" in context) return context.response;
   const body = parseAssetSourceCommandBody(await request.json().catch(() => null));
   try {
-    await executeAssetSourceDelete({ id, ...context }, body);
+    const result = await executeAssetSourceDelete({ id, ...context }, body);
+    return Response.json({
+      ok: true,
+      ...(typeof result === "object" && result.cleanupPending
+        ? { cleanupPending: true }
+        : {}),
+    });
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : "永久删除失败" },
       { status: isAssetSourceCommandInputError(error) ? 400 : 500 },
     );
   }
-  return Response.json({ ok: true });
 }

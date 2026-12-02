@@ -13,6 +13,34 @@ import {
 
 import { type EvmChain, type Preview, type ProviderSelectionId, type SourceFields } from "./shared";
 
+const PREVIEW_TIMEOUT_MS = 30_000;
+
+async function requestPreview<T>(
+  endpoint: string,
+  body: unknown,
+  fallback: string,
+): Promise<T> {
+  const timeout = AbortSignal.timeout(PREVIEW_TIMEOUT_MS);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: timeout,
+    });
+    const expired = lockOnUnauthorizedResponse(response);
+    const result = await readJsonResult<T & { id?: string; error?: string }>(response);
+    if (expired) throw new Error(OWNER_SESSION_EXPIRED_MESSAGE);
+    if (!response.ok || !result?.id) throw new Error(result?.error ?? fallback);
+    return result;
+  } catch (caught) {
+    if (timeout.aborted && caught instanceof Error && caught.name === "TimeoutError") {
+      throw new Error("来源验证超时，请重试。");
+    }
+    throw caught;
+  }
+}
+
 export async function requestSinglePreview({
   endpoint,
   provider,
@@ -26,19 +54,13 @@ export async function requestSinglePreview({
   longbridgeMode: LongbridgeConnectionMode;
   fields: SourceFields;
 }) {
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(
-      providerId === "longbridge"
-        ? { mode: longbridgeMode }
-        : assetSourceAuthorizationBody(provider, fields),
-    ),
-  });
-  const body = await readJsonResult<Preview & { error?: string }>(response);
-  if (lockOnUnauthorizedResponse(response)) throw new Error(OWNER_SESSION_EXPIRED_MESSAGE);
-  if (!response.ok || !body?.id) throw new Error(body?.error ?? provider.validationError);
-  return body;
+  return requestPreview<Preview>(
+    endpoint,
+    providerId === "longbridge"
+      ? { mode: longbridgeMode }
+      : assetSourceAuthorizationBody(provider, fields),
+    provider.validationError,
+  );
 }
 
 export function requestEvmPreviews(
@@ -48,16 +70,11 @@ export function requestEvmPreviews(
 ) {
   return Promise.allSettled(
     chains.map(async (chain) => {
-      const response = await fetch(previewUrl ?? "/api/asset-sources/evm/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chain, addresses }),
-      });
-      const expired = lockOnUnauthorizedResponse(response);
-      const body = await readJsonResult<Preview & { error?: string }>(response);
-      if (expired) throw new Error(OWNER_SESSION_EXPIRED_MESSAGE);
-      if (!response.ok || !body?.id) throw new Error(body?.error ?? "EVM 公开地址验证失败");
-      return body;
+      return requestPreview<Preview>(
+        previewUrl ?? "/api/asset-sources/evm/preview",
+        { chain, addresses },
+        "EVM 公开地址验证失败",
+      );
     }),
   );
 }

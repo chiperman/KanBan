@@ -8,7 +8,6 @@ import {
   analyzeCurrentInvestmentPerformance,
   longbridgeReferenceRates,
 } from "@/domain/investment-performance";
-import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { projectTotalAssetTrendObservations } from "@/domain/total-asset-trend";
 import { buildTotalValuation } from "@/domain/valuation";
@@ -72,15 +71,6 @@ export function DailyOverviewWorkspace({
 
   const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources, !demoMode);
   const { failedSources } = useAssetRefresh();
-  const hasSyncFailures =
-    !demoMode &&
-    (failedSources.length > 0 ||
-      sources.some(
-        (source) =>
-          source.lifecycle !== "disconnected" &&
-          source.kind !== "manual" &&
-          source.sync.error !== null,
-      ));
   const totalTrendObservations = useMemo(
     () =>
       projectTotalAssetTrendObservations({
@@ -165,15 +155,8 @@ export function DailyOverviewWorkspace({
     [currency, recordedSources, sourceSummaries],
   );
   const remainingChangeIssueSources = todayChangeIssueSources.filter(
-    (source) => !failedSources.some((failed) => failed.id === source.id),
+    (source) => !source.syncOnly || !failedSources.some((failed) => failed.id === source.id),
   );
-  const failedSourceNames = recordedSources
-    .filter((source) =>
-      source.lifecycle !== "disconnected" &&
-      (source.sync.error !== null ||
-        failedSources.some((failed) => failed.id === source.id)),
-    )
-    .map(assetSourceDisplayName);
   const overviewEmpty = !demoMode && recordedSources.length === 0;
   return (
     <div className="daily-overview" data-testid="portfolio-overview-workspace">
@@ -182,6 +165,9 @@ export function DailyOverviewWorkspace({
         title="总览"
         actions={
           <>
+            {demoMode ? null : (
+              <AssetGlobalRefreshControl hideSourceNames={!showSensitiveInfo} />
+            )}
             <VibeSelect
               fieldId="overview-reporting-currency"
               label="计价货币"
@@ -190,7 +176,6 @@ export function DailyOverviewWorkspace({
               value={currency}
               variant="compact"
             />
-            {demoMode ? null : <AssetGlobalRefreshControl showRecoveryDetails={false} />}
           </>
         }
       />
@@ -228,18 +213,15 @@ export function DailyOverviewWorkspace({
                 current={current}
                 currentValuationComplete={currentValuationComplete}
                 usdValuation={usdValuation}
-                recordedSources={recordedSources}
                 comparison={comparison}
-                todayChangeIssueSources={todayChangeIssueSources}
                 remainingChangeIssueSources={remainingChangeIssueSources}
-                failedSourceNames={failedSourceNames}
-                hasSyncFailures={hasSyncFailures}
                 demoMode={demoMode}
                 realtimeState={realtimeState}
                 retry={retry}
               />
               <section className="daily-overview__trend" data-testid="overview-trend">
                 <AssetTrendPanel
+                  animateCurrencyChange
                   title="资产走势"
                   range={{ ...trendRange, currentDay, firstDay: trend.firstDay }}
                   ariaLabel="总资产趋势"

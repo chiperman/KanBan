@@ -6,6 +6,8 @@ export interface DailyAssetSnapshots {
   list(): Promise<DailyAssetBaseline[]>;
   /** 每日趋势观测，仅用于历史趋势。 */
   listTrendObservations(): Promise<DailyAssetTrendObservation[]>;
+  readBaseline(day: string): Promise<DailyAssetBaseline | undefined>;
+  readTrendObservation(day: string): Promise<DailyAssetTrendObservation | undefined>;
   /**
    * 外部补录的单一来源历史，仅用于来源详情和收益分析的「来源历史」。
    * 它不能作为组合或分类趋势的完整观测。

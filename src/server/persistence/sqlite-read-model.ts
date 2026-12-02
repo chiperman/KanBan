@@ -49,12 +49,12 @@ export class SqliteDashboardReadModel {
     return this.investments.listInvestmentCashflowsSync();
   }
 
-  listDailyAssetSnapshotsSync(): DailyAssetSnapshot[] {
-    return this.observations.listDailyAssetSnapshotsSync();
+  listDailyAssetSnapshotsSync(day?: string): DailyAssetSnapshot[] {
+    return this.observations.listDailyAssetSnapshotsSync(day);
   }
 
-  listDailyAssetTrendObservationsSync(): DailyAssetTrendObservation[] {
-    return this.observations.listDailyAssetTrendObservationsSync();
+  listDailyAssetTrendObservationsSync(day?: string): DailyAssetTrendObservation[] {
+    return this.observations.listDailyAssetTrendObservationsSync(day);
   }
 
   listImportedSourceHistoryObservationsSync(): ImportedAssetSourceHistoryObservation[] {

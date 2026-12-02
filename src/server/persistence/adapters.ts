@@ -66,6 +66,12 @@ export class DatabaseDailyAssetSnapshots implements DailyAssetSnapshots {
   listTrendObservations() {
     return this.database.listDailyAssetTrendObservations();
   }
+  readBaseline(day: string) {
+    return this.database.readDailyAssetBaseline(day);
+  }
+  readTrendObservation(day: string) {
+    return this.database.readDailyAssetTrendObservation(day);
+  }
   listImportedSourceHistoryObservations() {
     return this.database.listImportedSourceHistoryObservations();
   }

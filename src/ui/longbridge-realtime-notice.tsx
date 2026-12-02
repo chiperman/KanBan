@@ -42,17 +42,17 @@ export function LongbridgeRealtimeNotice({ state, retry, sourceId }: {
         : "长桥实时行情不可用，当前显示最近一次完整数据。";
   return (
     <VibeNotice
-      className="assets-holdings__realtime-notice"
-      role={state === "reconnecting" ? "status" : "alert"}
-      tone={state === "reconnecting" ? "warning" : "error"}
-    >
-      <p>{message}</p>
-      <div className="assets-holdings__realtime-actions">
+      actions={<>
         <VibeButton onClick={retry} type="button" variant="outline">重试连接</VibeButton>
         <VibeLink href={sourceId
           ? `/asset-sources/${encodeURIComponent(sourceId)}?view=manage#source-connection-heading`
           : "/settings?view=data#asset-sources"} variant="text">行情连接设置</VibeLink>
-      </div>
+      </>}
+      className="assets-holdings__realtime-notice"
+      role={state === "reconnecting" ? "status" : "alert"}
+      tone={state === "reconnecting" ? "warning" : "error"}
+    >
+      {message}
     </VibeNotice>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { RadioGroup } from "@ui-sdk/react/radio";
+import { VibeRadioControl } from "@/ui/vibe/vibe-choice-control";
 import { useEffect, useState } from "react";
 
 import {
@@ -74,16 +76,10 @@ export function ProfitColorSettings({
       data-ready={ready ? "true" : "false"}
     >
       <legend>盈亏颜色</legend>
-      <div className="settings-choice-list">
+      <RadioGroup aria-label="盈亏颜色" className="settings-choice-list" value={scheme} onValueChange={(next) => { if (next !== null) selectScheme(next); }}>
         {OPTIONS.map((option) => (
           <label className="settings-choice" key={option.value}>
-            <input
-              type="radio"
-              name="profit-color-scheme"
-              value={option.value}
-              checked={scheme === option.value}
-              onChange={() => selectScheme(option.value)}
-            />
+            <VibeRadioControl value={option.value} />
             <span className="settings-choice-copy">
               <strong>{option.label}</strong>
             </span>
@@ -109,7 +105,7 @@ export function ProfitColorSettings({
             </span>
           </label>
         ))}
-      </div>
+      </RadioGroup>
     </fieldset>
   );
 }

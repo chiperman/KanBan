@@ -14,9 +14,12 @@ export function createDemoOfficialIntegrationsData(): {
       installed: plugins.map(plugin => ({
           ...plugin,
           version: '1.0.0',
+          channel: 'bundled' as const,
+          review: 'official' as const,
           enabled: true,
           healthy: true,
           retainedVersions: [],
+          installOrigin: 'bundled' as const,
         })),
     },
   };

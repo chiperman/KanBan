@@ -1,230 +1,252 @@
-// Public, fixed examples only. This module never connects to an account,
-// reads browser storage, or calls the KanBan backend.
-const rates = { USD: 1, CNY: 7.2, HKD: 7.78 };
-const books = {
-  us: {
-    name: "美股",
-    currency: "USD",
-    total: 124820.1,
-    investment: 96000,
-    records: [80000, 16000],
-  },
-  cn: {
-    name: "A 股",
-    currency: "CNY",
-    total: 531204.18,
-    investment: 420000,
-    records: [350000, 70000],
-  },
-  crypto: {
-    name: "虚拟货币",
-    currency: "USD",
-    total: 50031.96,
-    investment: 37400,
-    records: [30000, 7400],
-  },
-};
-const total =
-  Math.round(
-    (books.us.total + books.cn.total / rates.CNY + books.crypto.total) * 100,
-  ) / 100;
-const dates = Array.from({ length: 91 }, (_, index) =>
-  new Date(Date.UTC(2026, 7, 7 + index)).toISOString().slice(0, 10),
-);
-// All demo views share these fictional valuations and the same two funding
-// records. No account state or application financial engine runs on this page.
-for (const [bookIndex, book] of Object.values(books).entries()) {
-  book.observations = dates.map((date, index) => {
-    const progress = index / (dates.length - 1);
-    const growth =
-      progress +
-      Math.sin(index * 0.26 + bookIndex) * progress * (1 - progress) * 0.3;
-    return {
-      date,
-      value:
-        Math.round(
-          (book.records[0] +
-            (date >= "2026-09-18" ? book.records[1] : 0) +
-            (book.total - book.investment) * growth) *
-            100,
-        ) / 100,
-    };
-  });
-}
-// Keep the illustrated daily change consistent with the latest two totals.
-books.us.observations.at(-2).value =
-  Math.round(
-    (total -
-      1284.6 -
-      books.cn.observations.at(-2).value / rates.CNY -
-      books.crypto.observations.at(-2).value) *
-      100,
-  ) / 100;
-const observations = dates.map((date, index) => ({
-  date,
-  value:
-    Math.round(
-      Object.values(books).reduce(
-        (sum, book) =>
-          sum + book.observations[index].value / rates[book.currency],
-        0,
-      ) * 100,
-    ) / 100,
-}));
-const inRange = (series, range) =>
-  range === "all" ? series : series.slice(-Number(range));
+"use strict";
 
-// Modified Dietz for the fixed example only, matching the product's funding
-// boundary: start-day flows are already in the start valuation.
-function bookPerformance(book, start, end, cumulative) {
-  const opening = book.records[0];
-  const deposit = book.records[1];
-  const depositDay = "2026-09-18";
-  const startDay = cumulative ? dates[0] : start.date;
-  const startValue = cumulative ? opening : start.value;
-  const flow = depositDay > startDay && depositDay <= end.date ? deposit : 0;
-  const span = Date.parse(end.date) - Date.parse(startDay);
-  const profit = end.value - startValue - flow;
-  const denominator =
-    startValue +
-    (flow * (Date.parse(end.date) - Date.parse(depositDay))) / (span || 1);
-  return {
-    total: end.value,
-    investment: cumulative ? opening + flow : flow,
-    profit,
-    return: span === 0 ? 0 : (profit / denominator) * 100,
+(function initProductDemo() {
+  const preview = document.querySelector(".product-preview");
+  if (!preview || !customElements.get("ui-radio-group")) return;
+
+  // Public, fixed examples only. This module never connects to an account,
+  // reads browser storage, or calls the KanBan backend.
+  const rates = { USD: 1, CNY: 7.2, HKD: 7.78 };
+  const books = {
+    us: {
+      name: "美股",
+      currency: "USD",
+      total: 124820.1,
+      investment: 96000,
+      records: [80000, 16000],
+    },
+    cn: {
+      name: "A 股",
+      currency: "CNY",
+      total: 531204.18,
+      investment: 420000,
+      records: [350000, 70000],
+    },
+    crypto: {
+      name: "虚拟货币",
+      currency: "USD",
+      total: 50031.96,
+      investment: 37400,
+      records: [30000, 7400],
+    },
   };
-}
-const dayLabel = (date) => date.slice(5).replace("-", ".");
-const number = (value, signed = false) => {
-  const formatted = Math.abs(value).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${value < 0 ? "−" : signed ? "+" : ""}${formatted}`;
-};
-
-// Steffen monotone interpolation, matching Recharts' monotoneX curve.
-// It passes through every observation without introducing artificial extrema.
-function curve(points) {
-  if (points.length === 1) return `M${points[0].x},${points[0].y}`;
-  if (points.length === 2)
-    return `M${points[0].x},${points[0].y}L${points[1].x},${points[1].y}`;
-  const slopes = points
-    .slice(1)
-    .map(
-      (point, index) =>
-        (point.y - points[index].y) / (point.x - points[index].x),
+  const total =
+    Math.round(
+      (books.us.total + books.cn.total / rates.CNY + books.crypto.total) * 100,
+    ) / 100;
+  const dates = Array.from({ length: 91 }, (_, index) =>
+    new Date(Date.UTC(2026, 7, 7 + index)).toISOString().slice(0, 10),
+  );
+  const demoBenchmarks = [
+    { id: "spx", label: "标普 500", drift: 0.11, swing: 1.8, phase: 0.2 },
+    { id: "ndx", label: "纳斯达克 100", drift: 0.19, swing: 3, phase: 0.6 },
+  ].map(({ id, label, drift, swing, phase }) => {
+    let close = 100;
+    const closes = new Map(
+      dates.map((date, index) => {
+        const shanghaiWeekday = new Date(date).getUTCDay();
+        if (shanghaiWeekday >= 2) {
+          close =
+            100 +
+            index * drift +
+            swing *
+              (Math.sin(index * 0.22 + phase) +
+                0.4 * Math.sin(index * 1.14 + phase));
+        }
+        return [date, close];
+      }),
     );
-  const tangents = points.map((point, index) => {
-    if (index === 0 || index === points.length - 1) return 0;
-    const before = slopes[index - 1],
-      after = slopes[index];
-    const left = point.x - points[index - 1].x,
-      right = points[index + 1].x - point.x;
-    const weighted = (before * right + after * left) / (left + right);
-    return (
-      (Math.sign(before) + Math.sign(after)) *
-      Math.min(Math.abs(before), Math.abs(after), Math.abs(weighted) / 2)
-    );
+    return { id, label, closes };
   });
-  tangents[0] = (3 * slopes[0] - tangents[1]) / 2;
-  tangents[points.length - 1] = (3 * slopes.at(-1) - tangents.at(-2)) / 2;
-  return points.reduce((path, point, index) => {
-    if (index === 0) return `M${point.x},${point.y}`;
-    const prior = points[index - 1],
-      width = (point.x - prior.x) / 3;
-    return `${path}C${prior.x + width},${prior.y + tangents[index - 1] * width} ${point.x - width},${point.y - tangents[index] * width} ${point.x},${point.y}`;
-  }, "");
-}
+  // All demo views share these fictional valuations and the same two funding
+  // records. No account state or application financial engine runs on this page.
+  for (const [bookIndex, book] of Object.values(books).entries()) {
+    book.observations = dates.map((date, index) => {
+      const progress = index / (dates.length - 1);
+      const growth =
+        progress +
+        Math.sin(index * 0.26 + bookIndex) * progress * (1 - progress) * 0.3;
+      return {
+        date,
+        value:
+          Math.round(
+            (book.records[0] +
+              (date >= "2026-09-18" ? book.records[1] : 0) +
+              (book.total - book.investment) * growth) *
+              100,
+          ) / 100,
+      };
+    });
+  }
+  // Keep the illustrated daily change consistent with the latest two totals.
+  books.us.observations.at(-2).value =
+    Math.round(
+      (total -
+        1284.6 -
+        books.cn.observations.at(-2).value / rates.CNY -
+        books.crypto.observations.at(-2).value) *
+        100,
+    ) / 100;
+  const observations = dates.map((date, index) => ({
+    date,
+    value:
+      Math.round(
+        Object.values(books).reduce(
+          (sum, book) =>
+            sum + book.observations[index].value / rates[book.currency],
+          0,
+        ) * 100,
+      ) / 100,
+  }));
+  const inRange = (series, range) =>
+    range === "all" ? series : series.slice(-Number(range));
 
-// Same calendar cadence as src/ui/asset-trend/date-axis.tsx.
-function calendarTicks(days, width) {
-  const span = (Date.parse(days.at(-1)) - Date.parse(days[0])) / 86400000;
-  const monthly = span > 62,
-    gap = monthly ? 44 : 56;
-  const position = (index) =>
-    days.length === 1 ? width / 2 : (index / (days.length - 1)) * width;
-  const candidates = (step) =>
-    days.flatMap((day, index) => {
-      if (index === 0) return [{ day, index }];
-      if (monthly)
-        return day.slice(0, 7) !== days[index - 1].slice(0, 7) &&
-          (Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1) %
-            step ===
-            0
+  // Modified Dietz for the fixed example only, matching the product's funding
+  // boundary: start-day flows are already in the start valuation.
+  function bookPerformance(book, start, end, cumulative) {
+    const opening = book.records[0];
+    const deposit = book.records[1];
+    const depositDay = "2026-09-18";
+    const startDay = cumulative ? dates[0] : start.date;
+    const startValue = cumulative ? opening : start.value;
+    const flow = depositDay > startDay && depositDay <= end.date ? deposit : 0;
+    const span = Date.parse(end.date) - Date.parse(startDay);
+    const profit = end.value - startValue - flow;
+    const denominator =
+      startValue +
+      (flow * (Date.parse(end.date) - Date.parse(depositDay))) / (span || 1);
+    return {
+      total: end.value,
+      investment: cumulative ? opening + flow : flow,
+      profit,
+      return: span === 0 ? 0 : (profit / denominator) * 100,
+    };
+  }
+  const dayLabel = (date) => date.slice(5).replace("-", ".");
+  const number = (value, signed = false) => {
+    const formatted = Math.abs(value).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return `${value < 0 ? "−" : signed ? "+" : ""}${formatted}`;
+  };
+
+  // Steffen monotone interpolation, matching Recharts' monotoneX curve.
+  // It passes through every observation without introducing artificial extrema.
+  function curve(points) {
+    if (points.length === 1) return `M${points[0].x},${points[0].y}`;
+    if (points.length === 2)
+      return `M${points[0].x},${points[0].y}L${points[1].x},${points[1].y}`;
+    const slopes = points
+      .slice(1)
+      .map(
+        (point, index) =>
+          (point.y - points[index].y) / (point.x - points[index].x),
+      );
+    const tangents = points.map((point, index) => {
+      if (index === 0 || index === points.length - 1) return 0;
+      const before = slopes[index - 1],
+        after = slopes[index];
+      const left = point.x - points[index - 1].x,
+        right = points[index + 1].x - point.x;
+      const weighted = (before * right + after * left) / (left + right);
+      return (
+        (Math.sign(before) + Math.sign(after)) *
+        Math.min(Math.abs(before), Math.abs(after), Math.abs(weighted) / 2)
+      );
+    });
+    tangents[0] = (3 * slopes[0] - tangents[1]) / 2;
+    tangents[points.length - 1] = (3 * slopes.at(-1) - tangents.at(-2)) / 2;
+    return points.reduce((path, point, index) => {
+      if (index === 0) return `M${point.x},${point.y}`;
+      const prior = points[index - 1],
+        width = (point.x - prior.x) / 3;
+      return `${path}C${prior.x + width},${prior.y + tangents[index - 1] * width} ${point.x - width},${point.y - tangents[index] * width} ${point.x},${point.y}`;
+    }, "");
+  }
+
+  // Same calendar cadence as src/ui/asset-trend/date-axis.tsx.
+  function calendarTicks(days, width) {
+    const span = (Date.parse(days.at(-1)) - Date.parse(days[0])) / 86400000;
+    const monthly = span > 62,
+      gap = monthly ? 44 : 56;
+    const position = (index) =>
+      days.length === 1 ? width / 2 : (index / (days.length - 1)) * width;
+    const candidates = (step) =>
+      days.flatMap((day, index) => {
+        if (index === 0) return [{ day, index }];
+        if (monthly)
+          return day.slice(0, 7) !== days[index - 1].slice(0, 7) &&
+            (Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1) %
+              step ===
+              0
+            ? [{ day, index }]
+            : [];
+        return index % step === 0 ||
+          day.endsWith("-01-01") ||
+          index === days.length - 1
           ? [{ day, index }]
           : [];
-      return index % step === 0 ||
-        day.endsWith("-01-01") ||
-        index === days.length - 1
-        ? [{ day, index }]
-        : [];
-    });
-  const steps = monthly
-    ? [1, 2, 3, 6, 12, 24, 60, 120]
-    : [1, 2, 3, 7, 14, 28, 56];
-  const step =
-    steps.find((value) =>
-      !monthly
-        ? (span / value) * gap <= width
-        : candidates(value)
-            .slice(2)
-            .every(
-              (tick, index) =>
-                position(tick.index) -
-                  position(candidates(value)[index + 1].index) >=
-                gap,
-            ),
-    ) ?? steps.at(-1);
-  const selected = [];
-  for (const tick of candidates(step)) {
-    const previous = selected.at(-1);
-    if (previous && position(tick.index) - position(previous.index) < gap) {
-      if (
-        tick.day.slice(0, 4) === previous.day.slice(0, 4) &&
-        !(!monthly && tick.day === days.at(-1) && selected.length > 1)
-      )
-        continue;
-      selected.pop();
+      });
+    const steps = monthly
+      ? [1, 2, 3, 6, 12, 24, 60, 120]
+      : [1, 2, 3, 7, 14, 28, 56];
+    const step =
+      steps.find((value) =>
+        !monthly
+          ? (span / value) * gap <= width
+          : candidates(value)
+              .slice(2)
+              .every(
+                (tick, index) =>
+                  position(tick.index) -
+                    position(candidates(value)[index + 1].index) >=
+                  gap,
+              ),
+      ) ?? steps.at(-1);
+    const selected = [];
+    for (const tick of candidates(step)) {
+      const previous = selected.at(-1);
+      if (previous && position(tick.index) - position(previous.index) < gap) {
+        if (
+          tick.day.slice(0, 4) === previous.day.slice(0, 4) &&
+          !(!monthly && tick.day === days.at(-1) && selected.length > 1)
+        )
+          continue;
+        selected.pop();
+      }
+      selected.push(tick);
     }
-    selected.push(tick);
+    return selected.map(({ day, index }, tickIndex) => ({
+      index,
+      label: monthly ? `${Number(day.slice(5, 7))}月` : dayLabel(day),
+      year:
+        tickIndex === 0 ||
+        day.slice(0, 4) !== selected[tickIndex - 1].day.slice(0, 4)
+          ? day.slice(0, 4)
+          : null,
+      anchor:
+        position(index) < gap / 2
+          ? "start"
+          : position(index) > width - gap / 2
+            ? "end"
+            : "middle",
+    }));
   }
-  return selected.map(({ day, index }, tickIndex) => ({
-    index,
-    label: monthly ? `${Number(day.slice(5, 7))}月` : dayLabel(day),
-    year:
-      tickIndex === 0 ||
-      day.slice(0, 4) !== selected[tickIndex - 1].day.slice(0, 4)
-        ? day.slice(0, 4)
-        : null,
-    anchor:
-      position(index) < gap / 2
-        ? "start"
-        : position(index) > width - gap / 2
-          ? "end"
-          : "middle",
-  }));
-}
 
-export function initProductDemo() {
-  const preview = document.querySelector(".product-preview");
-  if (!preview) return null;
   const state = {
     currency: "USD",
     private: false,
     range: "all",
     book: "us",
-    bookView: "performance",
     bookRange: "all",
     customRanges: { overview: null, books: null },
-    benchmarks: new Set(["spx", "ndx"]),
+    benchmarks: new Set(demoBenchmarks.map(({ id }) => id)),
     bookCurve: "total",
     recordFilter: "funds",
-    view: "overview",
   };
   const status = document.querySelector("#demo-status");
-  const tabs = [...preview.querySelectorAll("[data-view]")];
+  const tabs = preview.querySelector("ui-tabs");
   const announce = (message) => {
     status.textContent = message;
   };
@@ -261,7 +283,15 @@ export function initProductDemo() {
   // Draw in CSS pixels so chart text, 8px dots and markers retain product sizes.
   function createChart(chart, presentation) {
     const svg = chart.querySelector("svg");
+    svg.setAttribute("tabindex", "0");
+    svg.setAttribute(
+      "aria-label",
+      `${svg.getAttribute("aria-label")}，按左右方向键查看每日金额`,
+    );
     const tooltip = chart.querySelector(".chart-tooltip");
+    const mainLine = svg.querySelector(".chart-line");
+    const benchmarkTooltip = tooltip.querySelector(".tooltip-benchmarks");
+    const benchmarkLayer = svg.querySelector(".chart-benchmarks");
     const marker = chart.querySelector(".chart-active");
     const crosshair = chart.querySelector(".chart-crosshair");
     const full = chart.id === "book-chart";
@@ -269,6 +299,7 @@ export function initProductDemo() {
     const textMeasure = document.createElement("canvas").getContext("2d");
     const id = chart.id;
     let shown = [];
+    let benchmarkSeries = [];
     let points = [];
     let inspected = null;
     let frame = {
@@ -307,7 +338,7 @@ export function initProductDemo() {
       inspected = Math.max(0, Math.min(shown.length - 1, index));
       const point = points[inspected];
       const observation = shown[inspected];
-      const { format, unit } = presentation();
+      const { format, unit, label } = presentation();
       marker.setAttribute("cx", point.x);
       marker.setAttribute("cy", point.y);
       marker.removeAttribute("hidden");
@@ -326,7 +357,31 @@ export function initProductDemo() {
       const currency = document.createElement("span");
       currency.className = "tooltip-unit";
       currency.textContent = unit;
-      tooltip.querySelector(".tooltip-value").replaceChildren(value, currency);
+      const primary = tooltip.querySelector(".tooltip-value");
+      primary.replaceChildren(value, currency);
+      if (benchmarkSeries.length) {
+        const name = document.createElement("span");
+        name.className = "tooltip-value-label";
+        name.textContent = label;
+        primary.prepend(name);
+      }
+      const benchmarkReadings = benchmarkSeries.map(({ id, label, values }) => ({
+        id,
+        label,
+        value: `${format(values[inspected])}${unit}`,
+      }));
+      benchmarkTooltip?.replaceChildren(
+        ...benchmarkReadings.map(({ id, label, value }) => {
+          const row = document.createElement("div");
+          row.className = `tooltip-benchmark benchmark--${id}`;
+          const name = document.createElement("span");
+          name.textContent = label;
+          const reading = document.createElement("span");
+          reading.textContent = value;
+          row.append(name, reading);
+          return row;
+        }),
+      );
       tooltip
         .querySelectorAll(".tooltip-event")
         .forEach((element) => element.remove());
@@ -354,7 +409,11 @@ export function initProductDemo() {
       tooltip.style.top = `${Math.max(0, y)}px`;
       if (keyboard)
         announce(
-          `${observation.date}，虚构示例 ${format(observation.value)} ${unit}`,
+          [
+            observation.date,
+            `${label ?? "虚构示例"} ${value.textContent} ${unit}`,
+            ...benchmarkReadings.map(({ label, value }) => `${label} ${value}`),
+          ].join("，"),
         );
     }
     function trackPointer(event) {
@@ -408,8 +467,11 @@ export function initProductDemo() {
       const height = bounds.height;
       svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
       const values = shown.map((point) => point.value);
-      const minimum = Math.min(...values);
-      const maximum = Math.max(...values);
+      const allValues = values.concat(
+        ...benchmarkSeries.map(({ values }) => values),
+      );
+      const minimum = Math.min(...allValues);
+      const maximum = Math.max(...allValues);
       const padding =
         maximum === minimum
           ? Math.max(Math.abs(maximum) * 0.1, 1)
@@ -446,12 +508,22 @@ export function initProductDemo() {
       const plotWidth = frame.right - frame.left;
       const yFor = (value) =>
         frame.bottom - ((value - lower) / (upper - lower)) * plotHeight;
-      points = shown.map((point, index) => ({
-        x:
-          left +
-          (shown.length === 1 ? 0.5 : index / (shown.length - 1)) * plotWidth,
-        y: yFor(point.value),
-      }));
+      const coordinates = (values) =>
+        values.map((value, index) => ({
+          x:
+            left +
+            (shown.length === 1 ? 0.5 : index / (shown.length - 1)) * plotWidth,
+          y: yFor(value),
+        }));
+      points = coordinates(values);
+      benchmarkLayer?.replaceChildren(
+        ...benchmarkSeries.map(({ id, values }) =>
+          node("path", {
+            class: `chart-line chart-benchmark benchmark--${id}`,
+            d: curve(coordinates(values)),
+          }),
+        ),
+      );
       const pattern = node("pattern", {
         id: `${id}-dots`,
         width: 8,
@@ -501,10 +573,8 @@ export function initProductDemo() {
       );
       svg.querySelector("defs").replaceChildren(pattern, glow);
       const path = curve(points);
-      svg.querySelector(".chart-line").setAttribute("d", path);
-      svg
-        .querySelector(".chart-line")
-        .setAttribute("filter", `url(#${id}-glow)`);
+      mainLine.setAttribute("d", path);
+      mainLine.setAttribute("filter", `url(#${id}-glow)`);
       const area = svg.querySelector(".chart-area");
       area.setAttribute("fill", `url(#${id}-dots)`);
       area.setAttribute(
@@ -604,7 +674,23 @@ export function initProductDemo() {
             `${event.kind === "opening" ? "期初本金" : "入金"} ${readMoney(event.value, event.kind === "deposit")} ${event.currency}`,
         ),
       );
-      tooltip.style.minWidth = `${Math.ceil(Math.max(measure(dateLabel(shown[0].date), "Geist Mono") + 19 * 0.96, ...eventLabels.map((text) => measure(text, "Geist Mono") + text.length * 0.96), ...values.map((value) => measure(presentation().format(value)) + measure(presentation().unit, "Geist Mono") + 8))) + 26}px`;
+      const { format, unit, label } = presentation();
+      const comparisonLabels = benchmarkSeries.length
+        ? [{ label, values }, ...benchmarkSeries].flatMap(({ label, values }) =>
+            values.map((value) => `${label} ${format(value)}${unit}`),
+          )
+        : [];
+      tooltip.style.minWidth = `${Math.ceil(
+        Math.max(
+          measure(dateLabel(shown[0].date), "Geist Mono") + 19 * 0.96,
+          ...[...eventLabels, ...comparisonLabels].map(
+            (text) => measure(text, "Geist Mono") + text.length * 0.96 + 8,
+          ),
+          ...values.map(
+            (value) => measure(format(value)) + measure(unit, "Geist Mono") + 8,
+          ),
+        ),
+      ) + 26}px`;
     }
     new ResizeObserver(draw).observe(chart);
     document.fonts.ready.then(draw);
@@ -615,8 +701,9 @@ export function initProductDemo() {
         draw();
         if (index !== null) inspect(index);
       },
-      draw(series) {
+      draw(series, comparisons = []) {
         shown = series;
+        benchmarkSeries = comparisons;
         draw();
       },
     };
@@ -631,6 +718,8 @@ export function initProductDemo() {
   const bookChart = createChart(preview.querySelector("#book-chart"), () => ({
     format: (value) => readMoney(value),
     unit: state.bookCurve === "return" ? "%" : books[state.book].currency,
+    label:
+      state.bookCurve === "return" ? `我的${books[state.book].name}收益率` : undefined,
   }));
 
   const selectedSeries = (series, scope) => {
@@ -659,9 +748,26 @@ export function initProductDemo() {
   function renderBook() {
     const book = books[state.book];
     const shown = selectedSeries(book.observations, "books");
+    const start = shown[0];
     const cumulative = state.bookRange === "all";
-    const metrics = bookPerformance(book, shown[0], shown.at(-1), cumulative);
+    const metrics = bookPerformance(book, start, shown.at(-1), cumulative);
     const singleDay = !cumulative && shown.length === 1;
+    const showReturn = state.bookCurve === "return";
+    const comparisons =
+      showReturn && !singleDay
+        ? demoBenchmarks
+            .filter(({ id }) => state.benchmarks.has(id))
+            .map(({ id, label, closes }) => {
+              const baselineClose = closes.get(start.date);
+              return {
+                id,
+                label,
+                values: shown.map(
+                  ({ date }) => (closes.get(date) / baselineClose - 1) * 100,
+                ),
+              };
+            })
+        : [];
     if (singleDay) {
       metrics.profit = null;
       metrics.return = null;
@@ -690,13 +796,12 @@ export function initProductDemo() {
       : "区间表现";
     preview.querySelector("#ledger-period").textContent = cumulative
       ? "截至 2026-11-05"
-      : `${shown[0].date} 至 ${shown.at(-1).date}`;
-    const title =
-      state.bookCurve === "total"
-        ? "总资产趋势"
-        : cumulative
-          ? "累计收益率走势"
-          : "区间收益率走势";
+      : `${start.date} 至 ${shown.at(-1).date}`;
+    const title = !showReturn
+      ? "总资产趋势"
+      : cumulative
+        ? "累计收益率走势"
+        : "区间收益率走势";
     preview.querySelector("#book-chart-title").textContent = title;
     const chart = preview.querySelector("#book-chart");
     chart
@@ -705,13 +810,11 @@ export function initProductDemo() {
         "aria-label",
         `虚构${book.name}${title}，按左右方向键查看每日数值`,
       );
-    chart.hidden = singleDay && state.bookCurve === "return";
-    preview.querySelector("#book-chart-events").hidden = !shown.some(
-      (point) => point.date === "2026-09-18",
-    );
+    chart.hidden = singleDay && showReturn;
+    preview.querySelector("#book-chart-events").hidden =
+      chart.hidden || !shown.some((point) => point.date === "2026-09-18");
     preview.querySelector("#book-chart-note").hidden = !singleDay;
-    preview.querySelector("#book-benchmark").hidden =
-      state.bookCurve !== "return";
+    preview.querySelector("#book-benchmark").hidden = !showReturn || singleDay;
     bookChart.draw(
       shown.map((point) => ({
         date: point.date,
@@ -734,17 +837,14 @@ export function initProductDemo() {
                 ]
               : [],
         value:
-          state.bookCurve === "total"
-            ? point.value
-            : bookPerformance(book, shown[0], point, cumulative).return,
+          showReturn
+            ? bookPerformance(book, start, point, cumulative).return
+            : point.value,
       })),
+      comparisons,
     );
     preview.querySelector("#benchmark-book").textContent =
       `我的${book.name}收益率`;
-    preview.querySelector("#benchmark-state").textContent = state.benchmarks
-      .size
-      ? `${cumulative ? "累计" : "区间"}收益率　接入长桥行情后可对比。此演示不加载指数行情。`
-      : "";
     renderRecords();
     updateMoney();
   }
@@ -821,15 +921,7 @@ export function initProductDemo() {
       "仅展示部分虚构记录；原币种记账，出入金与资产估值分开保存。";
   }
 
-  function selectView(view, focus = false) {
-    state.view = view;
-    tabs.forEach((tab) => {
-      const active = tab.dataset.view === view;
-      tab.setAttribute("aria-selected", String(active));
-      tab.tabIndex = active ? 0 : -1;
-      preview.querySelector(`#panel-${tab.dataset.view}`).hidden = !active;
-      if (active && focus) tab.focus();
-    });
+  function showView(view) {
     preview.querySelector("#demo-title").textContent = {
       overview: "总览",
       assets: "资产",
@@ -840,159 +932,130 @@ export function initProductDemo() {
     bookChart.reset();
   }
 
-  function selectBook(id, openView = true) {
+  const bookPicker = preview.querySelector("#book-picker");
+  const bookView = preview.querySelector("#book-view");
+
+  function selectBook(id) {
     const book = books[id];
     if (!book) return;
     state.book = id;
-    preview
-      .querySelectorAll("[data-book]")
-      .forEach((button) =>
-        button.setAttribute("aria-pressed", String(button.dataset.book === id)),
-      );
     renderBook();
-    if (openView) {
-      selectView("books");
-      announce(`正在展示${book.name}虚构账本，原币种 ${book.currency}。`);
-    }
+    announce(`正在展示${book.name}虚构账本，原币种 ${book.currency}。`);
   }
 
-  tabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => selectView(tab.dataset.view));
-    tab.addEventListener("keydown", (event) => {
-      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-      if (!(event.key in keys) && !["Home", "End"].includes(event.key)) return;
-      event.preventDefault();
-      const target =
-        event.key === "Home"
-          ? 0
-          : event.key === "End"
-            ? tabs.length - 1
-            : (index + keys[event.key] + tabs.length) % tabs.length;
-      selectView(tabs[target].dataset.view, true);
-    });
-  });
-  const rail = preview.querySelector("[role=tablist]");
+  function selectBookView(view) {
+    preview.querySelector("#book-performance").hidden = view !== "performance";
+    preview.querySelector("#book-record-view").hidden = view !== "records";
+    bookChart.reset();
+  }
+
+  tabs.addEventListener("valuechange", ({ detail }) => showView(detail.value));
   const narrow = matchMedia("(max-width: 639px)");
   const updateOrientation = () =>
-    rail.setAttribute(
-      "aria-orientation",
-      narrow.matches ? "horizontal" : "vertical",
-    );
+    tabs.setAttribute("orientation", narrow.matches ? "horizontal" : "vertical");
   narrow.addEventListener("change", updateOrientation);
   updateOrientation();
 
-  preview
-    .querySelector("#demo-currency")
-    .addEventListener("change", (event) => {
-      if (!(event.target.value in rates)) return;
-      state.currency = event.target.value;
-      updateMoney();
-      announce(
-        `总览按固定演示汇率换算为 ${state.currency}，账本与持仓保留原币种。`,
-      );
-    });
-  preview
-    .querySelector("#privacy-toggle")
-    .addEventListener("click", (event) => {
-      state.private = !state.private;
-      const button = event.currentTarget;
-      button.setAttribute("aria-pressed", String(state.private));
-      button.setAttribute(
-        "aria-label",
-        state.private ? "显示演示金额" : "隐藏演示金额",
-      );
-      button
-        .querySelector("use")
-        .setAttribute("href", state.private ? "#i-eye-off" : "#i-eye");
-      renderBook();
-      announce(
-        state.private
-          ? "演示金额与收益率已遮罩，走势、日期和记录仍可查看。"
-          : "演示金额已显示。",
-      );
-    });
-  preview.querySelectorAll("[data-range]").forEach((button) =>
-    button.addEventListener("click", () => {
-      state.range = button.dataset.range;
-      preview
-        .querySelectorAll("[data-range]")
-        .forEach((item) =>
-          item.setAttribute("aria-pressed", String(item === button)),
-        );
-      preview
-        .querySelector('[data-custom-range="overview"]')
-        .setAttribute("aria-pressed", "false");
-      drawChart();
-      const shown = selectedSeries(observations, "overview");
-      announce(`展示 ${shown[0].date} 至 ${shown.at(-1).date} 的虚构走势。`);
-    }),
-  );
-  preview
-    .querySelectorAll("[data-book]")
-    .forEach((button) =>
-      button.addEventListener("click", () => selectBook(button.dataset.book)),
+  preview.querySelector("#demo-currency").addEventListener("valuechange", ({ detail }) => {
+    if (!(detail.value in rates)) return;
+    state.currency = detail.value;
+    updateMoney();
+    announce(
+      `总览按固定演示汇率换算为 ${state.currency}，账本与持仓保留原币种。`,
     );
-  preview.querySelectorAll("[data-open-book]").forEach((button) =>
-    button.addEventListener("click", () => {
-      selectBookView("performance");
-      selectBook(button.dataset.openBook);
-      tabs.find((tab) => tab.dataset.view === "books").focus();
-    }),
-  );
-  function selectBookView(view) {
-    state.bookView = view;
-    preview.querySelector("#book-performance").hidden = view !== "performance";
-    preview.querySelector("#book-record-view").hidden = view !== "records";
-    preview.querySelectorAll("[data-book-view]").forEach((button) => {
-      button.setAttribute(
-        "aria-pressed",
-        String(button.dataset.bookView === view),
-      );
+  });
+  const privacy = preview.querySelector("#privacy-toggle");
+  privacy.addEventListener("pressedchange", ({ detail }) => {
+    state.private = detail.value;
+    privacy
+      .querySelector("use")
+      .setAttribute("href", state.private ? "#i-eye-off" : "#i-eye");
+    renderBook();
+    announce(
+      state.private
+        ? "演示金额与收益率已遮罩，走势、日期和记录仍可查看。"
+        : "演示金额已显示。",
+    );
+  });
+
+  bookPicker.addEventListener("valuechange", ({ detail }) => selectBook(detail.value));
+  bookView.addEventListener("valuechange", ({ detail }) => selectBookView(detail.value));
+  preview.querySelectorAll("[data-open-book]").forEach((button) => {
+    button.addEventListener("action", () => {
+      bookView.value = "performance";
+      selectBookView(bookView.value);
+      bookPicker.value = button.dataset.openBook;
+      selectBook(bookPicker.value);
+      tabs.api.select("books");
+      tabs.api.focus();
     });
-    bookChart.reset();
-  }
-  for (const [attribute, key, callback] of [
-    ["data-book-view", "bookView", (value) => selectBookView(value)],
-    ["data-book-range", "bookRange", () => renderBook()],
-    ["data-book-curve", "bookCurve", () => renderBook()],
-    ["data-record-filter", "recordFilter", () => renderBook()],
+  });
+  for (const [selector, key] of [
+    ["#book-curve", "bookCurve"],
+    ["#record-filter", "recordFilter"],
   ]) {
-    preview.querySelectorAll(`[${attribute}]`).forEach((button) => {
-      button.addEventListener("click", () => {
-        state[key] = button.getAttribute(attribute);
-        preview.querySelectorAll(`[${attribute}]`).forEach((item) => {
-          item.setAttribute("aria-pressed", String(item === button));
-        });
-        if (key === "bookRange")
-          preview
-            .querySelector('[data-custom-range="books"]')
-            .setAttribute("aria-pressed", "false");
-        callback(state[key]);
-      });
+    preview.querySelector(selector).addEventListener("valuechange", ({ detail }) => {
+      state[key] = detail.value;
+      renderBook();
     });
   }
+
+  const rangeControls = {
+    overview: {
+      key: "range",
+      presets: preview.querySelector("#overview-range"),
+      trigger: preview.querySelector("#overview-custom-range"),
+      observations: () => observations,
+      render: drawChart,
+    },
+    books: {
+      key: "bookRange",
+      presets: preview.querySelector("#book-range"),
+      trigger: preview.querySelector("#books-custom-range"),
+      observations: () => books[state.book].observations,
+      render: renderBook,
+    },
+  };
+
+  function selectRange(scope, value) {
+    const { key, presets, trigger, observations, render } = rangeControls[scope];
+    const custom = value === "custom";
+    state[key] = value;
+    if (custom) {
+      presets.value = null;
+      trigger.setAttribute("aria-description", "已应用");
+    } else {
+      trigger.removeAttribute("aria-description");
+    }
+    trigger.toggleAttribute("data-active", custom);
+    render();
+    const shown = selectedSeries(observations(), scope);
+    announce(`展示 ${shown[0].date} 至 ${shown.at(-1).date} 的虚构走势。`);
+  }
+
+  for (const [scope, { presets }] of Object.entries(rangeControls)) {
+    presets.addEventListener("valuechange", ({ detail }) => selectRange(scope, detail.value));
+  }
+
   const dialog = document.querySelector("#demo-range-dialog");
   const startField = document.querySelector("#demo-range-start");
   const endField = document.querySelector("#demo-range-end");
   const rangeError = document.querySelector("#range-error");
-  let rangeScope = "books";
-  let rangeTrigger;
-  preview.querySelectorAll("[data-custom-range]").forEach((button) =>
-    button.addEventListener("click", () => {
-      rangeScope = button.dataset.customRange;
-      rangeTrigger = button;
-      const shown = selectedSeries(
-        rangeScope === "books" ? books[state.book].observations : observations,
-        rangeScope,
-      );
-      startField.value = shown[0].date;
-      endField.value = shown.at(-1).date;
-      startField.max = endField.value;
-      endField.min = startField.value;
-      rangeError.textContent = "";
-      dialog.showModal();
-    }),
-  );
+  let rangeScope;
+  dialog.addEventListener("openchange", ({ detail }) => {
+    if (!detail.value) return;
+    rangeScope =
+      dialog.api.getPayload() ?? (tabs.value === "books" ? "books" : "overview");
+    const shown = selectedSeries(
+      rangeControls[rangeScope].observations(),
+      rangeScope,
+    );
+    startField.value = shown[0].date;
+    endField.value = shown.at(-1).date;
+    startField.max = endField.value;
+    endField.min = startField.value;
+    rangeError.textContent = "";
+  });
   startField.addEventListener("input", () => {
     endField.min = startField.value;
     rangeError.textContent = "";
@@ -1001,12 +1064,6 @@ export function initProductDemo() {
     startField.max = endField.value;
     rangeError.textContent = "";
   });
-  dialog
-    .querySelectorAll("[data-close-range]")
-    .forEach((button) =>
-      button.addEventListener("click", () => dialog.close()),
-    );
-  dialog.addEventListener("close", () => rangeTrigger?.focus());
   dialog.querySelector("form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (
@@ -1023,32 +1080,21 @@ export function initProductDemo() {
       start: startField.value,
       end: endField.value,
     };
-    const booksScope = rangeScope === "books";
-    state[booksScope ? "bookRange" : "range"] = "custom";
-    preview
-      .querySelectorAll(booksScope ? "[data-book-range]" : "[data-range]")
-      .forEach((button) => button.setAttribute("aria-pressed", "false"));
-    rangeTrigger.setAttribute("aria-pressed", "true");
-    if (booksScope) renderBook();
-    else drawChart();
-    announce(`展示 ${startField.value} 至 ${endField.value} 的虚构走势。`);
-    dialog.close();
+    selectRange(rangeScope, "custom");
+    dialog.api.close();
   });
-  preview.querySelectorAll("[data-benchmark]").forEach((button) =>
-    button.addEventListener("click", () => {
-      const symbol = button.dataset.benchmark;
-      if (state.benchmarks.has(symbol)) state.benchmarks.delete(symbol);
-      else state.benchmarks.add(symbol);
-      button.setAttribute("aria-pressed", String(state.benchmarks.has(symbol)));
+  preview.querySelectorAll("[data-benchmark]").forEach((toggle) => {
+    toggle.addEventListener("pressedchange", ({ detail }) => {
+      const symbol = toggle.dataset.benchmark;
+      if (detail.value) state.benchmarks.add(symbol);
+      else state.benchmarks.delete(symbol);
       renderBook();
-    }),
-  );
-  selectBook("us", false);
+    });
+  });
+  renderBook();
   drawChart();
   document.fonts.ready.then(updateMoney);
-  preview
-    .querySelectorAll("button[disabled], select[disabled]")
-    .forEach((element) => {
-      element.disabled = false;
-    });
-}
+  preview.querySelectorAll("[disabled]").forEach((element) => {
+    element.removeAttribute("disabled");
+  });
+})();

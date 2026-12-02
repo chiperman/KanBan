@@ -1,33 +1,30 @@
+import { randomUUID } from "node:crypto";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
 import { SystemClock } from "@/server/clock";
+import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
 import type { TransactionalSecretStore } from "@/server/credentials/secret-store";
+import type { AssetSourceExternalCleanup } from "@/server/persistence/contracts";
 import type {
   AssetCardDatabase,
+  AssetSourceExternalCleanupDatabase,
   AssetSourceConnectionDatabase,
   AssetSourceDatabase,
 } from "@/server/persistence/contracts";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "@/server/persistence/source-record";
 import { connectedSourceKind } from "@/server/persistence/source-record";
-import type { AssetFullRefreshState, AssetSourceConnections, AssetSourceLifecycle, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Clock, EvmWatchAuthorizationResult, LongbridgeAuthorizationResult, ManualAssetClass, OkxAuthorizationResult, SecretStore } from "@/server/ports";
+import type { AssetFullRefreshState, AssetSourceConnections, AssetSourceDeletionResult, AssetSourceLifecycle, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Clock, EvmWatchAuthorizationResult, LongbridgeAuthorizationResult, ManualAssetClass, OkxAuthorizationResult, SecretStore } from "@/server/ports";
 
 export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
   constructor(
-    private readonly database: AssetCardDatabase & AssetSourceDatabase,
+    private readonly database: AssetCardDatabase & AssetSourceDatabase & AssetSourceExternalCleanupDatabase,
     private readonly secrets: SecretStore,
-    private readonly fullRefreshState: AssetFullRefreshState,
+    private readonly longbridgeArchive?: {
+      account(sourceId: string): LongbridgeAccountIdentity | null;
+      remove(account: LongbridgeAccountIdentity): Promise<void>;
+    },
   ) {}
-
-  private async clearCycleWhenNoRefreshableSources(): Promise<void> {
-    const hasRefreshableSource = (await this.database.listSources()).some(
-      (source) =>
-        source.kind !== "manual" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-    );
-    if (!hasRefreshableSource) await this.fullRefreshState.clear();
-  }
 
   setHidden(sourceId: string, hidden: boolean): Promise<void> {
     return this.database.setAssetCardHidden(sourceId, hidden);
@@ -77,7 +74,6 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
       throw new Error("手工资产记录不支持断开");
     }
     await this.database.disconnectAssetSource(sourceId);
-    await this.clearCycleWhenNoRefreshableSources();
   }
 
   async restore(sourceId: string): Promise<void> {
@@ -102,10 +98,78 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
     await this.database.restoreAssetSource(sourceId, source.credentialReference);
   }
 
-  async deleteData(sourceId: string): Promise<void> {
-    const reference = await this.database.deleteAssetSourceData(sourceId);
-    if (reference !== null && !isLongbridgeExternalReference(reference)) await this.secrets.remove(reference);
-    await this.clearCycleWhenNoRefreshableSources();
+  private sameLongbridgeAccount(
+    left: LongbridgeAccountIdentity,
+    right: LongbridgeAccountIdentity,
+  ): boolean {
+    return left.memberId === right.memberId && left.accountChannel === right.accountChannel;
+  }
+
+  private async cleanExternalResources(cleanup: AssetSourceExternalCleanup): Promise<void> {
+    const currentSources = await this.database.listSources();
+    const current = currentSources.find(
+      (source) => source.id === cleanup.sourceId,
+    );
+    if (
+      cleanup.credentialReference !== null &&
+      current?.credentialReference !== cleanup.credentialReference
+    ) {
+      await this.secrets.remove(cleanup.credentialReference);
+    }
+    if (cleanup.longbridgeAccount !== null && this.longbridgeArchive) {
+      const cleanupAccount = cleanup.longbridgeAccount;
+      const sourceWasReconnectedToSameAccount = currentSources.some((source) => {
+        if (source.kind !== "longbridge") return false;
+        const currentAccount = this.longbridgeArchive?.account(source.id);
+        return currentAccount !== null && currentAccount !== undefined &&
+          this.sameLongbridgeAccount(currentAccount, cleanupAccount);
+      });
+      if (!sourceWasReconnectedToSameAccount) {
+        await this.longbridgeArchive.remove(cleanup.longbridgeAccount);
+      }
+    }
+    await this.database.completeAssetSourceCleanup(cleanup.id);
+  }
+
+  /** 删除后的外部资源清理可重复执行；单个来源失败不阻塞其他待清理记录。 */
+  async retryPendingExternalCleanups(): Promise<boolean> {
+    let pending: AssetSourceExternalCleanup[];
+    try {
+      pending = await this.database.listPendingAssetSourceCleanups();
+    } catch {
+      return true;
+    }
+    let hasPendingFailure = false;
+    for (const cleanup of pending) {
+      try {
+        await this.cleanExternalResources(cleanup);
+      } catch {
+        hasPendingFailure = true;
+      }
+    }
+    return hasPendingFailure;
+  }
+
+  async deleteData(sourceId: string): Promise<AssetSourceDeletionResult> {
+    const source = (await this.database.listSources()).find((item) => item.id === sourceId);
+    if (!source) throw new Error("资产来源不存在");
+    const account = source.kind === "longbridge" ? this.longbridgeArchive?.account(sourceId) ?? null : null;
+    const credentialReference = source.credentialReference !== null &&
+      !isLongbridgeExternalReference(source.credentialReference)
+      ? source.credentialReference
+      : null;
+    const cleanup = credentialReference !== null || account !== null
+      ? {
+        id: randomUUID(),
+        sourceId,
+        credentialReference,
+        longbridgeAccount: account,
+      }
+      : undefined;
+    await this.database.deleteAssetSourceData(sourceId, cleanup);
+    return {
+      cleanupPending: await this.retryPendingExternalCleanups(),
+    };
   }
 }
 
@@ -114,7 +178,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
 
   constructor(
     private readonly database: AssetSourceConnectionDatabase &
-      AssetSourceDatabase,
+      AssetSourceDatabase & AssetSourceExternalCleanupDatabase,
     private readonly secrets: TransactionalSecretStore,
     private readonly ready: Promise<void> = Promise.resolve(),
     private readonly clock: Clock = new SystemClock(),
@@ -134,6 +198,14 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
         source.lifecycle !== "disconnected" &&
         source.credentialReference !== null,
     );
+  }
+
+  private async initializeRefreshCycle(attemptedAt: string): Promise<void> {
+    try {
+      await this.fullRefreshState.initialize(attemptedAt);
+    } catch {
+      console.warn("来源已保存，但刷新周期状态初始化失败，将在下一次刷新时重试。");
+    }
   }
 
   private async connect(
@@ -185,7 +257,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
       }
     }
     if (isFirstAutomaticSource) {
-      await this.fullRefreshState.initialize(capturedAt);
+      await this.initializeRefreshCycle(capturedAt);
     }
   }
 
@@ -207,32 +279,65 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
       try {
         await this.secrets.commit(credentialReference);
       } catch (error) {
-        await this.secrets.remove(credentialReference);
+        try {
+          await this.removeOrRecordCredential(sourceId, credentialReference);
+        } catch (cleanupError) {
+          throw new AggregateError(
+            [error, cleanupError],
+            "凭证提交失败，补偿回收也未能完成",
+          );
+        }
         throw error;
       }
     }
 
-    let previousReference: string | null;
     try {
-      previousReference = await this.database.reconnectAssetSource(
+      await this.database.reconnectAssetSource(
         sourceId,
         sourceKind,
         result,
         credentialReference,
       );
     } catch (error) {
-      if (!usesKeychainReference) await this.secrets.remove(credentialReference);
+      if (!usesKeychainReference) {
+        try {
+          await this.removeOrRecordCredential(sourceId, credentialReference);
+        } catch (cleanupError) {
+          throw new AggregateError(
+            [error, cleanupError],
+            "来源重连失败，新的凭证已登记待清理",
+          );
+        }
+      }
       throw error;
     }
-    if (
-      previousReference !== null &&
-      previousReference !== credentialReference &&
-      !isLongbridgeExternalReference(previousReference)
-    ) {
-      await this.secrets.remove(previousReference);
-    }
     if (isFirstAutomaticSource) {
-      await this.fullRefreshState.initialize(capturedAt);
+      await this.initializeRefreshCycle(capturedAt);
+    }
+  }
+
+  private async removeOrRecordCredential(
+    sourceId: string,
+    credentialReference: string,
+  ): Promise<void> {
+    try {
+      await this.secrets.remove(credentialReference);
+    } catch (cleanupError) {
+      const cleanup: AssetSourceExternalCleanup = {
+        id: randomUUID(),
+        sourceId,
+        credentialReference,
+        longbridgeAccount: null,
+      };
+      try {
+        await this.database.recordPendingAssetSourceCleanup(cleanup);
+      } catch (recordError) {
+        throw new AggregateError(
+          [cleanupError, recordError],
+          "凭证删除失败，待清理记录也未能保存",
+        );
+      }
+      throw new Error("凭证删除失败，已登记待清理", { cause: cleanupError });
     }
   }
 

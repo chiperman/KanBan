@@ -8,6 +8,7 @@ import {
   OWNER_SESSION_EXPIRED_MESSAGE,
   readJsonResult,
 } from "@/ui/owner-request-lock";
+import { isRecord } from "@/shared/guards";
 
 type ServiceSaveResult =
   | { outcome: "confirmed"; status: ExternalServiceConfigurationStatus }
@@ -17,10 +18,6 @@ const UNCONFIRMED_MESSAGE = "尚未确认服务配置是否保存。请先核对
 const READ_FAILURE_MESSAGE = "未能读取服务状态，请重试核对。输入已保留。";
 const READ_TIMEOUT_MESSAGE = "核对服务状态超时，请重试核对。输入与上次状态已保留。";
 const READ_NETWORK_MESSAGE = "网络连接异常，尚未核对服务状态，请重试核对。输入已保留。";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function isServiceStatus(value: unknown): value is ExternalServiceConnectionStatus {
   return isRecord(value) && typeof value.configured === "boolean" && (

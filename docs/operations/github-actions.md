@@ -59,7 +59,7 @@ CI 验证失败时上传 `.ci-run/verification.json`，记录步骤、退出状�
 - `.github/workflows/pages.yml`：`main` 的介绍页或其 workflow 更新后发布 `landing/` 到 GitHub Pages。
 - `plugins/` 中的官方集成由 `pnpm build` 编译到 `dist/plugins/packages/`，并随应用构建一起验证。
 
-官方集成不单独发布插件 Release。用户升级整个 KanBan 应用即可获得新的平台接入版本；应用不会从 GitHub、插件目录或本地压缩包加载新的可执行代码。希望增加新平台的开发者应提交源码 PR，经过 CI 和维护者审核后随应用发布。
+官方集成随 KanBan 应用升级，不单独发布插件 Release。增加官方平台需要提交源码 PR，经 CI 和维护者审核后随应用发布。第三方插件的安装和运行规则见[集成开发说明](plugin-development.md#来源分类与安装入口)。
 
 ## 版本发布
 

@@ -8,7 +8,8 @@ import {
 } from "@/domain/investment-performance-trend";
 import { AssetTrendChart } from "@/ui/asset-trend-chart";
 import { VibeButton } from "@/ui/vibe/vibe-button";
-import { VibeDateField } from "@/ui/vibe/vibe-date-field";
+import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
+import { VibeDateRangeField } from "@/ui/vibe/vibe-date-field";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -89,24 +90,29 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
 }) {
   const id = useId();
   const [editing, setEditing] = useState(false);
-  const [startDay, setStartDay] = useState(range.currentDay);
-  const [endDay, setEndDay] = useState(range.currentDay);
+  const [draft, setDraft] = useState<[string, string]>([range.currentDay, range.currentDay]);
+  const [startDay, endDay] = draft;
   const validRange = startDay !== "" && endDay !== "" &&
     startDay <= endDay && endDay <= range.currentDay;
   const rangeControl = (
-    <div className="asset-trend-panel__range" role="group" aria-label="分析区间">
-      <div className="asset-trend-panel__range-options">
-        {RANGE_OPTIONS.map(option => <VibeButton
-          key={option.value}
-          aria-pressed={range.preset === option.value}
-          className="asset-trend-panel__range-option vibe-button--range"
-          disabled={range.pending}
-          onClick={() => choosePreset(option.value)}
-          size="compact"
-          type="button"
-          variant="text"
-        >{option.label}</VibeButton>)}
-      </div>
+    <div className="asset-trend-panel__range">
+      <VibeRadioGroup
+        className="asset-trend-panel__range-options"
+        label="分析区间"
+        value={range.preset === "custom" ? null : range.preset}
+        disabled={range.pending}
+        onValueChange={choosePreset}
+      >
+        {RANGE_OPTIONS.map(option => (
+          <VibeRadio
+            key={option.value}
+            className="asset-trend-panel__range-option vibe-button--range"
+            value={option.value}
+            size="compact"
+            variant="text"
+          >{option.label}</VibeRadio>
+        ))}
+      </VibeRadioGroup>
       <VibeButton
         aria-label="自定义分析区间"
         aria-haspopup="dialog"
@@ -129,8 +135,10 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
       return;
     }
     const days = rangeDays(range.preset, range.currentDay, range.firstDay, range.customRange);
-    setStartDay(range.customRange?.startDay ?? days[0] ?? range.firstDay ?? range.currentDay);
-    setEndDay(range.customRange?.endDay ?? days.at(-1) ?? range.currentDay);
+    setDraft([
+      range.customRange?.startDay ?? days[0] ?? range.firstDay ?? range.currentDay,
+      range.customRange?.endDay ?? days.at(-1) ?? range.currentDay,
+    ]);
     setEditing(true);
   }
 
@@ -141,12 +149,18 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
     {rangeControl}
     {editing ? <VibeDialog
       aria-label="自定义分析区间"
+      className="vibe-date-range-dialog"
       title="自定义分析区间"
       titleId={`${id}-title`}
       description="选择上海自然日区间；缺少记录的日期保留为空，不补造历史数据。"
       onClose={() => setEditing(false)}
       onSubmit={event => {
         event.preventDefault();
+        const invalidInput = event.currentTarget.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+        if (invalidInput) {
+          invalidInput.focus();
+          return;
+        }
         if (!validRange || range.pending) return;
         range.onChange("custom", { startDay, endDay });
         setEditing(false);
@@ -156,10 +170,7 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
         <VibeButton type="submit" variant="primary" disabled={!validRange || range.pending}>应用区间</VibeButton>
       </>}
     >
-      <div className="investment-performance__custom-range-fields">
-        <VibeDateField fieldId={`${id}-start`} label="开始日期" max={endDay} value={startDay} onValueChange={setStartDay} />
-        <VibeDateField fieldId={`${id}-end`} label="结束日期" min={startDay} max={range.currentDay} value={endDay} onValueChange={setEndDay} />
-      </div>
+      <VibeDateRangeField fieldId={`range-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`} max={range.currentDay} value={draft} onValueChange={setDraft} />
     </VibeDialog> : null}
   </>;
 }

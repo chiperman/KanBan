@@ -1,5 +1,5 @@
-import { useId, useState } from "react";
 
+import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import type {
   AssetHolding,
   AssetProductCoverage,
@@ -100,24 +100,10 @@ export function AssetHoldingPositionStatus({
 export function AssetProductCoverage({
   coverage,
   sourceKind,
-  variant = "default",
-  isOpen: controlledOpen,
-  onOpenChange,
-  panelId: controlledPanelId,
-  renderInlinePanel = true,
 }: {
   coverage: AssetSnapshotCoverage | undefined;
   sourceKind: string;
-  variant?: "default" | "source-row";
-  isOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  panelId?: string;
-  renderInlinePanel?: boolean;
 }) {
-  const [internalOpen, setInternalOpen] = useState(false);
-  const internalPanelId = useId();
-  const isSourceRowOpen = controlledOpen ?? internalOpen;
-  const panelId = controlledPanelId ?? internalPanelId;
   const aggregateOnlyCount = coverage?.products.filter(
     ({ capability, freshness }) =>
       capability === "aggregate-only" && freshness === "current",
@@ -150,10 +136,6 @@ export function AssetProductCoverage({
       <span aria-hidden="true" className="vibe-coverage-summary-toggle" />
     </>
   );
-  const setSourceRowOpen = (open: boolean) => {
-    if (controlledOpen === undefined) setInternalOpen(open);
-    onOpenChange?.(open);
-  };
   return (
     <>
       {label ? (
@@ -177,53 +159,19 @@ export function AssetProductCoverage({
         </VibeStatusTag>
       ) : null}
       {coverage && coverage.products.length > 0 ? (
-        variant === "source-row" ? (
-          <div
-            className="vibe-coverage-inline"
-            data-testid={`${sourceKind}-product-coverage`}
-          >
-            <button
-              aria-controls={panelId}
-              aria-expanded={isSourceRowOpen}
-              className={`vibe-coverage-summary-trigger${
-                isSourceRowOpen ? " is-open" : ""
-              }`}
-              onClick={() => setSourceRowOpen(!isSourceRowOpen)}
-              type="button"
-            >
-              {summary}
-            </button>
-            {renderInlinePanel && isSourceRowOpen ? (
-              <AssetProductCoveragePanel
-                className="vibe-coverage-panel--inline"
-                coverage={coverage}
-                id={panelId}
-              />
-            ) : null}
-          </div>
-        ) : (
-          <details
-            className="vibe-coverage"
-            data-testid={`${sourceKind}-product-coverage`}
-          >
-            <summary>{summary}</summary>
-            <AssetProductCoveragePanel coverage={coverage} />
-          </details>
-        )
+        <VibeDisclosure
+          className="vibe-coverage"
+          data-testid={`${sourceKind}-product-coverage`}
+          summary={summary}
+        >
+          <AssetProductCoveragePanel coverage={coverage} />
+        </VibeDisclosure>
       ) : null}
     </>
   );
 }
 
-export function AssetProductCoveragePanel({
-  className,
-  coverage,
-  id,
-}: {
-  className?: string;
-  coverage: AssetSnapshotCoverage;
-  id?: string;
-}) {
+function AssetProductCoveragePanel({ coverage }: { coverage: AssetSnapshotCoverage }) {
   const capabilityGroups = CAPABILITY_ORDER.flatMap((capability) => {
     const products = coverage.products.filter(
       (product) => product.capability === capability,
@@ -232,10 +180,7 @@ export function AssetProductCoveragePanel({
   });
 
   return (
-    <div
-      className={["vibe-coverage-panel", className].filter(Boolean).join(" ")}
-      id={id}
-    >
+    <div className="vibe-coverage-panel">
       {capabilityGroups.map(({ capability, products }) => (
         <section
           className="vibe-coverage-group"

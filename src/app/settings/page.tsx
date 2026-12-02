@@ -29,6 +29,7 @@ import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
+import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { sourceSummaryStatus } from "@/ui/asset-source-status";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export default async function SettingsPage({
 
   const query = await searchParams;
   const view = query?.view === "plugins" ? "plugins" : query?.view === "security" ? "security" : query?.view === "data" ? "data" : "preferences";
+  const sourceCleanupPending = view === "data" && query?.notice === "source-cleanup-pending";
   if (view === "plugins" && query.mode === "demo") {
     const demo = createDemoOfficialIntegrationsData();
     return (
@@ -50,14 +52,14 @@ export default async function SettingsPage({
         <a className="skip-link" href="#main-content">跳到主要内容</a>
         <main className="settings-main settings-main--plugins" id="main-content">
           <WorkbenchPageHeader
-            title="官方集成"
+            title="插件市场"
             actions={<>
-              <VibeLink href="/?mode=demo" variant="outline">返回演示总览</VibeLink>
+              <VibeLink href="/?mode=demo" variant="outline">返回总览</VibeLink>
               <VibeLink href="/" variant="outline">退出演示</VibeLink>
-              <ThemeSwitcher persist={false} showLabel />
+              <ThemeSwitcher persist={false} />
             </>}
           />
-          <OfficialIntegrations initialStatus={demo.status} />
+          <OfficialIntegrations initialStatus={demo.status} demoMode />
         </main>
       </div>
     );
@@ -96,7 +98,7 @@ export default async function SettingsPage({
               { href: "/settings", label: "偏好" },
               { href: "/settings?view=security", label: "安全" },
               { href: "/settings?view=data", label: "数据与维护" },
-              { href: "/settings?view=plugins", label: "官方集成" },
+              { href: "/settings?view=plugins", label: "插件市场" },
             ]} />
             {view === "preferences" ? <>
             <section
@@ -118,7 +120,8 @@ export default async function SettingsPage({
                 recoveryConfigured={recoveryConfigured}
               />
             </section>
-            </> : view === "plugins" ? (services.pluginManagement ? <OfficialIntegrations initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持官方集成。</p>) : <div className="data-maintenance-panel">
+            </> : view === "plugins" ? (services.pluginManagement ? <OfficialIntegrations initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
+              {sourceCleanupPending ? <VibeNotice role="status" tone="warning">来源数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
               <section id="asset-sources" className="data-maintenance-section" aria-labelledby="asset-sources-title">
                 <h2 id="asset-sources-title">资产来源</h2>
                 <div className="settings-sources">

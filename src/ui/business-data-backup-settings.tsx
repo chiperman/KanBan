@@ -257,16 +257,21 @@ export function BusinessDataBackupSettings() {
               setUploadNeedsCheck(outcomeUnknown);
             }}
           />
-          {uploadNeedsCheck ? <VibeNotice role="alert" tone="warning">
+          {uploadNeedsCheck ? <VibeNotice
+            actions={(
+              <VibeButton
+                disabled={loadingBackups || pending !== null}
+                onClick={async () => {
+                  if (await loadBackups()) { setUploadNeedsCheck(false); setError(""); }
+                }}
+                type="button"
+                variant="text"
+              >{loadingBackups ? "正在读取…" : "重新读取备份列表"}</VibeButton>
+            )}
+            role="alert"
+            tone="warning"
+          >
             {error || "尚未确认上传结果，请先核对备份列表中的文件名与时间。"}
-            <VibeButton
-              disabled={loadingBackups || pending !== null}
-              onClick={async () => {
-                if (await loadBackups()) { setUploadNeedsCheck(false); setError(""); }
-              }}
-              type="button"
-              variant="text"
-            >{loadingBackups ? "正在读取…" : "重新读取备份列表"}</VibeButton>
           </VibeNotice> : null}
           {restoreNeedsCheck ? <VibeNotice role="alert" tone="warning">
             {error || "未能确认恢复结果，请先核对当前数据，再重新预演恢复。"}
@@ -290,16 +295,21 @@ export function BusinessDataBackupSettings() {
             </VibeButton>
           </div>
           {listError ? (
-            <VibeNotice role="alert" tone="error">
+            <VibeNotice
+              actions={(
+                <VibeButton
+                  disabled={loadingBackups || pending !== null}
+                  onClick={() => void loadBackups()}
+                  type="button"
+                  variant="text"
+                >
+                  重新加载备份
+                </VibeButton>
+              )}
+              role="alert"
+              tone="error"
+            >
               读取备份列表失败：{listError}
-              <VibeButton
-                disabled={loadingBackups || pending !== null}
-                onClick={() => void loadBackups()}
-                type="button"
-                variant="text"
-              >
-                重新加载备份
-              </VibeButton>
             </VibeNotice>
           ) : null}
           {preview ? (
@@ -317,9 +327,12 @@ export function BusinessDataBackupSettings() {
             </div>
           ) : null}
           {restored ? (
-            <VibeNotice role="status" tone="success">
+            <VibeNotice
+              actions={<VibeLink href="/settings?view=data#asset-sources" variant="text">管理来源并重新授权</VibeLink>}
+              role="status"
+              tone="success"
+            >
               已恢复。自动来源需重新授权。
-              <VibeLink href="/settings?view=data#asset-sources" variant="text">管理来源并重新授权</VibeLink>
             </VibeNotice>
           ) : null}
         </div>
@@ -330,6 +343,7 @@ export function BusinessDataBackupSettings() {
         ) : null}
         {confirmOpen && preview ? (
           <VibeDialog
+            alert
             actions={
               <>
                 <VibeButton

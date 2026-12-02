@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
+import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "./source-record";
@@ -8,7 +10,38 @@ import type { SqliteAssetCardStore } from "./sqlite-asset-card-store";
 import type { SqliteAssetSourceDataStore } from "./sqlite-asset-source-data-store";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
+import type { SqliteMetadataStore } from "./sqlite-metadata-store";
 import type { AssetSourceSummary } from "@/server/ports";
+import type { AssetSourceExternalCleanup } from "./contracts";
+
+const EXTERNAL_CLEANUP_PREFIX = "asset_source_external_cleanup:";
+
+function parseExternalCleanup(value: string, key: string): AssetSourceExternalCleanup {
+  const parsed: unknown = JSON.parse(value);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`来源外部清理记录无效: ${key}`);
+  }
+  const candidate = parsed as Partial<AssetSourceExternalCleanup>;
+  const account = candidate.longbridgeAccount;
+  if (
+    typeof candidate.id !== "string" ||
+    typeof candidate.sourceId !== "string" ||
+    (candidate.credentialReference !== null && typeof candidate.credentialReference !== "string") ||
+    (account !== null &&
+      (typeof account !== "object" ||
+        account === null ||
+        typeof account.memberId !== "string" ||
+        typeof account.accountChannel !== "string"))
+  ) {
+    throw new Error(`来源外部清理记录无效: ${key}`);
+  }
+  return {
+    id: candidate.id,
+    sourceId: candidate.sourceId,
+    credentialReference: candidate.credentialReference,
+    longbridgeAccount: account,
+  };
+}
 
 /** 来源连接、重连、断开与删除写入模块；事务边界由调用方持有。 */
 export class SqliteAssetSourceConnectionStore {
@@ -18,6 +51,7 @@ export class SqliteAssetSourceConnectionStore {
     private readonly readModel: SqliteDashboardReadModel,
     private readonly observations: SqliteObservationStore,
     private readonly cards: SqliteAssetCardStore,
+    private readonly metadata: SqliteMetadataStore,
   ) {}
 
   connect(
@@ -57,7 +91,7 @@ export class SqliteAssetSourceConnectionStore {
     sourceKind: SourceConnectionKind,
     result: SourceAuthorizationResult,
     credentialReference: string,
-  ): string | null {
+  ): void {
     const source = this.readModel.listSourcesSync().find(({ id }) => id === sourceId);
     const kind = connectedSourceKind(sourceKind, result);
     if (!source || source.kind !== kind) {
@@ -82,7 +116,20 @@ export class SqliteAssetSourceConnectionStore {
       },
     };
     this.data.update(updated);
-    return source.credentialReference;
+    if (
+      source.credentialReference !== null &&
+      source.credentialReference !== credentialReference &&
+      !isLongbridgeExternalReference(source.credentialReference)
+    ) {
+      const id = randomUUID();
+      const cleanup: AssetSourceExternalCleanup = {
+        id,
+        sourceId,
+        credentialReference: source.credentialReference,
+        longbridgeAccount: null,
+      };
+      this.metadata.set(`${EXTERNAL_CLEANUP_PREFIX}${id}`, JSON.stringify(cleanup));
+    }
   }
 
   disconnect(sourceId: string): string | null {
@@ -112,7 +159,7 @@ export class SqliteAssetSourceConnectionStore {
     if (result.changes === 0) throw new Error("资产来源连接已改变，请刷新后重试");
   }
 
-  delete(sourceId: string): string | null {
+  delete(sourceId: string, cleanup?: AssetSourceExternalCleanup): string | null {
     const source = this.database
       .prepare(
         "SELECT credential_reference FROM asset_sources WHERE id = ?",
@@ -150,6 +197,11 @@ export class SqliteAssetSourceConnectionStore {
       .prepare("DELETE FROM imported_asset_source_history_observations WHERE source_id = ?")
       .run(sourceId);
     this.database.prepare("DELETE FROM asset_sources WHERE id = ?").run(sourceId);
+    this.metadata.deleteMany([
+      `longbridge_account:${sourceId}`,
+      `longbridge_transport:${sourceId}`,
+      `longbridge_daily_assets:${sourceId}`,
+    ]);
     // 永久删除仍清除全部历史引用；断开和隐藏不会执行此路径。
     this.database.prepare(`UPDATE daily_asset_trend_observations
       SET source_scope_json = (SELECT json_group_array(value) FROM json_each(source_scope_json) WHERE value != ?)
@@ -162,9 +214,27 @@ export class SqliteAssetSourceConnectionStore {
       });
     }
     for (const { day } of trendDays) this.observations.recalculateTrend(day as string);
+    if (cleanup) this.recordExternalCleanup(cleanup);
     return typeof source.credential_reference === "string"
       ? source.credential_reference
       : null;
+  }
+
+  recordExternalCleanup(cleanup: AssetSourceExternalCleanup): void {
+    this.metadata.set(
+      `${EXTERNAL_CLEANUP_PREFIX}${cleanup.id}`,
+      JSON.stringify(cleanup),
+    );
+  }
+
+  listPendingExternalCleanups(): AssetSourceExternalCleanup[] {
+    return this.metadata
+      .listByPrefix(EXTERNAL_CLEANUP_PREFIX)
+      .map(({ key, value }) => parseExternalCleanup(value, key));
+  }
+
+  completeExternalCleanup(id: string): void {
+    this.metadata.delete(`${EXTERNAL_CLEANUP_PREFIX}${id}`);
   }
 
 }

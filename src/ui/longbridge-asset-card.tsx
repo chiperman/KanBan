@@ -209,7 +209,7 @@ export function AssetSourceCard({
             hideSmallCryptoHoldings={hideSmallCryptoHoldings}
             holdingsDetailExpanded={holdingsDetailExpanded}
             onSmallHoldingFilterChange={setHideSmallCryptoHoldings}
-            onToggleHoldingsDetail={() => setHoldingsDetailExpanded((current) => !current)}
+            onHoldingsDetailOpenChange={setHoldingsDetailExpanded}
             onShowCandlesticks={setCandlestickHolding}
             assetScopeHref={assetScopeHref}
             profitColorScheme={profitColorScheme}

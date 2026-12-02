@@ -11,6 +11,53 @@
   border-block-start: 0;
 }
 
+.asset-refresh-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.asset-refresh-popover {
+  width: min(22rem, calc(100dvw - var(--vibe-space-6)));
+  max-height: min(24rem, var(--available-height, 100dvh));
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 0.5px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--primary);
+}
+
+.asset-refresh-popover__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vibe-space-2);
+  padding: 0 var(--vibe-space-2) 0 var(--vibe-space-4);
+  border-block-end: 0.5px solid var(--line);
+}
+
+.asset-refresh-popover__heading h2 {
+  margin: 0;
+  font-size: var(--vibe-type-subheading);
+  font-weight: 600;
+}
+
+.asset-refresh-popover__body {
+  display: grid;
+  justify-items: start;
+  gap: var(--vibe-space-2);
+  padding: var(--vibe-space-3) var(--vibe-space-4);
+}
+
+.asset-refresh-popover__body > p {
+  margin: 0;
+}
+
 .daily-overview__snapshot,
 .daily-overview__balance,
 .daily-overview__change,
@@ -89,12 +136,16 @@
 }
 
 .daily-overview__total-heading > span,
-.daily-overview [data-testid="overview-reporting-rate"],
+.daily-overview__reporting-rate,
 .daily-overview__change > p {
   margin: 0;
   color: var(--secondary);
   font-size: var(--vibe-type-caption);
   line-height: 1.5;
+}
+
+.daily-overview__reporting-rate {
+  min-block-size: 1.5em;
 }
 
 .daily-overview__balance > .vibe-metric {
@@ -129,17 +180,15 @@
   font-size: var(--vibe-type-title);
 }
 
-.daily-overview__confidence {
-  color: var(--warning);
+.daily-overview__confidence,
+.daily-overview__valuation-notice {
+  margin: 0;
+  color: var(--secondary);
   font-size: var(--vibe-type-caption);
   line-height: 1.6;
 }
 
-.daily-overview__confidence[data-tone="error"] {
-  color: var(--error);
-}
-
-.daily-overview__confidence summary {
+.daily-overview__confidence .vibe-disclosure__trigger {
   width: fit-content;
   max-width: 100%;
   min-height: var(--vibe-control-height-compact);
@@ -147,14 +196,9 @@
   cursor: pointer;
 }
 
-.daily-overview__confidence summary:focus-visible {
+.daily-overview__confidence .vibe-disclosure__trigger:focus-visible {
   outline: 0.5px solid var(--primary);
   outline-offset: 2px;
-}
-
-.daily-overview__confidence-context,
-.daily-overview__confidence-details {
-  color: var(--secondary);
 }
 
 .daily-overview__confidence-details {
@@ -163,10 +207,6 @@
   padding-block: var(--vibe-space-2);
   max-width: 72ch;
   overflow-wrap: anywhere;
-}
-
-.daily-overview__confidence-details > p {
-  margin: 0;
 }
 
 .daily-overview__confidence-details > .vibe-button {

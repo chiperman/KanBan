@@ -57,6 +57,24 @@ test("自动账户合并外部历史、手工投入取出和最新余额，不�
   assert.equal(result.current?.day,"2026-01-14");
 });
 
+test("资金记录顺序变化不影响来源收益", () => {
+  const result = analyzeSourceInvestmentAccount({
+    history: null,
+    sourceId: "account",
+    records: [
+      { id: "value", sourceId: "account", kind: "valuation", day: "2026-01-04", amount: "160", currency: "USD", recordedAt: "2026-01-04T12:00:00Z" },
+      { id: "withdraw", sourceId: "account", kind: "withdrawal", day: "2026-01-03", amount: "20", currency: "USD", recordedAt: "2026-01-03T12:00:00Z" },
+      { id: "opening", sourceId: "account", kind: "opening", day: "2026-01-01", amount: "100", currency: "USD", recordedAt: "2026-01-01T12:00:00Z" },
+      { id: "deposit", sourceId: "account", kind: "deposit", day: "2026-01-02", amount: "50", currency: "USD", recordedAt: "2026-01-02T12:00:00Z" },
+    ],
+    manualRecords: [],
+    observations: [],
+    currentDay: "2026-01-04",
+  });
+  assert.equal(result.current?.netInvestment, "130");
+  assert.equal(result.current?.profit, "30");
+});
+
 test("无期初本金不能把余额算作收益；明确期初零本金时首次投入只计算一次", () => {
   const records = [
     {id:"deposit",sourceId:"new",kind:"deposit" as const,day:"2026-01-01",amount:"100",currency:"USD" as const,recordedAt:"2026-01-01T00:00:00Z"},

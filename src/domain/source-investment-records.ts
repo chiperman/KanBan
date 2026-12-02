@@ -20,7 +20,7 @@ export function parseSourceInvestmentRecordAmount(value: unknown, kind: SourceIn
   return value;
 }
 
-export function parseSourceInvestmentRecordInput(value: unknown, capturedAt = new Date().toISOString()): SourceInvestmentRecordInput {
+export function parseSourceInvestmentRecordInput(value: unknown, capturedAt: string): SourceInvestmentRecordInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new InvalidSourceInvestmentRecordError("来源投资记录格式无效");
   const raw = value as Record<string, unknown>;
   if (typeof raw.id !== "string" || !raw.id.trim() || raw.id.length > 500) throw new InvalidSourceInvestmentRecordError("来源投资记录 ID 无效");

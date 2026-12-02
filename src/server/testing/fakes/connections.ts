@@ -230,6 +230,7 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
 import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
+import type { InvestmentBookStore } from "@/domain/investment-books";
 import { FakeAssetSources, InMemoryAssetCardStore, InMemoryDailyAssetSnapshots } from "./stores";
 import { InMemorySecretStore } from "./credentials";
 
@@ -240,6 +241,7 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     private readonly secrets: InMemorySecretStore,
     private readonly dailySnapshots: InMemoryDailyAssetSnapshots,
     private readonly fullRefreshState: AssetFullRefreshState,
+    private readonly investmentBooks: InvestmentBookStore,
   ) {}
 
   private async clearCycleWhenNoRefreshableSources(): Promise<void> {
@@ -360,7 +362,7 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     await this.sources.update({ ...source, lifecycle: "connected" });
   }
 
-  async deleteData(sourceId: string): Promise<void> {
+  async deleteData(sourceId: string): Promise<{ cleanupPending: boolean }> {
     const sources = await this.sources.list();
     const source = sources.find((item) => item.id === sourceId);
     if (!source) throw new Error("资产来源不存在");
@@ -371,9 +373,11 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
       ),
     );
     this.dailySnapshots.removeSource(sourceId);
+    await this.investmentBooks.removeSourceData(sourceId);
     if (source.credentialReference !== null) {
       await this.secrets.remove(source.credentialReference);
     }
     await this.clearCycleWhenNoRefreshableSources();
+    return { cleanupPending: false };
   }
 }
