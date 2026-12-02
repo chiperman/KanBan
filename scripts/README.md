@@ -23,8 +23,10 @@
 
 | 命令 | 入口与作用 |
 | --- | --- |
-| `pnpm release:check` | [release.mjs](release.mjs)：只读校验应用版本与 Changelog 最新版本一致、历史版本唯一且递减、日期及更新条目有效；最新版本可标为“未发布”，仅旧版本可标为“历史开发版本” |
-| `pnpm --silent release:notes` | 同一脚本从 Changelog 导出当前版本的完整章节到标准输出；未填写发布日期时拒绝导出，不创建 Tag、GitHub Release 或部署 |
+| `pnpm release:check` | [release.mjs](release.mjs)：只读校验应用版本与最新编号章节一致、历史版本唯一且递减、日期及条目有效；允许首部保留独立的 Unreleased |
+| `pnpm release:prepare <X.Y.Z>` | 同一脚本将 Unreleased 整理为带版本和上海日期的章节，同步应用版本并留下空的 Unreleased；写入失败时恢复原文件，恢复失败则保留原件并报错；不提交或发布 |
+| `pnpm --silent release:notes [vX.Y.Z]` | 同一脚本只导出当前版本的完整章节，排除 Unreleased；未填写发布日期时拒绝导出；指定 Tag 时还要求版本匹配、Unreleased 为空，供打 Tag 前检查 |
+| `node scripts/publish-release.mjs <vX.Y.Z> --check` | [publish-release.mjs](publish-release.mjs)：只读核对远端附注 Tag、main 提交、三项主分支检查和 Release 状态；Release workflow 去掉 `--check` 后创建并读回 Release |
 
 版本选择、PR、Tag 与 Release 的操作顺序统一见 [版本发布](../docs/operations/github-actions.md#版本发布)。CI 在判定是否跳过应用构建前执行同一版本检查，纯文档 PR 也需通过。
 
@@ -48,20 +50,20 @@
 
 ## 数据与运维
 
-### Mac mini 手动部署
+### macOS 服务更新
 
 | 命令 | 入口与作用 |
 | --- | --- |
 | `pnpm deploy:manual <commit-sha> [--check]` | [manual-deploy.mjs](manual-deploy.mjs)：通过 GitHub CLI 确认提交属于 `origin/main` 且最新主分支构建成功，再在临时 worktree 中调用 `runtime:update`；`--check` 不构建或切换服务 |
 
-Mac mini 不运行轮询器，也不作为公开仓库的 self-hosted Runner。正式部署只有维护者在确认 `main` 构建通过后主动执行。
+此入口要求目标 macOS 环境已安装后台服务；前置条件、操作顺序和回退边界见 [macOS 服务更新](../docs/operations/service-composition.md#更新已安装的-macos-服务)。
 
 下列入口可能读取真实来源、写入业务数据或更改本机任务。命令索引仅说明现有能力，具体执行沿用本次授权与所属合同。
 
 | 命令或脚本 | 入口与作用 |
 | --- | --- |
 | `pnpm runtime:prepare <新永久目录> [参数]` | [prepare-runtime.mjs](prepare-runtime.mjs)：准备独立的生产运行副本，不复制业务数据或安装任务；参数与迁移边界见 [后台自动采集](../docs/operations/service-composition.md#后台自动采集) |
-| `pnpm runtime:update [--check]` | [update-runtime.mjs](update-runtime.mjs)：从临时部署 worktree 更新已安装的 3001 正式版，沿用正式配置、数据与采集周期，验证失败恢复旧任务；`--check` 只检查配置，切换与备份边界见 [永久运行副本](../docs/operations/service-composition.md#永久运行副本) |
+| `pnpm runtime:update [--check]` | [update-runtime.mjs](update-runtime.mjs)：从临时部署 worktree 更新已安装的 macOS 服务，当前入口要求端口为 3001；沿用正式配置、数据与采集周期，验证失败恢复旧任务；`--check` 只检查配置，切换与备份边界见 [macOS 服务更新](../docs/operations/service-composition.md#更新已安装的-macos-服务) |
 | `pnpm plugin:build [源码目录] [新输出目录]` | [build-source-plugin.mjs](build-source-plugin.mjs)：将指定官方集成的静态运行时依赖发射到应用构建目录，拒绝运行时依赖 `src/server/`；不安装或接触来源 |
 | `pnpm plugin <list|available>` | [source-plugin.ts](source-plugin.ts)：只读列出当前构建包含的官方集成；不支持安装、导入、更新、停用、卸载或第三方插件 |
 | `pnpm plugins:build [新输出目录]` | [build-source-plugins.mjs](build-source-plugins.mjs)：构建随应用提供的全部官方集成包，默认输出 `dist/plugins/packages/`；不接触来源数据 |

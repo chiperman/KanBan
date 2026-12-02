@@ -240,7 +240,6 @@ export function WorkbenchShell({
             />
             <span className="workbench-navigation-brand-copy">
               <strong>资产看板</strong>
-              <span lang="en">PERSONAL ASSET</span>
             </span>
           </VibeLink>
           {sidebarCollapsed ? (

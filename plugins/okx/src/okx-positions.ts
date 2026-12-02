@@ -119,17 +119,24 @@ export function extractPositions(input: {
       throw new Error("OKX On-chain Earn Active Orders 出现重复订单");
     }
     orderIds.add(orderId);
-    addPosition(
-      positions,
-      text(item.ccy, "ccy"),
-      decimal(item.amt, "amt"),
-      "staking",
-      {
-        sourceProduct: "onchain-earn",
-        providerPositionId: orderId,
-        providerPositionState: text(item.state, "state"),
-      },
-    );
+    const state = text(item.state, "state");
+    const investments = list(item.investData, "OKX On-chain Earn investData");
+    if (investments.length === 0) {
+      throw new Error("OKX On-chain Earn 订单缺少投资本金");
+    }
+    for (const investment of investments) {
+      addPosition(
+        positions,
+        text(investment.ccy, "investData.ccy"),
+        decimal(investment.amt, "investData.amt"),
+        "staking",
+        {
+          sourceProduct: "onchain-earn",
+          providerPositionId: orderId,
+          providerPositionState: state,
+        },
+      );
+    }
   }
   return [...positions.values()];
 }

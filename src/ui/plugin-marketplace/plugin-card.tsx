@@ -18,7 +18,6 @@ export function PluginCard({
       <p>{p.summary}</p>
       <div className="plugin-marketplace__meta">
         <span>版本 {p.version === "未构建" ? p.version : `v${p.version}`}</span>
-        <span>{p.publisher}</span>
       </div>
       <div className="plugin-marketplace__actions">
         {p.assetSource && p.healthy ? (

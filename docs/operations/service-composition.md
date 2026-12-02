@@ -45,21 +45,26 @@ pnpm background:launchd status
 
 [准备脚本](../../scripts/prepare-runtime.mjs) 不覆盖已有目录，不复制业务数据，也不安装任务；它复制当前源码（包括未提交且未忽略的修改），独立安装依赖并构建应用和官方集成；官方集成产物位于运行副本的 `dist/plugins/packages/`，不写入正式数据目录，配置保存在 `.kanban-runtime.json`。构建使用一次性空数据目录，不接触正式库。运行副本禁止 `pnpm dev`。
 
-维护者确认 `main` 的 GitHub Actions 构建通过后，在 Mac mini 的仓库工作副本执行：
+#### 更新已安装的 macOS 服务
+
+此入口仅支持 macOS，要求已按上文安装网页与采集任务，两个任务属于同一运行副本，且端口为 3001。确认目标提交的主分支构建通过后，在服务所在机器的仓库工作副本执行：
 
 ```sh
+pnpm deploy:manual <main-commit-sha> --check
 pnpm deploy:manual <main-commit-sha>
 ```
 
-[手动部署命令](../../scripts/manual-deploy.mjs) 先确认目标提交属于 `origin/main`，并通过已登录的 GitHub CLI 检查该提交最新主分支构建成功，再在临时 worktree 中调用 [更新命令](../../scripts/update-runtime.mjs)；`--check` 只核对提交与 CI。新运行配置保存来源 SHA、修改状态、准备时间，经过部署门禁时还保存构建记录链接。更新命令要求网页与采集任务属于同一个 3001 正式副本，沿用其数据目录、`.env.local` 和登录入口；不会复制开发数据或替换来源凭证。Mac mini 不作为公开仓库 Runner，PR 和 `main` 合并不会自动触发更新。
+[手动部署命令](../../scripts/manual-deploy.mjs) 从 `origin` 确认 GitHub 仓库，只接受 `origin/main` 上的固定提交，并通过已登录的 GitHub CLI 检查该 SHA 最新的 push/main 应用构建成功；兼容旧 `main-build.yml` 的构建记录。PR、手动运行或其他工作流成功不能替代应用构建；失败、运行中、没有记录或无法连接时均停止。`--check` 只核对提交与 CI，不构建或切换服务。
+
+检查通过后，在临时 worktree 中调用 [更新命令](../../scripts/update-runtime.mjs)，沿用已安装服务的数据目录、`.env.local` 和登录入口，不复制开发数据或替换来源凭证。新运行配置保存来源 SHA、修改状态、准备时间和主分支构建链接。PR、`main` 合并和版本发布不自动触发服务更新。
 
 新版在独立目录安装依赖并构建，期间旧版继续提供网页和采集。构建失败保留旧版；构建通过后暂停新后台批次并等待当前批次退出，再短暂重启网页、切换任务。安装与回退加载任务时，launchd 的临时 I/O 错误最多重试三十秒，其他错误立即报告。更新通过进程锁互斥；切换前使用 SQLite 在线接口保存数据库和原任务至新版 `.runtime-rollback/`，不直接复制可能遗漏 WAL 的主文件。启动后校验新构建的静态资源、首页及后台实际检查心跳；失败自动恢复原任务，保留正式数据库。成功后保留当前和上一版，仅清理同级目录中名称匹配 `runtime-<14 位时间戳>-<8 位十六进制标识>`、且元数据指向同一正式数据目录的更早运行副本；按真实路径排除源码、正式数据及包含它们的目录，跳过符号链接和其他目录。切换前失败则移除本次未启用的新副本。
 
 采集的小时锚点、补试计划和历史记录仍来自同一个正式数据库，不因更新重置；切换期间到期的任务在恢复后处理。更新进程存活时后台跳过新批次，进程异常退出后暂停标记不阻塞采集。若进程被强制杀死而遗留更新锁，应先核对锁目录 `owner.json` 中的进程与任务实际状态，再移除锁重试。自动回退恢复代码与任务，不自动覆盖已写入的业务数据；不兼容的数据结构变更仍需独立迁移方案。网页服务重启后可能需要重新登录，Passkey、备用登录及来源授权继续沿用。
 
-首次沿用现有数据时，先停止旧服务，完整备份并复制原数据目录，包括 SQLite、凭证、所有者认证与外部服务配置；保留原 `PAD_SECRET_ENCRYPTION_KEY`。不要让旧版开发进程与新版后台并行写正式库。开发默认端口 3000，正式副本默认 3001，使用不同数据目录与构建目录；复制的数据从分离后各自独立。Tailscale Serve 外部端口与本地端口保持同号：开发 `3000`、正式 KanBan `3001`、Gallery `8787`；开发预览用 `pnpm dev:tailnet` 保持 Passkey 来源与 `3000` 入口一致。
+首次沿用现有数据时，先停止旧服务，完整备份并复制原数据目录，包括 SQLite、凭证、所有者认证与外部服务配置；保留原 `PAD_SECRET_ENCRYPTION_KEY`。不要让旧版开发进程与新版后台并行写正式库。开发默认端口 3000，正式副本默认 3001，使用不同数据目录与构建目录；复制的数据从分离后各自独立。通过 Tailscale Serve 或其他反向代理访问时，按目标环境配置转发和 HTTPS 入口，并保持 `PAD_PUBLIC_ORIGIN` 与浏览器实际访问的 origin 一致，具体约束见 [认证传输](auth-transport.md)。
 
-[launchd 管理脚本](../../scripts/background-launchd.mjs) 创建当前用户的 `com.xiaox.kanban.web`（持续运行）和 `com.xiaox.kanban.background-collection`（每分钟检查），固定 Node、PATH、数据目录与登录入口，日志保存在正式数据目录。默认入口为 `http://localhost:3001`；需要远程入口时用 `--origin` 指定现有 HTTPS 入口，并同步其转发端口。当前正式入口为 `https://xiaox-mac-mini.tail72342.ts.net:3001`，运行副本配置、网页任务与采集任务的 `PAD_PUBLIC_ORIGIN` 必须一致。所有者登录保护保持生效；本机采集不需要网页 Cookie。
+[launchd 管理脚本](../../scripts/background-launchd.mjs) 在当前用户下创建网页常驻与每分钟后台检查任务，固定 Node、PATH、数据目录与登录入口，日志保存在正式数据目录。具体任务标识和配置可在运行副本中通过 `pnpm background:launchd print` 查看。默认入口为 `http://localhost:3001`；需要远程入口时用 `--origin` 指定实际 HTTPS 入口，并配置相应转发。运行副本配置、网页任务与采集任务的 `PAD_PUBLIC_ORIGIN` 必须一致。所有者登录保护保持生效；本机采集不需要网页 Cookie。
 
 `pnpm background:run` 是一次真实后台检查，必须显式提供绝对路径 `KANBAN_DATA_DIR`，拒绝 `APP_ENV=test`；排查时不能将它当演示命令运行。安装、移除任务与真实数据迁移分别按本次操作授权执行。
 

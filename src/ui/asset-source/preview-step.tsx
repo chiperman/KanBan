@@ -46,8 +46,8 @@ export function SourcePreviewStep({
 }) {
   return (
     <section aria-labelledby="source-flow-preview-title" className="asset-source-flow__panel">
-      <h2 id="source-flow-preview-title">
-        {providerId === "manual" ? "确认手工来源" : "确认资产来源"}
+      <h2 id="source-flow-preview-title" tabIndex={-1}>
+        确认资产来源
       </h2>
       <div role="status">
         {savedProviders.length > 0 ? (
@@ -61,7 +61,7 @@ export function SourcePreviewStep({
         <>
           <dl className="source-preview-list vibe-preview-list">
             <div className="vibe-data-row">
-              <dt>资产名称</dt>
+              <dt>来源名称</dt>
               <dd>{manualLabel}</dd>
             </div>
             <div className="vibe-data-row">

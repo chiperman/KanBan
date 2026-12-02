@@ -11,6 +11,7 @@ import {
   type ReportingCurrency,
 } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/server/ports";
+import type { AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
@@ -159,20 +160,39 @@ export function compareOverviewObservations({
 
 export function buildOverviewTrend({
   currency,
+  current,
   currentDay,
+  currentValuationComplete,
+  priorObservation,
+  retainsPriorSourceValues,
   totalTrendObservations,
   trendRange,
 }: {
   currency: ReportingCurrency;
+  current: PortfolioObservation | null;
   currentDay: string;
+  currentValuationComplete: boolean;
+  priorObservation: DailyAssetTrendObservation | null;
+  retainsPriorSourceValues: boolean;
   totalTrendObservations: DailyAssetTrendObservation[];
   trendRange: Pick<AssetTrendRangeSelection, "preset" | "customRange">;
 }) {
+  const priorAmount = priorObservation?.total[currency];
+  const tooltipReference: AssetTrendChartPoint["tooltipReference"] = current !== null
+    ? {
+        amount: current.amount,
+        status: currentValuationComplete
+          ? retainsPriorSourceValues ? "expired" : "complete"
+          : "incomplete",
+      }
+    : priorObservation !== null && priorAmount != null
+      ? { amount: priorAmount, status: "complete", day: priorObservation.day }
+      : undefined;
   const firstTrendDay = totalTrendObservations
     .filter((observation) => observation.total[currency] != null)
     .map((observation) => observation.day)
     .toSorted()
-    .at(0);
+    .at(0) ?? (tooltipReference ? currentDay : undefined);
   const days = rangeDays(trendRange.preset, currentDay, firstTrendDay, trendRange.customRange);
   const observationsByDay = new Map(
     totalTrendObservations.map((observation) => [observation.day, observation]),
@@ -180,11 +200,13 @@ export function buildOverviewTrend({
   const points = days.map((day) => {
     const observation = observationsByDay.get(day);
     const status = observation ? totalAssetTrendStatus(observation, currency) : "incomplete";
+    const amount = observation?.total[currency] ?? null;
     return {
       day,
-      amount: observation?.total[currency] ?? null,
+      amount,
       observed: observation !== undefined,
       status,
+      tooltipReference: day === currentDay && amount === null ? tooltipReference : undefined,
     };
   });
   return {

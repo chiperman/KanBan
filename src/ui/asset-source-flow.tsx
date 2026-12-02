@@ -48,7 +48,6 @@ import { SourcePreviewStep } from "./asset-source/preview-step";
 import {
   EVM_WATCH_WALLET,
   MANUAL_ASSET_SOURCE,
-  stepLabel,
   type FlowStep,
 } from "./asset-source/shared";
 
@@ -77,7 +76,8 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
   const [error, setError] = useState("");
   const operationLock = useRef(false);
   const leavingFlow = useRef(false);
-  const configureTitle = useRef<HTMLHeadingElement>(null);
+  const flowRoot = useRef<HTMLElement>(null);
+  const previousStep = useRef(step);
   const revalidationChains = useRef<EvmChain[] | null>(null);
   const focusConfiguration = useRef(false);
   const [operation, setOperation] = useState<"verify" | "save" | "cancel" | null>(null);
@@ -129,10 +129,11 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
   useEvmServiceConfiguration(isEvm, step, setEvmServiceStatus);
 
   useEffect(() => {
-    if (step === "configure" && focusConfiguration.current) {
-      focusConfiguration.current = false;
-      configureTitle.current?.focus();
-    }
+    if (previousStep.current === step && !focusConfiguration.current) return;
+    previousStep.current = step;
+    focusConfiguration.current = false;
+    const heading = flowRoot.current?.querySelector<HTMLElement>(`#source-flow-${step}-title`);
+    if (!heading?.closest("section")?.contains(document.activeElement)) heading?.focus();
   }, [step]);
 
   function beginOperation(next: NonNullable<typeof operation>): boolean {
@@ -349,7 +350,7 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
       return;
     }
     if (!response.ok) {
-      setError(body?.error ?? "手工资产记录保存失败");
+      setError(body?.error ?? "未能创建资产来源，请重试。");
       return;
     }
     leaveFlow();
@@ -451,10 +452,14 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
         : selectedProvider !== null &&
           selectedProvider.fields.every((field) => (fields[field.id] ?? "").trim().length > 0) &&
           (isReauthorizing || providerId !== "evm" || evmChains.length > 0);
+  const flowTitleLabel = reauthorization?.sourceLabel ?? "";
+  const flowTitleLead = isEvm ? "管理" : "重新授权";
+  const flowTitleTrail = isEvm ? "公开地址" : "";
+  const flowTitleBefore = /^[A-Za-z0-9]/.test(flowTitleLabel) ? " " : "";
+  const flowTitleAfter =
+    flowTitleTrail !== "" && /[A-Za-z0-9]$/.test(flowTitleLabel) ? " " : "";
   const flowTitle = isReauthorizing
-    ? providerId === "longbridge"
-      ? `管理 ${reauthorization.sourceLabel} 连接`
-      : `重新授权 ${reauthorization.sourceLabel}`
+    ? `${flowTitleLead}${flowTitleBefore}${flowTitleLabel}${flowTitleAfter}${flowTitleTrail}`
     : "新增资产来源";
   const configurationTitle =
     providerId === "longbridge"
@@ -463,32 +468,41 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
         ? "填写来源名称"
         : isEvm
           ? "填写公开地址"
-          : "填写只读授权";
+          : "填写 API 凭证";
   const startLabel = pending
     ? "正在校验…"
     : providerId === "longbridge"
       ? "连接并预览"
       : providerId === "manual"
-        ? "查看确认"
+        ? "下一步"
         : providerId === "evm"
           ? EVM_WATCH_WALLET.startLabel
           : (provider?.startLabel ?? "验证只读授权");
 
   return (
-    <section className="asset-source-flow" aria-label={flowTitle}>
+    <section className="asset-source-flow" aria-label={flowTitle} ref={flowRoot}>
       <WorkbenchPageHeader title={flowTitle} />
 
       <ol aria-label="来源接入步骤" className="asset-source-flow__steps">
         {!isReauthorizing ? (
-          <li data-current={step === "choose" ? "true" : undefined}>
-            {stepLabel("choose", step, "1 来源")}
+          <li
+            aria-current={step === "choose" ? "step" : undefined}
+            data-current={step === "choose" ? "true" : undefined}
+          >
+            1 来源
           </li>
         ) : null}
-        <li data-current={step === "configure" ? "true" : undefined}>
-          {stepLabel("configure", step, isReauthorizing ? "1 配置" : "2 配置")}
+        <li
+          aria-current={step === "configure" ? "step" : undefined}
+          data-current={step === "configure" ? "true" : undefined}
+        >
+          {isReauthorizing ? "1 配置" : "2 配置"}
         </li>
-        <li data-current={step === "preview" ? "true" : undefined}>
-          {stepLabel("preview", step, isReauthorizing ? "2 确认" : "3 确认")}
+        <li
+          aria-current={step === "preview" ? "step" : undefined}
+          data-current={step === "preview" ? "true" : undefined}
+        >
+          {isReauthorizing ? "2 确认" : "3 确认"}
         </li>
       </ol>
 
@@ -508,13 +522,12 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
 
       {step === "configure" && selectedProvider === null ? (
         <VibeButton onClick={leaveFlow} type="button" variant="text">
-          返回资产
+          {isReauthorizing ? "返回来源管理" : "返回来源列表"}
         </VibeButton>
       ) : null}
 
       {step === "configure" && selectedProvider !== null ? (
         <SourceConfigureStep
-          configureTitle={configureTitle}
           configurationTitle={configurationTitle}
           providerId={providerId}
           isEvm={isEvm}

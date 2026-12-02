@@ -8,6 +8,7 @@ const PROXY_VARIABLES = [
   "ALL_PROXY",
   "all_proxy",
 ];
+const CONFIGURED_LOCAL_PROXIES = "KANBAN_CONFIGURED_LOCAL_PROXIES";
 
 /**
  * 当 Node 被要求使用环境代理时，只探测本机代理端点。
@@ -35,13 +36,18 @@ export async function resolveNodeNetworkEnvironment(
     }
   });
   const unavailableLocalProxies = [];
+  const disabledProxies = {};
   for (const proxy of localProxies) {
     if (!(await canConnect(proxy.host, proxy.port, timeoutMs))) {
       unavailableLocalProxies.push(`${proxy.host}:${proxy.port}`);
+      disabledProxies[proxy.name] = env[proxy.name];
       // 保留空变量，防止 Next 再加载 .env.local 时恢复这条失效配置；
       // 同时让 Rust 等非 Node 运行时不再读取它。
       env[proxy.name] = "";
     }
+  }
+  if (unavailableLocalProxies.length > 0) {
+    env[CONFIGURED_LOCAL_PROXIES] = JSON.stringify(disabledProxies);
   }
 
   const hasUsableEnvironmentProxy = PROXY_VARIABLES.some((name) =>
@@ -55,6 +61,21 @@ export async function resolveNodeNetworkEnvironment(
     env,
     unavailableLocalProxies: [...new Set(unavailableLocalProxies)],
   };
+}
+
+export async function resolvePluginNetworkEnvironment(environment) {
+  const env = { ...environment };
+  const configured = env[CONFIGURED_LOCAL_PROXIES];
+  if (configured) {
+    const proxies = JSON.parse(configured);
+    for (const name of PROXY_VARIABLES) {
+      if (typeof proxies[name] === "string") env[name] = proxies[name];
+    }
+    env.NODE_USE_ENV_PROXY = "1";
+  }
+  const resolved = await resolveNodeNetworkEnvironment(env);
+  delete resolved.env[CONFIGURED_LOCAL_PROXIES];
+  return resolved.env;
 }
 
 function isLoopbackHost(host) {

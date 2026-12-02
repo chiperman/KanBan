@@ -834,6 +834,7 @@ body {
 .asset-source-detail__disclosure > summary {
   width: fit-content;
   max-width: 100%;
+  min-height: var(--vibe-control-height-compact);
   padding-block: var(--vibe-space-2);
   color: var(--primary);
   cursor: pointer;

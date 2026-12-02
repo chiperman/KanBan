@@ -15,6 +15,7 @@ import {
 
 import { marketBenchmarkLabel, type MarketBenchmarkSymbol } from "@/domain/market-benchmark";
 import { formatShanghaiFullDayLabel } from "@/ui/shanghai-date-time";
+import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeLiveCounter } from "@/ui/vibe/vibe-live-counter";
 
 import {
@@ -35,6 +36,7 @@ function formatTrendTooltipDay(day: string): string {
 
 const TREND_TOOLTIP_OFFSET = 10;
 
+type TrendTooltipMarker = { label: string; tone?: "warning" };
 type TrendTooltipRow = {
   tag: "span" | "strong" | "small";
   text: string;
@@ -42,18 +44,24 @@ type TrendTooltipRow = {
   series?: "spx" | "ndx";
   tone?: "deposit" | "withdrawal";
   counter?: { value: string; prefix?: string; suffix?: string };
+  marker?: TrendTooltipMarker;
 };
 
-export function trendTooltipSizing(points: TrendTooltipRow[][]): string[][] {
-  const rows: Set<string>[] = [];
+type TrendTooltipSizer = Pick<TrendTooltipRow, "text" | "marker">;
+
+export function trendTooltipSizing(points: TrendTooltipRow[][]): TrendTooltipSizer[][] {
+  const rows: Map<string, TrendTooltipSizer>[] = [];
   for (const point of points) {
-    point.forEach(({ text, unit }, index) => {
-      rows[index] ??= new Set();
+    point.forEach(({ text, unit, marker }, index) => {
+      rows[index] ??= new Map();
       // Tabular digits share a width; keep only distinct text shapes for sizing.
-      if (text) rows[index].add(`${text}${unit ? ` ${unit}` : ""}`.replace(/[0-9]/g, "0"));
+      if (text) {
+        const shape = `${text}${unit ? ` ${unit}` : ""}`.replace(/[0-9]/g, "0");
+        rows[index].set(`${shape}\n${marker?.label ?? ""}`, { text: shape, marker });
+      }
     });
   }
-  return rows.map((row) => [...row]);
+  return rows.map((row) => [...row.values()]);
 }
 
 const TrendPointerContext = createContext<number | null>(null);
@@ -119,10 +127,13 @@ function hasTrendRecord(point: AssetTrendChartPoint): boolean {
   return point.observed || point.manualRecordDay === point.day;
 }
 
-function TrendTooltipSurface({ rows, sizing }: { rows: TrendTooltipRow[]; sizing: string[][] }) {
+export function TrendTooltipSurface({ rows, sizing }: {
+  rows: TrendTooltipRow[];
+  sizing: TrendTooltipSizer[][];
+}) {
   return (
     <div className="asset-trend-tooltip">
-      {rows.map(({ tag: Tag, text, unit, series, tone, counter }, index) => {
+      {rows.map(({ tag: Tag, text, unit, series, tone, counter, marker }, index) => {
         const content = counter ? (
           <>
             {counter.prefix}
@@ -134,30 +145,40 @@ function TrendTooltipSurface({ rows, sizing }: { rows: TrendTooltipRow[]; sizing
         );
         return sizing[index]?.length ? (
           <div className="asset-trend-tooltip-row" key={index}>
-            {sizing[index].map((candidate) => (
-              <Tag aria-hidden="true" className="asset-trend-tooltip-sizer" key={candidate}>
-                {candidate}
-              </Tag>
+            {sizing[index].map(({ text: shape, marker: sizedMarker }) => (
+              <div
+                aria-hidden="true"
+                className="asset-trend-tooltip-line asset-trend-tooltip-sizer"
+                key={`${shape}\n${sizedMarker?.label ?? ""}`}
+              >
+                <Tag>{shape}</Tag>
+                {sizedMarker ? (
+                  <VibeStatusTag tone={sizedMarker.tone}>{sizedMarker.label}</VibeStatusTag>
+                ) : null}
+              </div>
             ))}
-            <Tag
-              className={
-                [
-                  unit ? "asset-trend-tooltip-amount" : null,
-                  series ? `asset-trend-tooltip-series--${series}` : null,
-                  tone ? `asset-trend-tooltip-event--${tone}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" ") || undefined
-              }
-            >
-              {unit ? (
-                <>
-                  <span>{content}</span> <span>{unit}</span>
-                </>
-              ) : (
-                content
-              )}
-            </Tag>
+            <div className="asset-trend-tooltip-line">
+              <Tag
+                className={
+                  [
+                    unit ? "asset-trend-tooltip-amount" : null,
+                    series ? `asset-trend-tooltip-series--${series}` : null,
+                    tone ? `asset-trend-tooltip-event--${tone}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
+              >
+                {unit ? (
+                  <>
+                    <span>{content}</span> <span>{unit}</span>
+                  </>
+                ) : (
+                  content
+                )}
+              </Tag>
+              {marker ? <VibeStatusTag tone={marker.tone}>{marker.label}</VibeStatusTag> : null}
+            </div>
           </div>
         ) : null;
       })}
@@ -165,73 +186,67 @@ function TrendTooltipSurface({ rows, sizing }: { rows: TrendTooltipRow[]; sizing
   );
 }
 
+function trendAmountMarker(point: AssetTrendChartPoint): TrendTooltipMarker | undefined {
+  const reference = point.amount === null ? point.tooltipReference : undefined;
+  if (point.amount === null && !reference) return undefined;
+  if (reference?.day) return { label: `上次 ${reference.day}` };
+  const status = reference?.status ?? point.status;
+  if (status === "incomplete") return { label: "部分估值", tone: "warning" };
+  if (status === "expired") return { label: "沿用数据", tone: "warning" };
+  if (reference) return { label: "当前估值" };
+  if (point.manualRecordDay && point.manualRecordDay !== point.day) {
+    return { label: "沿用手工记录" };
+  }
+  return undefined;
+}
+
+function unavailableTrendLabel(
+  point: AssetTrendChartPoint,
+  currentDay: string,
+  isReturn: boolean,
+): string {
+  if (point.day === currentDay) return isReturn ? "今日暂无收益率" : "暂无可用估值";
+  if (!hasTrendRecord(point) && !point.events?.length) return "暂无记录";
+  return isReturn ? "暂无收益率" : "暂无资产估值";
+}
+
 export function trendTooltipRows(
   point: ChartDatum,
   {
     currency,
+    currentDay,
     formatAmount,
     isSensitiveHidden,
     showCurrency,
   }: {
     currency: string;
+    currentDay: string;
     formatAmount(value: string): string;
     isSensitiveHidden: boolean;
     showCurrency: boolean;
   },
 ): TrendTooltipRow[] {
-  const hasRecord = hasTrendRecord(point) || (point.events?.length ?? 0) > 0;
   const inferred = point.inferred === true;
-  const amount = inferred
-    ? point.amount
-    : hasRecord
-      ? (point.amount ?? point.historicalAmount)
-      : point.historicalAmount;
-  const missing = !inferred && !hasRecord && point.historicalAmount === null;
-  const showingHistorical = !inferred && amount !== null && (!hasRecord || point.amount === null);
-  const quality = inferred
-    ? "按累计资金推算"
-    : missing
-    ? null
-    : point.status === "expired"
-      ? "过期"
-      : point.status === "incomplete"
-        ? point.amount === null && point.events?.length
-          ? "暂无资产估值"
-          : "不完整"
-        : null;
+  const primaryAmount = point.amount ?? point.tooltipReference?.amount ?? null;
+  const amount = inferred ? primaryAmount : (primaryAmount ?? point.historicalAmount);
+  const showingHistorical = !inferred && primaryAmount === null && amount !== null;
   const formattedAmount =
     amount === null ? null : isSensitiveHidden ? "••••••" : formatAmount(amount);
-  const prefix = showingHistorical ? `${point.historicalLabel} ` : undefined;
+  const prefix = inferred ? "推算 " : showingHistorical ? `${point.historicalLabel} ` : undefined;
+  const quality = inferred ? "按累计资金推算" : showingHistorical ? "早期记录" : "";
+  const marker = inferred || showingHistorical ? undefined : trendAmountMarker(point);
 
   return [
-    { tag: "span", text: formatTrendTooltipDay(point.day) },
+    { tag: "span", text: formatTrendTooltipDay(point.day), marker },
     {
       tag: "strong",
-      text: inferred
-        ? formattedAmount === null
-          ? "暂无资产估值"
-          : `推算 ${formattedAmount}`
-        : missing
-        ? "暂无记录"
-        : formattedAmount === null
-          ? "—"
-          : `${prefix ?? ""}${formattedAmount}`,
-      counter:
-        formattedAmount === null || isSensitiveHidden
-          ? undefined
-          : { value: formattedAmount, prefix: inferred ? "推算 " : prefix },
-      unit: showCurrency && !missing ? currency : undefined,
+      text: formattedAmount === null
+        ? unavailableTrendLabel(point, currentDay, currency === "%")
+        : `${prefix ?? ""}${formattedAmount}`,
+      counter: formattedAmount === null || isSensitiveHidden ? undefined : { value: formattedAmount, prefix },
+      unit: showCurrency && formattedAmount !== null ? currency : undefined,
     },
-    {
-      tag: "small",
-      text: [
-        !inferred && !missing && amount === null ? "未估值" : null,
-        showingHistorical ? "早期记录" : null,
-        quality,
-      ]
-        .filter(Boolean)
-        .join("，"),
-    },
+    { tag: "small", text: quality },
     ...fundingEventRows(point.events, formatAmount, isSensitiveHidden),
   ];
 }
@@ -268,14 +283,14 @@ function benchmarkTooltipReturnRow(
   label: string,
   value: number | null,
   isSensitiveHidden: boolean,
-  series?: "spx" | "ndx",
+  { series, unavailable = "暂无对比值" }: { series?: "spx" | "ndx"; unavailable?: string } = {},
 ): TrendTooltipRow {
   const formattedValue =
     value === null ? null : isSensitiveHidden ? "••••••" : percentage(value, true).slice(0, -1);
   const prefix = `${label} `;
   return {
     tag: "strong",
-    text: `${prefix}${formattedValue === null ? "数据不足" : `${formattedValue}${isSensitiveHidden ? "" : "%"}`}`,
+    text: `${prefix}${formattedValue === null ? unavailable : `${formattedValue}${isSensitiveHidden ? "" : "%"}`}`,
     series,
     counter:
       formattedValue === null || isSensitiveHidden
@@ -289,6 +304,7 @@ export function benchmarkTooltipRows(
   {
     assetScopeLabel,
     currency,
+    currentDay,
     enabledSymbols,
     formatAmount,
     isSensitiveHidden,
@@ -296,36 +312,38 @@ export function benchmarkTooltipRows(
   }: {
     assetScopeLabel: string;
     currency: string;
+    currentDay: string;
     enabledSymbols: MarketBenchmarkSymbol[];
     formatAmount(value: string): string;
     isSensitiveHidden: boolean;
     returnComparison?: boolean;
   },
 ): TrendTooltipRow[] {
-  const missing = !hasTrendRecord(point) && (point.events?.length ?? 0) === 0;
+  const hasRecord = hasTrendRecord(point);
+  const amount = point.amount ?? point.tooltipReference?.amount ?? null;
   const assetsLabel = returnComparison ? `${assetScopeLabel}收益率` : assetLabel(assetScopeLabel);
+  const unavailable = !returnComparison && amount !== null
+    ? "暂无对比值"
+    : unavailableTrendLabel(point, currentDay, returnComparison === true);
 
   const rows: TrendTooltipRow[] = [
-    { tag: "span", text: formatTrendTooltipDay(point.day) },
-    missing
-      ? { tag: "strong", text: `我的${assetsLabel} 暂无记录` }
-      : benchmarkTooltipReturnRow(`我的${assetsLabel}`, point.assets, isSensitiveHidden),
+    {
+      tag: "span", text: formatTrendTooltipDay(point.day),
+      marker: returnComparison || point.inferred ? undefined : trendAmountMarker(point),
+    },
+    benchmarkTooltipReturnRow(
+      `我的${assetsLabel}`, hasRecord ? point.assets : null, isSensitiveHidden, { unavailable },
+    ),
   ];
   if (!returnComparison) {
-    const formattedAmount =
-      missing || point.amount === null
-        ? null
-        : isSensitiveHidden
-          ? "••••••"
-          : formatAmount(point.amount);
+    const formattedAmount = amount === null ? null : isSensitiveHidden ? "••••••" : formatAmount(amount);
     rows.push({
       tag: "small",
-      text: missing ? "" : (formattedAmount ?? "—"),
-      unit: missing ? undefined : currency,
+      text: formattedAmount ?? "",
+      unit: formattedAmount === null ? undefined : currency,
       counter:
         formattedAmount === null || isSensitiveHidden ? undefined : { value: formattedAmount },
     });
-    rows.push({ tag: "small", text: !missing && point.amount === null ? "资产金额未估值" : "" });
   }
   for (const symbol of enabledSymbols)
     rows.push(
@@ -333,7 +351,7 @@ export function benchmarkTooltipRows(
         marketBenchmarkLabel(symbol),
         point[symbol],
         isSensitiveHidden,
-        symbol === ".SPX.US" ? "spx" : "ndx",
+        { series: symbol === ".SPX.US" ? "spx" : "ndx" },
       ),
     );
   rows.push(...fundingEventRows(point.events, formatAmount, isSensitiveHidden));
@@ -347,7 +365,7 @@ export function TrendTooltip<Point>({
   sizing,
 }: TooltipContentProps & {
   rowsForPoint(point: Point): TrendTooltipRow[];
-  sizing: string[][];
+  sizing: TrendTooltipSizer[][];
 }) {
   const point = payload?.[0]?.payload as Point | undefined;
   if (!active || point === undefined) return null;

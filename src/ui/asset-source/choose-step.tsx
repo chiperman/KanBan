@@ -13,7 +13,7 @@ export function SourceChooseStep({
 }) {
   return (
     <section aria-labelledby="source-flow-choose-title" className="asset-source-flow__panel">
-      <h2 id="source-flow-choose-title">选择来源类型</h2>
+      <h2 id="source-flow-choose-title" tabIndex={-1}>选择来源类型</h2>
       <div aria-label="来源类型" className="source-provider-list" role="group">
         {providerOptions.map((description) => (
           <VibeButton
@@ -32,7 +32,7 @@ export function SourceChooseStep({
         浏览官方集成
       </VibeLink>
       <VibeButton onClick={leaveFlow} type="button" variant="text">
-        取消返回
+        取消
       </VibeButton>
     </section>
   );

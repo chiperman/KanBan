@@ -37,6 +37,7 @@ import type { PlotFrameProps } from "./shared";
 type BenchmarkPlotProps = Pick<
   ResolvedChartProps,
   | "currency"
+  | "currentDay"
   | "formatAmount"
   | "isSensitiveHidden"
   | "variant"
@@ -53,6 +54,7 @@ export function renderBenchmarkPlot({
   benchmark,
   points,
   currency,
+  currentDay,
   formatAmount,
   isSensitiveHidden,
   variant,
@@ -97,6 +99,11 @@ export function renderBenchmarkPlot({
     benchmarkMaximum === benchmarkMinimum
       ? Math.max(Math.abs(benchmarkMaximum) * 0.1, 0.01)
       : (benchmarkMaximum - benchmarkMinimum) * 0.08;
+  const benchmarkAxisMinimum =
+    benchmarkMinimum >= 0
+      ? Math.max(0, benchmarkMinimum - benchmarkPadding)
+      : benchmarkMinimum - benchmarkPadding;
+  const benchmarkAxisMaximum = benchmarkMaximum + benchmarkPadding;
   const assetsLabel = benchmark.returnComparison
     ? `${benchmark.assetScopeLabel}收益率`
     : assetLabel(benchmark.assetScopeLabel);
@@ -104,6 +111,7 @@ export function renderBenchmarkPlot({
     benchmarkTooltipRows(point, {
       assetScopeLabel: benchmark.assetScopeLabel,
       currency,
+      currentDay,
       enabledSymbols: benchmark.enabledSymbols,
       formatAmount,
       isSensitiveHidden,
@@ -136,7 +144,7 @@ export function renderBenchmarkPlot({
             {dateAxis}
             <YAxis
               axisLine={false}
-              domain={[benchmarkMinimum - benchmarkPadding, benchmarkMaximum + benchmarkPadding]}
+              domain={[benchmarkAxisMinimum, benchmarkAxisMaximum]}
               tick={{
                 className: "asset-trend-axis-tick",
                 fill: "var(--muted)",
@@ -157,7 +165,7 @@ export function renderBenchmarkPlot({
             {showDotFill ? (
               <Area
                 activeDot={false}
-                baseValue={benchmarkMinimum - benchmarkPadding}
+                baseValue={benchmarkAxisMinimum}
                 connectNulls
                 dataKey="assets"
                 dot={false}

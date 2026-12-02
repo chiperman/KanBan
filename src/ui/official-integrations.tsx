@@ -15,12 +15,8 @@ export function OfficialIntegrations({
       <header className="plugin-marketplace__heading">
         <div className="plugin-marketplace__intro">
           <h2 id="plugin-marketplace-title">官方集成</h2>
-          <p>账户接入、行情与链上读取随当前 KanBan 版本提供。</p>
         </div>
       </header>
-      <p className="plugin-marketplace__policy" role="note">
-        官方版本不从商城、GitHub 或本地插件包安装代码。每个集成的版本与源码入口都随应用一起构建和验证。
-      </p>
       {initialStatus.installed.length > 0 ? (
         <div className="plugin-marketplace__grid">
           {initialStatus.installed.map((plugin) => (

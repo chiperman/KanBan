@@ -128,6 +128,8 @@ export function VibeMenu({
               type="button"
               className={`vibe-menu__item${item.tone === "danger" ? " vibe-menu__item--danger" : ""}`}
               onClick={() => {
+                // 先把焦点交回稳定的触发器，弹窗才能记录卸载后仍可用的返回目标。
+                triggerRef.current?.focus();
                 setOpen(false);
                 item.onSelect();
               }}

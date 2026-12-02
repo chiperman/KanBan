@@ -23,6 +23,7 @@ export function AssetTrendChart({
   benchmark,
   chartHeight,
   currency,
+  currentDay,
   dateAxisPresentation = "default",
   formatAmount,
   formatDay,
@@ -97,6 +98,7 @@ export function AssetTrendChart({
       benchmark: { ...benchmark, comparison: benchmark.comparison },
       points,
       currency,
+      currentDay,
       formatAmount,
       isSensitiveHidden,
       variant,
@@ -112,6 +114,7 @@ export function AssetTrendChart({
   return renderValuePlot({
     ariaLabel,
     currency,
+    currentDay,
     formatAmount,
     isSensitiveHidden,
     historicalSeries,

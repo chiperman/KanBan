@@ -1,10 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 
+import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
+import { assetSourceProviderForKind } from "@/server/asset-source-authorization-inputs";
 import {
   redirectLoopbackIpToLocalhost,
   type PageSearchParams,
 } from "@/server/auth/canonical-origin";
-import { assetSourceProviderForKind } from "@/server/asset-source-authorization-inputs";
 import { getServices } from "@/server/composition";
 import { AssetSourceFlow } from "@/ui/asset-source-flow";
 import { SessionGuard } from "@/ui/session-guard";
@@ -41,7 +42,7 @@ export default async function ReauthorizeAssetSourcePage({
             <AssetSourceFlow
               reauthorization={{
                 sourceId: source.id,
-                sourceLabel: source.label,
+                sourceLabel: assetSourceDisplayName(source),
                 provider,
               }}
             />

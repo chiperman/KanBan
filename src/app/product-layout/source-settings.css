@@ -629,7 +629,8 @@ details.asset-refresh-recovery {
   margin-inline-start: auto;
 }
 .manual-asset-history-actions .vibe-button {
-   min-height: 32px;
+   min-width: var(--vibe-control-height-compact);
+   min-height: var(--vibe-control-height-compact);
    padding-inline: var(--vibe-space-1);
 }
 
@@ -660,6 +661,7 @@ details.asset-refresh-recovery {
 
 .crypto-small-holding-filter {
   display: inline-flex;
+  min-height: var(--vibe-control-height-compact);
   align-items: center;
   gap: var(--vibe-space-2);
   margin-top: var(--vibe-space-3);
@@ -1877,6 +1879,10 @@ details.asset-refresh-recovery {
   .evm-token-settings__actions > .vibe-button {
     flex: 1 1 0;
 }
+}
+
+.evm-token-settings__source li > .vibe-button {
+  min-width: var(--vibe-control-height);
 }
 
 .settings-choice-group {

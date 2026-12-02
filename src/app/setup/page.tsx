@@ -30,12 +30,14 @@ export default async function SetupPage({
         >
           <h1 className="setup-title">入口已关闭</h1>
           <p className="setup-copy">
-            首次预置完成后，请登录并在设置与安全页管理 Passkey
+            首次预置完成后，请登录并在设置与安全页管理 Passkey。
           </p>
-          <VibeLink className="provision-primary" href="/" variant="primary">
-            返回所有者登录
-            <span className="provision-primary-arrow" aria-hidden="true">→</span>
-          </VibeLink>
+          <div className="setup-actions">
+            <VibeLink className="provision-primary" href="/" variant="primary">
+              返回所有者登录
+              <span className="provision-primary-arrow" aria-hidden="true">→</span>
+            </VibeLink>
+          </div>
         </main>
       </div>
     );

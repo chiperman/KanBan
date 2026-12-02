@@ -19,6 +19,7 @@ import {
   TrendChartSurface,
   TrendChartTooltip,
   TrendTooltip,
+  TrendTooltipSurface,
   trendTooltipRows,
   trendTooltipSizing,
 } from "./tooltip";
@@ -28,6 +29,7 @@ import type { PlotFrameProps } from "./shared";
 export function renderValuePlot({
   ariaLabel,
   currency,
+  currentDay,
   formatAmount,
   isSensitiveHidden,
   historicalSeries,
@@ -71,10 +73,18 @@ export function renderValuePlot({
     ...(point.historicalAmount === null ? [] : [point.historicalAmount]),
   ]);
   const values = amounts.map(Number);
+  const tooltipRows = (point: ChartDatum) =>
+    trendTooltipRows(point, { currency, currentDay, formatAmount, isSensitiveHidden, showCurrency });
   if (values.length === 0) {
+    const reference = data.find((point) => point.tooltipReference !== undefined);
+    const rows = reference ? tooltipRows(reference) : null;
     return (
       <div className={`asset-trend-comparison asset-trend-comparison--${variant}`}>
-        <p className="trend-empty">{emptyMessage}</p>
+        {rows ? (
+          <TrendTooltipSurface rows={rows} sizing={trendTooltipSizing([rows])} />
+        ) : (
+          <p className="trend-empty">{emptyMessage}</p>
+        )}
       </div>
     );
   }
@@ -83,7 +93,7 @@ export function renderValuePlot({
   const maximum = Math.max(...values);
   const padding =
     maximum === minimum ? Math.max(Math.abs(maximum) * 0.1, 1) : (maximum - minimum) * 0.08;
-  const axisMinimum = minimum - padding;
+  const axisMinimum = minimum >= 0 ? Math.max(0, minimum - padding) : minimum - padding;
   const axisMaximum = maximum + padding;
   const axisValue = (value: number) =>
     isSensitiveHidden
@@ -95,8 +105,6 @@ export function renderValuePlot({
     (lastIndex, point, index) => (point.value === null ? lastIndex : index),
     -1,
   );
-  const tooltipRows = (point: ChartDatum) =>
-    trendTooltipRows(point, { currency, formatAmount, isSensitiveHidden, showCurrency });
   const tooltipSizing = trendTooltipSizing(data.map(tooltipRows));
 
   return (
