@@ -37,6 +37,7 @@ import type { PlotFrameProps } from "./shared";
 type BenchmarkPlotProps = Pick<
   ResolvedChartProps,
   | "currency"
+  | "currentDay"
   | "formatAmount"
   | "isSensitiveHidden"
   | "variant"
@@ -53,6 +54,7 @@ export function renderBenchmarkPlot({
   benchmark,
   points,
   currency,
+  currentDay,
   formatAmount,
   isSensitiveHidden,
   variant,
@@ -109,6 +111,7 @@ export function renderBenchmarkPlot({
     benchmarkTooltipRows(point, {
       assetScopeLabel: benchmark.assetScopeLabel,
       currency,
+      currentDay,
       enabledSymbols: benchmark.enabledSymbols,
       formatAmount,
       isSensitiveHidden,

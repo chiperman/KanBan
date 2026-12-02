@@ -1,5 +1,7 @@
 import { type ReactNode } from "react";
 
+import type { AssetSourceSummary } from "@/domain/asset-sources";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   type MarketBenchmarkComparison,
   type MarketBenchmarkSymbol,
@@ -13,6 +15,11 @@ export type AssetTrendChartPoint = {
   manualRecordDay?: string;
   observed: boolean;
   status: "complete" | "incomplete" | "expired";
+  tooltipReference?: {
+    amount: string;
+    status: AssetTrendChartPoint["status"];
+    day?: string;
+  };
 };
 
 export type AssetTrendEvent = {
@@ -48,6 +55,17 @@ export const TREND_CHART_AXIS_INSET = 4;
 // Keep event shapes above the cursor and active dot.
 export const FUNDING_EVENT_Z_INDEX = 1300;
 
+export function usesRetainedTrendData(
+  source: Pick<AssetSourceSummary, "kind" | "lifecycle" | "sync">,
+  day: string,
+): boolean {
+  return source.kind !== "manual" && (
+    source.lifecycle === "disconnected" ||
+    source.sync.status === "expired" ||
+    shanghaiDay(source.sync.lastSuccessfulAt) < day
+  );
+}
+
 export function assetLabel(assetScopeLabel: string): string {
   return assetScopeLabel.endsWith("资产") ? assetScopeLabel : `${assetScopeLabel}资产`;
 }
@@ -62,6 +80,7 @@ export type AssetTrendChartProps = {
   benchmark?: AssetTrendBenchmark | null;
   chartHeight?: number;
   currency: string;
+  currentDay: string;
   dateAxisPresentation?: "default" | "compact";
   formatAmount(value: string): string;
   formatDay(day: string): string;

@@ -55,7 +55,7 @@ export function AssetTrendPanel({
   title,
   showRangeControls = true,
   ...chart
-}: Omit<ComponentProps<typeof AssetTrendChart>, "showDotFill"> & {
+}: Omit<ComponentProps<typeof AssetTrendChart>, "currentDay" | "showDotFill"> & {
   range: AssetTrendRange;
   metricControls?: ReactNode;
   children?: ReactNode;
@@ -75,6 +75,7 @@ export function AssetTrendPanel({
     {children}
     <AssetTrendChart
       {...chart}
+      currentDay={range.currentDay}
       showDotFill={showTrendDots}
       emptyMessage={emptyMessage}
     />

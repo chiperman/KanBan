@@ -21,6 +21,7 @@ import type {
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
+import { usesRetainedTrendData } from "@/ui/asset-trend/shared";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { CURRENCY_OPTIONS } from "@/ui/reporting-currency-options";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
@@ -140,8 +141,14 @@ export function DailyOverviewWorkspace({
   );
   const trendRange = useAssetTrendRange();
   const trend = useMemo(
-    () => buildOverviewTrend({ currency, currentDay, totalTrendObservations, trendRange }),
-    [currency, currentDay, totalTrendObservations, trendRange.preset, trendRange.customRange],
+    () => buildOverviewTrend({
+      currency, current, currentDay, currentValuationComplete,
+      priorObservation: comparison.priorObservation,
+      retainsPriorSourceValues: recordedSources.some(source => usesRetainedTrendData(source, currentDay)),
+      totalTrendObservations, trendRange,
+    }),
+    [currency, current, currentDay, currentValuationComplete, comparison.priorObservation,
+      recordedSources, totalTrendObservations, trendRange.preset, trendRange.customRange],
   );
   const sourceSummaries = useMemo(
     () =>
