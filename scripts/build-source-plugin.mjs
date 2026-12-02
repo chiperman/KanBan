@@ -39,7 +39,7 @@ function emit(file) {
   mkdirSync(path.dirname(target), { recursive: true });
   if (realFile.endsWith(".json")) { copyFileSync(realFile, target); return; }
   let output = ts.transpileModule(readFileSync(realFile, "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-  output = output.replace(/(from\s+|import\s*)(["'])([^"']+)\2/g, (match, prefix, quote, specifier) => {
+  output = output.replace(/(from\s+|import\s*)(["'])([^"']+)\2(\s+with\s*\{[^}]*\})?/g, (match, prefix, quote, specifier, attributes) => {
     if (specifier.startsWith("node:")) return match;
     if (!(specifier.startsWith("@/") || specifier.startsWith("."))) throw new Error(`插件存在未打包依赖：${specifier}`);
     let dependency = specifier.startsWith("@/") ? path.join(workspace, "src", specifier.slice(2)) : path.resolve(path.dirname(realFile), specifier);
@@ -47,7 +47,8 @@ function emit(file) {
     emit(dependency);
     let relative = path.relative(path.dirname(realFile), dependency).replace(/\.ts$/, ".mjs").split(path.sep).join("/");
     if (!relative.startsWith(".")) relative = "./" + relative;
-    return `${prefix}${quote}${relative}${quote}${dependency.endsWith(".json") ? ' with { type: "json" }' : ""}`;
+    const importAttributes = attributes ?? (dependency.endsWith(".json") ? ' with { type: "json" }' : "");
+    return `${prefix}${quote}${relative}${quote}${importAttributes}`;
   });
   writeFileSync(target, output);
 }
