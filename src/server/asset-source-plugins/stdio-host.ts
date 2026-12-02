@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { resolvePluginNetworkEnvironment } from "../../../scripts/local-network-environment.mjs";
 import type { ExternalServiceConfiguration, Prices } from "@/server/ports";
 import { AssetSourcePluginUnavailableError, AssetSourcePluginExecutionError, normalizeAssetSyncDiagnostic } from "@/server/asset-sync-diagnostics";
 import type { AssetSourcePlugin, AssetSourcePluginContext } from "./protocol";
@@ -8,11 +9,12 @@ import type { InstalledPluginManifest } from "./manifest";
 
 export interface PluginPackage { directory: string; manifest: InstalledPluginManifest; available(): boolean }
 type Invocation = { resolve(value: unknown): void; reject(error: unknown): void; context: AssetSourcePluginContext; method: string; callbacks: number; cleanup(): void; event?: (event: unknown) => void };
-function pluginEnvironment(pkg: PluginPackage): NodeJS.ProcessEnv {
+async function pluginEnvironment(pkg: PluginPackage): Promise<NodeJS.ProcessEnv> {
   const names = ["LANG", "TZ", "NODE_USE_ENV_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
   // CLI login and macOS Keychain are Longbridge-specific permissions, never inherited by other plugins.
   if (pkg.manifest.id === "longbridge") names.push("PATH", "HOME", "LONGBRIDGE_SERVE_BIN", "LONGBRIDGE_OAUTH_CLIENT_ID", "LONGBRIDGE_OAUTH_CALLBACK_PORT");
-  return { NODE_ENV: "production", ...Object.fromEntries(names.flatMap(name => process.env[name] === undefined ? [] : [[name, process.env[name]]])) };
+  const env = await resolvePluginNetworkEnvironment(process.env);
+  return { NODE_ENV: "production", ...Object.fromEntries(names.flatMap(name => env[name] === undefined ? [] : [[name, env[name]]])) };
 }
 
 /** A session preserves native OAuth PKCE state and quote streams in the plugin process. */
@@ -42,9 +44,22 @@ export class PluginSession {
 
   private start(context: AssetSourcePluginContext, timeoutMs: number): Promise<unknown> {
     if (this.initializing) return this.initializing;
+    const initializing = pluginEnvironment(this.pkg).then(env => {
+      if (this.initializing !== initializing) throw new Error("来源插件进程已关闭");
+      context.signal.throwIfAborted();
+      return this.launch(context, timeoutMs, env);
+    }).catch(error => {
+      if (this.initializing === initializing) this.close(error);
+      throw error;
+    });
+    this.initializing = initializing;
+    return initializing;
+  }
+
+  private launch(context: AssetSourcePluginContext, timeoutMs: number, env: NodeJS.ProcessEnv): Promise<unknown> {
     if (!this.pkg.available()) throw new AssetSourcePluginUnavailableError();
     const child = spawn(process.execPath, [path.join(this.pkg.directory, this.pkg.manifest.entry)], {
-      cwd: this.pkg.directory, env: pluginEnvironment(this.pkg), detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"],
+      cwd: this.pkg.directory, env, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
     child.stderr.resume();
@@ -63,11 +78,10 @@ export class PluginSession {
         try { this.receive(JSON.parse(line)); } catch { this.close(new SyntaxError("来源插件协议响应无效")); }
       }
     });
-    this.initializing = this.request("initialize", { protocolVersion: 1 }, { signal: AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs)]), persistCredentials: async () => { throw new Error(); } }).then(value => {
-      if (!isDeepStrictEqual(value, this.pkg.manifest)) { this.close(); throw new SyntaxError("插件握手清单不匹配"); }
+    return this.request("initialize", { protocolVersion: 1 }, { signal: AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs)]), persistCredentials: async () => { throw new Error(); } }).then(value => {
+      if (!isDeepStrictEqual(value, this.pkg.manifest)) throw new SyntaxError("插件握手清单不匹配");
       return value;
     });
-    return this.initializing;
   }
 
   private send(value: unknown) { this.child?.stdin.write(JSON.stringify(value) + "\n"); }

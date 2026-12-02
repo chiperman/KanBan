@@ -101,4 +101,4 @@ Wallet 与 Balance+ 使用独立 `Prices` 估值，不调用交易 RFQ。DCP 的
 
 ## 网络排查
 
-启动时的 Node 网络准备由 [local-network-environment.mjs](../../scripts/local-network-environment.mjs) 负责。排查时区分 DNS、代理、公开接口、账户认证与产品覆盖；公开接口可达不能证明真实账户读取成功。不要沿用旧现场的代理节点、IP 或区域设置，也不要以更换凭证代替网络诊断。
+Node 启动时探测本机代理，并在代理暂时不可达时使用系统网络。每次启动新的来源插件进程都重新探测本机代理，恢复后随下次插件启动重新使用。两处复用 [local-network-environment.mjs](../../scripts/local-network-environment.mjs)。排查时区分 DNS、代理、公开接口、账户认证与产品覆盖；公开接口可达不能证明真实账户读取成功。不要沿用旧现场的代理节点、IP 或区域设置，也不要以更换凭证代替网络诊断。
