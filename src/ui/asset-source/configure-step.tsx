@@ -1,3 +1,4 @@
+import { VibeCheckbox } from "@/ui/vibe/vibe-choice-control";
 import type { LongbridgeConnectionMode } from "@/server/asset-sources/longbridge-connection";
 import { LongbridgeConnectionSettings } from "@/ui/longbridge-connection-settings";
 
@@ -120,11 +121,16 @@ export function SourceConfigureStep({
           (!evmServiceStatus.coinGecko.configured ||
             !evmServiceStatus.ethereumRpc.configured ||
             !evmServiceStatus.bscRpc.configured) ? (
-            <VibeNotice role="status" tone="info">
+            <VibeNotice
+              actions={(
+                <VibeLink href="/settings?view=data#external-services" variant="text">
+                  配置行情与链上服务
+                </VibeLink>
+              )}
+              role="status"
+              tone="info"
+            >
               EVM 钱包依赖全局 CoinGecko、Ethereum RPC 与 BSC RPC 配置。
-              <VibeLink href="/settings?view=data#external-services" variant="text">
-                配置行情与链上服务
-              </VibeLink>
             </VibeNotice>
           ) : null}
           {selectedProvider.fields.map((field) =>
@@ -169,12 +175,11 @@ export function SourceConfigureStep({
                 const description = descriptionFor(chain);
                 return (
                   <label className="vibe-choice" key={chain}>
-                    <input
-                      type="checkbox"
+                    <VibeCheckbox
                       checked={evmChains.includes(chain)}
-                      onChange={(event) =>
+                      onCheckedChange={(checked) =>
                         setEvmChains((current) =>
-                          event.target.checked
+                          checked === true
                             ? [...current, chain]
                             : current.filter((value) => value !== chain),
                         )

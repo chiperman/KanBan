@@ -1,5 +1,6 @@
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { ManualAssetClass } from "@/domain/assets";
+import { isRecord } from "@/shared/guards";
 
 export interface ManualAssetRecordInput {
   /** 按 Asia/Shanghai 解释的自然日，格式 YYYY-MM-DD。 */
@@ -24,10 +25,6 @@ export function hasManualAssetRecord(
   source: Pick<AssetSourceSummary, "kind" | "hasManualRecord">,
 ): boolean {
   return source.kind !== "manual" || source.hasManualRecord !== false;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function normalizeLabel(value: unknown): string {

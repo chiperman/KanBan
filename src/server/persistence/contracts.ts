@@ -1,6 +1,21 @@
 import type { SourceAuthorizationResult, SourceConnectionKind } from "@/server/persistence/source-record";
 import type { AssetFullRefreshState, FormalDailySettlements, FormalSettlementExecutions } from "@/server/ports";
 import type { AssetSourceSummary, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Card, CreateManualAssetSourceInput, DailyAssetSnapshot, DailyAssetTrendObservation, EvmWatchAuthorizationResult, ImportedAssetSourceHistoryObservation, LongbridgeAuthorizationResult, ManualAssetClass, ManualAssetRecord, ManualAssetRecordInput, OkxAuthorizationResult } from "@/server/ports";
+import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
+
+/** 来源业务记录删除后仍需清理的文件系统资源；内容与来源删除在同一 SQLite 事务中登记。 */
+export interface AssetSourceExternalCleanup {
+  id: string;
+  sourceId: string;
+  credentialReference: string | null;
+  longbridgeAccount: LongbridgeAccountIdentity | null;
+}
+
+export interface AssetSourceExternalCleanupDatabase {
+  listPendingAssetSourceCleanups(): Promise<AssetSourceExternalCleanup[]>;
+  recordPendingAssetSourceCleanup(cleanup: AssetSourceExternalCleanup): Promise<void>;
+  completeAssetSourceCleanup(id: string): Promise<void>;
+}
 
 export interface DashboardState {
   schemaVersion: 9;
@@ -43,13 +58,18 @@ export interface AssetSourceDatabase {
   ): Promise<void>;
   disconnectAssetSource(sourceId: string): Promise<string | null>;
   restoreAssetSource(sourceId: string, credentialReference: string): Promise<void>;
-  deleteAssetSourceData(sourceId: string): Promise<string | null>;
+  deleteAssetSourceData(
+    sourceId: string,
+    cleanup?: AssetSourceExternalCleanup,
+  ): Promise<string | null>;
 }
 
 /** 每日基准、趋势与来源历史观测持久化所需的最小接口。 */
 export interface AssetSnapshotDatabase {
   listDailyAssetSnapshots(): Promise<DailyAssetSnapshot[]>;
   listDailyAssetTrendObservations(): Promise<DailyAssetTrendObservation[]>;
+  readDailyAssetBaseline(day: string): Promise<DailyAssetSnapshot | undefined>;
+  readDailyAssetTrendObservation(day: string): Promise<DailyAssetTrendObservation | undefined>;
   listImportedSourceHistoryObservations(): Promise<
     ImportedAssetSourceHistoryObservation[]
   >;
@@ -99,7 +119,7 @@ export interface AssetSourceConnectionDatabase {
     sourceKind: SourceConnectionKind,
     result: SourceAuthorizationResult,
     credentialReference: string,
-  ): Promise<string | null>;
+  ): Promise<void>;
   connectOkx(
     result: OkxAuthorizationResult,
     credentialReference: string,
@@ -148,6 +168,7 @@ export interface FormalSettlementExecutionDatabase {
 export interface DashboardDatabase
   extends AssetCardDatabase,
     AssetSourceDatabase,
+    AssetSourceExternalCleanupDatabase,
     AssetSnapshotDatabase,
     ManualAssetRecordDatabase,
     AssetSourceConnectionDatabase {}

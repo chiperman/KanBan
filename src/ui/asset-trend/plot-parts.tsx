@@ -1,8 +1,10 @@
-import { Line, usePlotArea } from "recharts";
+import { Line, LineDrawShape, matchByDataKey, usePlotArea, type LineDrawShapeProps } from "recharts";
 
 import { TrendDotPattern } from "@/ui/trend-dot-pattern";
 
 import { TREND_CHART_ANIMATION_DURATION } from "./shared";
+
+export const matchTrendPointsByDay = matchByDataKey("day");
 
 type CurveLineProps = {
   dataKey: string;
@@ -15,9 +17,32 @@ type CurveLineProps = {
   strokeDasharray?: string;
   strokeWidth?: number;
   name?: string;
+  matchByDay?: boolean;
+  showEndMarker?: boolean;
 };
 
-/* The end marker is presentational and never participates in tooltip data. */
+function LineWithEndMarker(props: LineDrawShapeProps) {
+  const end = props.points?.findLast(({ x, y }) => x != null && y != null);
+  return (
+    <>
+      <LineDrawShape {...props} />
+      {end && !(props.isEntrance && props.isAnimating) ? (
+        <circle
+          aria-hidden="true"
+          className="asset-trend-end-marker"
+          cx={end.x!}
+          cy={end.y!}
+          fill="var(--surface)"
+          pointerEvents="none"
+          r={5}
+          stroke={props.stroke}
+          strokeWidth={2.4}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function CurveLine({
   dataKey,
   stroke,
@@ -29,6 +54,8 @@ export function CurveLine({
   strokeDasharray,
   strokeWidth = 2.4,
   name,
+  matchByDay = false,
+  showEndMarker = false,
 }: CurveLineProps) {
   return (
     <Line
@@ -48,8 +75,10 @@ export function CurveLine({
       filter={filter}
       animationDuration={TREND_CHART_ANIMATION_DURATION}
       animationEasing="ease-out"
+      animationMatchBy={matchByDay ? matchTrendPointsByDay : undefined}
       isAnimationActive="auto"
       name={name}
+      shape={showEndMarker ? LineWithEndMarker : undefined}
       stroke={stroke}
       strokeDasharray={strokeDasharray}
       strokeLinecap="round"
@@ -60,12 +89,12 @@ export function CurveLine({
   );
 }
 
-export function TrendEffects({ dotsId, glowId }: { dotsId: string; glowId: string }) {
+export function TrendEffects({ dotsId, glowId }: { dotsId: string; glowId?: string }) {
   const plotArea = usePlotArea();
   return (
     <defs>
       {plotArea ? <TrendDotPattern height={plotArea.height} id={dotsId} top={plotArea.y} /> : null}
-      {plotArea ? (
+      {plotArea && glowId ? (
         <filter
           colorInterpolationFilters="sRGB"
           filterUnits="userSpaceOnUse"
@@ -109,7 +138,7 @@ export function TrendExtentLabels({
     <g
       className="asset-trend-extent-labels"
       fill="var(--secondary)"
-      fontFamily="var(--f-display)"
+      fontFamily="var(--f-mono)"
       fontSize={12}
       fontWeight={500}
     >

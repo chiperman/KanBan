@@ -12,7 +12,7 @@ import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeField } from "@/ui/vibe/vibe-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { VibeVerificationCode } from "@/ui/vibe/vibe-verification-code";
+import { VibeVerificationCode, type VibeVerificationCodeHandle } from "@/ui/vibe/vibe-verification-code";
 
 interface RecoverySetupProps {
   configured: boolean;
@@ -31,7 +31,7 @@ export function RecoverySetup({ configured, onConfigured }: RecoverySetupProps) 
   const [notice, setNotice] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const [secretStatus, setSecretStatus] = useState("");
-  const codeRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<VibeVerificationCodeHandle>(null);
   const pendingRef = useRef(false);
   const needsCheckRef = useRef(false);
 
@@ -238,7 +238,6 @@ export function RecoverySetup({ configured, onConfigured }: RecoverySetupProps) 
               onValueChange={setCode}
               ref={codeRef}
               required
-              spellCheck={false}
               value={code}
             />
             <div role="status">{notice ? <VibeNotice tone="info">{notice}</VibeNotice> : null}</div>

@@ -31,6 +31,12 @@ export interface SourceInvestmentPoint {
 export class InvalidSourceInvestmentHistoryError extends Error {}
 
 const dayTime = (day: string) => Date.parse(day + "T00:00:00.000Z");
+type SignedFlow = {
+  day: string;
+  time: number;
+  amount: string;
+};
+
 function assertDay(day: unknown): asserts day is string {
   if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
       !Number.isFinite(dayTime(day)) || new Date(dayTime(day)).toISOString().slice(0, 10) !== day) {
@@ -129,19 +135,38 @@ export function analyzeSourceInvestmentAccount(input: {
   }
   for (const record of records) if (record.kind === "valuation") values.set(record.day, record.amount);
   for (const record of history?.records ?? []) if (record.kind === "valuation") values.set(record.day, record.amount);
-  const allFlows = [...(history?.records ?? []), ...records].filter(row => row.kind === "deposit" || row.kind === "withdrawal");
+  const flows: SignedFlow[] = [...(history?.records ?? []), ...records]
+    .filter((row) => row.kind === "deposit" || row.kind === "withdrawal")
+    .map((row) => ({
+      day: row.day,
+      time: dayTime(row.day),
+      amount: row.kind === "withdrawal" ? `-${row.amount}` : row.amount,
+    }))
+    .sort((left, right) => left.day.localeCompare(right.day));
+  const openingTime = dayTime(opening.day);
+  let flowIndex = 0;
+  let netInvestment = opening.amount;
+  const activeFlows: SignedFlow[] = [];
   const points: SourceInvestmentPoint[] = [...values.entries()]
     .filter(([day]) => day >= opening.day && day <= input.currentDay)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([day, total]) => {
-      const flows = allFlows.filter(row => row.day <= day);
-      const signed = (row: {kind: string; amount: string}) => row.kind === "withdrawal" ? `-${row.amount}` : row.amount;
-      const netInvestment = decimalAdd(opening.amount, ...flows.map(signed));
+      const time = dayTime(day);
+      while (flowIndex < flows.length && flows[flowIndex].day <= day) {
+        const flow = flows[flowIndex];
+        activeFlows.push(flow);
+        netInvestment = decimalAdd(netInvestment, flow.amount);
+        flowIndex += 1;
+      }
       const profit = total === null ? null : decimalSubtract(total, netInvestment);
-      const span = dayTime(day) - dayTime(opening.day);
-      const denominator = span <= 0 ? null : decimalAdd(opening.amount, ...flows.map(row =>
-        decimalMultiply(signed(row), decimalDivide(String(dayTime(day) - dayTime(row.day)), String(span))),
-      ));
+      const span = time - openingTime;
+      const denominator = span <= 0 ? null : decimalAdd(
+        opening.amount,
+        ...activeFlows.map((flow) => decimalMultiply(
+          flow.amount,
+          decimalDivide(String(time - flow.time), String(span)),
+        )),
+      );
       const returnRatio = profit === null ? null : span === 0 && decimalCompare(profit, "0") === 0 ? "0" :
         denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
       return { day, total, netInvestment, profit, returnRatio };

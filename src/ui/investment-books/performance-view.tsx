@@ -1,3 +1,4 @@
+import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { decimalMultiply } from "@/domain/decimal";
 import {
   createInvestmentBookIntervalAnalyzer,
@@ -5,11 +6,11 @@ import {
 } from "@/domain/investment-books";
 import { type MarketBenchmarkSymbol } from "@/domain/market-benchmark";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
-import { AssetTrendPanel } from "@/ui/asset-trend-panel";
+import { AssetTrendPanel, AssetTrendRangeControls } from "@/ui/asset-trend-panel";
 import { useInvestmentBookBenchmarkComparison } from "@/ui/market-benchmark";
 import { MarketBenchmarkControls } from "@/ui/market-benchmark-controls";
 import { formatShanghaiDayLabel, formatShanghaiFullDayLabel } from "@/ui/shanghai-date-time";
-import { VibeButton } from "@/ui/vibe/vibe-button";
+import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeMetric } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useMemo } from "react";
@@ -104,30 +105,16 @@ export function BookPerformanceView({
       unit: "%",
     },
   ];
-  const comparisonReady =
-    benchmarkVisible &&
-    enabledSymbols.length > 0 &&
-    benchmarkDataState.kind === "ready" &&
-    benchmarkDataState.comparison.reason === null;
+  const chartRange = { ...trendRange, currentDay, firstDay: analysis.firstTrendDay ?? undefined };
 
   return (
     <section className="source-performance" aria-label={`${analysis.book.name}投资表现`}>
-      <div className="investment-books__summary-toolbar">
-        <header className="source-performance__heading">
-          <h2>{isInterval ? "区间表现" : "累计表现"}</h2>
-          <p>
-            {isInterval
-              ? `${startDay} 至 ${endDay}`
-              : current?.total != null
-                ? `截至 ${current.day}`
-                : "暂无完整资产记录"}
-          </p>
-        </header>
-      </div>
-      <div className="source-performance__metrics investment-books__metrics">
-        {metrics.map((metric) => (
+      <div className="investment-books__metrics">
+        {metrics.map((metric, index) => (
           <article key={metric.label}>
-            <p className="card-label">{metric.label}</p>
+            {index === 0 ? (
+              <h2 className="investment-books__metric-title">{metric.label}</h2>
+            ) : <p className="investment-books__metric-label">{metric.label}</p>}
             {metric.value == null ? (
               <p className="investment-books__metric-unavailable">数据不足</p>
             ) : (
@@ -138,29 +125,30 @@ export function BookPerformanceView({
                 unit={metric.unit}
               />
             )}
+            {index === 0 && (isInterval || current?.total != null) ? (
+              <p className="investment-books__metric-date">
+                {isInterval ? `${startDay} 至 ${endDay}` : `截至 ${current?.day}`}
+              </p>
+            ) : null}
           </article>
         ))}
       </div>
-      {showSensitiveInfo &&
-      (isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason) ? (
+      {(isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason) ? (
         <VibeNotice tone="info" role="status">
           {isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason}
         </VibeNotice>
       ) : null}
-      {showSensitiveInfo &&
-      isInterval &&
-      (startPoint?.total == null || endPoint?.total == null) ? (
+      {isInterval && (startPoint?.total == null || endPoint?.total == null) ? (
         <VibeNotice tone="info" role="status">
           所选起止日期缺少完整资产估值，区间收益暂不可算。可调整日期，或在记账记录中补齐估值。
         </VibeNotice>
-      ) : showSensitiveInfo && isInterval && startDay === endDay ? (
+      ) : isInterval && startDay === endDay ? (
         <VibeNotice tone="info" role="status">
           计算区间收益需选择至少两个日期。
         </VibeNotice>
       ) : null}
       {showSensitiveInfo && analysis.historyComparison ? (
-        <details className="daily-trend-details investment-books__reconciliation">
-          <summary>
+        <VibeDisclosure className="daily-trend-details investment-books__reconciliation" summary={<>
             <span className="investment-books__reconciliation-label">
               <time dateTime={analysis.historyComparison.day}>
                 {analysis.historyComparison.day}
@@ -172,7 +160,7 @@ export function BookPerformanceView({
                 {bookMoney(analysis.historyComparison.difference)}
               </AssetFinancialValue>
             </span>
-          </summary>
+          </>}>
           <div className="daily-trend-details-content">
             <dl>
               <div>
@@ -200,87 +188,71 @@ export function BookPerformanceView({
               差额不会补成入金，两份金额不会相加。
             </p>
           </div>
-        </details>
+        </VibeDisclosure>
       ) : null}
-      <AssetTrendPanel
-        benchmark={
-          benchmarkVisible
-            ? {
-                assetScopeLabel: analysis.book.name,
-                comparison:
-                  benchmarkDataState.kind === "ready" ? benchmarkDataState.comparison : null,
-                enabledSymbols,
-                returnComparison: true,
-              }
-            : null
-        }
-        range={{ ...trendRange, currentDay, firstDay: analysis.firstTrendDay ?? undefined }}
-        metricControls={
-          <header className="source-performance__chart-toolbar investment-books__chart-heading">
-            <h2>
-              {curve === "return"
-                ? comparisonReady
-                  ? "区间收益率对比"
-                  : isInterval
-                    ? "区间收益率走势"
-                    : "累计收益率走势"
-                : "总资产趋势"}
-            </h2>
-            <div className="source-performance__curve-options" role="group" aria-label="趋势指标">
-              {(["total", "return"] as const).map((value) => (
-                <VibeButton
-                  key={value}
-                  type="button"
-                  variant={curve === value ? "primary" : "outline"}
-                  size="compact"
-                  aria-pressed={curve === value}
-                  onClick={() => setCurve(value)}
-                >
-                  {value === "return" ? "收益率" : "总资产"}
-                </VibeButton>
-              ))}
-            </div>
-          </header>
-        }
-        ariaLabel={`${analysis.book.name}${curve === "return" ? "收益率走势" : "总资产趋势"}`}
-        currency={curve === "return" ? "%" : analysis.book.currency}
-        formatAmount={bookMoney}
-        formatDay={formatShanghaiDayLabel}
-        dateAxisPresentation="compact"
-        chartHeight={256}
-        points={points}
-        isSensitiveHidden={!showSensitiveInfo}
-        variant="source"
-      >
-        {benchmarkVisible ? (
-          <MarketBenchmarkControls
-            assetScopeLabel={analysis.book.name}
-            dataState={benchmarkDataState}
-            enabledSymbols={enabledSymbols}
-            formatDay={formatShanghaiFullDayLabel}
-            onEnabledSymbolsChange={setEnabledSymbols}
-            returnComparison
-            returnLabel={isInterval ? "区间收益率" : "累计收益率"}
-          />
-        ) : null}
-        {showSensitiveInfo &&
-        analysis.fundingProjectionAvailable &&
-        analysis.firstRecordDay &&
-        (!firstValuationDay || analysis.firstRecordDay < firstValuationDay) &&
-        (!firstValuationDay || days[0] < firstValuationDay) ? (
-          <p className="trend-note">
-            {curve === "total"
-              ? firstValuationDay
-                ? `资产估值始于 ${formatShanghaiFullDayLabel(firstValuationDay)}；此前总资产按累计资金推算。`
-                : "当前没有真实资产估值，总资产按累计资金推算。"
-              : firstValuationDay
-                ? `真实资产估值始于 ${formatShanghaiFullDayLabel(firstValuationDay)}；此前收益率留空，可切换「总资产」查看累计资金。`
-                : "当前没有真实资产估值，暂不能计算收益率；累计资金可切换「总资产」查看。"}
-          </p>
-        ) : null}
-      </AssetTrendPanel>
-      <details className="daily-trend-details">
-        <summary>计算口径</summary>
+      <section className="investment-books__chart" aria-label="投资走势">
+        <AssetTrendPanel
+          benchmark={
+            benchmarkVisible
+              ? {
+                  assetScopeLabel: analysis.book.name,
+                  comparison:
+                    benchmarkDataState.kind === "ready" ? benchmarkDataState.comparison : null,
+                  enabledSymbols,
+                  returnComparison: true,
+                }
+              : null
+          }
+          range={chartRange}
+          showRangeControls={false}
+          metricControls={
+            <header className="investment-books__chart-toolbar">
+              <VibeRadioGroup className="investment-books__curve-options" label="趋势指标" value={curve} onValueChange={setCurve}>
+                <VibeRadio value="total" variant="tab" size="compact">总资产</VibeRadio>
+                <VibeRadio value="return" variant="tab" size="compact">收益率</VibeRadio>
+              </VibeRadioGroup>
+              <AssetTrendRangeControls range={chartRange} showCustomRangeLabel={false} />
+            </header>
+          }
+          ariaLabel={`${analysis.book.name}${curve === "return" ? "收益率走势" : "总资产趋势"}`}
+          currency={curve === "return" ? "%" : analysis.book.currency}
+          formatAmount={bookMoney}
+          formatDay={formatShanghaiDayLabel}
+          dateAxisPresentation="compact"
+          chartHeight={320}
+          points={points}
+          isSensitiveHidden={!showSensitiveInfo}
+          showLineGlow={false}
+          variant="source"
+        >
+          {benchmarkVisible ? (
+            <MarketBenchmarkControls
+              assetScopeLabel={analysis.book.name}
+              dataState={benchmarkDataState}
+              enabledSymbols={enabledSymbols}
+              formatDay={formatShanghaiFullDayLabel}
+              onEnabledSymbolsChange={setEnabledSymbols}
+              returnComparison
+              returnLabel={isInterval ? "区间收益率" : "累计收益率"}
+            />
+          ) : null}
+          {analysis.fundingProjectionAvailable &&
+          analysis.firstRecordDay &&
+          (!firstValuationDay || analysis.firstRecordDay < firstValuationDay) &&
+          (!firstValuationDay || days[0] < firstValuationDay) ? (
+            <p className="trend-note">
+              {curve === "total"
+                ? firstValuationDay
+                  ? `资产估值始于 ${formatShanghaiFullDayLabel(firstValuationDay)}；此前总资产按累计资金推算。`
+                  : "当前没有真实资产估值，总资产按累计资金推算。"
+                : firstValuationDay
+                  ? `真实资产估值始于 ${formatShanghaiFullDayLabel(firstValuationDay)}；此前收益率留空，可切换「总资产」查看累计资金。`
+                  : "当前没有真实资产估值，暂不能计算收益率；累计资金可切换「总资产」查看。"}
+            </p>
+          ) : null}
+        </AssetTrendPanel>
+      </section>
+      <VibeDisclosure className="daily-trend-details" summary="计算口径">
         <div className="daily-trend-details-content">
           <p>
             全部日期的累计指标统一截至最近完整估值日，不混入之后的资金。首条真实估值前的总资产曲线按期初本金与累计出入金推算，仅用于视觉衔接，不参与收益计算；其余趋势缺口保持为空。选择其他区间后，指标严格按所选起止日计算；缺少端点估值时留空。
@@ -308,7 +280,7 @@ export function BookPerformanceView({
             虚拟货币合并交易所、钱包和手动补充来源。账内互转不增加本金；三本账之间转账需分别记录一笔出金、一笔入金。
           </p>
         </div>
-      </details>
+      </VibeDisclosure>
     </section>
   );
 }

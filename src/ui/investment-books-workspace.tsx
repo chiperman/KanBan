@@ -75,6 +75,7 @@ export function InvestmentBooksWorkspace({
 }) {
   const bookId = initialBookId;
   const searchParams = useSearchParams();
+  const checkRecordId = view === "records" ? searchParams.get("recordId") : null;
   const filter = searchParams.get("recordFilter");
   const recordFilter: BookRecordFilter =
     filter === "all" || filter === "valuations" ? filter : "funds";
@@ -82,6 +83,7 @@ export function InvestmentBooksWorkspace({
     // 记录已随页面读取；只更新浏览状态，不为本地筛选重新请求账本。
     const url = new URL(window.location.href);
     url.searchParams.set("recordFilter", value);
+    url.searchParams.delete("recordId");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }
   const [curve, setCurve] = useState<"return" | "total">("total");
@@ -134,9 +136,22 @@ export function InvestmentBooksWorkspace({
     ),
     [timeline, recordFilter],
   );
+  const checkedRecordIndex = checkRecordId === null ? -1 :
+    filteredTimeline.findIndex((row) => row.record?.id === checkRecordId);
+  const storedCheckRecord = checkRecordId !== null && checkedRecordIndex < 0
+    ? state.records.find((row) => row.bookId === bookId && row.id === checkRecordId)
+    : undefined;
+  const recordCheckMessage = checkRecordId !== null && checkedRecordIndex < 0
+    ? storedCheckRecord?.voidedAt
+      ? "这笔记录已保存，后续已更正或作废。"
+      : storedCheckRecord
+        ? "这笔记录已保存，当前列表未显示。"
+        : "本次读取未找到这笔记录，请刷新页面后再核对。"
+    : undefined;
   const recordPagination = useTablePagination(
     filteredTimeline,
-    JSON.stringify([bookId, recordFilter]),
+    JSON.stringify([bookId, recordFilter, checkRecordId, checkedRecordIndex]),
+    checkedRecordIndex,
   );
   const pendingMembers = analysis.members.filter((row) => !row.confirmed);
   const unassignedCashflows = cashflows.filter((flow) =>
@@ -171,11 +186,13 @@ export function InvestmentBooksWorkspace({
       />
       <div className="investment-books__navigation">
         <WorkspaceViewNavigation
+          appearance="tabs"
           label="选择投资账本"
           current={bookHref(bookId)}
           items={INVESTMENT_BOOKS.map((book) => ({ href: bookHref(book.id), label: book.name }))}
         />
         <WorkspaceViewNavigation
+          appearance="tabs"
           label="账本视角"
           current={bookHref(bookId)}
           items={[
@@ -285,6 +302,8 @@ export function InvestmentBooksWorkspace({
           setRecordFilter={setRecordFilter}
           filteredTimeline={filteredTimeline}
           recordPagination={recordPagination}
+          checkedRowKey={filteredTimeline[checkedRecordIndex]?.key}
+          recordCheckMessage={recordCheckMessage}
           depositTotals={depositTotals}
           setDialog={setDialog}
           setEditing={setEditing}

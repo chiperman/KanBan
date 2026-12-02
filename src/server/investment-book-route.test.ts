@@ -60,6 +60,13 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
     }
     assert.equal((await POST(request(deposit, { origin: "http://localhost:3101" }))).status, 200);
     assert.equal((await POST(request(deposit))).status, 200);
+    assert.equal((await POST(request({
+      action: "member",
+      bookId: "a-shares",
+      sourceId: source.id,
+      fromDay: "2026-10-19",
+      toDay: null,
+    }))).status, 400, "来源范围使用请求时钟拒绝未来日期");
     const read = await GET();
     assert.equal(read.headers.get("cache-control"), "no-store");
     assert.equal((await read.json()).state.records.length, 1);

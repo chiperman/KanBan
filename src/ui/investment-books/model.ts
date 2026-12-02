@@ -117,7 +117,8 @@ export function buildBookChartPoints({
     let amount = row?.total ?? (inferred ? inferredTotals.get(day)! : null);
     if (curve === "return") {
       const periodReturn = isInterval
-        ? day === startDay &&
+        ? days.length > 1 &&
+          day === startDay &&
           row?.total != null &&
           row.netInvestment != null &&
           decimalCompare(row.total, "0") > 0

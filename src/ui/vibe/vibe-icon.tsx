@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 const paths = {
   plus: <path d="M12 5v14M5 12h14" />,
+  close: <path d="m6 6 12 12M18 6 6 18" />,
+  database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" /></>,
   edit: <><path d="m16 3 5 5-12 12-6 1 1-6L16 3Zm-2 2 5 5" /></>,
   "arrow-left": <path d="M20 12H4m6-6-6 6 6 6" />,
   "arrow-right": <path d="M4 12h16m-6-6 6 6-6 6" />,

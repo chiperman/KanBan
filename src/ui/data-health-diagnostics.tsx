@@ -1,5 +1,6 @@
 "use client";
 
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { useMemo, useState } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
@@ -20,7 +21,7 @@ import type {
   AssetSourceSummary,
   DailyAssetTrendObservation,
 } from "@/server/ports";
-import { VibeButton } from "@/ui/vibe/vibe-button";
+import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { sourceSyncStatus, sourceSyncFailureReason } from "@/ui/asset-source-status";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { useAssetSourceFilter } from "@/ui/use-asset-source-filter";
@@ -33,7 +34,7 @@ export type DataHealthSource = Omit<
 
 type TimeRange = Extract<TrendRange, "7d" | "30d" | "all">;
 type CompletenessFilter = "all" | "complete" | "incomplete";
-type HistoryState = "complete" | "incomplete" | "gap";
+type HistoryState = "complete" | "expired" | "incomplete" | "gap";
 
 type HistoryEntry = {
   day: string;
@@ -63,6 +64,7 @@ const COMPLETENESS_OPTIONS = [
 
 function historyStatusLabel(state: HistoryState): string {
   if (state === "complete") return "完整";
+  if (state === "expired") return "完整，数据过期";
   if (state === "gap") return "数据缺口";
   return "不完整历史";
 }
@@ -167,40 +169,37 @@ function observationDetail(
   observation: DailyAssetTrendObservation,
   selectedSource: DataHealthSource | null,
 ): Pick<HistoryEntry, "detail" | "state"> {
-  if (selectedSource === null) {
-    const state = sourceTrendObservationStatus(observation);
-    if (state === "complete") {
-      return { state: "complete", detail: "所有已纳入来源均有完整观测" };
-    }
-    return {
-      state: "incomplete",
-      detail: state === "expired"
-        ? "观测包含过期数据"
-        : "观测包含未估值或不完整来源",
-    };
-  }
-
-  const sourceSnapshot = observation.sources.find(
-    (item) => item.sourceId === selectedSource.id,
-  );
-  if (sourceSnapshot === undefined) {
+  const observed = selectedSource === null
+    ? observation
+    : observation.sources.find(item => item.sourceId === selectedSource.id);
+  if (observed === undefined) {
     return {
       state: "gap",
-      detail: `没有 ${assetSourceDisplayName(selectedSource)} 观测`,
+      detail: missingObservationDetail(selectedSource),
     };
   }
 
-  const state = sourceTrendObservationStatus(sourceSnapshot);
-  if (state === "complete") {
-    return { state, detail: "来源观测完整" };
+  const scope = selectedSource === null ? "观测" : "来源观测";
+  const status = sourceTrendObservationStatus(observed);
+  if (!observed.complete || status === "incomplete") {
+    return {
+      state: "incomplete",
+      detail: status === "expired" ? `${scope}不完整，包含过期数据`
+        : selectedSource === null ? "观测包含未估值或不完整来源"
+          : "来源观测不完整",
+    };
   }
-  if (unvaluedReasons(selectedSource).length > 0) {
-    return { state: "incomplete", detail: "未估值来源观测" };
+  if (status === "expired") {
+    return { state: "expired", detail: `${scope}包含过期数据` };
   }
-  if (state === "expired") {
-    return { state: "incomplete", detail: "来源观测包含过期数据" };
-  }
-  return { state: "incomplete", detail: "来源观测不完整" };
+  return {
+    state: "complete",
+    detail: selectedSource === null ? "所有已纳入来源均有完整观测" : "来源观测完整",
+  };
+}
+
+function missingObservationDetail(source: DataHealthSource | null): string {
+  return source === null ? "没有每日趋势观测" : `没有 ${assetSourceDisplayName(source)} 观测`;
 }
 
 function selectedDays(
@@ -232,9 +231,7 @@ function historyEntries(
       return {
         day,
         state: "gap",
-        detail: source === null
-          ? "没有每日趋势观测"
-          : `没有 ${assetSourceDisplayName(source)} 观测`,
+        detail: missingObservationDetail(source),
       };
     }
     return {
@@ -283,7 +280,6 @@ export function DataHealthDiagnostics({
   history: DailyAssetTrendObservation[];
   sources: DataHealthSource[];
 }) {
-  const [expanded, setExpanded] = useState(false);
   const [range, setRange] = useState<TimeRange>("30d");
   const { sourceId, setSourceId, selectedSource, sourceOptions } = useAssetSourceFilter(sources);
   const [completeness, setCompleteness] = useState<CompletenessFilter>("incomplete");
@@ -291,18 +287,24 @@ export function DataHealthDiagnostics({
     () => historyEntries(history, currentDay, range, selectedSource),
     [currentDay, history, range, selectedSource],
   );
-  const filteredEntries = entries.filter((entry) =>
-    completeness === "all" || (completeness === "complete"
-      ? entry.state === "complete"
-      : entry.state !== "complete"),
-  );
-  const incompleteCount = entries.filter((entry) => entry.state === "incomplete").length;
+  const filteredEntries = entries.filter((entry) => {
+    if (completeness === "all") return true;
+    const complete = entry.state === "complete" || entry.state === "expired";
+    return completeness === "complete" ? complete : !complete;
+  });
   const pagination = useTablePagination(filteredEntries, JSON.stringify([range, sourceId, completeness]));
+  const incompleteCount = entries.filter((entry) => entry.state === "incomplete").length;
   const gapCount = entries.filter((entry) => entry.state === "gap").length;
+  const expiredCount = entries.filter((entry) => entry.state === "expired").length;
   const rangeLabel = TIME_RANGE_OPTIONS.find((option) => option.value === range)?.label;
+  const coverageSummary = entries.length === 0 ? "暂无历史观测"
+    : incompleteCount > 0 || gapCount > 0
+      ? `不完整历史 ${incompleteCount} 天，数据缺口 ${gapCount} 天`
+      : "观测完整";
 
   return (
-    <section
+    <Collapsible
+      render={<section />}
       aria-label="历史观测"
       className="data-health-history"
       data-testid="data-health-history"
@@ -312,71 +314,64 @@ export function DataHealthDiagnostics({
         <div>
           <h3>历史覆盖</h3>
           <p className="data-health-history__summary">
-            {rangeLabel}，{incompleteCount > 0 || gapCount > 0
-              ? `不完整历史 ${incompleteCount} 天，数据缺口 ${gapCount} 天`
-              : "观测完整"}
+            {rangeLabel}，{coverageSummary}
+            {expiredCount > 0 ? `，完整但过期 ${expiredCount} 天` : null}
           </p>
         </div>
-        <VibeButton
-          aria-controls="history-coverage-details"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((current) => !current)}
-          type="button"
-          variant="outline"
-        >
-          {expanded ? "收起历史覆盖" : "查看历史覆盖"}
-        </VibeButton>
+        <CollapsibleTrigger render={(props, { open }) => (
+          <VibeButtonSurface {...props} variant="outline">
+            {open ? "收起历史覆盖" : "查看历史覆盖"}
+          </VibeButtonSurface>
+        )} />
       </div>
-      {expanded ? (
-        <div id="history-coverage-details">
-          <p className="data-health-history__hint">
-            数据缺口表示当天没有观测，不代表当前同步失败。
-          </p>
-          <div className="data-health-filters">
-            <VibeSelect
-              fieldId="data-health-range"
-              label="时间范围"
-              onValueChange={(value) => setRange(value as TimeRange)}
-              options={TIME_RANGE_OPTIONS}
-              value={range}
-              variant="wide"
-            />
-            <VibeSelect
-              fieldId="data-health-source"
-              label="来源"
-              onValueChange={setSourceId}
-              options={sourceOptions}
-              value={sourceId}
-              variant="wide"
-            />
-            <VibeSelect
-              fieldId="data-health-completeness"
-              label="完整性"
-              onValueChange={(value) => setCompleteness(value as CompletenessFilter)}
-              options={COMPLETENESS_OPTIONS}
-              value={completeness}
-              variant="wide"
-            />
-          </div>
-          {filteredEntries.length === 0 ? (
-            <div className="empty-state">
-              <p className="empty-title">{completeness === "incomplete"
-                ? "无数据缺口或不完整记录"
-                : "无匹配记录"}</p>
-            </div>
-          ) : (
-            <ol className="data-health-history__list">
-              {pagination.visibleItems.map((entry) => (
-                <li data-state={entry.state} key={entry.day}>
-                  <p>{entry.day}，{historyStatusLabel(entry.state)}</p>
-                  <span>{entry.detail}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-          <VibeTablePagination label="历史覆盖分页" pagination={pagination.controls} />
+      <CollapsiblePanel id="history-coverage-details">
+        <p className="data-health-history__hint">
+          数据缺口表示当天没有观测，不代表当前同步失败。
+        </p>
+        <div className="data-health-filters">
+          <VibeSelect
+            fieldId="data-health-range"
+            label="时间范围"
+            onValueChange={(value) => setRange(value as TimeRange)}
+            options={TIME_RANGE_OPTIONS}
+            value={range}
+            variant="wide"
+          />
+          <VibeSelect
+            fieldId="data-health-source"
+            label="来源"
+            onValueChange={setSourceId}
+            options={sourceOptions}
+            value={sourceId}
+            variant="wide"
+          />
+          <VibeSelect
+            fieldId="data-health-completeness"
+            label="完整性"
+            onValueChange={(value) => setCompleteness(value as CompletenessFilter)}
+            options={COMPLETENESS_OPTIONS}
+            value={completeness}
+            variant="wide"
+          />
         </div>
-      ) : null}
-    </section>
+        {filteredEntries.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-title">{completeness === "incomplete"
+              ? "无数据缺口或不完整记录"
+              : "无匹配记录"}</p>
+          </div>
+        ) : (
+          <ol className="data-health-history__list">
+            {pagination.visibleItems.map((entry) => (
+              <li data-state={entry.state} key={entry.day}>
+                <p>{entry.day}，{historyStatusLabel(entry.state)}</p>
+                <span>{entry.detail}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <VibeTablePagination label="历史覆盖分页" pagination={pagination.controls} />
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }

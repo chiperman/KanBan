@@ -62,23 +62,31 @@ function zeroValue(style: ParsedCounterValue): ParsedCounterValue {
   return { ...style, scaledValue: 0n };
 }
 
-export function VibeLiveCounter({
-  animate = false,
-  animationKey,
-  paused = false,
-  resetKey,
-  value,
-}: {
+interface LiveCounterProps {
   animate?: boolean;
   /** 同一快照内的行情等待当前动画结束，再过渡到最新值。 */
   animationKey?: string;
   paused?: boolean;
   resetKey?: string;
+  /** 键变化时立即从当前显示值过渡。 */
+  transition?: { key: string; durationMs: number };
   value: string;
-}) {
-  const counterRef = useRef<HTMLSpanElement>(null);
+}
+
+export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>({
+  animate = false,
+  animationKey,
+  paused = false,
+  resetKey,
+  transition,
+  value,
+}: LiveCounterProps) {
+  const transitionKey = transition?.key;
+  const durationMs = transition?.durationMs ?? COUNTER_DURATION_MS;
+  const counterRef = useRef<ElementType>(null);
   const renderedValueRef = useRef<ParsedCounterValue | null>(null);
   const previousResetKeyRef = useRef(resetKey);
+  const previousTransitionKeyRef = useRef(transitionKey);
   const previousAnimationRef = useRef<{ key?: string; animate: boolean } | null>(null);
   const cancelAnimationRef = useRef<(() => void) | null>(null);
   const latestValueRef = useRef(value);
@@ -91,15 +99,19 @@ export function VibeLiveCounter({
 
     const target = parseCounterValue(value);
     latestValueRef.current = value;
+    const shouldAnimate = animate && (
+      transitionKey === undefined || transitionKey !== previousTransitionKeyRef.current ||
+      cancelAnimationRef.current !== null
+    );
+    previousTransitionKeyRef.current = transitionKey;
     const sameBatch = animationKey !== undefined &&
       previousAnimationRef.current?.key === animationKey &&
       previousAnimationRef.current?.animate === animate &&
       previousResetKeyRef.current === resetKey &&
       renderedValueRef.current !== null;
     previousAnimationRef.current = { key: animationKey, animate };
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reducedMotion = motionPreference.matches;
     if (sameBatch && target && animate && !paused && !reducedMotion && cancelAnimationRef.current !== null) {
       // 仅保留最新目标，不打断当前动画，也不积压中间行情。
       return;
@@ -119,7 +131,7 @@ export function VibeLiveCounter({
       return;
     }
 
-    if (!animate || reducedMotion) {
+    if (!shouldAnimate || reducedMotion) {
       counter.textContent = value;
       counter.dataset.counterState = "complete";
       renderedValueRef.current = target;
@@ -129,9 +141,9 @@ export function VibeLiveCounter({
 
     const renderedValue = renderedValueRef.current;
     const startValue =
-      renderedValue === null || previousResetKeyRef.current !== resetKey
+      (renderedValue === null && transitionKey === undefined) || previousResetKeyRef.current !== resetKey
       ? zeroValue(target)
-      : renderedValue;
+      : (renderedValue ?? target);
     const startScaledValue = rescale(startValue, target.scale);
     let animationFrame = 0;
     let observer: IntersectionObserver | null = null;
@@ -139,15 +151,30 @@ export function VibeLiveCounter({
 
     counter.dataset.counterState = "waiting";
     renderedValueRef.current = {
-      ...target,
+      ...startValue,
+      scale: target.scale,
       scaledValue: startScaledValue,
     };
     previousResetKeyRef.current = resetKey;
 
     const startAnimation = (nextTarget = target, targetText = value) => {
       if (cancelled) return;
-      const startScaledValue = rescale(renderedValueRef.current!, nextTarget.scale);
+      const displayedValue = renderedValueRef.current!;
+      const startScaledValue = rescale(displayedValue, nextTarget.scale);
       const delta = nextTarget.scaledValue - startScaledValue;
+      const frameStyle = {
+        ...nextTarget,
+        forcePlus: displayedValue.forcePlus || nextTarget.forcePlus,
+        grouped: displayedValue.grouped || nextTarget.grouped,
+      };
+      const renderFrame = (scaledValue: bigint) => {
+        counter.textContent = formatCounterValue(scaledValue, frameStyle);
+        renderedValueRef.current = { ...frameStyle, scaledValue };
+        const direction = scaledValue > 0n ? "positive" : scaledValue < 0n ? "negative" : "neutral";
+        if (counter.dataset.counterDirection !== direction) {
+          counter.dataset.counterDirection = direction;
+        }
+      };
       const finish = () => {
         counter.textContent = targetText;
         renderedValueRef.current = nextTarget;
@@ -157,20 +184,22 @@ export function VibeLiveCounter({
           startAnimation(queuedTarget, queuedText);
           return;
         }
+        delete counter.dataset.counterDirection;
         counter.dataset.counterState = "complete";
         cancelAnimationRef.current = null;
+        motionPreference.removeEventListener("change", finishIfReduced);
       };
       if (delta === 0n) {
         finish();
         return;
       }
-      counter.textContent = formatCounterValue(startScaledValue, nextTarget);
+      renderFrame(startScaledValue);
       counter.dataset.counterState = "running";
       const startedAt = performance.now();
 
       const step = (now: number) => {
         if (cancelled) return;
-        const progress = Math.min((now - startedAt) / COUNTER_DURATION_MS, 1);
+        const progress = Math.min((now - startedAt) / durationMs, 1);
         const eased =
           progress < 0.5
             ? 4 * (progress ** 3)
@@ -182,11 +211,7 @@ export function VibeLiveCounter({
           startScaledValue +
           (delta * easingStep) / BigInt(EASING_PRECISION);
 
-        counter.textContent = formatCounterValue(nextValue, nextTarget);
-        renderedValueRef.current = {
-          ...nextTarget,
-          scaledValue: nextValue,
-        };
+        renderFrame(nextValue);
 
         if (progress < 1) {
           animationFrame = window.requestAnimationFrame(step);
@@ -199,13 +224,24 @@ export function VibeLiveCounter({
       animationFrame = window.requestAnimationFrame(step);
     };
 
+    const finishIfReduced = () => {
+      if (!motionPreference.matches) return;
+      cancelAnimationRef.current?.();
+      cancelAnimationRef.current = null;
+      counter.textContent = latestValueRef.current;
+      renderedValueRef.current = parseCounterValue(latestValueRef.current);
+      counter.dataset.counterState = "complete";
+    };
     cancelAnimationRef.current = () => {
       cancelled = true;
+      delete counter.dataset.counterDirection;
       observer?.disconnect();
       window.cancelAnimationFrame(animationFrame);
+      motionPreference.removeEventListener("change", finishIfReduced);
     };
+    motionPreference.addEventListener("change", finishIfReduced);
 
-    if ("IntersectionObserver" in window) {
+    if (transitionKey === undefined && "IntersectionObserver" in window) {
       observer = new IntersectionObserver(
         ([entry]) => {
           if (!entry?.isIntersecting) return;
@@ -218,7 +254,7 @@ export function VibeLiveCounter({
     } else {
       startAnimation();
     }
-  }, [animate, animationKey, paused, resetKey, value]);
+  }, [animate, animationKey, durationMs, paused, resetKey, transitionKey, value]);
 
   useLayoutEffect(() => () => {
     cancelAnimationRef.current?.();
@@ -227,16 +263,17 @@ export function VibeLiveCounter({
     previousAnimationRef.current = null;
   }, []);
 
-  return (
-    <span
-      aria-label={value}
-      className="vibe-live-counter"
-      data-counter-state="idle"
-      data-counter-target={value}
-      data-vibe-component="live-counter"
-      ref={counterRef}
-    >
-      {initialValueRef.current}
-    </span>
-  );
+  return {
+    children: initialValueRef.current,
+    "aria-label": value,
+    "data-counter-state": "idle",
+    "data-counter-target": value,
+    "data-vibe-component": "live-counter",
+    ref: counterRef,
+  };
+}
+
+export function VibeLiveCounter(props: LiveCounterProps) {
+  const counter = useVibeLiveCounter<HTMLSpanElement>(props);
+  return <span {...counter} className="vibe-live-counter" />;
 }

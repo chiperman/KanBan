@@ -15,6 +15,6 @@ if (command === "list" || command === "available") {
   process.exit(0);
 }
 
-console.error("官方集成随 KanBan 应用提供，不支持安装、导入、更新、停用、卸载或自定义插件。");
-console.error("如需开发自定义集成，请在自己的 KanBan 分支中实现并运行，不能写入正式数据目录。");
+console.error("用法：pnpm plugin <list|available>。此命令只列出官方集成。");
+console.error("要安装或管理第三方插件，请打开 KanBan 设置中的插件市场。");
 process.exitCode = 1;

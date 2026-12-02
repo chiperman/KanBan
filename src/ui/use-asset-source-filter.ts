@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   assetSourceDisplayName,
@@ -14,8 +14,10 @@ export function useAssetSourceFilter<T extends FilterSource>(sources: readonly T
   const selectedSource = sources.find((source) => source.id === selectedId) ?? null;
   const sourceId = selectedSource?.id ?? "all";
 
-  // 清除失效选择，避免同一来源重新出现时恢复用户已看不到的筛选。
-  if (selectedId !== sourceId) setSourceId(sourceId);
+  useEffect(() => {
+    // 清除失效选择，避免同一来源重新出现时恢复用户已看不到的筛选。
+    if (selectedId !== sourceId) setSourceId(sourceId);
+  }, [selectedId, sourceId]);
 
   const sourceOptions = useMemo(
     () => [

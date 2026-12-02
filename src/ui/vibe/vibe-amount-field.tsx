@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { parseManualAssetRecordAmount } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordAmount, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
-import { VibeField } from "@/ui/vibe/vibe-field";
+import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
 
 /** 金额规则与写入端共用；失焦或提交后提示，修正输入时立即更新。 */
 export function VibeAmountField({ fieldId, label, value, onValueChange, disabled, kind = "balance" }: {
@@ -29,30 +30,30 @@ export function VibeAmountField({ fieldId, label, value, onValueChange, disabled
   useEffect(() => {
     inputRef.current?.setCustomValidity(error);
   }, [error]);
-  const errorId = `${fieldId}-error`;
-  return <div className="vibe-amount-field" data-vibe-component="amount-field">
-    <VibeField
-      ref={inputRef}
-      fieldId={fieldId}
-      label={label}
-      value={value}
-      inputMode="decimal"
-      required
-      disabled={disabled}
-      onChange={event => onValueChange(event.target.value)}
-      onBlur={() => setTouched(true)}
-      onInvalid={event => {
-        event.preventDefault();
-        setTouched(true);
-        event.currentTarget.focus();
-      }}
-      aria-invalid={touched && !!error ? true : undefined}
-      aria-describedby={touched && error ? errorId : undefined}
-    />
-    <div className="vibe-amount-field__feedback">
-      {/* 按当前规则的自然行高预留空间，失焦时不移动鼠标操作目标。 */}
-      <span aria-hidden="true">{formatError}</span>
-      <span id={errorId} aria-live="polite" aria-atomic="true">{touched ? error : ""}</span>
-    </div>
-  </div>;
+  return (
+    <Field className="vibe-amount-field" data-vibe-component="amount-field" disabled={disabled} invalid={touched && !!error}>
+      <div className="vibe-field" data-testid={`vibe-field-${fieldId}`} data-vibe-component="field">
+        <FieldLabel className="vibe-field__label">{label}</FieldLabel>
+        <Input
+          ref={inputRef}
+          id={fieldId}
+          className="vibe-field__input"
+          value={value}
+          inputMode="decimal"
+          required
+          onValueChange={onValueChange}
+          onBlur={() => setTouched(true)}
+          onInvalid={(event) => {
+            event.preventDefault();
+            setTouched(true);
+            event.currentTarget.focus();
+          }}
+        />
+      </div>
+      <div className="vibe-amount-field__feedback" aria-live="polite" aria-atomic="true">
+        <span aria-hidden="true">{formatError}</span>
+        <FieldError render={<span />} match={touched && !!error}>{error}</FieldError>
+      </div>
+    </Field>
+  );
 }

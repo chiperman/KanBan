@@ -178,6 +178,7 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
 
   async function startOAuth() {
     if (!beginOperation("verify")) return;
+    const signal = AbortSignal.timeout(30_000);
     const endpoint =
       reauthorization === undefined
         ? "/api/asset-sources/longbridge/oauth/start"
@@ -187,6 +188,7 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: longbridgeMode }),
+        signal,
       });
       const body = await readJsonResult<{ authorizationUrl?: string; error?: string }>(response);
       if (lockOnUnauthorizedResponse(response)) throw new Error(OWNER_SESSION_EXPIRED_MESSAGE);
@@ -195,7 +197,9 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
       window.location.assign(body.authorizationUrl);
     } catch (caught) {
       setError(
-        caught instanceof TypeError
+        caught instanceof Error && caught.name === "TimeoutError"
+          ? "开始长桥授权超时，请重试授权。"
+          : caught instanceof TypeError
           ? "网络连接异常，请重试授权。"
           : caught instanceof Error
             ? caught.message
@@ -259,6 +263,7 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
           successful.map(async (current) => {
             const response = await fetch(previewDeleteUrl(current, previewUrl), {
               method: "DELETE",
+              signal: AbortSignal.timeout(30_000),
             });
             if (lockOnUnauthorizedResponse(response))
               throw new Error(OWNER_SESSION_EXPIRED_MESSAGE);
@@ -414,7 +419,10 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
     try {
       // 成功取消的项立即移除，后续失败时不会再次确认已经取消的预览。
       for (const current of previews) {
-        const response = await fetch(previewDeleteUrl(current, previewUrl), { method: "DELETE" });
+        const response = await fetch(previewDeleteUrl(current, previewUrl), {
+          method: "DELETE",
+          signal: AbortSignal.timeout(30_000),
+        });
         if (lockOnUnauthorizedResponse(response)) {
           setError(OWNER_SESSION_EXPIRED_MESSAGE);
           return;

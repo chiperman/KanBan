@@ -4,6 +4,7 @@ import {
   OWNER_SESSION_EXPIRED_MESSAGE,
   readJsonResult,
 } from "@/ui/owner-request-lock";
+import { isRecord } from "@/shared/guards";
 
 export type AssetSourceSettingCommand =
   | { action: "rename"; displayName: string }
@@ -21,7 +22,7 @@ export type AssetSourceCommand =
   | { action: "delete-manual-record"; day: string };
 
 export type AssetSourceCommandResult =
-  | { outcome: "confirmed" }
+  | { outcome: "confirmed"; cleanupPending?: boolean }
   | { outcome: "rejected"; message: string }
   | { outcome: "unconfirmed"; message: string };
 
@@ -55,10 +56,6 @@ const COMMAND_FEEDBACK = {
     unconfirmed: "尚未确认该日记录是否删除。请先在新标签页核对最新记录，确认仍存在后再重新操作。",
   },
 } satisfies Record<AssetSourceCommand["action"], { rejected: string; unconfirmed: string }>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 export async function requestAssetSourceCommand(
   sourceId: string,
@@ -97,7 +94,12 @@ export async function requestAssetSourceCommand(
     if (!response.ok || !isRecord(result) || result.ok !== true || "error" in result) {
       return unconfirmed;
     }
-    return { outcome: "confirmed" };
+    return {
+      outcome: "confirmed",
+      ...(isRecord(result) && result.cleanupPending === true
+        ? { cleanupPending: true }
+        : {}),
+    };
   } catch {
     return unconfirmed;
   }

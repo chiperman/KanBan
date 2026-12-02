@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { longbridgeReferenceRates } from "@/domain/investment-performance";
@@ -11,6 +12,7 @@ import {
 } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
+  compareNullableDecimalDescending,
   convertCurrencyAmount,
   sourceReportingConversionRates,
   type ReportingCurrency,
@@ -34,7 +36,7 @@ import { holdingTodayProfit } from "@/ui/asset-source-card/holding-detail-model"
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { signedAmount } from "@/ui/signed-amount";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
-import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
+import { VibeButton, VibeLink, VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 import {
   VibeField,
@@ -67,6 +69,8 @@ type ValuationFilter = "all" | "valued" | "attention";
 type HoldingObservation = {
   holding: AssetHolding;
   source: WorkspaceSource;
+  sourceRates: ReturnType<typeof sourceReportingConversionRates>;
+  marketValue: string | null;
 };
 
 const ASSET_CLASS_OPTIONS: readonly VibeSelectOption<AssetClassFilter>[] = [
@@ -213,7 +217,6 @@ export function AssetsHoldingsWorkspace({
   const [assetClass, setAssetClass] = useState<AssetClassFilter>("all");
   const [valuation, setValuation] = useState<ValuationFilter>("all");
   const [expandedEvidenceKeys, setExpandedEvidenceKeys] = useState<string[]>([]);
-  const evidencePrefix = useId();
   const { active: realtimeActive, liveSources, state: realtimeState, retry } = useLongbridgeRealtime(
     sources, true, { immediateInitialQuotes: true },
   );
@@ -233,12 +236,17 @@ export function AssetsHoldingsWorkspace({
 
   const observations = useMemo<HoldingObservation[]>(
     () =>
-      liveSources.flatMap((source) =>
-        source.kind === "manual"
-          ? []
-          : activeSourceHoldings(source).map((holding) => ({ holding, source })),
-      ),
-    [liveSources],
+      liveSources.flatMap((source) => {
+        if (source.kind === "manual") return [];
+        const sourceRates = sourceReportingConversionRates(source, reportingRates);
+        return activeSourceHoldings(source).map((holding) => ({
+          holding,
+          source,
+          sourceRates,
+          marketValue: holdingMarketValue(holding, currency, sourceRates),
+        }));
+      }),
+    [currency, liveSources, reportingRates],
   );
   const filteredObservations = useMemo(
     () =>
@@ -255,33 +263,18 @@ export function AssetsHoldingsWorkspace({
           (item) =>
             assetClass === "all" || item.holding.assetClass === assetClass,
         )
-        .filter((item) => {
+        .filter(({ holding, marketValue }) => {
           if (valuation === "all") return true;
           const needsAttention =
-            item.holding.valuation.status !== "valued" ||
-            item.holding.quoteEvidence?.freshness === "retained";
+            marketValue === null ||
+            holding.valuation.status !== "valued" ||
+            holding.quoteEvidence?.freshness === "retained";
           return valuation === "attention" ? needsAttention : !needsAttention;
         })
-        .toSorted((left, right) => {
-          const leftValue = holdingMarketValue(
-            left.holding,
-            currency,
-            sourceReportingConversionRates(left.source, reportingRates),
-          );
-          const rightValue = holdingMarketValue(
-            right.holding,
-            currency,
-            sourceReportingConversionRates(right.source, reportingRates),
-          );
-          if (leftValue === null) return rightValue === null ? 0 : 1;
-          if (rightValue === null) return -1;
-          return decimalCompare(rightValue, leftValue);
-        }),
+        .toSorted((left, right) => compareNullableDecimalDescending(left.marketValue, right.marketValue)),
     [
       assetClass,
-      currency,
       observations,
-      reportingRates,
       searchQuery,
       sourceId,
       valuation,
@@ -394,160 +387,144 @@ export function AssetsHoldingsWorkspace({
                   <th scope="col">数据状态</th>
                 </tr>
               </thead>
-              <tbody>
-                {filteredObservations.map(({ holding, source }) => {
-                  const sourceRates = sourceReportingConversionRates(
-                    source,
-                    reportingRates,
+              {filteredObservations.map(({ holding, source, sourceRates, marketValue }) => {
+                const showSourceMarketValue =
+                  showSensitiveInfo && holding.sourceMarketValue !== null &&
+                  holding.sourceMarketValue !== undefined && (
+                    holding.sourceMarketValue.currency !== currency ||
+                    marketValue === null ||
+                    money(holding.sourceMarketValue.amount) !== money(marketValue)
                   );
-                  const marketValue = holdingMarketValue(
-                    holding,
-                    currency,
-                    sourceRates,
-                  );
-                  const showSourceMarketValue =
-                    showSensitiveInfo && holding.sourceMarketValue !== null &&
-                    holding.sourceMarketValue !== undefined && (
-                      holding.sourceMarketValue.currency !== currency ||
-                      marketValue === null ||
-                      money(holding.sourceMarketValue.amount) !== money(marketValue)
-                    );
-                  const status = holdingStatus(holding);
-                  const priceChange = holding.changePercent ?? holdingTodayProfit(holding)?.percent ?? null;
-                  const floatingProfit = holdingFloatingProfit(holding);
-                  const convertedProfit = floatingProfit === null ? null : convertCurrencyAmount(
-                    floatingProfit, holding.currency, currency, sourceRates,
-                  );
-                  const observationKey = `${source.id}:${assetHoldingKey(holding)}`;
-                  const evidenceId = `${evidencePrefix}-${encodeURIComponent(observationKey)}`;
-                  const isEvidenceOpen = expandedEvidenceKeys.includes(observationKey);
-                  return (
-                    <Fragment key={observationKey}>
-                      <tr
-                        className={
-                          holding.valuation.status === "unvalued"
-                            ? "is-unvalued"
-                            : undefined
-                        }
-                      >
-                        <td data-label="资产与来源">
-                          <strong>{assetHoldingDisplayName(holding)}</strong>
-                          <AssetHoldingPositionStatus holding={holding} />
-                          <div className="assets-holdings__asset-meta">
-                            <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}`} aria-label={`查看 ${assetSourceDisplayName(source)} 来源详情`}>
-                              {assetSourceDisplayName(source)}
-                            </VibeEntityLink>
-                            <small>{ASSET_CLASS_OPTIONS.find(({ value }) => value === holding.assetClass)?.label ?? holding.assetClass}</small>
-                          </div>
-                        </td>
-                        <td data-label="市值">
-                          <strong>
+                const status = holdingStatus(holding);
+                const priceChange = holding.changePercent ?? holdingTodayProfit(holding)?.percent ?? null;
+                const floatingProfit = holdingFloatingProfit(holding);
+                const convertedProfit = floatingProfit === null ? null : convertCurrencyAmount(
+                  floatingProfit, holding.currency, currency, sourceRates,
+                );
+                const observationKey = `${source.id}:${assetHoldingKey(holding)}`;
+                const isEvidenceOpen = expandedEvidenceKeys.includes(observationKey);
+                return (
+                  <Collapsible
+                    key={observationKey}
+                    render={<tbody />}
+                    open={isEvidenceOpen}
+                    onOpenChange={(open) => setExpandedEvidenceKeys((keys) =>
+                      open ? [...keys, observationKey] : keys.filter((key) => key !== observationKey)
+                    )}
+                  >
+                    <tr
+                      className={
+                        holding.valuation.status === "unvalued"
+                          ? "is-unvalued"
+                          : undefined
+                      }
+                    >
+                      <td data-label="资产与来源">
+                        <strong>{assetHoldingDisplayName(holding)}</strong>
+                        <AssetHoldingPositionStatus holding={holding} />
+                        <div className="assets-holdings__asset-meta">
+                          <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}`} aria-label={`查看 ${assetSourceDisplayName(source)} 来源详情`}>
+                            {assetSourceDisplayName(source)}
+                          </VibeEntityLink>
+                          <small>{ASSET_CLASS_OPTIONS.find(({ value }) => value === holding.assetClass)?.label ?? holding.assetClass}</small>
+                        </div>
+                      </td>
+                      <td data-label="市值">
+                        <strong>
+                          {showSensitiveInfo
+                            ? marketValue === null
+                              ? holding.valuation.status === "unvalued"
+                                ? "未估值"
+                                : "数据不足"
+                              : <HoldingValue value={money(marketValue)} unit={currency} />
+                            : <HoldingValue value="••••••" />}
+                        </strong>
+                        {showSourceMarketValue && holding.sourceMarketValue ? (
+                          <span>
+                            原币 <HoldingValue
+                              value={formatAssetAmount(holding.sourceMarketValue.amount)}
+                              unit={holding.sourceMarketValue.currency}
+                            />
+                          </span>
+                        ) : holding.sourceMarketValue ? null : (
+                          <span>原市值缺失</span>
+                        )}
+                      </td>
+                      <td data-label="现价 / 数量">
+                        <strong>
+                          {showSensitiveInfo
+                            ? holding.currentPrice
+                              ? displayPrice(
+                                holding.currentPrice.amount,
+                                holding.currentPrice.currency,
+                                currency,
+                                sourceRates,
+                                holding.assetClass,
+                              )
+                              : "现价不可用"
+                            : <HoldingValue value="••••••" />}
+                        </strong>
+                        <div className="assets-holdings__price-meta">
+                          <span>
                             {showSensitiveInfo
-                              ? marketValue === null
-                                ? holding.valuation.status === "unvalued"
-                                  ? "未估值"
-                                  : "数据不足"
-                                : <HoldingValue value={money(marketValue)} unit={currency} />
+                              ? `${formatAssetQuantity(holding.quantity)} ${holding.symbol}`
                               : <HoldingValue value="••••••" />}
-                          </strong>
-                          {showSourceMarketValue && holding.sourceMarketValue ? (
-                            <span>
-                              原币 <HoldingValue
-                                value={formatAssetAmount(holding.sourceMarketValue.amount)}
-                                unit={holding.sourceMarketValue.currency}
-                              />
-                            </span>
-                          ) : holding.sourceMarketValue ? null : (
-                            <span>原市值缺失</span>
-                          )}
-                        </td>
-                        <td data-label="现价 / 数量">
-                          <strong>
-                            {showSensitiveInfo
-                              ? holding.currentPrice
-                                ? displayPrice(
-                                  holding.currentPrice.amount,
-                                  holding.currentPrice.currency,
-                                  currency,
-                                  sourceRates,
-                                  holding.assetClass,
-                                )
-                                : "现价不可用"
-                              : <HoldingValue value="••••••" />}
-                          </strong>
-                          <div className="assets-holdings__price-meta">
-                            <span>
-                              {showSensitiveInfo
-                                ? `${formatAssetQuantity(holding.quantity)} ${holding.symbol}`
-                                : <HoldingValue value="••••••" />}
-                            </span>
-                          </div>
-                        </td>
-                        <td data-label="价格变化">
-                          <strong
-                            className="profit-color-value"
-                            data-profit-color-scheme={profitColorScheme}
-                            data-profit-direction={showSensitiveInfo && priceChange !== null
-                              ? profitDirection(priceChange) : "neutral"}
-                          >
-                            {showSensitiveInfo
-                              ? priceChange === null
-                                ? "数据不足"
-                                : <HoldingValue value={signedPercent(priceChange)} />
-                              : <HoldingValue value="••••••" />}
-                          </strong>
-                        </td>
-                        <td data-label="持仓浮盈亏">
-                          <strong
-                            className="profit-color-value"
-                            data-profit-color-scheme={profitColorScheme}
-                            data-profit-direction={showSensitiveInfo && convertedProfit !== null
-                              ? profitDirection(convertedProfit) : "neutral"}
-                          >
-                            {showSensitiveInfo
-                              ? floatingProfit === null
-                                ? "数据不足"
-                                : convertedProfit === null
-                                  ? "无法折算"
-                                  : <HoldingValue value={signedAmount(convertedProfit, money)} unit={currency} />
-                              : <HoldingValue value="••••••" />}
-                          </strong>
-                        </td>
-                        <td data-label="数据状态">
-                          <div className="assets-holdings__status">
-                            <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>
-                            <VibeButton
-                              aria-controls={evidenceId}
-                              aria-expanded={isEvidenceOpen}
-                              aria-label={`${isEvidenceOpen ? "收起" : "查看"} ${assetHoldingDisplayName(holding)} 行情依据`}
-                              onClick={() => setExpandedEvidenceKeys((keys) =>
-                                keys.includes(observationKey)
-                                  ? keys.filter((key) => key !== observationKey)
-                                  : [...keys, observationKey]
-                              )}
-                              type="button"
-                              variant="text"
-                              size="compact"
-                            >
+                          </span>
+                        </div>
+                      </td>
+                      <td data-label="价格变化">
+                        <strong
+                          className="profit-color-value"
+                          data-profit-color-scheme={profitColorScheme}
+                          data-profit-direction={showSensitiveInfo && priceChange !== null
+                            ? profitDirection(priceChange) : "neutral"}
+                        >
+                          {showSensitiveInfo
+                            ? priceChange === null
+                              ? "数据不足"
+                              : <HoldingValue value={signedPercent(priceChange)} />
+                            : <HoldingValue value="••••••" />}
+                        </strong>
+                      </td>
+                      <td data-label="持仓浮盈亏">
+                        <strong
+                          className="profit-color-value"
+                          data-profit-color-scheme={profitColorScheme}
+                          data-profit-direction={showSensitiveInfo && convertedProfit !== null
+                            ? profitDirection(convertedProfit) : "neutral"}
+                        >
+                          {showSensitiveInfo
+                            ? floatingProfit === null
+                              ? "数据不足"
+                              : convertedProfit === null
+                                ? "无法折算"
+                                : <HoldingValue value={signedAmount(convertedProfit, money)} unit={currency} />
+                            : <HoldingValue value="••••••" />}
+                        </strong>
+                      </td>
+                      <td data-label="数据状态">
+                        <div className="assets-holdings__status">
+                          <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>
+                          <CollapsibleTrigger
+                            aria-label={`${isEvidenceOpen ? "收起" : "查看"} ${assetHoldingDisplayName(holding)} 行情依据`}
+                            render={<VibeButtonSurface variant="text" size="compact">
                               {isEvidenceOpen ? "收起依据" : "行情依据"}
-                            </VibeButton>
-                          </div>
-                        </td>
-                      </tr>
-                      {isEvidenceOpen ? (
-                        <tr className="assets-holdings__evidence-row">
-                          <td colSpan={6}>
-                            <div className="assets-holdings__price-evidence" id={evidenceId}>
-                              <span>{assetHoldingDisplayName(holding)}，行情依据</span>
-                              <p>{priceEvidence(holding)}</p>
-                            </div>
-                          </td>
-                        </tr>
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
+                            </VibeButtonSurface>}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                    <CollapsiblePanel className="assets-holdings__evidence-row" render={<tr>
+                      <td colSpan={6}>
+                        <div className="assets-holdings__price-evidence">
+                          <span>{assetHoldingDisplayName(holding)}，行情依据</span>
+                          <p>{priceEvidence(holding)}</p>
+                        </div>
+                      </td>
+                    </tr>} />
+                  </Collapsible>
+                );
+              })}
             </table>
           </div>
         )}

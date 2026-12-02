@@ -16,9 +16,9 @@ import { ThemeSwitcher } from "@/ui/theme-switcher";
 import {
   useWorkbenchDisplayPreferences,
 } from "@/ui/workbench-display-preferences";
-import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
+import { VibeLink, VibeToggle } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
-import { VibeTooltip, type VibeTooltipTriggerProps } from "@/ui/vibe/vibe-tooltip";
+import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 import {
   AssetRefreshAvailabilityProvider,
   type AssetRefreshRegistration,
@@ -126,24 +126,24 @@ function WorkbenchDestinationLinks({
   );
 }
 
-function WorkbenchPrivacyToggle({ "aria-describedby": describedBy }: VibeTooltipTriggerProps) {
+function WorkbenchPrivacyToggle() {
   const { showSensitiveInfo, toggleSensitiveInfo } =
     useWorkbenchDisplayPreferences();
 
   return (
-    <VibeButton
-      aria-describedby={describedBy}
-      aria-label={showSensitiveInfo ? "隐藏关键信息" : "显示关键信息"}
-      aria-pressed={!showSensitiveInfo}
-      className="workbench-privacy-toggle"
-      data-testid="global-sensitive-info-toggle"
-      onClick={toggleSensitiveInfo}
-      type="button"
-      variant="outline"
-    >
-      <VibeIcon name={showSensitiveInfo ? "eye" : "eye-off"} />
-      <span className="workbench-control-label">{showSensitiveInfo ? "隐藏关键信息" : "显示关键信息"}</span>
-    </VibeButton>
+    <VibeTooltip label="隐藏或显示关键信息" side="right">
+      <VibeToggle
+        aria-label="隐藏关键信息"
+        pressed={!showSensitiveInfo}
+        className="workbench-privacy-toggle"
+        data-testid="global-sensitive-info-toggle"
+        onPressedChange={toggleSensitiveInfo}
+        variant="outline"
+      >
+        <VibeIcon name={showSensitiveInfo ? "eye" : "eye-off"} />
+        <span className="workbench-control-label">{showSensitiveInfo ? "隐藏关键信息" : "显示关键信息"}</span>
+      </VibeToggle>
+    </VibeTooltip>
   );
 }
 
@@ -158,14 +158,10 @@ function WorkbenchUtilities({
     <div className="workbench-utilities" data-testid="workbench-utilities">
       <div className="workbench-utility-group">
         <div className="workbench-utility-group__controls workbench-utility-primary">
-          <VibeTooltip label="隐藏或显示关键信息" side="right">
-            <WorkbenchPrivacyToggle />
-          </VibeTooltip>
+          <WorkbenchPrivacyToggle />
           {commandMenu ? (
             <div className="workbench-command">
-              <VibeTooltip label="快捷命令 · ⌘K / Ctrl K" side="right">
-                <CommandMenu refreshEnabled={refreshEnabled} />
-              </VibeTooltip>
+              <CommandMenu refreshEnabled={refreshEnabled} />
             </div>
           ) : null}
         </div>
@@ -242,46 +238,34 @@ export function WorkbenchShell({
               <strong>资产看板</strong>
             </span>
           </VibeLink>
-          {sidebarCollapsed ? (
-            <VibeButton
-              aria-label="展开侧边栏"
-              aria-expanded={false}
-              aria-controls="workbench-sidebar"
-              className="workbench-navigation-brand workbench-navigation-brand--expand"
-              onClick={toggleSidebar}
-              title="展开侧边栏"
-              type="button"
-              variant="text"
-            >
-              <Image
-                alt=""
-                className="workbench-navigation-brand-icon"
-                height={24}
-                preload
-                src="/icon.svg"
-                width={24}
-              />
-              <span
-                aria-hidden="true"
-                className="workbench-navigation-brand-expand-icon"
-              >
-                <VibeIcon name="panel-right" />
-              </span>
-            </VibeButton>
-          ) : (
-            <VibeButton
-              aria-label="收起侧边栏"
-              aria-expanded
-              aria-controls="workbench-sidebar"
-              className="workbench-sidebar-toggle"
-              onClick={toggleSidebar}
-              title="收起侧边栏"
-              type="button"
-              variant="text"
-            >
-              <VibeIcon name="panel-left" />
-            </VibeButton>
-          )}
+          <VibeToggle
+            aria-label="侧边栏紧凑模式"
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="workbench-sidebar"
+            className={sidebarCollapsed
+              ? "workbench-navigation-brand workbench-navigation-brand--expand"
+              : "workbench-sidebar-toggle"}
+            onPressedChange={toggleSidebar}
+            pressed={sidebarCollapsed}
+            title={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
+            variant="text"
+          >
+            {sidebarCollapsed ? (
+              <>
+                <Image
+                  alt=""
+                  className="workbench-navigation-brand-icon"
+                  height={24}
+                  preload
+                  src="/icon.svg"
+                  width={24}
+                />
+                <span aria-hidden="true" className="workbench-navigation-brand-expand-icon">
+                  <VibeIcon name="panel-right" />
+                </span>
+              </>
+            ) : <VibeIcon name="panel-left" />}
+          </VibeToggle>
         </div>
         <nav
           aria-label="工作台主导航"

@@ -45,6 +45,7 @@
 | 命令 | 入口与作用 |
 | --- | --- |
 | `pnpm design:lint` | [lint-design-tokens.mjs](lint-design-tokens.mjs)：递归检查 `src/app/` 的 CSS 与 UI 样式规则；存量记录在 [token-lint-baseline.json](design-system/token-lint-baseline.json) |
+| `pnpm landing:build [--check]` | [build-landing-tabs.mjs](build-landing-tabs.mjs)：生成或校验介绍页离线使用的 UI SDK 控件脚本和许可证 |
 
 验证范围和基线维护见 [设计契约](../DESIGN.md#变更与验证)，不能更新基线绕过检查。
 

@@ -11,6 +11,7 @@ export function amount(value: string): string {
 
 export function MetricValue({
   currency,
+  currencyTransitionDurationMs,
   hidden,
   profitColorScheme,
   signed = false,
@@ -18,6 +19,7 @@ export function MetricValue({
   value,
 }: {
   currency: ReportingCurrency;
+  currencyTransitionDurationMs?: number;
   hidden: boolean;
   profitColorScheme?: ProfitColorScheme;
   signed?: boolean;
@@ -34,6 +36,7 @@ export function MetricValue({
       data-profit-direction={!hidden && profitColorScheme ? profitDirection(value) : undefined}
       masked={hidden}
       unit={currency}
+      unitTransitionDurationMs={currencyTransitionDurationMs}
       value={signed ? signedAmount(value, amount, { signZero: true }) : amount(value)}
     />
   );

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { FileInput, FileInputDropzone, FileInputTrigger } from "@ui-sdk/react/file-input";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   BackupOutcomeUnknown,
@@ -66,11 +67,7 @@ export function BusinessDataBackupDropzone({
   onUploaded,
 }: BusinessDataBackupDropzoneProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
-  const [dragging, setDragging] = useState(false);
-  const inputId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<XMLHttpRequest | null>(null);
-  const dragDepth = useRef(0);
 
   useEffect(() => () => {
     const request = requestRef.current;
@@ -156,89 +153,63 @@ export function BusinessDataBackupDropzone({
   const busy = phase.kind === "sending";
 
   return (
-    <div
-      className="business-data-dropzone"
-      data-dragging={dragging || undefined}
-      data-busy={busy || undefined}
-      onDragEnter={(event) => {
-        event.preventDefault();
-        dragDepth.current += 1;
-        if (!disabled && !busy) setDragging(true);
+    <FileInput
+      accept=".json,application/json"
+      announcement={() => null}
+      className="business-data-dropzone__field"
+      disabled={disabled || busy}
+      onReject={(rejected) => {
+        if (rejected.some(({ reasons }) => reasons.includes("file-type"))) {
+          onError("请选择业务数据备份的 .json 文件");
+        }
       }}
-      onDragOver={(event) => event.preventDefault()}
-      onDragLeave={(event) => {
-        event.preventDefault();
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (dragDepth.current === 0) setDragging(false);
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        dragDepth.current = 0;
-        setDragging(false);
-        if (disabled || busy) return;
-        const file = event.dataTransfer.files.item(0);
+      onValueChange={([file]) => {
         if (file) upload(file);
       }}
     >
-      <input
-        accept=".json,application/json"
-        aria-label="选择业务数据备份文件"
-        disabled={disabled || busy}
-        hidden
-        id={inputId}
-        onChange={(event) => {
-          const file = event.currentTarget.files?.item(0);
-          event.currentTarget.value = "";
-          if (file) upload(file);
-        }}
-        ref={inputRef}
-        type="file"
-      />
-
-      <div className="business-data-dropzone__prompt">
-        {phase.kind === "idle" ? (
-          <>
-            <UploadIcon />
-            <p className="business-data-dropzone__title">
-              把备份文件拖到这里，或
-            </p>
-          </>
-        ) : (
-          <div className="business-data-dropzone__progress">
-            <p className="business-data-dropzone__name">{phase.fileName}</p>
-            <p className="business-data-dropzone__meta">
-              {phase.kind === "done"
-                ? `已保存，${fmt(phase.size)}`
-                : phase.progress >= 1
-                  ? "正在校验并保存…"
-                  : `正在上传，${Math.round(phase.progress * 100)}%`}
-            </p>
-            <span className="business-data-dropzone__track">
-              <span
-                className="business-data-dropzone__bar"
-                style={{
-                  transform: `scaleX(${phase.kind === "done" ? 1 : phase.progress})`,
-                }}
-              />
-            </span>
-          </div>
-        )}
-        <VibeButton
-          disabled={disabled || busy}
-          onClick={() => inputRef.current?.click()}
-          type="button"
-          variant="outline"
-        >
-          {phase.kind === "done" ? "选择其他备份文件" : "选择备份文件"}
-        </VibeButton>
-        <p className="business-data-dropzone__hint" role="status">
-          {phase.kind === "idle"
-            ? `仅接受业务数据备份 .json，最大 ${MAX_BYTES / (1024 * 1024)} MB`
-            : phase.kind === "done"
-              ? `备份 ${phase.fileName} 已保存，可以预演恢复或选择其他文件`
-              : `正在上传备份 ${phase.fileName}，请稍候`}
-        </p>
-      </div>
-    </div>
+      <FileInputDropzone className="business-data-dropzone" data-busy={busy || undefined}>
+        <div className="business-data-dropzone__prompt">
+          {phase.kind === "idle" ? (
+            <>
+              <UploadIcon />
+              <p className="business-data-dropzone__title">
+                把备份文件拖到这里，或
+              </p>
+            </>
+          ) : (
+            <div className="business-data-dropzone__progress">
+              <p className="business-data-dropzone__name">{phase.fileName}</p>
+              <p className="business-data-dropzone__meta">
+                {phase.kind === "done"
+                  ? `已保存，${fmt(phase.size)}`
+                  : phase.progress >= 1
+                    ? "正在校验并保存…"
+                    : `正在上传，${Math.round(phase.progress * 100)}%`}
+              </p>
+              <span className="business-data-dropzone__track">
+                <span
+                  className="business-data-dropzone__bar"
+                  style={{
+                    transform: `scaleX(${phase.kind === "done" ? 1 : phase.progress})`,
+                  }}
+                />
+              </span>
+            </div>
+          )}
+          <FileInputTrigger render={
+            <VibeButton variant="outline">
+              {phase.kind === "done" ? "选择其他备份文件" : "选择备份文件"}
+            </VibeButton>
+          } />
+          <p className="business-data-dropzone__hint" role="status">
+            {phase.kind === "idle"
+              ? `仅接受业务数据备份 .json，最大 ${MAX_BYTES / (1024 * 1024)} MB`
+              : phase.kind === "done"
+                ? `备份 ${phase.fileName} 已保存，可以预演恢复或选择其他文件`
+                : `正在上传备份 ${phase.fileName}，请稍候`}
+          </p>
+        </div>
+      </FileInputDropzone>
+    </FileInput>
   );
 }

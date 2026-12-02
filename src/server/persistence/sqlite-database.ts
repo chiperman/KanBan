@@ -14,7 +14,7 @@ import type { LongbridgeDailyAsset, LongbridgeDailyAssetsConfig } from "@/server
 
 import { type BusinessDataState } from "@/server/backup/business-data-backup";
 import type { InvestmentCashflowStore } from "@/server/investment-cashflows";
-import type { AssetFullRefreshStateDatabase, DashboardDatabase, FormalDailySettlementDatabase, FormalSettlementExecutionDatabase } from "@/server/persistence/contracts";
+import type { AssetFullRefreshStateDatabase, AssetSourceExternalCleanup, DashboardDatabase, FormalDailySettlementDatabase, FormalSettlementExecutionDatabase } from "@/server/persistence/contracts";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "@/server/persistence/source-record";
 import type { AssetSourceSummary, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Card, CreateManualAssetSourceInput, DailyAssetSnapshot, DailyAssetTrendObservation, EvmWatchAuthorizationResult, FormalDailySettlement, FormalSettlementExecution, ImportedAssetSourceHistoryObservation, InvestmentCashflow, LongbridgeAuthorizationResult, ManualAssetClass, ManualAssetRecord, ManualAssetRecordInput, OkxAuthorizationResult } from "@/server/ports";
 
@@ -141,11 +141,11 @@ export class SqliteDashboardDatabase
   async voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.void(bookId, id, capturedAt));
   }
-  async importBookHistory(bookId: InvestmentBookId, value: unknown, choices?: unknown, capturedAt?: string): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.import(bookId, value, choices, capturedAt));
+  async importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.import(bookId, value, capturedAt, choices));
   }
-  async confirmBookMember(sourceId: string, fromDay: string, toDay: string | null): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.confirmMember(sourceId, fromDay, toDay));
+  async confirmBookMember(sourceId: string, fromDay: string, toDay: string | null, capturedAt: string): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.confirmMember(sourceId, fromDay, toDay, capturedAt));
   }
   async resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.resolveLegacy(bookId, cashflowId, recordId));
@@ -246,6 +246,14 @@ export class SqliteDashboardDatabase
 
   async listDailyAssetTrendObservations(): Promise<DailyAssetTrendObservation[]> {
     return this.stores.readModel.listDailyAssetTrendObservationsSync();
+  }
+
+  async readDailyAssetBaseline(day: string): Promise<DailyAssetSnapshot | undefined> {
+    return this.stores.readModel.listDailyAssetSnapshotsSync(day)[0];
+  }
+
+  async readDailyAssetTrendObservation(day: string): Promise<DailyAssetTrendObservation | undefined> {
+    return this.stores.readModel.listDailyAssetTrendObservationsSync(day)[0];
   }
 
   async listImportedSourceHistoryObservations(): Promise<
@@ -429,15 +437,54 @@ export class SqliteDashboardDatabase
   }
 
   async disconnectAssetSource(sourceId: string): Promise<string | null> {
-    return this.transaction(() => this.stores.sourceConnections.disconnect(sourceId));
+    return this.transaction(() => {
+      const reference = this.stores.sourceConnections.disconnect(sourceId);
+      this.clearRefreshCycleWhenNoAutomaticSources();
+      return reference;
+    });
   }
 
   async restoreAssetSource(sourceId: string, credentialReference: string): Promise<void> {
     this.transaction(() => this.stores.sourceConnections.restore(sourceId, credentialReference));
   }
 
-  async deleteAssetSourceData(sourceId: string): Promise<string | null> {
-    return this.transaction(() => this.stores.sourceConnections.delete(sourceId));
+  async deleteAssetSourceData(sourceId: string, cleanup?: AssetSourceExternalCleanup): Promise<string | null> {
+    return this.transaction(() => {
+      const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
+      const reference = this.stores.sourceConnections.delete(sourceId, cleanup);
+      // 来源删除与独立账本状态必须在同一事务内收敛，避免提交后留下不存在的账本成员。
+      this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
+      this.clearRefreshCycleWhenNoAutomaticSources();
+      return reference;
+    });
+  }
+
+  private clearRefreshCycleWhenNoAutomaticSources(): void {
+    const hasAutomaticSource = this.stores.readModel.listSourcesSync().some(
+      (source) =>
+        source.kind !== "manual" &&
+        source.lifecycle !== "disconnected" &&
+        source.credentialReference !== null,
+    );
+    if (!hasAutomaticSource) this.stores.refreshState.clear();
+  }
+
+  async listPendingAssetSourceCleanups(): Promise<AssetSourceExternalCleanup[]> {
+    return this.stores.transactions.read(() =>
+      this.stores.sourceConnections.listPendingExternalCleanups(),
+    );
+  }
+
+  async completeAssetSourceCleanup(id: string): Promise<void> {
+    this.transaction(() => this.stores.sourceConnections.completeExternalCleanup(id));
+  }
+
+  async recordPendingAssetSourceCleanup(cleanup: AssetSourceExternalCleanup): Promise<void> {
+    this.transaction(() => this.stores.sourceConnections.recordExternalCleanup(cleanup));
+  }
+
+  async removeSourceData(sourceId: string): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.removeSourceData(sourceId));
   }
 
   async connectLongbridge(
@@ -465,7 +512,7 @@ export class SqliteDashboardDatabase
     sourceKind: SourceConnectionKind,
     result: SourceAuthorizationResult,
     credentialReference: string,
-  ): Promise<string | null> {
+  ): Promise<void> {
     return this.transaction(() => {
       const connection = sourceKind === "longbridge" ? parseConnection(credentialReference) : null;
       if (connection) {

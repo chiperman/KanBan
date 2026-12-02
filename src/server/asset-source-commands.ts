@@ -179,7 +179,7 @@ export async function executeAssetSourcePatch(
 export async function executeAssetSourceDelete(
   context: SourceCommandContext,
   body: AssetSourceCommandBody | null,
-): Promise<"handled" | "source-data"> {
+): Promise<"handled" | { kind: "source-data"; cleanupPending: boolean }> {
   if (body?.action === "manual-record") {
     if (context.source.kind !== "manual") {
       throw new AssetSourceCommandError("只有手工资产记录可以删除");
@@ -207,8 +207,8 @@ export async function executeAssetSourceDelete(
   if (body?.confirmation !== "DELETE_SOURCE_DATA") {
     throw new AssetSourceCommandError("必须明确确认永久删除");
   }
-  await context.services.assetSourceLifecycle.deleteData(context.id);
-  return "source-data";
+  const result = await context.services.assetSourceLifecycle.deleteData(context.id);
+  return { kind: "source-data", cleanupPending: result.cleanupPending };
 }
 
 export function isAssetSourceCommandInputError(error: unknown): boolean {

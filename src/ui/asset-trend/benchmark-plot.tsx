@@ -5,7 +5,6 @@ import {
   ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
-  YAxis,
 } from "recharts";
 
 import { marketBenchmarkLabel, type MarketBenchmarkComparison } from "@/domain/market-benchmark";
@@ -31,6 +30,7 @@ import {
   TrendTooltip,
   trendTooltipSizing,
 } from "./tooltip";
+import { TrendValueAxis } from "./value-axis";
 
 import type { PlotFrameProps } from "./shared";
 
@@ -142,19 +142,10 @@ export function renderBenchmarkPlot({
             <TrendEffects dotsId={dotFillId} glowId={glowId} />
             <CartesianGrid horizontal vertical={false} stroke="var(--line)" strokeDasharray="0" />
             {dateAxis}
-            <YAxis
-              axisLine={false}
+            <TrendValueAxis
               domain={[benchmarkAxisMinimum, benchmarkAxisMaximum]}
-              tick={{
-                className: "asset-trend-axis-tick",
-                fill: "var(--muted)",
-                fontFamily: "var(--f-display)",
-                fontSize: 12,
-                fontWeight: 500,
-              }}
-              tickFormatter={(value: number) => (isSensitiveHidden ? "••••••" : percentage(value))}
-              tickLine={false}
-              width="auto"
+              formatValue={(value) => percentage(value)}
+              isSensitiveHidden={isSensitiveHidden}
             />
             <TrendChartTooltip
               content={(props) => (
@@ -181,7 +172,7 @@ export function renderBenchmarkPlot({
             <CurveLine
               activeDot
               dataKey="assets"
-              filter={`url(#${glowId})`}
+              filter={glowId ? `url(#${glowId})` : undefined}
               name={`我的${assetsLabel}`}
               stroke="var(--display)"
               type={lineType}

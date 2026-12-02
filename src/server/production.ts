@@ -10,7 +10,7 @@ import { LongbridgeDailyAssets } from "@/server/asset-sources/longbridge-daily-a
 import { existsSync } from "node:fs";
 
 import { AssetSourceOnboarding } from "@/server/asset-source-onboarding";
-import { bundledPluginPackageLoader } from "@/server/asset-source-plugins/registry";
+import { combinedPluginPackageLoader, pluginRoot } from "@/server/asset-source-plugins/registry";
 import { stdioAssetSourcePlugin } from "@/server/asset-source-plugins/stdio-host";
 import { LongbridgeOAuthState } from "@/server/asset-source-plugins/oauth-state";
 import { AssetSourcePluginManager } from "@/server/asset-source-plugins/manager";
@@ -75,8 +75,9 @@ export function createProductionServices(
   // installed into the business data directory and cannot be replaced through
   // a web upload or a GitHub URL.
   const bundledRoot = path.join(process.cwd(), "dist/plugins/packages");
-  const packages = bundledPluginPackageLoader(bundledRoot);
-  const pluginManagement = new PluginDistribution(bundledRoot);
+  const installedRoot = pluginRoot(dataDir);
+  const packages = combinedPluginPackageLoader(bundledRoot, installedRoot);
+  const pluginManagement = new PluginDistribution(installedRoot, bundledRoot);
   const externalServices: ExternalServiceConfiguration =
     new FileExternalServiceConfiguration(
       path.join(dataDir, "external-services.json"),
@@ -104,6 +105,19 @@ export function createProductionServices(
   const assetSourceOnboarding = new AssetSourceOnboarding(
     () => sourceRefresher.providerAdapters(assetSourceConnections.connectPlugin.bind(assetSourceConnections)),
   );
+  const assetSourceLifecycle = new DatabaseAssetSourceLifecycle(
+    database,
+    readySecrets,
+    {
+      account: database.longbridgeAccount.bind(database),
+      remove: longbridgeDailyAssets.removeArchive.bind(longbridgeDailyAssets),
+    },
+  );
+  void assetSourceLifecycle.retryPendingExternalCleanups().then((pending) => {
+    if (pending) console.warn("来源外部资源仍有待清理记录，将在后续启动时重试。");
+  }).catch(() => {
+    console.warn("来源外部清理状态暂不可读取，将在后续启动时重试。");
+  });
   const formalDailySettlements = new DatabaseFormalDailySettlements(database);
   const formalSettlementExecutions = new DatabaseFormalSettlementExecutions(database);
   const assetSynchronization = new SourceIsolatedAssetSynchronization(
@@ -111,7 +125,7 @@ export function createProductionServices(
   );
   const formalDailySettlementRunner = new ObservedFormalSettlementRunner(new MarketCloseFormalDailySettlement(
     assetSources, clock, formalDailySettlements,
-    new ReadOnlyFormalSettlementSourceCapture(readySecrets, sourceRefresher, 60_000, assetSources),
+    new ReadOnlyFormalSettlementSourceCapture(readySecrets, sourceRefresher, clock, 60_000, assetSources),
     longbridge.settlementCandles,
     undefined, longbridge.tradingCalendar, database.formalSettlementMarkets,
   ), formalSettlementExecutions, clock);
@@ -124,11 +138,7 @@ export function createProductionServices(
     investmentBooks: database,
     manualAssetRecords,
     investmentCashflows,
-    assetSourceLifecycle: new DatabaseAssetSourceLifecycle(
-      database,
-      readySecrets,
-      fullRefreshState,
-    ),
+    assetSourceLifecycle,
     dailyAssetSnapshots,
     formalDailySettlements,
     formalSettlementExecutions,
@@ -150,7 +160,7 @@ export function createProductionServices(
     longbridgeConnections: longbridge,
     longbridgeBenchmarkCandlesticks: longbridge.benchmarkCandlesticks,
     longbridgeHoldingCandlesticks: longbridge.holdingCandlesticks,
-    longbridgeOAuthState: new LongbridgeOAuthState(),
+    longbridgeOAuthState: new LongbridgeOAuthState(() => clock.now().getTime()),
     assetSourceConnections,
     assetSourceOnboarding,
     assetSourcePlugins: sourceRefresher,

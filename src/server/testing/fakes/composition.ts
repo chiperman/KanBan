@@ -101,13 +101,6 @@ export function createTestServices(): TestServices {
     dailyAssetSnapshots,
     fullRefreshState,
   );
-  const assetSourceLifecycle = new InMemoryAssetSourceLifecycle(
-    assetSources,
-    assetCards,
-    secrets,
-    dailyAssetSnapshots,
-    fullRefreshState,
-  );
   const longbridge = new FakeLongbridgeOAuth();
   const longbridgeBenchmarkCandlesticks = new FakeLongbridgeBenchmarkCandlestickReader();
   const longbridgeHoldingCandlesticks = new FakeLongbridgeHoldingCandlestickReader();
@@ -132,6 +125,14 @@ export function createTestServices(): TestServices {
   );
   const assetSourceDetails = new InMemoryAssetSourceDetails(assetSources, manualAssetRecords, dailyAssetSnapshots);
   const investmentBooks = new InMemoryInvestmentBooks(assetSources, investmentCashflows, assetSourceDetails, manualAssetRecords);
+  const assetSourceLifecycle = new InMemoryAssetSourceLifecycle(
+    assetSources,
+    assetCards,
+    secrets,
+    dailyAssetSnapshots,
+    fullRefreshState,
+    investmentBooks,
+  );
   const assetSourceOnboarding = new AssetSourceOnboarding(
     createAssetSourceProviderAdapters({
       longbridge,
@@ -191,7 +192,7 @@ export function createTestServices(): TestServices {
     longbridge,
     longbridgeBenchmarkCandlesticks,
     longbridgeHoldingCandlesticks,
-    longbridgeOAuthState: new LongbridgeOAuthState(),
+    longbridgeOAuthState: new LongbridgeOAuthState(() => clock.now().getTime()),
     binance,
     okx,
     bitget,

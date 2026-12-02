@@ -243,5 +243,10 @@ export interface AssetSourceLifecycle {
   ): Promise<void>;
   disconnect(sourceId: string): Promise<void>;
   restore(sourceId: string): Promise<void>;
-  deleteData(sourceId: string): Promise<void>;
+  deleteData(sourceId: string): Promise<AssetSourceDeletionResult>;
+}
+
+export interface AssetSourceDeletionResult {
+  /** 外部凭证或归档暂未删除，已持久化并会在下次恢复时重试。 */
+  cleanupPending: boolean;
 }

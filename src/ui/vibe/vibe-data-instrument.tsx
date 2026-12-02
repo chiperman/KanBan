@@ -94,6 +94,7 @@ interface VibeMetricProps extends HTMLAttributes<HTMLDivElement> {
   animationKey?: string;
   masked?: boolean;
   unit: string;
+  unitTransitionDurationMs?: number;
   value: string;
 }
 
@@ -105,11 +106,25 @@ export function VibeMetric({
   className,
   masked = false,
   unit,
+  unitTransitionDurationMs,
   value,
   ...props
 }: VibeMetricProps) {
   // Tabular placeholders reserve space without duplicating sensitive digits.
   const sizingValue = value.replace(/[0-9]/g, "0");
+  const suffix = unit === "%" ? unit : "";
+  const unitTransition = unitTransitionDurationMs === undefined
+    ? undefined
+    : { key: unit, durationMs: unitTransitionDurationMs };
+  const digits = (
+    <VibeLiveCounter
+      animate={!masked && (animate || unitTransition !== undefined)}
+      animationKey={animationKey}
+      resetKey={unitTransition ? undefined : unit}
+      transition={unitTransition}
+      value={masked ? METRIC_MASK : value}
+    />
+  );
   return (
     <div
       className={["vibe-metric", className].filter(Boolean).join(" ")}
@@ -117,18 +132,11 @@ export function VibeMetric({
       {...props}
     >
       <span className="vibe-metric__value">
-        <span aria-hidden="true" className="vibe-metric__sizer">
-          {sizingValue}
-        </span>
-        <span aria-hidden="true" className="vibe-metric__sizer">{METRIC_MASK}</span>
-        <VibeLiveCounter
-          animate={animate && !masked}
-          animationKey={animationKey}
-          resetKey={unit}
-          value={masked ? METRIC_MASK : value}
-        />
-      </span>{" "}
-      <span className="vibe-metric__unit">{unit}</span>
+        <span aria-hidden="true" className="vibe-metric__sizer">{sizingValue}{suffix}</span>
+        <span aria-hidden="true" className="vibe-metric__sizer">{METRIC_MASK}{suffix}</span>
+        {suffix ? <span className="vibe-metric__ratio">{digits}{suffix}</span> : digits}
+      </span>
+      {suffix ? null : <>{" "}<span className="vibe-metric__unit">{unit}</span></>}
     </div>
   );
 }

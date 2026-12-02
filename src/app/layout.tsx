@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
+import "@ui-sdk/core/web.css";
 import "./globals.css";
 import "./design-tokens.css";
 import "./command-menu.css";

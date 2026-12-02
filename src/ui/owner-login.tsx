@@ -13,7 +13,7 @@ import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeDotIcon } from "@/ui/vibe/vibe-dot-icon";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { VibeVerificationCode } from "@/ui/vibe/vibe-verification-code";
+import { VibeVerificationCode, type VibeVerificationCodeHandle } from "@/ui/vibe/vibe-verification-code";
 
 type LoginState = "idle" | "pending";
 type LoginMode = "choice" | "recovery-totp";
@@ -363,7 +363,7 @@ export function OwnerLogin({
   const [recoveryPending, setRecoveryPending] = useState(false);
   const [recoveryRetryDeadline, setRecoveryRetryDeadline] = useState<number | null>(null);
   const recoveryRateLimited = recoveryRetryDeadline !== null;
-  const recoveryCodeRef = useRef<HTMLInputElement>(null);
+  const recoveryCodeRef = useRef<VibeVerificationCodeHandle>(null);
   // 只要存在任一登录方式即为锁定态：允许仅剩 TOTP 时仍能登录与恢复。
   const locked = ownerProvisioned || recoveryConfigured;
 
@@ -570,7 +570,6 @@ export function OwnerLogin({
                 name="code"
                 ref={recoveryCodeRef}
                 required
-                spellCheck={false}
               />
               {recoveryError ? (
                 <VibeNotice

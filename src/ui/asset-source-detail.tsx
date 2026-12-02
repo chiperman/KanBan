@@ -1,9 +1,10 @@
 "use client";
 
+import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { LongbridgeConnectionSummary } from "@/ui/longbridge-connection-settings";
 
 import { WorkspaceViewNavigation } from "@/ui/workspace-view-navigation";
-import { lazy, Suspense, useMemo, useState, useTransition } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { AssetSourceRefreshButton } from "@/ui/asset-refresh-controls";
@@ -107,6 +108,7 @@ function ManualRecordDeleteDialog({
 
   return (
     <VibeDialog
+      alert
       actions={
         <>
           <VibeButton disabled={operation.busy} onClick={onClose} type="button" variant="text">
@@ -188,10 +190,15 @@ function SourceLifecycleActions({
 }) {
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [deleteStep, setDeleteStep] = useState<1 | 2 | null>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const name = assetSourceDisplayName(source);
   const manual = source.kind === "manual";
   const { busy, blocked, needsCheck, failure } = operation;
   const pendingAction = operation.pendingRequest?.command.action;
+
+  useEffect(() => {
+    if (deleteStep === 2) deleteCancelRef.current?.focus({ preventScroll: true });
+  }, [deleteStep]);
 
   async function run(action: SourceLifecycleAction) {
     if (action === "delete" && deleteStep !== 2) return;
@@ -292,9 +299,10 @@ function SourceLifecycleActions({
 
       {deleteStep !== null ? (
         <VibeDialog
+          alert
           actions={
             <>
-              <VibeButton disabled={busy} onClick={() => setDeleteStep(null)} type="button" variant="text">
+              <VibeButton ref={deleteCancelRef} disabled={busy} onClick={() => setDeleteStep(null)} type="button" variant="text">
                 取消
               </VibeButton>
               {!needsCheck ? (
@@ -491,10 +499,9 @@ export function AssetSourceDetail({
                 />
               </Suspense>
             ) : null}
-            <details className="asset-source-detail__disclosure">
-              <summary>来源标识</summary>
+            <VibeDisclosure className="asset-source-detail__disclosure" summary="来源标识">
 <p>{source.label.replace(/\s+[·・]\s+/g, "，")}</p>
-            </details>
+            </VibeDisclosure>
           </div>
         </section>
 
@@ -505,9 +512,13 @@ export function AssetSourceDetail({
               <VibeStatusTag tone={source.lifecycle === "disconnected" ? "muted" : "success"}>
                 {authorizationStatus(source)}
               </VibeStatusTag>
-              {syncNotice ? <VibeNotice tone={syncNotice.tone}>
-                <p>{syncNotice.label}</p>
-                {source.sync.error !== null ? <AssetSourceRecoveryAction hideManageLink source={{ ...source, displayName: name }} /> : null}
+              {syncNotice ? <VibeNotice
+                actions={source.sync.error !== null ? (
+                  <AssetSourceRecoveryAction hideManageLink source={{ ...source, displayName: name }} />
+                ) : null}
+                tone={syncNotice.tone}
+              >
+                <p role={syncNotice.tone === "error" ? "alert" : "status"}>{syncNotice.label}</p>
               </VibeNotice> : null}
               {source.kind === "longbridge" ? (
                 <LongbridgeConnectionSummary

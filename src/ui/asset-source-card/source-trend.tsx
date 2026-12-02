@@ -63,6 +63,7 @@ export function AssetSourceTrend({
       <p className="card-label">资产金额趋势{trendCurrency !== reportingCurrency ? `，${trendCurrency}` : ""}</p>
       {hasTrendContent ? <p className="trend-note">资产金额变化包含资金进出，不能作为收益率。</p> : null}
       <AssetTrendPanel
+        animateCurrencyChange
         range={selection}
         ariaLabel={`${heading.title}来源总额趋势`}
         benchmark={trendBenchmark === null || trendBenchmark === undefined ? null : {

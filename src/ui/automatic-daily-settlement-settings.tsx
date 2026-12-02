@@ -1,3 +1,4 @@
+import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import type { FormalSettlementExecution, FormalSettlementSchedulerStatus } from "@/server/ports";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { settlementOutcomeLabel, settlementQualityLabel, settlementReasonLabel, settlementSchedulerLabel } from "@/ui/formal-settlement-status";
@@ -21,8 +22,7 @@ export function AutomaticDailySettlementSettings({ execution, scheduler, backgro
           {execution.reason ? <div><dt>原因</dt><dd>{settlementReasonLabel[execution.reason]}</dd></div> : null}
         </> : null}
       </dl>
-      <details className="data-maintenance-disclosure">
-        <summary>日结规则与计价口径</summary>
+      <VibeDisclosure className="data-maintenance-disclosure" summary="日结规则与计价口径">
         <div className="formal-daily-settlement-notes">
           <p className="formal-daily-settlement-note">
             <span className="formal-daily-settlement-note__label">探测范围</span>
@@ -37,7 +37,7 @@ export function AutomaticDailySettlementSettings({ execution, scheduler, backgro
             </span>
           </p>
         </div>
-      </details>
+      </VibeDisclosure>
     </section>
   );
 }

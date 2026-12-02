@@ -70,13 +70,6 @@
   letter-spacing: -0.045em;
 }
 
-@media (max-width: 639px) {
-
-  .investment-books > .source-performance {
-    padding: var(--vibe-space-4);
-  }
-}
-
 /* Direct account access and consistent workspace rhythm. */
 .assets-holdings > .workspace-view-navigation,
 .investment-books > .workspace-view-navigation {
@@ -96,16 +89,37 @@
   max-width: 100%;
 }
 
+.asset-source-detail__header .workbench-page-header__control-rail:has(.asset-source-refresh-control) {
+  width: calc(var(--workbench-header-control-width) * 2 + var(--vibe-space-2));
+}
+
 .asset-source-detail__header .workbench-page-header__actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 0;
   width: 100%;
+}
+
+.asset-source-detail__header .workbench-page-header__actions > .asset-source-refresh-control {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  grid-template-rows: subgrid;
+  align-self: stretch;
+  row-gap: 0;
+}
+
+.asset-source-detail__header .asset-source-refresh-feedback {
+  margin-block-start: var(--vibe-space-2);
 }
 
 .asset-source-detail__header .workbench-page-header__actions > *,
 .asset-source-detail__header .asset-source-refresh-button.vibe-button {
   min-width: 0;
   width: 100%;
+}
+
+.asset-source-detail__header .asset-source-refresh-button {
+  align-self: end;
 }
 
 .asset-source-detail__header + .workspace-view-navigation {
@@ -173,6 +187,11 @@
   margin: 0;
 }
 
+.investment-books .investment-books__record-list > li[aria-current="true"] {
+  outline: 0.5px solid var(--primary);
+  outline-offset: var(--vibe-space-1);
+}
+
 .investment-books__record-identity {
   display: grid;
   grid-template-columns: 12ch minmax(0, 1fr);
@@ -238,13 +257,13 @@
   font-size: var(--vibe-type-body-sm);
 }
 
-.investment-books__record-note > summary {
+.investment-books__record-note > .vibe-disclosure__trigger {
   align-content: center;
   min-height: var(--vibe-control-height);
   cursor: pointer;
 }
 
-.investment-books__record-note > summary:focus-visible {
+.investment-books__record-note > .vibe-disclosure__trigger:focus-visible {
   outline: 0.5px solid var(--primary);
   outline-offset: 3px;
 }
@@ -303,7 +322,7 @@
 }
 
 @media (pointer: coarse) {
-  .asset-source-detail__disclosure > summary {
+  .asset-source-detail__disclosure > .vibe-disclosure__trigger {
     min-height: var(--vibe-control-height);
   }
 }

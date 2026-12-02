@@ -16,8 +16,8 @@ export function AssetTrendDateTick({
       x={x}
       y={y}
       dy="0.71em"
-      fill="var(--muted)"
-      fontFamily="var(--f-display)"
+      fill="var(--secondary)"
+      fontFamily="var(--f-mono)"
       fontSize={12}
       textAnchor={
         visibleTicksCount === 1

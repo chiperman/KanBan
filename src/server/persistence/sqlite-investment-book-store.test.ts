@@ -35,19 +35,19 @@ test("三本账事务记账、重复导入、更正作废审计、失败回滚�
     }
     const beforeImport = await db.readInvestmentBooks();
     assert.equal(beforeImport.records.length, 6);
-    await db.importBookHistory("a-shares", history);
-    await db.importBookHistory("a-shares", history);
+    await db.importBookHistory("a-shares", history, at);
+    await db.importBookHistory("a-shares", history, at);
     const imported = await db.readInvestmentBooks();
     assert.equal(imported.records.length, 9);
     assert.equal(imported.imports.length, 1);
     assert.deepEqual(await db.listInvestmentCashflows(), [], "不再写一份全局资金");
     await assert.rejects(db.saveBookRecord("crypto", { id: "wrong", day: "2026-10-12", kind: "deposit", amount: "1", currency: "CNY" }, at), /USD/);
-    await assert.rejects(db.importBookHistory("us-stocks", history), /币种/);
+    await assert.rejects(db.importBookHistory("us-stocks", history, at), /币种/);
     const modified = structuredClone(history);
     modified.records[0].amount = "101";
     modified.reconciliation.netInvestment = "101";
     modified.reconciliation.profit = "9";
-    await assert.rejects(db.importBookHistory("a-shares", modified), /改写/);
+    await assert.rejects(db.importBookHistory("a-shares", modified, at), /改写/);
     assert.deepEqual(await db.readInvestmentBooks(), imported);
     const old = imported.records.find(row => row.kind === "valuation")!;
     await db.saveBookRecord("a-shares", { id: "correction", replacesId: old.id, day: old.day, kind: old.kind, amount: "112", currency: "CNY" }, at);
@@ -56,7 +56,7 @@ test("三本账事务记账、重复导入、更正作废审计、失败回滚�
     assert.equal(corrected.records.find(row => row.id === old.id)?.amount, "110");
     assert.ok(corrected.records.find(row => row.id === old.id)?.voidedAt);
     assert.equal(corrected.records.find(row => row.id === "correction")?.amount, "112");
-    await db.importBookHistory("a-shares", history);
+    await db.importBookHistory("a-shares", history, at);
     assert.deepEqual(await db.readInvestmentBooks(), corrected, "再次导入不会复活更正前原件");
     await assert.rejects(db.saveBookRecord("a-shares", { id: "invalid", replacesId: "a-shares", day: "2026-10-12", kind: "opening", amount: "1", currency: "CNY" }, at), /类型/);
     assert.deepEqual(await db.readInvestmentBooks(), corrected, "失败操作整体回滚");
@@ -78,6 +78,59 @@ test("三本账事务记账、重复导入、更正作废审计、失败回滚�
     assert.deepEqual(await restored.readStoredInvestmentBooks(), corrected, "直接恢复失败不破坏原数据");
   } finally {
     db.close(); restored.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("永久删除来源同步清理账本中的来源引用与导入原件", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kanban-books-source-delete-"));
+  const db = new SqliteDashboardDatabase(path.join(root, "data.sqlite"));
+  try {
+    await db.createManualAssetSource({ label: "A股" }, at);
+    const [source] = await db.listSources();
+    await db.setAssetSourceManualClass(source.id, "securities");
+    await db.saveSourceInvestmentRecord(source.id, {
+      id: "legacy-manual-record", day: "2026-10-12", kind: "deposit", amount: "50", currency: "CNY",
+    }, at);
+    await db.importSourceInvestmentHistory({
+      ...history,
+      sourceId: source.id,
+      sourceLabel: "A股",
+    });
+    await db.createInvestmentCashflow({
+      id: "legacy-cashflow", kind: "external-deposit", occurredAt: "2026-10-01T00:00:00.000Z",
+      amount: "100", currency: "CNY", note: "外部账户 a",
+      amounts: { USD: null, CNY: "100", HKD: null }, exchangeRates: [], createdAt: at, updatedAt: at,
+    });
+    await db.readInvestmentBooks();
+    const importedState = await db.readInvestmentBooks();
+    const importedValuation = importedState.records.find(record => record.origin === "import" && record.kind === "valuation");
+    assert.ok(importedValuation);
+    await db.saveBookRecord("a-shares", {
+      id: "source-correction", replacesId: importedValuation.id, day: importedValuation.day,
+      kind: "valuation", amount: "111", currency: "CNY",
+    }, at);
+
+    const before = await db.readInvestmentBooks();
+    assert.equal(before.members.some(member => member.sourceId === source.id), true);
+    assert.equal(before.imports.length, 1);
+    assert.equal(before.records.some(record => record.originKey === "source-record:legacy-manual-record"), true);
+    assert.equal(before.legacyLinks.some(link => link.cashflowId === "legacy-cashflow"), true);
+
+    await db.deleteAssetSourceData(source.id);
+
+    const stored = await db.readStoredInvestmentBooks();
+    assert.ok(stored);
+    assert.equal(stored.members.some(member => member.sourceId === source.id), false);
+    assert.equal(stored.imports.length, 0);
+    assert.equal(stored.records.some(record => record.originKey === "source-record:legacy-manual-record"), false);
+    assert.equal(stored.records.some(record => record.id === "source-correction"), false);
+    assert.equal(stored.legacyLinks.some(link => link.cashflowId === "legacy-cashflow"), false);
+    assert.equal(stored.unassignedLegacyIds.includes("legacy-cashflow"), true);
+    assert.deepEqual(await db.listSourceInvestmentRecords(), []);
+    assert.deepEqual(await db.listSourceInvestmentHistories(), []);
+  } finally {
+    db.close();
     await rm(root, { recursive: true, force: true });
   }
 });

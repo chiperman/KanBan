@@ -46,7 +46,7 @@ export function FundDialog({
   return (
     <ActionDialog
       checkBookId={bookId}
-      checkHref={`/performance?book=${bookId}&view=records&recordFilter=${kind === "valuation" ? "valuations" : "funds"}&recordDay=${encodeURIComponent(day)}`}
+      checkHref={`/performance?book=${bookId}&view=records&recordFilter=${kind === "valuation" ? "valuations" : "funds"}&recordId=${id}`}
       title={record ? "更正记账记录" : "记录出入金"}
       description={record ? "更正后重算收益，原记录保留。" : undefined}
       dirty={dirty}

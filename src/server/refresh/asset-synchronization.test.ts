@@ -152,6 +152,12 @@ class TestDailySnapshots implements DailyAssetSnapshots {
 
   async list(): Promise<DailyAssetSnapshot[]> { return this.baselines; }
   async listTrendObservations(): Promise<DailyAssetTrendObservation[]> { return this.trends; }
+  async readBaseline(day: string): Promise<DailyAssetSnapshot | undefined> {
+    return this.baselines.find(row => row.day === day);
+  }
+  async readTrendObservation(day: string): Promise<DailyAssetTrendObservation | undefined> {
+    return this.trends.find(row => row.day === day);
+  }
   async listImportedSourceHistoryObservations(): Promise<
     ImportedAssetSourceHistoryObservation[]
   > {

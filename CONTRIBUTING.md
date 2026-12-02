@@ -23,7 +23,7 @@ PR 会在 GitHub-hosted Runner 中重新安装依赖并执行 CI。合并到 `ma
 
 ## 官方集成
 
-官方集成源码位于 `plugins/`，清单元数据位于 [`plugins/official.json`](plugins/official.json)。它们会随 KanBan 应用一起构建，用户升级应用即可获得对应版本；不发布独立插件 Release，也不提供第三方包安装、导入、更新、停用或卸载入口。
+官方集成源码位于 `plugins/`，清单元数据位于 [`plugins/official.json`](plugins/official.json)。它们随 KanBan 应用构建和升级。第三方安装入口、发布格式和风险提示见[集成开发说明](docs/operations/plugin-development.md)。
 
 新增或修改官方集成时，请在 PR 中说明协议、只读权限、数据范围、版本变化和验证结果。集成会在服务所在机器以独立进程执行，请不要引入交易写入、隐藏网络请求或未说明的凭证读取。构建器会拒绝依赖核心服务运行时代码，CI 会逐个构建并执行初始化握手。
 

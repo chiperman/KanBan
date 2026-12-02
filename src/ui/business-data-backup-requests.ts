@@ -8,6 +8,7 @@ import {
   OWNER_SESSION_EXPIRED_MESSAGE,
   readJsonResult,
 } from "@/ui/owner-request-lock";
+import { isRecord } from "@/shared/guards";
 
 export type BackupExport = Awaited<ReturnType<BusinessDataBackup["exportBackup"]>>;
 export type UploadedBackup = Awaited<ReturnType<BusinessDataBackup["importBackup"]>>;
@@ -15,10 +16,6 @@ export type UploadedBackup = Awaited<ReturnType<BusinessDataBackup["importBackup
 type BackupAction = "list" | "preview" | "export" | "restore" | "upload";
 
 export class BackupOutcomeUnknown extends Error {}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;

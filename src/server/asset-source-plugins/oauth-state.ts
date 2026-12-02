@@ -9,10 +9,14 @@ interface StartedAuthorization {
   expiresAt: number;
 }
 
+const START_TTL_MS = 10 * 60_000;
+
 /** OAuth PKCE 临时态只在服务端内存中存活。 */
 export class LongbridgeOAuthState {
   private readonly starts = new Map<string, StartedAuthorization>();
   private readonly startTimers = new Map<string, NodeJS.Timeout>();
+
+  constructor(private readonly now: () => number) {}
 
   private clearStart(state: string): void {
     this.starts.delete(state);
@@ -26,9 +30,9 @@ export class LongbridgeOAuthState {
     value: Omit<StartedAuthorization, "expiresAt">,
   ): void {
     this.clearStart(state);
-    const expiresAt = Date.now() + 10 * 60_000;
+    const expiresAt = this.now() + START_TTL_MS;
     this.starts.set(state, { ...value, expiresAt });
-    const timer = setTimeout(() => this.clearStart(state), expiresAt - Date.now());
+    const timer = setTimeout(() => this.clearStart(state), START_TTL_MS);
     timer.unref();
     this.startTimers.set(state, timer);
   }
@@ -36,7 +40,7 @@ export class LongbridgeOAuthState {
   consumeStart(state: string): StartedAuthorization | null {
     const value = this.starts.get(state) ?? null;
     this.clearStart(state);
-    return value && value.expiresAt >= Date.now() ? value : null;
+    return value && value.expiresAt >= this.now() ? value : null;
   }
 
 }

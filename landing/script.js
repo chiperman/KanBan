@@ -1,42 +1,39 @@
-import { initProductDemo } from "./demo.js";
-import { initObservatory } from "./observatory.js";
+"use strict";
 
-initProductDemo();
-initPresentation();
-initObservatory();
-
-const copyStatus = document.querySelector("#copy-status");
-const resetTimers = new WeakMap();
-document.querySelectorAll("[data-copy-target]").forEach((button) => {
-  button.addEventListener("click", async () => {
-    const target = document.getElementById(button.dataset.copyTarget);
-    if (!target) return;
-    const value = target.innerText
-      .split("\n")
-      .map((line) => line.replace(/^\$\s?/, ""))
-      .join("\n");
-    const label = button.querySelector("span");
-    window.clearTimeout(resetTimers.get(button));
-    try {
-      await navigator.clipboard.writeText(value);
-      label.textContent = "已复制";
-      copyStatus.textContent = "启动命令已复制，可粘贴到终端。";
-      resetTimers.set(
-        button,
-        window.setTimeout(() => {
-          label.textContent = "复制命令";
-        }, 2000),
-      );
-    } catch {
-      label.textContent = "复制命令";
-      copyStatus.textContent = "复制未完成，请在命令框中手动选择并复制。";
-      target.focus();
-    }
+(function initCommandCopy() {
+  const copyStatus = document.querySelector("#copy-status");
+  const resetTimers = new WeakMap();
+  document.querySelectorAll("[data-copy-target]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const target = document.getElementById(button.dataset.copyTarget);
+      if (!target) return;
+      const value = target.innerText
+        .split("\n")
+        .map((line) => line.replace(/^\$\s?/, ""))
+        .join("\n");
+      const label = button.querySelector("span");
+      window.clearTimeout(resetTimers.get(button));
+      try {
+        await navigator.clipboard.writeText(value);
+        label.textContent = "已复制";
+        copyStatus.textContent = "启动命令已复制，可粘贴到终端。";
+        resetTimers.set(
+          button,
+          window.setTimeout(() => {
+            label.textContent = "复制命令";
+          }, 2000),
+        );
+      } catch {
+        label.textContent = "复制命令";
+        copyStatus.textContent = "复制未完成，请在命令框中手动选择并复制。";
+        target.focus();
+      }
+    });
+    button.disabled = false;
   });
-  button.disabled = false;
-});
+})();
 
-function initPresentation() {
+(function initPresentation() {
   const booksSection = document.querySelector(".books-feature");
   const covers = [...document.querySelectorAll(".book-cover")];
   const wordmark = document.querySelector(".footer-wordmark");
@@ -123,4 +120,4 @@ function initPresentation() {
       { duration: 250, easing: "ease-out" },
     );
   });
-}
+})();

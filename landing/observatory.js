@@ -1,103 +1,106 @@
-// A finite, decorative point sculpture. It never represents account data.
-// The same geometry produces the static SVG fallback and the live canvas.
-const TAU = Math.PI * 2;
-const ORBIT = {
-  centerX: 405,
-  centerY: 410,
-  radiusX: 340,
-  radiusY: 235,
-  rotation: -0.48,
-};
-const points = [];
-for (let ring = 0; ring < 192; ring += 1) {
-  const u = (ring / 192) * TAU;
-  for (let tube = 0; tube < 42; tube += 1) {
-    const v = (tube / 42) * TAU;
-    const radius = 218 + 76 * Math.cos(v);
-    points.push({
-      x: radius * Math.cos(u),
-      y: radius * Math.sin(u),
-      z: 76 * Math.sin(v),
-      nx: Math.cos(v) * Math.cos(u),
-      ny: Math.cos(v) * Math.sin(u),
-      nz: Math.sin(v),
-    });
-  }
-}
+"use strict";
 
-function rotate(x, y, z, tilt, turn) {
-  const a = 0.96 + tilt;
-  const b = -0.3 + turn;
-  const c = ORBIT.rotation;
-  const y1 = y * Math.cos(a) - z * Math.sin(a);
-  const z1 = y * Math.sin(a) + z * Math.cos(a);
-  const x2 = x * Math.cos(b) + z1 * Math.sin(b);
-  const z2 = -x * Math.sin(b) + z1 * Math.cos(b);
-  return {
-    x: x2 * Math.cos(c) - y1 * Math.sin(c),
-    y: x2 * Math.sin(c) + y1 * Math.cos(c),
-    z: z2,
-  };
-}
-
-function orbitPoint(degrees) {
-  const angle = (degrees / 180) * Math.PI;
-  const x = Math.cos(angle) * ORBIT.radiusX;
-  const y = Math.sin(angle) * ORBIT.radiusY;
-  return {
-    x:
-      ORBIT.centerX +
-      x * Math.cos(ORBIT.rotation) -
-      y * Math.sin(ORBIT.rotation),
-    y:
-      ORBIT.centerY +
-      x * Math.sin(ORBIT.rotation) +
-      y * Math.cos(ORBIT.rotation),
-  };
-}
-
-const orbit = Array.from({ length: 241 }, (_, step) =>
-  orbitPoint((step / 240) * 360),
-);
-
-export function sculptureGeometry(tilt = 0, turn = 0, spin = 0) {
-  // Spin around the torus's own axis before projecting it into the fixed view.
-  // Only three basis vectors need trigonometry, not every individual dot.
-  const xAxis = rotate(Math.cos(spin), Math.sin(spin), 0, tilt, turn);
-  const yAxis = rotate(-Math.sin(spin), Math.cos(spin), 0, tilt, turn);
-  const zAxis = rotate(0, 0, 1, tilt, turn);
-  const project = (x, y, z) => ({
-    x: x * xAxis.x + y * yAxis.x + z * zAxis.x,
-    y: x * xAxis.y + y * yAxis.y + z * zAxis.y,
-    z: x * xAxis.z + y * yAxis.z + z * zAxis.z,
-  });
-  const dots = points.map((point) => {
-    const position = project(point.x, point.y, point.z);
-    const normal = project(point.nx, point.ny, point.nz);
-    const perspective = 1000 / (1000 - position.z);
-    const light = Math.max(
-      0,
-      normal.x * -0.42 + normal.y * -0.55 + normal.z * 0.72,
-    );
-    const depth = (position.z + 280) / 560;
-    return {
-      x: 400 + position.x * perspective,
-      y: 400 + position.y * perspective,
-      radius: (0.65 + light * 0.7) * perspective,
-      tone: Math.max(
-        0,
-        Math.min(11, Math.round((0.13 + light * 0.64 + depth * 0.2) * 11)),
-      ),
-      z: position.z,
-    };
-  });
-  // All dots have the same ink color, so alpha compositing needs no depth sort.
-  return { dots, orbit };
-}
-
-export function initObservatory() {
+(function initObservatory() {
   const root = document.querySelector(".observatory");
   if (!root) return;
+
+  // A finite, decorative point sculpture. It never represents account data.
+  // The same geometry produces the static SVG fallback and the live canvas.
+  const TAU = Math.PI * 2;
+  const ORBIT = {
+    centerX: 405,
+    centerY: 410,
+    radiusX: 340,
+    radiusY: 235,
+    rotation: -0.48,
+  };
+  const points = [];
+  for (let ring = 0; ring < 192; ring += 1) {
+    const u = (ring / 192) * TAU;
+    for (let tube = 0; tube < 42; tube += 1) {
+      const v = (tube / 42) * TAU;
+      const radius = 218 + 76 * Math.cos(v);
+      points.push({
+        x: radius * Math.cos(u),
+        y: radius * Math.sin(u),
+        z: 76 * Math.sin(v),
+        nx: Math.cos(v) * Math.cos(u),
+        ny: Math.cos(v) * Math.sin(u),
+        nz: Math.sin(v),
+      });
+    }
+  }
+
+  function rotate(x, y, z, tilt, turn) {
+    const a = 0.96 + tilt;
+    const b = -0.3 + turn;
+    const c = ORBIT.rotation;
+    const y1 = y * Math.cos(a) - z * Math.sin(a);
+    const z1 = y * Math.sin(a) + z * Math.cos(a);
+    const x2 = x * Math.cos(b) + z1 * Math.sin(b);
+    const z2 = -x * Math.sin(b) + z1 * Math.cos(b);
+    return {
+      x: x2 * Math.cos(c) - y1 * Math.sin(c),
+      y: x2 * Math.sin(c) + y1 * Math.cos(c),
+      z: z2,
+    };
+  }
+
+  function orbitPoint(degrees) {
+    const angle = (degrees / 180) * Math.PI;
+    const x = Math.cos(angle) * ORBIT.radiusX;
+    const y = Math.sin(angle) * ORBIT.radiusY;
+    return {
+      x:
+        ORBIT.centerX +
+        x * Math.cos(ORBIT.rotation) -
+        y * Math.sin(ORBIT.rotation),
+      y:
+        ORBIT.centerY +
+        x * Math.sin(ORBIT.rotation) +
+        y * Math.cos(ORBIT.rotation),
+    };
+  }
+
+  const orbit = Array.from({ length: 241 }, (_, step) =>
+    orbitPoint((step / 240) * 360),
+  );
+
+  function sculptureGeometry(tilt = 0, turn = 0, spin = 0) {
+    // Spin around the torus's own axis before projecting it into the fixed view.
+    // Only three basis vectors need trigonometry, not every individual dot.
+    const xAxis = rotate(Math.cos(spin), Math.sin(spin), 0, tilt, turn);
+    const yAxis = rotate(-Math.sin(spin), Math.cos(spin), 0, tilt, turn);
+    const zAxis = rotate(0, 0, 1, tilt, turn);
+    const project = (x, y, z) => ({
+      x: x * xAxis.x + y * yAxis.x + z * zAxis.x,
+      y: x * xAxis.y + y * yAxis.y + z * zAxis.y,
+      z: x * xAxis.z + y * yAxis.z + z * zAxis.z,
+    });
+    const dots = points.map((point) => {
+      const position = project(point.x, point.y, point.z);
+      const normal = project(point.nx, point.ny, point.nz);
+      const perspective = 1000 / (1000 - position.z);
+      const light = Math.max(
+        0,
+        normal.x * -0.42 + normal.y * -0.55 + normal.z * 0.72,
+      );
+      const depth = (position.z + 280) / 560;
+      return {
+        x: 400 + position.x * perspective,
+        y: 400 + position.y * perspective,
+        radius: (0.65 + light * 0.7) * perspective,
+        tone: Math.max(
+          0,
+          Math.min(11, Math.round((0.13 + light * 0.64 + depth * 0.2) * 11)),
+        ),
+        z: position.z,
+      };
+    });
+    // All dots have the same ink color, so alpha compositing needs no depth sort.
+    return { dots, orbit };
+  }
+
   const canvas = root.querySelector("canvas");
   let context = canvas?.getContext("2d");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -235,4 +238,4 @@ export function initObservatory() {
     schedule();
   });
   syncMotion();
-}
+})();

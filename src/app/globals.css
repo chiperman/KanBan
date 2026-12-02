@@ -530,7 +530,7 @@ small {
 }
 
 .span-3 .asset-source-card .asset-holdings-disclosure,
-.span-3 .asset-source-card .asset-holdings-detail[data-expanded="true"] {
+.span-3 .asset-source-card .asset-holdings-detail[data-open] {
   display: block;
 }
 

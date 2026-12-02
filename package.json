@@ -1,6 +1,6 @@
 {
   "name": "personal-asset-dashboard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "type": "module",
   "private": true,
@@ -21,6 +21,7 @@
     "test:unit": "node scripts/run-unit-tests.mjs",
     "test": "pnpm typecheck && pnpm design:lint && pnpm test:unit",
     "preinstall": "node scripts/check-toolchain.mjs",
+    "landing:build": "node scripts/build-landing-tabs.mjs",
     "design:lint": "node scripts/lint-design-tokens.mjs",
     "native:longbridge:check": "node scripts/native-artifact.mjs",
     "background:run": "node scripts/run-background.mjs",
@@ -41,6 +42,8 @@
     "@radix-ui/colors": "^3.0.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.0.3",
+    "@ui-sdk/core": "0.1.0-beta.19",
+    "@ui-sdk/react": "0.1.0-beta.19",
     "next": "^16.4.6",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -52,6 +55,8 @@
     "@types/node": "^24.19.2",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@ui-sdk/web": "0.1.0-beta.19",
+    "esbuild": "0.25.12",
     "typescript": "^5.9.2"
   },
   "engines": {
