@@ -60,7 +60,7 @@ export async function POST(request: Request) {
 
     const sessionToken = createSession("owner", now);
     const headers = new Headers();
-    headers.append("Set-Cookie", sessionCookieHeader(sessionToken));
+    headers.append("Set-Cookie", sessionCookieHeader(sessionToken, request));
     return Response.json({ ok: true }, { headers });
   });
 }
