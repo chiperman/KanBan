@@ -52,8 +52,8 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.3)
       '@ui-sdk/web':
-        specifier: 0.1.0-beta.19
-        version: 0.1.0-beta.19(@ui-sdk/core@0.1.0-beta.19)
+        specifier: 0.1.0-beta.23
+        version: 0.1.0-beta.23(@ui-sdk/core@0.1.0-beta.19)
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -593,10 +593,10 @@ packages:
       '@types/react':
         optional: true
 
-  '@ui-sdk/web@0.1.0-beta.19':
-    resolution: {integrity: sha512-l2P6QP9iaNMhcvTZaHXxKBqoBCTjLS9V/Y/NpDMZU+qSjBGP/oamNQFVl7/qgQqav/jrXJtQkIEql6EMsIFZdA==}
+  '@ui-sdk/web@0.1.0-beta.23':
+    resolution: {integrity: sha512-F9pBNGyn8MAxuKnGNVChDCJiqaOs3+cEeNIGEEy9edLNDGRsogJMvzp+x+zHFMc+74lAXl0XByeHJmLJ+0vf8g==}
     peerDependencies:
-      '@ui-sdk/core': ^0.1.0-beta.19
+      '@ui-sdk/core': ^0.1.0-beta.23
 
   asn1js@3.0.10:
     resolution: {integrity: sha512-S2s3aOytiKdFRdulw2qPE51MzjzVOisppcVv7jVFR+Kw0kxwvFrDcYA0h7Ndqbmj0HkMIXYWaoj7fli8kgx1eg==}
@@ -1275,7 +1275,7 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
-  '@ui-sdk/web@0.1.0-beta.19(@ui-sdk/core@0.1.0-beta.19)':
+  '@ui-sdk/web@0.1.0-beta.23(@ui-sdk/core@0.1.0-beta.19)':
     dependencies:
       '@ui-sdk/core': 0.1.0-beta.19
 
