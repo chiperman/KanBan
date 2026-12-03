@@ -40,6 +40,6 @@ export async function POST(request: Request) {
 
   const token = issueChallenge({ purpose: "register", rpID, origin, credentialId: null }, options.challenge, readCookie(request, CHALLENGE_COOKIE), services.clock.now());
   return Response.json(options, {
-    headers: { "Set-Cookie": challengeCookieHeader(token) },
+    headers: { "Set-Cookie": challengeCookieHeader(token, request) },
   });
 }

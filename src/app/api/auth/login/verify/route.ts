@@ -14,8 +14,8 @@ import { CHALLENGE_COOKIE, createSession } from "@/server/auth/session";
 
 export const dynamic = "force-dynamic";
 
-function reject(error: string, status: number) {
-  return Response.json({ error }, { status, headers: { "Set-Cookie": clearChallengeCookieHeader() } });
+function reject(error: string, status: number, request: Request) {
+  return Response.json({ error }, { status, headers: { "Set-Cookie": clearChallengeCookieHeader(request) } });
 }
 
 export async function POST(request: Request) {
@@ -25,13 +25,13 @@ export async function POST(request: Request) {
     const services = getServices();
     const credential = await services.ownerCredentials.get();
     if (credential === null) {
-      return reject("所有者尚未预置凭证", 404);
+      return reject("所有者尚未预置凭证", 404, request);
     }
 
     const { rpID, origin } = relyingParty(request);
     const expectedChallenge = consumeChallenge(readCookie(request, CHALLENGE_COOKIE), { purpose: "login", rpID, origin, credentialId: credential.id }, services.clock.now());
     if (!expectedChallenge) {
-      return reject("质询已过期，请重试", 400);
+      return reject("质询已过期，请重试", 400, request);
     }
 
     let verification;
@@ -52,12 +52,12 @@ export async function POST(request: Request) {
         },
       });
     } catch {
-      return reject("身份验证失败", 401);
+      return reject("身份验证失败", 401, request);
     }
 
     const { verified, authenticationInfo } = verification;
     if (!verified) {
-      return reject("身份验证失败", 401);
+      return reject("身份验证失败", 401, request);
     }
 
     await services.ownerCredentials.save({
@@ -67,8 +67,8 @@ export async function POST(request: Request) {
 
     const token = createSession("owner", services.clock.now());
     const headers = new Headers();
-    headers.append("Set-Cookie", sessionCookieHeader(token));
-    headers.append("Set-Cookie", clearChallengeCookieHeader());
+    headers.append("Set-Cookie", sessionCookieHeader(token, request));
+    headers.append("Set-Cookie", clearChallengeCookieHeader(request));
     return Response.json({ ok: true }, { headers });
   });
 }

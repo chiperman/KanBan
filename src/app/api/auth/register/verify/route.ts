@@ -13,8 +13,8 @@ import { CHALLENGE_COOKIE } from "@/server/auth/session";
 
 export const dynamic = "force-dynamic";
 
-function reject(error: string, status: number) {
-  return Response.json({ error }, { status, headers: { "Set-Cookie": clearChallengeCookieHeader() } });
+function reject(error: string, status: number, request: Request) {
+  return Response.json({ error }, { status, headers: { "Set-Cookie": clearChallengeCookieHeader(request) } });
 }
 
 export async function POST(request: Request) {
@@ -29,13 +29,13 @@ export async function POST(request: Request) {
       (ownerCredential !== null || recoveryCredential !== null) &&
       (await services.auth.currentSession()) === null
     ) {
-      return reject("需要所有者身份", 401);
+      return reject("需要所有者身份", 401, request);
     }
 
     const { rpID, origin } = relyingParty(request);
     const expectedChallenge = consumeChallenge(readCookie(request, CHALLENGE_COOKIE), { purpose: "register", rpID, origin, credentialId: null }, services.clock.now());
     if (!expectedChallenge) {
-      return reject("质询已过期，请重试", 400);
+      return reject("质询已过期，请重试", 400, request);
     }
 
     let verification;
@@ -48,12 +48,12 @@ export async function POST(request: Request) {
         expectedRPID: rpID,
       });
     } catch {
-      return reject("凭证校验失败", 400);
+      return reject("凭证校验失败", 400, request);
     }
 
     const { verified, registrationInfo } = verification;
     if (!verified || !registrationInfo) {
-      return reject("凭证校验失败", 400);
+      return reject("凭证校验失败", 400, request);
     }
 
     const { credential } = registrationInfo;
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
 
     return Response.json(
       { ok: true },
-      { headers: { "Set-Cookie": clearChallengeCookieHeader() } },
+      { headers: { "Set-Cookie": clearChallengeCookieHeader(request) } },
     );
   });
 }
