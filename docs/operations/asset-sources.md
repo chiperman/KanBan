@@ -55,6 +55,7 @@
 | Bitget | [独立入口](../../plugins/bitget/src/main.ts) / [平台实现](../../plugins/bitget/src/bitget.ts) | 区分 Classic 与 UTA；UTA 现金范围检查会拒绝含合约仓位或挂单的连接 |
 | BIT / Matrixport | [独立入口](../../plugins/bit/src/main.ts) / [平台实现](../../plugins/bit/src/bit.ts) | 托管账户的 Wallet、Balance+、DCP 总头寸及活跃订单，使用独立行情估值 |
 | Ethereum / BNB 观察钱包 | [Ethereum 入口](../../plugins/evm-watch-ethereum/src/main.ts) / [BNB 入口](../../plugins/evm-watch-bsc/src/main.ts) / [共享实现](../../plugins/evm/src/ethereum.ts) | 公开地址余额、已识别代币与已知协议仓位；只读 RPC，不持有签名能力 |
+| Hyperliquid | [独立入口](../../plugins/hyperliquid/src/main.ts) / [读取实现](../../plugins/hyperliquid/src/hyperliquid.ts) / [清单](../../plugins/hyperliquid/manifest.json) | 仅凭公开地址读取 HyperCore 现货余额，使用 `@siebly/hyperliquid-api` 调用只读 `/info`；不含永续合约 |
 
 总额与持仓的权威关系、金额精度及缺失值语义在 CONTEXT 维护。`aggregate-only` 表示明细粒度，不自动代表来源总额不完整；产品明细不能与已包含它的平台总额重复相加。新增产品必须核对当前只读接口、账户范围和去重关系，不能从历史流水反推当前资产。
 
@@ -88,6 +89,28 @@
 Wallet 与 Balance+ 使用独立 `Prices` 估值，不调用交易 RFQ。DCP 的 `total_position` 是其 USD 总头寸；订单只解释明细，本金不再计入总额。订单明细失败时可保留已取得的总头寸，不能把订单读取失败误当作总额丢失。
 
 当前权限摘要只声明应用使用的读取能力，不能证明 API Key 没有额外权限，接入时仍需所有者确认只读范围。账户身份与凭证身份也须区分，不能把 API Key 指纹冒充平台账户 ID。
+
+### Hyperliquid
+
+集成 ID 为 `plugin:hyperliquid`，只需所有者填写一个 0x 公开地址，不接收私钥、API 钱包或签名器，也不提供任何交易、划转或提现能力。运行时只请求官方只读 `/info` 的两个接口：`spotClearinghouseState`（按地址读取现货余额）和 `spotMetaAndAssetCtxs`（现货元数据与行情）。请求通过 `@siebly/hyperliquid-api` 的 `RestClient` 发出；构建器只把该依赖及其导出的 `RestClient` 打包进官方集成产物。
+
+估值规则：
+
+- USDC 按 1 USD 计入；其他代币使用以 USDC 计价且有中间价（`midPx`）的现货交易对，同时有多个交易对时优先官方（canonical）交易对。
+- 行情数组与交易对列表的下标不一致，只能按交易对名称（`coin`）配对。
+- 没有 USDC 交易对、没有中间价或行情接口失败时，余额仍然显示，标记为未估值，不计入总额，也不补零。
+- 总额不是平台权威总额；覆盖范围为 `partial`，永续合约声明为 `unsupported`。
+
+账户模式：
+
+| 模式（`userAbstraction`） | 支持情况 |
+| --- | --- |
+| 标准账户（`default`、`disabled`、`dexAbstraction`） | 支持，读取现货余额；永续账户的保证金与持仓不读取 |
+| 统一账户（`unifiedAccount`）、组合保证金（`portfolioMargin`） | 支持，按 `/info` 现货余额接口返回的交易账户余额原样展示；永续持仓、盈亏与借贷不单独拆分 |
+| 子账户 | 填写子账户自己的地址即可，各地址分别接入 |
+| API 钱包（agent）地址 | 不支持，应填写主账户或子账户地址 |
+
+不读取 HyperEVM 余额、HYPE 质押、金库存款和永续合约；这些范围需要单独的后续适配。
 
 ### Lido 与 Lista 提现申请
 

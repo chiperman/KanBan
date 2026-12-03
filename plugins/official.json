@@ -58,6 +58,14 @@
       "assetSource": true
     },
     {
+      "id": "plugin:hyperliquid",
+      "label": "Hyperliquid",
+      "summary": "HyperCore 现货余额（公开地址只读）",
+      "publisher": "KanBan",
+      "homepage": "https://github.com/chiperman/KanBan",
+      "assetSource": true
+    },
+    {
       "id": "plugin:coingecko",
       "label": "CoinGecko",
       "summary": "为加密资产提供 USD 参考行情与服务验证。",
