@@ -1,0 +1,28 @@
+{
+  "id": "plugin:hyperliquid",
+  "version": "1.0.0",
+  "protocolVersion": 1,
+  "capabilities": [
+    "assets.read",
+    "authorization.preview",
+    "authorization.revalidate"
+  ],
+  "entry": "plugins/hyperliquid/src/main.mjs",
+  "description": {
+    "label": "Hyperliquid",
+    "fields": [
+      {
+        "id": "address",
+        "label": "公开地址（0x…）",
+        "control": "text",
+        "required": true
+      }
+    ],
+    "previewScope": "HyperCore 现货余额（公开地址只读）；暂不含永续合约。"
+  },
+  "metadata": {
+    "summary": "HyperCore 现货余额（公开地址只读）",
+    "publisher": "KanBan",
+    "homepage": "https://github.com/chiperman/KanBan"
+  }
+}

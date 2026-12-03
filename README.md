@@ -12,7 +12,7 @@
 
 打开 **设置 → 插件市场**，浏览官方集成、社区收录和已安装的外部插件。
 
-- 官方集成随 KanBan 版本升级，包括 Binance、OKX、Bitget、BIT / Matrixport、Ethereum 观察钱包、BNB 观察钱包、长桥和 CoinGecko。通过卡片上的“添加账户”完成只读授权。CoinGecko 提供参考价格，无需添加账户。
+- 官方集成随 KanBan 版本升级，包括 Binance、OKX、Bitget、BIT / Matrixport、Ethereum 观察钱包、BNB 观察钱包、Hyperliquid 现货观察地址、长桥和 CoinGecko。通过卡片上的“添加账户”完成只读授权。CoinGecko 提供参考价格，无需添加账户。
 - 第三方插件可从社区目录、明确的 GitHub Release 或本地 `.tar.gz` 包安装。确认前核对来源、声明能力和文件校验值。社区收录仅表示目录登记。确认安装会在运行 KanBan 的电脑上执行插件代码。
 
 可在演示模式打开 `/settings?view=plugins&mode=demo`，浏览样例官方集成。开发、安装校验及运行边界见[集成开发说明](docs/operations/plugin-development.md)。
