@@ -19,8 +19,6 @@ pub struct OAuthBuilder {
     pub(crate) callback_port: u16,
     /// Token persistence backend
     pub(crate) storage: Arc<dyn TokenStorage>,
-    /// Requested OAuth permission. KanBan keeps this to the account read scope.
-    pub(crate) scope: String,
     refresh_before_expiry: Duration,
 }
 
@@ -31,7 +29,6 @@ impl OAuthBuilder {
             client_id: client_id.into(),
             callback_port: DEFAULT_CALLBACK_PORT,
             storage: default_storage(),
-            scope: "6".to_string(),
             refresh_before_expiry: Duration::from_secs(300),
         }
     }
@@ -68,19 +65,8 @@ impl OAuthBuilder {
         self
     }
 
-    /// Override the OAuth scope requested from Longbridge.
-    ///
-    /// This private SDK fork exposes the setting so the host application can
-    /// enforce least privilege instead of accepting the SDK's former empty
-    /// scope (which lets the authorization server choose broader defaults).
-    #[must_use]
-    pub fn scope(mut self, scope: impl Into<String>) -> Self {
-        self.scope = scope.into();
-        self
-    }
-
-    /// Refresh a stored token within this window when building the client.
-    /// Ordinary access-token requests retain their five-minute window.
+    /// Set when a stored token is refreshed during client construction.
+    /// Once the client is built, access-token requests retain their five-minute window.
     #[must_use]
     pub fn refresh_before_expiry(mut self, window: Duration) -> Self {
         self.refresh_before_expiry = window;
@@ -94,10 +80,9 @@ impl OAuthBuilder {
     /// be called from a non-async context such as a blocking application or a
     /// doc-test `fn main()`.
     ///
-    /// First tries to load an existing token via the configured storage
-    /// backend.  If no valid token is found the full browser-based
-    /// authorization flow is started and `open_url` is called with the
-    /// authorization URL.  The resulting token is persisted for future use.
+    /// If storage has no token, starts browser authorization and calls
+    /// `open_url` with the authorization URL. If a stored token needs refreshing
+    /// and the refresh fails, returns the error for explicit reauthorization.
     ///
     /// # Examples
     ///
@@ -122,15 +107,14 @@ impl OAuthBuilder {
 
     /// Asynchronously build the [`OAuth`] client.
     ///
-    /// First tries to load an existing token via the configured storage
-    /// backend.  If no valid token is found the full browser-based
-    /// authorization flow is started and `open_url` is called with the
-    /// authorization URL.  The resulting token is persisted for future use.
+    /// If storage has no token, starts browser authorization and calls
+    /// `open_url` with the authorization URL. If a stored token needs refreshing
+    /// and the refresh fails, returns the error for explicit reauthorization.
     pub async fn build(self, open_url: impl Fn(&str)) -> OAuthResult<OAuth> {
         self.build_inner(Some(open_url)).await
     }
 
-    /// Load or refresh a stored token without ever starting browser authorization.
+    /// Load or refresh an existing token without starting interactive authorization.
     pub async fn build_cached(self) -> OAuthResult<OAuth> {
         self.build_inner(None::<fn(&str)>).await
     }
@@ -142,7 +126,6 @@ impl OAuthBuilder {
             client_id: self.client_id.clone(),
             callback_port: self.callback_port,
             storage: Arc::clone(&storage),
-            scope: self.scope.clone(),
             token: tokio::sync::Mutex::new(None),
         });
         let oauth = OAuth(inner);
@@ -161,19 +144,9 @@ impl OAuthBuilder {
                     client_id = %self.client_id,
                     "loaded expired or expiring-soon token, attempting refresh"
                 );
-                match oauth.refresh_token(&t).await {
-                    Ok(refreshed) => {
-                        storage.save(&refreshed.clone().into())?;
-                        refreshed
-                    }
-                    Err(e) => {
-                        // KanBan uses its registered browser callback for all interactive
-                        // authorizations. Never silently fall back to the SDK loopback
-                        // callback here: it may not be registered for this OAuth client.
-                        tracing::warn!(error = %e, "token refresh failed; explicit browser reauthorization required");
-                        return Err(e);
-                    }
-                }
+                let refreshed = oauth.refresh_token(&t).await?;
+                storage.save(&refreshed.clone().into())?;
+                refreshed
             }
             None => {
                 let open_url = open_url.ok_or(crate::error::OAuthError::NoTokenAvailable)?;
