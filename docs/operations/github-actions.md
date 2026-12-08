@@ -52,7 +52,9 @@ PR、main push 和手动触发的 `CI` workflow 都先执行 `node scripts/relea
 
 main 的应用构建、CodeQL 和 Native SDK 验证不共用可互相替换的并发组；新 push 不会取消已经运行或等待的旧 push 验证，资源不足时由 GitHub 调度。验证结束可能成功或失败，不保证完成顺序。Pages 负责发布最新介绍页，同一发布组保留最新任务，不承担应用验证。
 
-CI 验证失败时上传 `.ci-run/verification.json`，记录步骤、退出状态和耗时；详细输出仍见 Actions 日志，附件不包含环境变量、临时数据库或凭证。Dependabot 每周分组更新 npm、Actions 和两份 Cargo 项目；Node 类型的大版本随工具链显式升级。
+CI 验证失败时上传 `.ci-run/verification.json`，记录步骤、退出状态和耗时；详细输出仍见 Actions 日志，附件不包含环境变量、临时数据库或凭证。
+
+Dependabot 漏洞告警和安全修复 PR 在 GitHub 仓库设置中启用。[Dependabot 配置](../../.github/dependabot.yml) 将 GitHub Actions 的常规更新按月分组，并将 npm 与两份 Cargo 项目的常规更新 PR 上限设为 0。Node 类型的大版本随工具链显式升级。
 
 ## 官方集成和 Pages
 
