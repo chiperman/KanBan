@@ -4,18 +4,12 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      npm-minor-patch:
-        patterns: ["*"]
-        update-types: [minor, patch]
-    ignore:
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
+    # A limit of zero disables version update PRs only.
+    open-pull-requests-limit: 0
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     groups:
       actions:
@@ -26,8 +20,5 @@ updates:
       - "/plugins/longbridge/native/vendor/longbridge-oauth"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
-    groups:
-      cargo-minor-patch:
-        patterns: ["*"]
-        update-types: [minor, patch]
+    # A limit of zero disables version update PRs only.
+    open-pull-requests-limit: 0
