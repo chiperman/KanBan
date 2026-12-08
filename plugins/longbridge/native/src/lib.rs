@@ -10,19 +10,21 @@ use longbridge::{
     trade::TradeContext,
     Config, PortfolioContext,
 };
-use longbridge_oauth::{OAuthError, OAuthResult, StoredToken, TokenStorage};
+use longbridge_oauth::{
+    ACCOUNT_READ_SCOPE, OAuthError, OAuthResult, StoredToken, TokenStorage,
+    create_token_http_client, validate_account_read_scope,
+};
 use napi::bindgen_prelude::{Error as NapiError, Result as NapiResult, Status};
 use napi_derive::napi;
 use oauth2::{
-    basic::BasicClient, reqwest::async_http_client, AuthUrl, AuthorizationCode, ClientId,
-    CsrfToken, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, TokenUrl,
+    AuthUrl, AuthorizationCode, ClientId, CsrfToken, EndpointNotSet, EndpointSet, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, TokenUrl, basic::BasicClient,
 };
 use serde::{Deserialize, Serialize};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
 const KEYCHAIN_SERVICE: &str = "com.xiaox.kanban.longbridge";
 const AUTHORIZATION_URL_WAIT: Duration = Duration::from_secs(3);
-const ACCOUNT_READ_SCOPE: &str = "6";
 
 #[derive(Deserialize, Serialize)]
 struct KeychainToken {
@@ -218,35 +220,22 @@ fn serialize(value: impl Serialize) -> NapiResult<String> {
     serde_json::to_string(&value).map_err(|error| napi_error(format!("无法编码长桥 SDK 响应：{error}")))
 }
 
-fn web_oauth_client(client_id: &str, redirect_uri: &str) -> NapiResult<BasicClient> {
+type WebOAuthClient =
+    BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
+
+fn web_oauth_client(client_id: &str, redirect_uri: &str) -> NapiResult<WebOAuthClient> {
     let redirect_uri = RedirectUrl::new(redirect_uri.to_string())
         .map_err(|error| napi_error(format!("长桥 redirect_uri 无效：{error}")))?;
-    Ok(BasicClient::new(
-        ClientId::new(client_id.to_string()),
-        None,
-        AuthUrl::new("https://openapi.longbridge.com/oauth2/authorize".to_string())
-            .expect("static Longbridge authorization URL"),
-        Some(
+    Ok(BasicClient::new(ClientId::new(client_id.to_string()))
+        .set_auth_uri(
+            AuthUrl::new("https://openapi.longbridge.com/oauth2/authorize".to_string())
+                .expect("static Longbridge authorization URL"),
+        )
+        .set_token_uri(
             TokenUrl::new("https://openapi.longbridge.com/oauth2/token".to_string())
                 .expect("static Longbridge token URL"),
-        ),
-    )
-    .set_redirect_uri(redirect_uri))
-}
-
-fn validate_account_read_scope<T>(token: &T) -> NapiResult<()>
-where
-    T: TokenResponse<oauth2::basic::BasicTokenType>,
-{
-    let actual = token
-        .scopes()
-        .map(|scopes| scopes.iter().map(|scope| scope.as_ref()).collect());
-    validate_account_read_scope_values(actual)
-}
-
-fn validate_account_read_scope_values(actual: Option<Vec<&str>>) -> NapiResult<()> {
-    longbridge_oauth::validate_account_read_scope_values(actual)
-        .map_err(|error| napi_error(error.to_string()))
+        )
+        .set_redirect_uri(redirect_uri))
 }
 
 const RENEWAL_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
@@ -293,18 +282,10 @@ pub async fn renew_authorization(client_id: String) -> NapiResult<String> {
 async fn load_oauth(client_id: String, callback_port: u16) -> Result<longbridge::oauth::OAuth, String> {
     let storage = KeychainTokenStorage::new(client_id.clone());
     storage.require_token().map_err(|error| error.to_string())?;
-    let status_client_id = client_id.clone();
     OAuthBuilder::new(client_id)
         .callback_port(callback_port)
         .token_storage(storage)
-        .build(|url| {
-            save_state(
-                status_client_id.clone(),
-                AuthorizationState::Authorizing {
-                    authorization_url: url.to_string(),
-                },
-            );
-        })
+        .build_cached()
         .await
         .map_err(|error| format!("长桥 OAuth 读取失败：{error}"))
 }
@@ -463,15 +444,17 @@ fn complete_browser_authorization_inner(
         return Err(napi_error("长桥授权回调地址校验失败"));
     }
     let client = web_oauth_client(&client_id, &redirect_uri)?;
+    let http_client = create_token_http_client()
+        .map_err(|error| napi_error(format!("无法建立长桥授权连接：{error}")))?;
     let token = longbridge::runtime_handle()
         .block_on(
             client
                 .exchange_code(AuthorizationCode::new(code))
                 .set_pkce_verifier(PkceCodeVerifier::new(session.code_verifier))
-                .request_async(async_http_client),
+                .request_async(&http_client),
         )
         .map_err(|error| napi_error(format!("长桥授权兑换失败：{error}")))?;
-    validate_account_read_scope(&token)?;
+    validate_account_read_scope(&token).map_err(|error| napi_error(error.to_string()))?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| napi_error(format!("系统时间无效：{error}")))?
@@ -757,7 +740,9 @@ pub fn keychain_service_name() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{token_account_identity, validate_account_read_scope_values, KeychainTokenStorage};
+    use longbridge_oauth::validate_account_read_scope_values;
+
+    use super::{token_account_identity, KeychainTokenStorage};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
     #[test]

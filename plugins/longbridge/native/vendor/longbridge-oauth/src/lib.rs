@@ -36,12 +36,17 @@ mod storage;
 mod token;
 
 pub use builder::OAuthBuilder;
-pub use client::{OAuth, validate_account_read_scope_values};
+pub use client::{
+    ACCOUNT_READ_SCOPE, OAuth, create_token_http_client, validate_account_read_scope,
+    validate_account_read_scope_values,
+};
 pub use error::{OAuthError, OAuthResult};
 pub use storage::{FileTokenStorage, StoredToken, TokenStorage};
 
 #[cfg(test)]
 mod tests {
+    mod flows;
+
     use std::{
         sync::{Arc, Mutex},
         time::{SystemTime, UNIX_EPOCH},
@@ -69,6 +74,11 @@ mod tests {
         fn save(&self, token: &StoredToken) -> OAuthResult<()> {
             *self.token.lock().unwrap() = Some(token.clone());
             *self.save_count.lock().unwrap() += 1;
+            Ok(())
+        }
+
+        fn delete(&self, _client_id: &str) -> OAuthResult<()> {
+            *self.token.lock().unwrap() = None;
             Ok(())
         }
     }
@@ -177,7 +187,6 @@ mod tests {
             client_id: "test-client".to_string(),
             callback_port: DEFAULT_CALLBACK_PORT,
             storage: default_storage(),
-            scope: "6".to_string(),
             token: tokio::sync::Mutex::new(Some(make_token(now_secs() + 7200))),
         });
         let oauth = OAuth(inner);
@@ -191,7 +200,6 @@ mod tests {
             client_id: "my-client".to_string(),
             callback_port: DEFAULT_CALLBACK_PORT,
             storage: default_storage(),
-            scope: "6".to_string(),
             token: tokio::sync::Mutex::new(None),
         });
         let oauth = OAuth(inner);
@@ -204,7 +212,6 @@ mod tests {
             client_id: "shared-client".to_string(),
             callback_port: DEFAULT_CALLBACK_PORT,
             storage: default_storage(),
-            scope: "6".to_string(),
             token: tokio::sync::Mutex::new(None),
         });
         let oauth1 = OAuth(inner);
@@ -297,8 +304,8 @@ mod tests {
             refresh_token: None,
             expires_at: 9999999999,
         });
-        // The builder holds our storage; a second load on a fresh instance returns
-        // None.
+        // The builder holds our storage; a second load on a fresh instance
+        // returns None.
         let fresh = MemoryStorage::default();
         assert!(fresh.load("x").is_none());
         // But our pre-populated one returns the sentinel.
@@ -403,6 +410,81 @@ mod tests {
 
         // Clean up.
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_file_token_storage_delete() {
+        use crate::storage::FileTokenStorage;
+
+        let client_id = format!("__test_delete__{}", std::process::id());
+        let storage = FileTokenStorage;
+        storage
+            .save(&StoredToken {
+                client_id: client_id.clone(),
+                access_token: "a".to_string(),
+                refresh_token: None,
+                expires_at: 9999999999,
+            })
+            .unwrap();
+        assert!(storage.load(&client_id).is_some());
+
+        storage.delete(&client_id).unwrap();
+        assert!(storage.load(&client_id).is_none());
+        // Deleting again (missing file) is not an error.
+        storage.delete(&client_id).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_oauth_clear_drops_memory_and_storage() {
+        let storage = Arc::new(MemoryStorage::with_token(StoredToken {
+            client_id: "my-client".to_string(),
+            access_token: "access".to_string(),
+            refresh_token: Some("refresh".to_string()),
+            expires_at: now_secs() + 7200,
+        }));
+
+        struct Shared(Arc<MemoryStorage>);
+        impl TokenStorage for Shared {
+            fn load(&self, client_id: &str) -> Option<StoredToken> {
+                self.0.load(client_id)
+            }
+            fn save(&self, token: &StoredToken) -> OAuthResult<()> {
+                self.0.save(token)
+            }
+            fn delete(&self, client_id: &str) -> OAuthResult<()> {
+                self.0.delete(client_id)
+            }
+        }
+
+        let oauth = OAuthBuilder::new("my-client")
+            .token_storage(Shared(Arc::clone(&storage)))
+            .build(|_url| panic!("browser flow must not be triggered"))
+            .await
+            .unwrap();
+        assert!(storage.load("my-client").is_some());
+
+        oauth.clear().await.unwrap();
+
+        assert!(storage.load("my-client").is_none());
+        assert!(matches!(
+            oauth.access_token().await,
+            Err(crate::OAuthError::NoTokenAvailable)
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_oauth_revoke_without_token_fails() {
+        let oauth = OAuth(Arc::new(OAuthInner {
+            client_id: "c".to_string(),
+            callback_port: DEFAULT_CALLBACK_PORT,
+            storage: default_storage(),
+            token: tokio::sync::Mutex::new(None),
+        }));
+        // Keep `revoke` off the real endpoints and the region probe.
+        let result = crate::client::TEST_OAUTH_BASE_URL
+            .scope("http://127.0.0.1:9/oauth2".to_string(), oauth.revoke())
+            .await;
+        assert!(matches!(result, Err(crate::OAuthError::NoTokenAvailable)));
     }
 
     #[test]
