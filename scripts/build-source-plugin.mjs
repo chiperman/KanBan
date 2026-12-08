@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { buildSync } from "esbuild";
 import path from "node:path";
 import { mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync, cpSync, readdirSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -26,6 +27,20 @@ const manifest = JSON.parse(readFileSync(path.join(source, "manifest.json"), "ut
 mkdirSync(destination, { recursive: true });
 writeFileSync(path.join(destination, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 const visited = new Set();
+// 只有这里登记的 npm 依赖会随官方集成打包进产物；其余未打包依赖仍然报错。
+// 值为需要导出的名称，未使用的部分由打包器裁剪。
+const BUNDLED_DEPENDENCIES = new Map([["@siebly/hyperliquid-api", ["RestClient"]]]);
+function bundleDependency(specifier) {
+  const target = path.join(destination, "vendor", specifier.replace(/^@/, "").replace(/\//g, "-") + ".mjs");
+  if (!existsSync(target)) {
+    buildSync({
+      stdin: { contents: `export { ${BUNDLED_DEPENDENCIES.get(specifier).join(", ")} } from ${JSON.stringify(specifier)};`, resolveDir: workspace },
+      bundle: true, platform: "node", format: "esm", target: "node24", outfile: target, legalComments: "none",
+      banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
+    });
+  }
+  return target;
+}
 function emit(file) {
   if (visited.has(file)) return;
   visited.add(file);
@@ -41,6 +56,10 @@ function emit(file) {
   let output = ts.transpileModule(readFileSync(realFile, "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   output = output.replace(/(from\s+|import\s*)(["'])([^"']+)\2(\s+with\s*\{[^}]*\})?/g, (match, prefix, quote, specifier, attributes) => {
     if (specifier.startsWith("node:")) return match;
+    if (BUNDLED_DEPENDENCIES.has(specifier)) {
+      const relative = path.relative(path.dirname(path.join(destination, path.relative(workspace, realFile))), bundleDependency(specifier)).split(path.sep).join("/");
+      return `${prefix}${quote}${relative.startsWith(".") ? relative : "./" + relative}${quote}`;
+    }
     if (!(specifier.startsWith("@/") || specifier.startsWith("."))) throw new Error(`插件存在未打包依赖：${specifier}`);
     let dependency = specifier.startsWith("@/") ? path.join(workspace, "src", specifier.slice(2)) : path.resolve(path.dirname(realFile), specifier);
     if (!path.extname(dependency)) dependency += ".ts";
