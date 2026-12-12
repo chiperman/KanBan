@@ -157,7 +157,7 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
       className="vibe-date-range-dialog"
       title="自定义分析区间"
       titleId={`${id}-title`}
-      description="选择上海自然日区间；缺少记录的日期保留为空，不补造历史数据。"
+      description="按上海时间统计，缺少记录的日期留空。"
       onClose={() => setEditing(false)}
       onSubmit={event => {
         event.preventDefault();

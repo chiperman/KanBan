@@ -160,6 +160,10 @@
   margin-block-start: var(--vibe-space-3);
 }
 
+.vibe-date-field__presets > .vibe-button {
+  flex: 1;
+}
+
 .vibe-date-field__input-shell {
   position: relative;
 }
@@ -1183,6 +1187,25 @@ textarea.vibe-field__input {
   border-top: 0.5px solid var(--line);
 }
 
+.vibe-date-range-dialog {
+  overflow: hidden;
+}
+
+.vibe-date-range-dialog > .vibe-dialog__view {
+  display: grid;
+  max-height: inherit;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.vibe-date-range-dialog .vibe-dialog__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.vibe-date-range-dialog .vibe-dialog__copy {
+  margin-block-end: var(--vibe-space-4);
+}
+
 .vibe-menu {
   position: relative;
 }
@@ -1775,21 +1798,6 @@ body:has(.page-locked)::before {
     width: min(calc(100% - 24px), 560px);
     margin-block: auto 12px;
     max-height: calc(100dvh - 24px);
-  }
-
-  .vibe-date-range-dialog {
-    overflow: hidden;
-  }
-
-  .vibe-date-range-dialog > .vibe-dialog__view {
-    display: grid;
-    max-height: inherit;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-  }
-
-  .vibe-date-range-dialog .vibe-dialog__body {
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
 
   .page-setup .setup-panel.vibe-auth-surface {

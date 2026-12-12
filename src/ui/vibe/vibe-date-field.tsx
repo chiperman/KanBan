@@ -157,7 +157,7 @@ export function VibeDateField({
       <DatePickerInput
         id={fieldId}
         className="vibe-date-field__trigger vibe-date-field__input"
-        placeholder="YYYY-MM-DD"
+        placeholder="YYYY/MM/DD"
         render={(props, { invalid }) => (
           <>
             <span className="vibe-date-field__input-shell vibe-date-field__input-shell--with-button">
@@ -174,7 +174,7 @@ export function VibeDateField({
                 <span className="vibe-date-field__calendar-icon" aria-hidden="true" />
               </DatePickerTrigger>
             </span>
-            {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">请输入可选日期，格式为 YYYY-MM-DD。</p> : null}
+            {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">请输入可选日期，格式为 YYYY/MM/DD。</p> : null}
           </>
         )}
       />
@@ -317,7 +317,7 @@ export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange
                 id={inputId}
                 end={end}
                 className="vibe-date-field__trigger vibe-date-field__input"
-                placeholder="YYYY-MM-DD"
+                placeholder="YYYY/MM/DD"
                 render={(props, { invalid }) => (
                   <>
                     <span className="vibe-date-field__input-shell">
@@ -353,7 +353,7 @@ export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange
           );
         })}
       </div>
-      <p className="vibe-date-field__hint" id={hintId}>输入 YYYY-MM-DD 后按 Enter，或从日历选择。</p>
+      <p className="vibe-date-field__hint" id={hintId}>输入日期后按 Enter 确认，或从日历选择。</p>
       <div className="vibe-date-field__presets">
         {presets.map(preset => (
           <DatePickerPreset
