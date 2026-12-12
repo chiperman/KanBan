@@ -143,6 +143,23 @@ export function createManualBookBalance(
 export function activeBookRecords(state: Pick<BookViewState, "records">, bookId: InvestmentBookId) {
   return state.records.filter(row => row.bookId === bookId && !row.voidedAt);
 }
+
+export function linkedFundingRecordIds(state: Pick<InvestmentBookState, "records" | "legacyLinks">) {
+  const linked = new Set<string>();
+  if (!state.legacyLinks.length) return linked;
+  const successors = new Map<string, string>();
+  for (const row of state.records) {
+    if (row.replacesId && row.kind !== "valuation") successors.set(row.replacesId, row.id);
+  }
+  for (const link of state.legacyLinks) {
+    for (let id: string | undefined = link.recordId; id; id = successors.get(id)) {
+      if (linked.has(id)) throw new InvalidInvestmentBookError("该记录或其原件已关联另一笔旧资金，请逐笔核对");
+      linked.add(id);
+    }
+  }
+  return linked;
+}
+
 export function bookHistoryPrefix(history: Pick<SourceInvestmentHistory, "provider" | "accountId">): string {
   return `history:${encodeURIComponent(history.provider)}:${encodeURIComponent(history.accountId)}`;
 }
@@ -251,14 +268,13 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
     }
     members.add(member.sourceId);
   }
-  const linkedRecords = new Set<string>();
   for (const link of state.legacyLinks) {
     text(link.cashflowId);
     const record = recordsById.get(link.recordId);
-    if (!record || record.kind === "valuation" || links.has(link.cashflowId) || linkedRecords.has(link.recordId)) throw new InvalidInvestmentBookError("历史资金关联无效");
+    if (!record || record.kind === "valuation" || links.has(link.cashflowId)) throw new InvalidInvestmentBookError("历史资金关联无效");
     links.add(link.cashflowId);
-    linkedRecords.add(link.recordId);
   }
+  linkedFundingRecordIds(state);
   for (const id of state.unassignedLegacyIds) {
     text(id);
     if (links.has(id)) throw new InvalidInvestmentBookError("历史资金归属重复");

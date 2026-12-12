@@ -340,7 +340,6 @@ export class InvestmentBookLedger {
     if (recordId !== null) {
       const match = activeBookRecords(state, bookId).find(row => row.id === recordId);
       if (!match || !createLegacyCashflowMatcher(flow)(match)) throw new InvestmentBookCommandError("所选关联记录与旧资金事实不一致");
-      if (state.legacyLinks.some(link => link.recordId === recordId)) throw new InvestmentBookCommandError("该记录已关联另一笔旧资金，请逐笔核对");
       row = match;
     } else {
       const kind = flow.kind === "initial-investment" ? "opening" : flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";

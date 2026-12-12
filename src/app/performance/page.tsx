@@ -10,7 +10,7 @@ import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { parseManualAssetRecordDay } from "@/domain/manual-asset-records";
 import { InvestmentBooksWorkspace } from "@/ui/investment-books-workspace";
 import { scopeAssetObservations } from "@/domain/total-asset-trend";
-import { automaticBookValues, INVESTMENT_BOOKS } from "@/domain/investment-books";
+import { automaticBookValues, INVESTMENT_BOOKS, linkedFundingRecordIds } from "@/domain/investment-books";
 import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +43,7 @@ export default async function PerformancePage({
   const records = books.records.filter(row => row.bookId === book.id ||
     (!row.voidedAt && (row.kind === "opening" || (unassignedLegacyIds.length > 0 && row.kind !== "valuation"))));
   const unassigned = new Set(unassignedLegacyIds);
+  const linked = unassigned.size ? linkedFundingRecordIds(books) : null;
   const unassignedCashflows = unassigned.size
     ? (await services.investmentCashflows.list()).filter(flow => unassigned.has(flow.id))
     : [];
@@ -70,7 +71,7 @@ export default async function PerformancePage({
           automaticValues={automaticValues}
           manualRecords={book.automatic ? manualRecords.filter(row => row.sourceId === query?.recordSource) : manualRecords}
           unassignedCashflows={unassignedCashflows}
-          linkedRecordIds={unassigned.size ? books.legacyLinks.map(link => link.recordId) : []}
+          linkedRecordIds={linked ? records.filter(row => !row.voidedAt && linked.has(row.id)).map(row => row.id) : []}
           currentDay={shanghaiDay(now)}
         />
     </WorkbenchPage>
