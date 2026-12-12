@@ -95,9 +95,13 @@ export function ResolveDialog({
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
   const [target, setTarget] = useState(bookId);
   const [recordId, setRecordId] = useState("");
+  const books = INVESTMENT_BOOKS.filter(book => book.currency === flow.currency);
+  const validTarget = books.some(book => book.id === target);
   const linked = new Set(linkedRecordIds);
   const matches = createLegacyCashflowMatcher(flow);
-  const matching = activeBookRecords(state, target).filter(row => !linked.has(row.id) && matches(row));
+  const matching = validTarget
+    ? activeBookRecords(state, target).filter(row => !linked.has(row.id) && matches(row))
+    : [];
   const selectionExpired = recordId !== "" && !matching.some(row => row.id === recordId);
   return (
     <ActionDialog
@@ -113,7 +117,7 @@ export function ResolveDialog({
         </>
       }
       dirty={target !== bookId || recordId !== ""}
-      disabled={selectionExpired}
+      disabled={!validTarget || selectionExpired}
       onClose={onClose}
       submit={(signal) =>
         bookRequest({
@@ -124,19 +128,21 @@ export function ResolveDialog({
         }, signal)
       }
     >
-      <VibeSelectField
+      <VibeSelectField<InvestmentBookId>
         fieldId="book-resolve-target"
         label="归属账本"
+        disabled={!books.length}
         value={target}
         onValueChange={(value) => {
-          setTarget(value as InvestmentBookId);
+          setTarget(value);
           setRecordId("");
         }}
-        options={INVESTMENT_BOOKS.map((book) => ({ value: book.id, label: book.name }))}
+        options={books.map((book) => ({ value: book.id, label: book.name }))}
       />
       <VibeSelectField
         fieldId="book-resolve-record"
         label="计账方式"
+        disabled={!validTarget}
         value={recordId}
         onValueChange={setRecordId}
         options={[
@@ -147,7 +153,11 @@ export function ResolveDialog({
           })),
         ]}
       />
-      {selectionExpired ? (
+      {!validTarget ? (
+        <VibeNotice tone="info" role="status">
+          {books.length ? `请选择以 ${flow.currency} 记账的账本。` : `没有以 ${flow.currency} 记账的账本，这笔旧资金仍待核对。`}
+        </VibeNotice>
+      ) : selectionExpired ? (
         <VibeNotice tone="info" role="status">所选记录已不可用，请重新选择计账方式。</VibeNotice>
       ) : <p className="trend-note">确认这笔资金是否已包含在导入历史内。原始记录始终保留。</p>}
     </ActionDialog>
