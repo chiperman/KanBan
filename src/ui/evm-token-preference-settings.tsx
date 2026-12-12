@@ -2,124 +2,37 @@
 
 import { useState } from "react";
 
-import {
-  ignoredAssetKeySet,
-  includedAssetKeySet,
-  isEvmManagedHolding,
-  unrecognizedEvmTokenCandidates,
-} from "@/domain/evm-token-preferences";
-import type {
-  AssetHolding,
-  AssetSnapshot,
-  AssetSourceKind,
-  EvmUnrecognizedToken,
-} from "@/server/ports";
+import type { EvmPreferenceGroups, PreferenceAsset } from "@/ui/evm-token-preference-model";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { AssetSourceCommandFeedback, useAssetSourceCommand } from "@/ui/asset-source-command";
 
-export interface EvmTokenPreferenceSettingsSource {
-  id: string;
-  kind: AssetSourceKind;
-  name: string;
-  snapshot: AssetSnapshot;
-  ignoredAssetKeys?: string[];
-  includedAssetKeys?: string[];
-}
-
 type PreferenceStatus = "included" | "ignored" | "unrecognized";
 
-interface PreferenceAsset {
-  sourceAsset: string;
-  symbol: string | null;
-  name: string | null;
-  quantity: string | null;
-  native: boolean;
-}
+const CHANGE_LABEL = {
+  pending: "需要关注",
+  ignored: "恢复显示",
+  included: "取消关注",
+};
 
-interface TokenGroup {
-  source: EvmTokenPreferenceSettingsSource;
-  tokens: PreferenceAsset[];
-}
-
-function sourceCode(source: EvmTokenPreferenceSettingsSource): string {
-  return source.kind === "evm-watch-bsc" ? "BSC" : "ETH";
-}
-
-function preferenceAssetFromHolding(holding: AssetHolding): PreferenceAsset | null {
-  if (!holding.sourceAsset) return null;
-  return {
-    sourceAsset: holding.sourceAsset,
-    symbol: holding.symbol,
-    name: holding.name,
-    quantity: holding.quantity,
-    native: holding.sourceAsset.endsWith(":native"),
-  };
-}
-
-function preferenceAssetFromCandidate(token: EvmUnrecognizedToken): PreferenceAsset {
-  return {
-    sourceAsset: token.sourceAsset,
-    symbol: token.symbol,
-    name: token.name,
-    quantity: token.quantity,
-    native: false,
-  };
-}
-
-function recognizedEvmAssets(
-  source: EvmTokenPreferenceSettingsSource,
-): PreferenceAsset[] {
-  return source.snapshot.holdings.flatMap((holding) =>
-    isEvmManagedHolding(source.kind, holding) &&
-    holding.valuation.status !== "unvalued"
-      ? [preferenceAssetFromHolding(holding)].filter(
-        (asset): asset is PreferenceAsset => asset !== null,
-      )
-      : [],
-  );
-}
-
-function ignoredEvmAssets(
-  source: EvmTokenPreferenceSettingsSource,
-): PreferenceAsset[] {
-  const ignored = ignoredAssetKeySet(source);
-  const assets = new Map<string, PreferenceAsset>();
-  for (const holding of source.snapshot.holdings) {
-    if (!isEvmManagedHolding(source.kind, holding) || !holding.sourceAsset) {
-      continue;
-    }
-    if (ignored.has(holding.sourceAsset)) {
-      const asset = preferenceAssetFromHolding(holding);
-      if (asset) assets.set(asset.sourceAsset, asset);
-    }
-  }
-  for (const token of unrecognizedEvmTokenCandidates(source)) {
-    if (ignored.has(token.sourceAsset) && !assets.has(token.sourceAsset)) {
-      const asset = preferenceAssetFromCandidate(token);
-      assets.set(asset.sourceAsset, asset);
-    }
-  }
-  return [...assets.values()].toSorted((left, right) =>
-    left.sourceAsset.localeCompare(right.sourceAsset),
-  );
-}
-
-function tokenGroups(
-  sources: EvmTokenPreferenceSettingsSource[],
-  select: (source: EvmTokenPreferenceSettingsSource) => PreferenceAsset[],
-): TokenGroup[] {
-  return sources.flatMap((source) => {
-    const tokens = select(source);
-    return tokens.length > 0 ? [{ source, tokens }] : [];
-  });
-}
+const GROUPS = [
+  { key: "recognized", title: "已识别资产", id: "recognized-evm-assets-title" },
+  { key: "pending", title: "待确认资产", id: "pending-evm-token-settings-title" },
+  { key: "ignored", title: "已忽略资产", id: "ignored-evm-token-settings-title" },
+  { key: "included", title: "已关注资产", id: "included-evm-token-settings-title" },
+] as const;
 
 export function EvmTokenPreferenceSettings({
-  sources,
+  sourceId,
+  name,
+  network,
+  assets,
 }: {
-  sources: EvmTokenPreferenceSettingsSource[];
+  sourceId: string;
+  name: string;
+  network: string;
+  assets: EvmPreferenceGroups;
 }) {
   const saving = useAssetSourceCommand();
   const pendingCommand = saving.pendingRequest?.command;
@@ -128,52 +41,10 @@ export function EvmTokenPreferenceSettings({
     : null;
   const { busy, blocked, refreshing } = saving;
   const [saved, setSaved] = useState(false);
-  const [nativeAssetToIgnore, setNativeAssetToIgnore] = useState<{
-    source: EvmTokenPreferenceSettingsSource;
-    asset: PreferenceAsset;
-  } | null>(null);
-  const recognizedGroups = tokenGroups(sources, (source) =>
-    recognizedEvmAssets(source).filter(
-      ({ sourceAsset }) => !ignoredAssetKeySet(source).has(sourceAsset),
-    ),
-  );
-  const pendingGroups = tokenGroups(sources, (source) =>
-    unrecognizedEvmTokenCandidates(source).filter(
-      ({ sourceAsset }) =>
-        !ignoredAssetKeySet(source).has(sourceAsset) &&
-        !includedAssetKeySet(source).has(sourceAsset),
-    ).map(preferenceAssetFromCandidate),
-  );
-  const ignoredGroups = tokenGroups(sources, (source) =>
-    ignoredEvmAssets(source),
-  );
-  const includedGroups = tokenGroups(sources, (source) =>
-    unrecognizedEvmTokenCandidates(source).filter(({ sourceAsset }) =>
-      includedAssetKeySet(source).has(sourceAsset)
-    ).map(preferenceAssetFromCandidate),
-  );
-  const pendingCount = pendingGroups.reduce(
-    (count, group) => count + group.tokens.length,
-    0,
-  );
-  const recognizedCount = recognizedGroups.reduce(
-    (count, group) => count + group.tokens.length,
-    0,
-  );
-  const ignoredCount = ignoredGroups.reduce(
-    (count, group) => count + group.tokens.length,
-    0,
-  );
-  const includedCount = includedGroups.reduce(
-    (count, group) => count + group.tokens.length,
-    0,
-  );
+  const [nativeAssetToIgnore, setNativeAssetToIgnore] = useState<PreferenceAsset | null>(null);
+  const groups = GROUPS.filter(group => assets[group.key].length > 0);
 
-  async function updatePreference(
-    sourceId: string,
-    token: PreferenceAsset,
-    status: PreferenceStatus,
-  ) {
+  async function updatePreference(token: PreferenceAsset, status: PreferenceStatus) {
     if (!saving.clearFailure()) return;
     setSaved(false);
     await saving.run(sourceId, {
@@ -186,17 +57,37 @@ export function EvmTokenPreferenceSettings({
     });
   }
 
-  function ignoreAsset(
-    source: EvmTokenPreferenceSettingsSource,
-    asset: PreferenceAsset,
-  ) {
-    if (!saving.clearFailure()) return;
-    setSaved(false);
-    if (asset.native) {
-      setNativeAssetToIgnore({ source, asset });
+  function ignoreAsset(asset: PreferenceAsset) {
+    if (!asset.sourceAsset.endsWith(":native")) {
+      void updatePreference(asset, "ignored");
       return;
     }
-    void updatePreference(source.id, asset, "ignored");
+    if (!saving.clearFailure()) return;
+    setSaved(false);
+    setNativeAssetToIgnore(asset);
+  }
+
+  function actions(group: keyof EvmPreferenceGroups, token: PreferenceAsset) {
+    const pending = pendingAssetKey === token.sourceAsset;
+    const ignore = (
+      <VibeButton disabled={blocked} onClick={() => ignoreAsset(token)} type="button" variant="text">
+        {pending && group === "recognized" ? "正在保存…" : "忽略"}
+      </VibeButton>
+    );
+    if (group === "recognized") return ignore;
+    const change = (
+      <VibeButton
+        disabled={blocked}
+        onClick={() => void updatePreference(token, group === "pending" ? "included" : "unrecognized")}
+        type="button"
+        variant="outline"
+      >
+        {pending ? "正在保存…" : CHANGE_LABEL[group]}
+      </VibeButton>
+    );
+    if (group === "ignored") return change;
+    if (group === "pending") return <div className="evm-token-settings__actions">{change}{ignore}</div>;
+    return <>{change}{ignore}</>;
   }
 
   return (
@@ -209,230 +100,39 @@ export function EvmTokenPreferenceSettings({
         <h2 id="evm-token-settings-title">资产范围</h2>
       </div>
 
-      {sources.length === 0 ? (
-        <p className="evm-token-settings__empty">
-          未添加观察钱包
-        </p>
-      ) : null}
-
-      {recognizedCount > 0 ? (
+      {groups.map(({ key, title, id }) => (
         <section
+          key={key}
           className="evm-token-settings__group"
-          aria-labelledby="recognized-evm-assets-title"
-          data-testid="recognized-evm-assets"
+          aria-labelledby={id}
+          data-testid={key === "recognized" ? "recognized-evm-assets" : undefined}
         >
           <div className="evm-token-settings__group-head">
-            <div>
-              <h3 id="recognized-evm-assets-title">已识别资产</h3>
-            </div>
-            <span>{recognizedCount} 项</span>
+            <div><h3 id={id}>{title}</h3></div>
+            <span>{assets[key].length} 项</span>
           </div>
-          {recognizedGroups.map(({ source, tokens }) => (
-            <div className="evm-token-settings__source" key={source.id}>
-              <p>
-                <strong>{source.name}</strong>
-                <span>{sourceCode(source)}</span>
-              </p>
-              <ol>
-                {tokens.map((token) => {
-                  const pending = pendingAssetKey === token.sourceAsset;
-                  return (
-                    <li data-asset-key={token.sourceAsset} key={token.sourceAsset}>
-                      <div>
-                        <strong>{token.symbol ?? "未识别代币"}</strong>
-                        <span>{token.sourceAsset}</span>
-                        <small>{token.native ? "原生币" : token.name ?? "ERC-20"}</small>
-                      </div>
-                      <VibeButton
-                        disabled={blocked}
-                        onClick={() => ignoreAsset(source, token)}
-                        type="button"
-                        variant="text"
-                      >
-                        {pending ? "正在保存…" : "忽略"}
-                      </VibeButton>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          ))}
-        </section>
-      ) : null}
-
-      {pendingCount > 0 ? (
-        <section
-          className="evm-token-settings__group"
-          aria-labelledby="pending-evm-token-settings-title"
-        >
-          <div className="evm-token-settings__group-head">
-            <div>
-              <h3 id="pending-evm-token-settings-title">待确认资产</h3>
-            </div>
-            <span>{pendingCount} 项</span>
+          <div className="evm-token-settings__source">
+            <p>
+              <strong>{name}</strong>
+              <span>{network}</span>
+            </p>
+            <ol>
+              {assets[key].map(token => (
+                <li key={token.sourceAsset} data-asset-key={token.sourceAsset}>
+                  <div>
+                    <strong>{token.symbol ?? "未识别代币"}</strong>
+                    <span>{token.sourceAsset}</span>
+                    {token.detail !== null ? <small>{token.detail}</small> : null}
+                  </div>
+                  {actions(key, token)}
+                </li>
+              ))}
+            </ol>
           </div>
-          {pendingGroups.map(({ source, tokens }) => (
-            <div className="evm-token-settings__source" key={source.id}>
-              <p>
-                <strong>{source.name}</strong>
-                <span>{sourceCode(source)}</span>
-              </p>
-              <ol>
-                {tokens.map((token) => {
-                  const assetKey = token.sourceAsset;
-                  const pending = pendingAssetKey === assetKey;
-                  return (
-                    <li key={assetKey}>
-                      <div>
-                        <strong>{token.symbol ?? "未识别代币"}</strong>
-                        <span>{assetKey}</span>
-                        <small>
-                          {token.quantity === null
-                            ? "数量无法读取"
-                            : `数量：${token.quantity}`}
-                        </small>
-                      </div>
-                      <div className="evm-token-settings__actions">
-                        <VibeButton
-                          disabled={blocked}
-                          onClick={() =>
-                            void updatePreference(source.id, token, "included")
-                          }
-                          type="button"
-                          variant="outline"
-                        >
-                          {pending ? "正在保存…" : "需要关注"}
-                        </VibeButton>
-                        <VibeButton
-                          disabled={blocked}
-                          onClick={() =>
-                            void ignoreAsset(source, token)
-                          }
-                          type="button"
-                          variant="text"
-                        >
-                          忽略
-                        </VibeButton>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          ))}
         </section>
-      ) : null}
+      ))}
 
-      {ignoredCount > 0 ? (
-        <section
-          className="evm-token-settings__group"
-          aria-labelledby="ignored-evm-token-settings-title"
-        >
-          <div className="evm-token-settings__group-head">
-            <div>
-              <h3 id="ignored-evm-token-settings-title">已忽略资产</h3>
-            </div>
-            <span>{ignoredCount} 项</span>
-          </div>
-          {ignoredGroups.map(({ source, tokens }) => (
-            <div className="evm-token-settings__source" key={source.id}>
-              <p>
-                <strong>{source.name}</strong>
-                <span>{sourceCode(source)}</span>
-              </p>
-              <ol>
-                {tokens.map((token) => {
-                  const pending = pendingAssetKey === token.sourceAsset;
-                  return (
-                    <li data-asset-key={token.sourceAsset} key={token.sourceAsset}>
-                      <div>
-                        <strong>{token.symbol ?? "未识别代币"}</strong>
-                        <span>{token.sourceAsset}</span>
-                        {token.quantity === null ? (
-                          <small>数量无法读取</small>
-                        ) : null}
-                      </div>
-                      <VibeButton
-                        disabled={blocked}
-                        onClick={() =>
-                          void updatePreference(source.id, token, "unrecognized")
-                        }
-                        type="button"
-                        variant="outline"
-                      >
-                        {pending ? "正在保存…" : "恢复显示"}
-                      </VibeButton>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          ))}
-        </section>
-      ) : null}
-
-      {includedCount > 0 ? (
-        <section
-          className="evm-token-settings__group"
-          aria-labelledby="included-evm-token-settings-title"
-        >
-          <div className="evm-token-settings__group-head">
-            <div>
-              <h3 id="included-evm-token-settings-title">已关注资产</h3>
-            </div>
-            <span>{includedCount} 项</span>
-          </div>
-          {includedGroups.map(({ source, tokens }) => (
-            <div className="evm-token-settings__source" key={source.id}>
-              <p>
-                <strong>{source.name}</strong>
-                <span>{sourceCode(source)}</span>
-              </p>
-              <ol>
-                {tokens.map((token) => {
-                  const assetKey = token.sourceAsset;
-                  const pending = pendingAssetKey === assetKey;
-                  return (
-                    <li key={assetKey}>
-                      <div>
-                        <strong>{token.symbol ?? "未识别代币"}</strong>
-                        <span>{assetKey}</span>
-                        {token.quantity === null ? (
-                          <small>数量无法读取</small>
-                        ) : null}
-                      </div>
-                      <VibeButton
-                        disabled={blocked}
-                        onClick={() =>
-                          void updatePreference(source.id, token, "unrecognized")
-                        }
-                        type="button"
-                        variant="outline"
-                      >
-                        {pending ? "正在保存…" : "取消关注"}
-                      </VibeButton>
-                      <VibeButton
-                        disabled={blocked}
-                        onClick={() => ignoreAsset(source, token)}
-                        type="button"
-                        variant="text"
-                      >
-                        忽略
-                      </VibeButton>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          ))}
-        </section>
-      ) : null}
-
-      {sources.length > 0 &&
-      recognizedCount === 0 &&
-      pendingCount === 0 &&
-      ignoredCount === 0 &&
-      includedCount === 0 ? (
+      {groups.length === 0 ? (
         <p className="evm-token-settings__empty">
           暂无可管理资产
         </p>
@@ -456,10 +156,7 @@ export function EvmTokenPreferenceSettings({
               {!saving.needsCheck ? (
                 <VibeButton
                   disabled={blocked}
-                  onClick={() => {
-                    const target = nativeAssetToIgnore;
-                    void updatePreference(target.source.id, target.asset, "ignored");
-                  }}
+                  onClick={() => void updatePreference(nativeAssetToIgnore, "ignored")}
                   type="button"
                 >
                   {busy ? "正在保存…" : saving.failure ? "重试忽略" : "仍要忽略"}
@@ -470,7 +167,7 @@ export function EvmTokenPreferenceSettings({
           description="不计入总额，不影响链上资产。"
           onClose={() => setNativeAssetToIgnore(null)}
           pending={busy}
-          title={`确认忽略 ${nativeAssetToIgnore.asset.symbol ?? "原生币"}`}
+          title={`确认忽略 ${nativeAssetToIgnore.symbol ?? "原生币"}`}
           titleId="ignore-native-asset-dialog-title"
         >
           <AssetSourceCommandFeedback failure={saving.failure} onContinue={saving.continueAfterCheck} />

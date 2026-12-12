@@ -6,6 +6,7 @@ import {
   type PageSearchParams,
 } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
+import { evmPreferenceGroups } from "@/ui/evm-token-preference-model";
 import { EvmTokenPreferenceSettings } from "@/ui/evm-token-preference-settings";
 import { SessionGuard } from "@/ui/session-guard";
 import { VibeLink } from "@/ui/vibe/vibe-button";
@@ -57,14 +58,10 @@ export default async function AssetSourceSettingsPage({
             />
             <EvmTokenPreferenceSettings
               key={source.id}
-              sources={[{
-                id: source.id,
-                kind: source.kind,
-                name,
-                snapshot: source.snapshot,
-                ignoredAssetKeys: source.ignoredAssetKeys,
-                includedAssetKeys: source.includedAssetKeys,
-              }]}
+              sourceId={source.id}
+              name={name}
+              network={source.kind === "evm-watch-bsc" ? "BSC" : "ETH"}
+              assets={evmPreferenceGroups(source)}
             />
           </main>
         </div>

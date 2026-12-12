@@ -1,9 +1,7 @@
 import { decimalCompare } from "@/domain/decimal";
 import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
 import {
-  ignoredAssetKeySet,
-  includedAssetKeySet,
-  isUnrecognizedEvmTokenHolding,
+  evmHoldingPreferences,
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { compareNullableDecimalDescending } from "@/domain/valuation";
@@ -34,17 +32,14 @@ export function assetSourceHoldingsModel({
   const positionHoldings = orderedHoldings.filter(
     ({ assetClass }) => assetClass !== "cash",
   );
-  const ignoredAssetKeys = ignoredAssetKeySet(source);
-  const includedAssetKeys = includedAssetKeySet(source);
+  const { ignored, included, isUnrecognized } = evmHoldingPreferences(source);
   const activePositionHoldings = positionHoldings.filter(
     (holding) =>
       holding.sourceAsset === undefined ||
-      !ignoredAssetKeys.has(holding.sourceAsset),
+      !ignored.has(holding.sourceAsset),
   );
   const unrecognizedHoldings = supportsEvmTokenPreferences
-    ? activePositionHoldings.filter((holding) =>
-      isUnrecognizedEvmTokenHolding(source, holding)
-    )
+    ? activePositionHoldings.filter(isUnrecognized)
     : [];
   const unrecognizedAssetKeys = new Set(
     unrecognizedHoldings.flatMap((holding) =>
@@ -59,7 +54,7 @@ export function assetSourceHoldingsModel({
   const unreadableEvmTokens = supportsEvmTokenPreferences
     ? unrecognizedEvmTokenCandidates(source).filter(
       (token) =>
-        token.quantity === null && !ignoredAssetKeys.has(token.sourceAsset),
+        token.quantity === null && !ignored.has(token.sourceAsset),
     )
     : [];
   const cashBalances = cashHoldings.flatMap((holding) =>
@@ -99,7 +94,7 @@ export function assetSourceHoldingsModel({
     cashBalances,
     compactProfitColumns: source.kind === "longbridge",
     hiddenSmallHoldingCount,
-    includedAssetKeys,
+    includedAssetKeys: included,
     quoteUnavailableCount,
     showPlatformProfit: visibleHoldings.some(
       (holding) => holding.platformProfit !== null,

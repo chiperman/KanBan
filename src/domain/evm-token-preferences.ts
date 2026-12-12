@@ -50,17 +50,24 @@ export function isEvmManagedHolding(
   );
 }
 
-export function isUnrecognizedEvmTokenHolding(
-  source: SourceWithEvmTokenPreferences,
-  holding: AssetHolding,
-): boolean {
-  if (!holding.sourceAsset) return false;
-  return (
-    isEvmTokenHolding(source.kind, holding) &&
-    holding.valuation.status === "unvalued" &&
-    !ignoredAssetKeySet(source).has(holding.sourceAsset) &&
-    !includedAssetKeySet(source).has(holding.sourceAsset)
-  );
+export function evmHoldingPreferences(source: SourceWithEvmTokenPreferences) {
+  const ignored = ignoredAssetKeySet(source);
+  const included = includedAssetKeySet(source);
+
+  function isUnrecognized(holding: AssetHolding): boolean {
+    return holding.valuation.status === "unvalued" &&
+      holding.sourceAsset !== undefined &&
+      isEvmTokenHolding(source.kind, holding) &&
+      !ignored.has(holding.sourceAsset) &&
+      !included.has(holding.sourceAsset);
+  }
+
+  function isActive(holding: AssetHolding): boolean {
+    return (holding.sourceAsset === undefined || !ignored.has(holding.sourceAsset)) &&
+      !isUnrecognized(holding);
+  }
+
+  return { ignored, included, isUnrecognized, isActive };
 }
 
 function candidateFromHolding(holding: AssetHolding): EvmUnrecognizedToken | null {
@@ -142,15 +149,10 @@ export function effectiveEvmSnapshotCoverage(
   if (effectiveCoverage.products.some(({ capability }) => capability === "unknown")) {
     return effectiveCoverage;
   }
-  const ignored = ignoredAssetKeySet(source);
-  const included = includedAssetKeySet(source);
-  const activeUnvaluedHolding = source.snapshot.holdings.some((holding) => {
-    if (holding.valuation.status !== "unvalued") return false;
-    if (holding.sourceAsset !== undefined && ignored.has(holding.sourceAsset)) {
-      return false;
-    }
-    return !isUnrecognizedEvmTokenHolding(source, holding);
-  });
+  const { ignored, included, isActive } = evmHoldingPreferences(source);
+  const activeUnvaluedHolding = source.snapshot.holdings.some(
+    holding => holding.valuation.status === "unvalued" && isActive(holding),
+  );
   const includedUnrecognizedToken = unrecognizedEvmTokenCandidates(source).some(
     ({ sourceAsset }) => included.has(sourceAsset) && !ignored.has(sourceAsset),
   );
@@ -182,13 +184,7 @@ export function withEffectiveEvmSnapshotCoverage<T extends SourceWithEvmTokenPre
 export function activeSourceHoldings(
   source: SourceWithEvmTokenPreferences,
 ): AssetHolding[] {
-  const ignored = ignoredAssetKeySet(source);
-  return source.snapshot.holdings.filter(
-    (holding) =>
-      (holding.sourceAsset === undefined ||
-        !ignored.has(holding.sourceAsset)) &&
-      !isUnrecognizedEvmTokenHolding(source, holding),
-  );
+  return source.snapshot.holdings.filter(evmHoldingPreferences(source).isActive);
 }
 
 export function portfolioSourceTotal(
