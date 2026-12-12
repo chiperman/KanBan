@@ -46,13 +46,15 @@ function daysBetweenShanghaiDays(startDay: string, endDay: string): number {
   return Math.round((end - start) / 86_400_000);
 }
 
-export function buildOverviewTotals({
+export function buildOverviewTotal({
+  currency,
   currentObservedAt,
   longbridgeRates,
   recordedSources,
   usdValuation,
   usdValuationComplete,
 }: {
+  currency: ReportingCurrency;
   currentObservedAt: string;
   longbridgeRates: ReturnType<typeof longbridgeReferenceRates>;
   recordedSources: OverviewSource[];
@@ -66,26 +68,11 @@ export function buildOverviewTotals({
     recordedSources.every(
       (source) => source.lifecycle !== "disconnected" && source.sync.status === "current",
     );
-  return (["USD", "CNY", "HKD"] as const).reduce(
-    (totals, reportingCurrency) => {
-      const amount =
-        usdValuation.amount === null
-          ? null
-          : reportingCurrency === "USD"
-            ? usdValuation.amount
-            : convertCurrencyAmount(usdValuation.amount, "USD", reportingCurrency, longbridgeRates);
-      totals[reportingCurrency] =
-        amount === null
-          ? null
-          : {
-              amount,
-              complete,
-              observedAt: currentObservedAt,
-            };
-      return totals;
-    },
-    {} as Record<ReportingCurrency, PortfolioObservation | null>,
-  );
+  if (usdValuation.amount === null) return null;
+  const amount = currency === "USD"
+    ? usdValuation.amount
+    : convertCurrencyAmount(usdValuation.amount, "USD", currency, longbridgeRates);
+  return amount === null ? null : { amount, complete, observedAt: currentObservedAt };
 }
 
 export function compareOverviewObservations({

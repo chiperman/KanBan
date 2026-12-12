@@ -84,7 +84,6 @@ export default async function AssetDashboardPage({
         <main id="main-content">
           <WorkbenchDisplayPreferencesProvider persist={false}>
             <DailyOverviewWorkspace
-              cashflows={[]}
               currentDay={demo.currentDay}
               currentObservedAt={now.toISOString()}
               demoMode
@@ -127,7 +126,6 @@ export default async function AssetDashboardPage({
   const now = services.clock.now()
   const [
     storedSources,
-    cashflows,
     dailyAssetTrendObservations,
     investmentBooks,
     manualRecords,
@@ -136,7 +134,6 @@ export default async function AssetDashboardPage({
     profitColorScheme,
   ] = await Promise.all([
     services.assetSources.list(),
-    services.investmentCashflows.list(),
     services.dailyAssetSnapshots.listTrendObservations(),
     services.investmentBooks.readInvestmentBooks(),
     services.manualAssetRecords.list(),
@@ -162,14 +159,13 @@ export default async function AssetDashboardPage({
       refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
     >
       <DailyOverviewWorkspace
-          investmentBooks={summaries}
-          history={history}
-          cashflows={cashflows}
-          currentObservedAt={now.toISOString()}
-          currentDay={currentDay}
-          profitColorScheme={profitColorScheme}
-          sources={assetSources}
-        />
+        investmentBooks={summaries}
+        history={history}
+        currentObservedAt={now.toISOString()}
+        currentDay={currentDay}
+        profitColorScheme={profitColorScheme}
+        sources={assetSources}
+      />
     </WorkbenchPage>
   )
 }

@@ -4,13 +4,9 @@ import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import { useMemo } from "react";
 
 import type { prepareBookSummary } from "@/domain/investment-books";
-import {
-  analyzeCurrentInvestmentPerformance,
-  longbridgeReferenceRates,
-} from "@/domain/investment-performance";
+import { longbridgeReferenceRates } from "@/domain/investment-performance";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { buildTotalValuation } from "@/domain/valuation";
-import type { InvestmentCashflow } from "@/server/ports";
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
@@ -24,7 +20,7 @@ import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferenc
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 
 import {
-  buildOverviewTotals,
+  buildOverviewTotal,
   buildOverviewTrend,
   compareOverviewObservations,
   type OverviewTrend,
@@ -40,7 +36,6 @@ import {
 
 export function DailyOverviewWorkspace({
   investmentBooks,
-  cashflows,
   currentDay,
   currentObservedAt,
   demoMode = false,
@@ -49,7 +44,6 @@ export function DailyOverviewWorkspace({
   history,
 }: {
   investmentBooks?: ReturnType<typeof prepareBookSummary>[];
-  cashflows: InvestmentCashflow[];
   currentDay: string;
   currentObservedAt: string;
   demoMode?: boolean;
@@ -73,18 +67,18 @@ export function DailyOverviewWorkspace({
   const usdValuationComplete =
     usdValuation.amount !== null && !usdValuation.incomplete && recordedSources.length > 0;
 
-  const currentTotals = useMemo(
+  const current = useMemo(
     () =>
-      buildOverviewTotals({
+      buildOverviewTotal({
+        currency,
         currentObservedAt,
         longbridgeRates,
         recordedSources,
         usdValuation,
         usdValuationComplete,
       }),
-    [currentObservedAt, longbridgeRates, recordedSources, usdValuation, usdValuationComplete],
+    [currency, currentObservedAt, longbridgeRates, recordedSources, usdValuation, usdValuationComplete],
   );
-  const current = currentTotals[currency];
   const currentValuationComplete = current !== null && usdValuationComplete;
   const comparison = useMemo(
     () =>
@@ -96,17 +90,6 @@ export function DailyOverviewWorkspace({
         recordedSources,
       }),
     [currency, currentDay, current, history, recordedSources],
-  );
-  const analysis = useMemo(
-    () =>
-      analyzeCurrentInvestmentPerformance({
-        currency,
-        asOf: currentObservedAt,
-        currentUsdTotal: currentTotals.USD,
-        cashflows,
-        exchangeRates: longbridgeRates,
-      }),
-    [cashflows, currency, currentTotals.USD, currentObservedAt, longbridgeRates],
   );
   const trendRange = useAssetTrendRange();
   const trend = useMemo(
@@ -217,8 +200,6 @@ export function DailyOverviewWorkspace({
               showSensitiveInfo={showSensitiveInfo}
               profitColorScheme={profitColorScheme}
               currency={currency}
-              analysis={analysis}
-              demoMode={demoMode}
             />
           </div>
           <OverviewSources
