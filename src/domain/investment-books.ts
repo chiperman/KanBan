@@ -779,18 +779,19 @@ export function manualSourceBookAssetHistory(input: Omit<BookInput, "bookId" | "
 }) {
   const source = input.sources.find(source => source.id === input.sourceId);
   const members = input.state.members.filter(member => member.bookId === "a-shares");
+  const [member] = members;
   if (source?.kind !== "manual" || sourceBookId(source) !== "a-shares" ||
-      members.length !== 1 || members[0].sourceId !== input.sourceId || !members[0].confirmed ||
-      !activeBookRecords(input.state, "a-shares").some(record => record.kind === "valuation")) return null;
-  const analysis = projectInvestmentBook({ ...input, bookId: "a-shares", automaticValues: [] });
-  const carryLimit = createBookCarryLimit(members);
-  return {
-    currency: analysis.book.currency,
-    records: analysis.valuations.sort((a, b) => a.day.localeCompare(b.day)).map(point => ({
-      day: point.day,
-      until: carryLimit(point.day),
-      amount: point.amount,
-      currency: analysis.book.currency,
-    })),
-  };
+      members.length !== 1 || member.sourceId !== input.sourceId || !member.confirmed) return null;
+  const valuations = activeBookRecords(input.state, member.bookId).filter(row =>
+    row.kind === "valuation" && row.day <= input.currentDay && isBookMemberOnDay(member, row.day));
+  if (!valuations.length) return null;
+  const byDay = new Map<string, Pick<ManualAssetRecord, "day" | "amount" | "currency"> & { until?: string }>();
+  for (const { sourceId, day, amount, currency } of input.manualRecords) {
+    if (sourceId === input.sourceId && day <= input.currentDay) byDay.set(day, { day, amount, currency });
+  }
+  const currency = investmentBook(member.bookId).currency;
+  for (const { day, amount } of valuations) {
+    byDay.set(day, { day, amount, currency, until: member.toDay ?? undefined });
+  }
+  return { currency, records: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)) };
 }
