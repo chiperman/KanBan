@@ -13,6 +13,7 @@ import {
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
+import { isIsoInstant } from "@/shared/guards";
 import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import type { AssetExchangeRate, AssetHolding, AssetMoney, AssetSnapshot } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
@@ -124,11 +125,10 @@ export function latestReportingRates(rates: readonly AssetExchangeRate[] = []): 
   for (const rate of rates) {
     const currency = reportingQuote(rate);
     if (!currency || typeof rate.source !== "string" || !rate.source.trim() ||
-        typeof rate.observedAt !== "string" || typeof rate.rate !== "string" ||
+        !isIsoInstant(rate.observedAt) || typeof rate.rate !== "string" ||
         !/^\d+(?:\.\d+)?$/.test(rate.rate) || decimalCompare(rate.rate, "0") <= 0) continue;
-    const time = Date.parse(rate.observedAt);
     const previous = latest.get(currency);
-    if (Number.isFinite(time) && (!previous || time > Date.parse(previous.observedAt))) {
+    if (!previous || Date.parse(rate.observedAt) > Date.parse(previous.observedAt)) {
       latest.set(currency, rate);
     }
   }
