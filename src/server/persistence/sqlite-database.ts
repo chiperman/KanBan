@@ -38,7 +38,9 @@ export class SqliteDashboardDatabase
     this.longbridgeDailyAssets = new SqliteLongbridgeDailyAssets(this.stores);
   }
 
-  async listLongbridgeDailyAssets(now: string) { return this.longbridgeDailyAssets.list(now); }
+  async listLongbridgeDailyAssets(now: string) {
+    return this.stores.transactions.read(() => this.longbridgeDailyAssets.list(now));
+  }
   detachLongbridgeArchive(cleanupId: string, account: LongbridgeAccountIdentity, detach: () => undefined): void {
     this.transaction(() => this.stores.sourceConnections.detachLongbridgeArchive(cleanupId, account, detach));
   }

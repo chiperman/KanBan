@@ -120,17 +120,19 @@ export class LongbridgeDailyAssets {
 
   private async collect(): Promise<void> {
     const plans = await this.store.listLongbridgeDailyAssets(this.clock.now().toISOString());
-    if (!plans.length) return;
+    const due = ({ days, config }: typeof plans[number]) =>
+      days.length > 0 && (!config.nextAttemptAt || config.nextAttemptAt <= this.clock.now().toISOString());
+    if (!plans.some(due)) return;
     const token = randomUUID();
     if (!await this.store.claimLongbridgeDailyAssets(token, this.clock.now().toISOString())) return;
     const ownsLease = () => this.store.ownsLongbridgeDailyAssets(token, this.clock.now().toISOString());
     const signal = AbortSignal.timeout(45_000);
     let remaining = 7;
     try {
-      for (const { config, source, days } of await this.store.listLongbridgeDailyAssets(this.clock.now().toISOString())) {
+      for (const plan of await this.store.listLongbridgeDailyAssets(this.clock.now().toISOString())) {
         if (signal.aborted || remaining === 0) break;
-        const now = this.clock.now().toISOString();
-        if (!days.length || (config.nextAttemptAt && config.nextAttemptAt > now)) continue;
+        if (!due(plan)) continue;
+        const { config, source, days } = plan;
         for (const day of days.slice(0, remaining)) {
           if (!await ownsLease() || signal.aborted) return;
           remaining--;

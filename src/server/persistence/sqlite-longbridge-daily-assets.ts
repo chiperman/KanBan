@@ -1,5 +1,6 @@
 import { dailyAssetRecordId, dailyAssetSourceId } from "@/domain/investment-books";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { dailyAssetAmount, dailyAssetQuery, type LongbridgeDailyAsset, type LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
 import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteDashboardComposition } from "./sqlite-database-composition";
@@ -12,12 +13,20 @@ export class SqliteLongbridgeDailyAssets {
   constructor(private readonly stores: SqliteDashboardComposition) {}
 
   list(now: string) {
-    const { readModel, metadata, database } = this.stores;
+    const { readModel, database } = this.stores;
+    const configured = database.prepare(`
+      SELECT source.id, settings.value FROM asset_sources AS source
+      JOIN schema_metadata AS settings ON settings.key = ? || source.id
+      WHERE source.kind = 'longbridge' AND source.lifecycle IS NOT 'disconnected'
+        AND source.credential_reference IS NOT NULL
+      ORDER BY source.position
+    `).all(key("")) as Array<{ id: string; value: string }>;
+    if (!configured.length) return [];
     const state = this.stores.investmentBooks.stored();
     const today = shanghaiDay(now);
-    return readModel.listSourcesSync().flatMap(source => {
-      const value = metadata.get(key(source.id));
-      if (!value || source.kind !== "longbridge" || source.lifecycle === "disconnected" || !source.credentialReference) return [];
+    return configured.flatMap(({ id, value }) => {
+      const source = readModel.sourceById(id);
+      if (!source || !isRefreshableAssetSource(source) || !value) return [];
       const config = JSON.parse(value) as LongbridgeDailyAssetsConfig;
       if (source.id !== config.sourceId || source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) return [];
       dailyAssetQuery(config.fromDay);
