@@ -24,10 +24,8 @@ import type {
   DailyAssetTrendObservation,
   ManualAssetRecord,
 } from "@/server/ports";
-import {
-  AssetSourceCard,
-  type AssetSourceView,
-} from "@/ui/longbridge-asset-card";
+import { AssetSourceCard } from "@/ui/asset-source-card";
+import type { AssetSourceView } from "@/ui/asset-source-card/types";
 import { LongbridgeRealtimeNotice, LongbridgeRealtimeStatus } from "@/ui/longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
@@ -398,14 +396,14 @@ export function AssetSourceDetail({
   const name = assetSourceDisplayName(source);
   const manual = source.kind === "manual";
   const syncNotice = source.lifecycle !== "disconnected" ? sourceSyncStatus(source) : null;
-  const firstSourceTrendDay = useMemo(
-    () => firstDay ?? history.flatMap((observation) =>
-      observation.sources.some((item) => item.sourceId === source.id)
-        ? [observation.day]
-        : []
-    ).toSorted().at(0),
-    [firstDay, history, source.id],
-  );
+  const firstSourceTrendDay = useMemo(() => {
+    if (firstDay !== undefined) return firstDay;
+    let earliest: string | undefined;
+    for (const { day, sources } of history) {
+      if ((!earliest || day < earliest) && sources.some(item => item.sourceId === source.id)) earliest = day;
+    }
+    return earliest;
+  }, [firstDay, history, source.id]);
   const trendRange: AssetTrendRange = {
     preset, customRange, currentDay, firstDay: firstSourceTrendDay,
     pending: rangePending, onChange: navigateRange,
@@ -457,27 +455,21 @@ export function AssetSourceDetail({
           realtimeQuotes={realtimeQuotes}
           realtimeState={realtimeState}
           onRetryRealtime={retry}
-          showAssetTrend={showAssetTrend}
-          showRefreshControl={false}
+          trendRange={showAssetTrend ? trendRange : null}
           totalAnimationKey={source.kind === "longbridge" ? source.snapshot.syncedAt : undefined}
           assetScopeHref={source.kind.startsWith("evm-watch-")
             ? `/asset-sources/${encodeURIComponent(source.id)}/settings`
             : undefined}
-          currentDay={currentDay}
           history={history}
-          onManualAssetRecord={(current, record) => {
-            if (current.id === source.id) setEditingRecord(record ?? undefined);
-          }}
-          onManualAssetRecordDelete={(current, record) => {
-            if (current.id === source.id && destructiveOperation.clearFailure()) setDeletingRecord(record);
+          onEditRecord={setEditingRecord}
+          onDeleteRecord={(record) => {
+            if (destructiveOperation.clearFailure()) setDeletingRecord(record);
           }}
           profitColorScheme={profitColorScheme}
           reportingCurrency={currency}
           reportingExchangeRates={reportingExchangeRates}
           showSensitiveInfo={showSensitiveInfo}
           source={liveSources[0]}
-          trendBenchmark={null}
-          trendRangeSelection={trendRange}
         />
       </section> : <div className="asset-source-detail__settings">
         <section aria-labelledby="source-identity-heading" className="asset-source-detail__setting-section">

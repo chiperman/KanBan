@@ -2,10 +2,6 @@
 
 import { useEffect, useState } from "react";
 
-import type {
-  MarketBenchmarkComparison,
-  MarketBenchmarkSymbol,
-} from "@/domain/market-benchmark";
 import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
 import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
 import {
@@ -13,7 +9,6 @@ import {
   sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
-import type { TrendRange } from "@/domain/daily-trend-observations";
 import type { AssetTrendRange } from "@/ui/asset-trend-panel";
 import type {
   AssetExchangeRate,
@@ -34,28 +29,15 @@ import { ManualAssetHistory } from "@/ui/asset-source-card/manual-asset-history"
 import { AssetSourceHoldings } from "@/ui/asset-source-card/source-holdings";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
 
-export type { AssetSourceView } from "@/ui/asset-source-card/types";
-
-function moneyAmount(value: string): string {
-  return formatAssetAmount(value);
-}
-
 export function AssetSourceCard({
-  trendContent,
-  showAssetTrend = trendContent === undefined,
+  trendRange,
   totalAnimationKey,
-  refreshDisabled = false,
-  showRefreshControl = true,
   source,
   history,
   reportingExchangeRates,
   reportingCurrency,
-  trendBenchmark,
-  trendRangeSelection,
-  currentDay,
-  onManualAssetRecord,
-  onManualAssetRecordDelete,
-  onReadOnlyAction,
+  onEditRecord,
+  onDeleteRecord,
   assetScopeHref,
   profitColorScheme,
   showSensitiveInfo,
@@ -66,26 +48,14 @@ export function AssetSourceCard({
   realtimeQuotes?: ReadonlyMap<string, ReceivedQuote>;
   realtimeState?: LongbridgeRealtimeState;
   onRetryRealtime?: () => void;
-  trendContent?: import("react").ReactNode;
-  showAssetTrend?: boolean;
+  trendRange: AssetTrendRange | null;
   totalAnimationKey?: string;
-  refreshDisabled?: boolean;
-  showRefreshControl?: boolean;
   source: AssetSourceView;
   history: DailyAssetTrendObservation[];
   reportingExchangeRates: AssetExchangeRate[];
   reportingCurrency: ReportingCurrency;
-  trendBenchmark?: {
-    comparison: MarketBenchmarkComparison | null;
-    enabledSymbols: MarketBenchmarkSymbol[];
-  } | null;
-  trendDays?: readonly string[];
-  trendRange?: TrendRange;
-  trendRangeSelection?: AssetTrendRange;
-  currentDay: string;
-  onManualAssetRecord?: (source: AssetSourceView, record?: ManualAssetRecord) => void;
-  onManualAssetRecordDelete?: (source: AssetSourceView, record: ManualAssetRecord) => void;
-  onReadOnlyAction?: () => void;
+  onEditRecord: (record: ManualAssetRecord) => void;
+  onDeleteRecord: (record: ManualAssetRecord) => void;
   assetScopeHref?: string;
   profitColorScheme: ProfitColorScheme;
   showSensitiveInfo: boolean;
@@ -107,7 +77,7 @@ export function AssetSourceCard({
       reportingCurrency,
       displayExchangeRates,
     );
-    return converted === null ? null : moneyAmount(converted);
+    return converted === null ? null : formatAssetAmount(converted);
   };
   const formatDisplayPrice = (
     value: string,
@@ -154,12 +124,7 @@ export function AssetSourceCard({
               : `asset-source-card-${source.id}`
         }
       >
-        <AssetSourceHeader
-          source={source}
-          refreshDisabled={refreshDisabled}
-          showRefreshControl={showRefreshControl}
-          onReadOnlyAction={onReadOnlyAction}
-        />
+        <AssetSourceHeader source={source} />
         <AssetSourceTotal
           source={source}
           sourceTotal={sourceTotal}
@@ -167,28 +132,23 @@ export function AssetSourceCard({
           totalAnimationKey={totalAnimationKey}
           showSensitiveInfo={showSensitiveInfo}
         />
-        {trendContent}
-        {showAssetTrend ? (
+        {trendRange ? (
           <AssetSourceTrend
             source={source}
             history={history}
             reportingCurrency={reportingCurrency}
-            currentDay={currentDay}
-            range={trendRangeSelection}
-            trendBenchmark={trendBenchmark}
-            hasTrendContent={Boolean(trendContent)}
+            range={trendRange}
             showSensitiveInfo={showSensitiveInfo}
-            formatAmount={moneyAmount}
+            formatAmount={formatAssetAmount}
           />
         ) : null}
         {isManual ? (
           <ManualAssetHistory
             source={source}
             showSensitiveInfo={showSensitiveInfo}
-            formatAmount={moneyAmount}
-            onManualAssetRecord={onManualAssetRecord}
-            onManualAssetRecordDelete={onManualAssetRecordDelete}
-            onReadOnlyAction={onReadOnlyAction}
+            formatAmount={formatAssetAmount}
+            onEditRecord={onEditRecord}
+            onDeleteRecord={onDeleteRecord}
           />
         ) : (
           <AssetSourceHoldings
@@ -198,7 +158,7 @@ export function AssetSourceCard({
             assetScopeHref={assetScopeHref}
             profitColorScheme={profitColorScheme}
             showSensitiveInfo={showSensitiveInfo}
-            formatAmount={moneyAmount}
+            formatAmount={formatAssetAmount}
             formatDisplayMoney={formatDisplayMoney}
             formatDisplayPrice={formatDisplayPrice}
           />

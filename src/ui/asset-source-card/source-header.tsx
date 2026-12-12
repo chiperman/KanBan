@@ -1,25 +1,11 @@
 "use client";
 
-import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { AssetSourceRefreshButton } from "@/ui/asset-refresh-controls";
 import { sourceSyncStatus, sourceSummaryStatus } from "@/ui/asset-source-status";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import type { AssetSourceView } from "./types";
 
-export function AssetSourceHeader({
-  source,
-  refreshDisabled,
-  showRefreshControl,
-  onReadOnlyAction,
-}: {
-  source: AssetSourceView;
-  refreshDisabled: boolean;
-  showRefreshControl: boolean;
-  onReadOnlyAction?: () => void;
-}) {
-  const isManual = source.kind === "manual";
-  const longbridge = source.kind === "longbridge";
-  if (isManual) return null;
+export function AssetSourceHeader({ source }: { source: AssetSourceView }) {
+  if (source.kind === "manual") return null;
   const sourceState = sourceSummaryStatus(source);
   return (
     <header className="asset-source-head">
@@ -27,18 +13,10 @@ export function AssetSourceHeader({
         <VibeStatusTag
           className={`source-live-state ${source.sync.status}`}
           tone={sourceState.tone}
-          title={longbridge ? sourceSyncStatus(source)?.label : undefined}
+          title={source.kind === "longbridge" ? sourceSyncStatus(source)?.label : undefined}
         >
           {sourceState.label}
         </VibeStatusTag>
-        {showRefreshControl && source.lifecycle !== "disconnected" ? (
-          <AssetSourceRefreshButton
-            disabled={refreshDisabled}
-            onDisabledClick={onReadOnlyAction}
-            sourceId={source.id}
-            sourceName={assetSourceDisplayName(source)}
-          />
-        ) : null}
       </div>
     </header>
   );

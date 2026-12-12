@@ -143,13 +143,9 @@ export function AssetGlobalRefreshControl({
 }
 
 export function AssetSourceRefreshButton({
-  disabled = false,
-  onDisabledClick,
   sourceId,
   sourceName,
 }: {
-  disabled?: boolean;
-  onDisabledClick?: () => void;
   sourceId: string;
   sourceName: string;
 }) {
@@ -169,20 +165,13 @@ export function AssetSourceRefreshButton({
         aria-busy={pending}
         aria-label={`刷新 ${sourceName}`}
         className="asset-refresh-button asset-source-refresh-button"
-        data-demo-disabled={disabled && onDisabledClick ? "true" : undefined}
-        disabled={pending || (disabled && !onDisabledClick)}
-        onClick={() => {
-          if (disabled) {
-            onDisabledClick?.();
-            return;
-          }
-          void refresh.request({ reason: "manual-source", sourceId });
-        }}
+        disabled={pending}
+        onClick={() => void refresh.request({ reason: "manual-source", sourceId })}
         type="button"
         title={`仅刷新 ${sourceName}`}
         variant="outline"
       >
-        <VibeIcon name="refresh" className="asset-refresh-icon" still={pending || disabled} />
+        <VibeIcon name="refresh" className="asset-refresh-icon" still={pending} />
         <span>{pending ? "刷新中…" : canRetry ? "重试刷新" : "刷新"}</span>
       </VibeButton>
       {terminal ? (

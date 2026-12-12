@@ -159,15 +159,6 @@ body {
   font-size: var(--vibe-type-caption);
 }
 
-[data-demo-disabled="true"] {
-  cursor: not-allowed;
-  opacity: 0.42;
-}
-
-[data-demo-disabled="true"]:hover {
-  opacity: 0.42;
-}
-
 .command-menu-trigger,
 .asset-refresh-controls button {
   min-height: 44px;
