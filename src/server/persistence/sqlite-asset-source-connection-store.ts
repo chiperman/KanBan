@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
 import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
@@ -70,11 +69,7 @@ export class SqliteAssetSourceConnectionStore {
     ).count as number;
     this.data.insert(connected.source, sourcePosition);
     this.cards.append(connected.card);
-    this.observations.record(buildDailyAssetSnapshot(
-      this.readModel.listSourcesSync(),
-      capturedAt,
-      new Set([connected.source.id]),
-    ), true);
+    this.observations.recordSource(connected.source.id, capturedAt);
   }
 
   reconnect(

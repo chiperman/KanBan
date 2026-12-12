@@ -167,13 +167,18 @@ export class SqliteObservationStore {
     return row && JSON.parse(row.exchange_rates_json as string);
   }
 
+  recordSource(sourceId: string, capturedAt: string) {
+    const sources = this.readModel.listSourcesSync(sourceId);
+    this.record(buildDailyAssetSnapshot(sources, capturedAt, new Set([sourceId])), true);
+  }
+
   recordManual(
     source: AssetSourceSummary,
     record: ManualAssetRecord,
     capturedAt: string,
   ): void {
     if (record.day === shanghaiDay(capturedAt)) {
-      this.record(buildDailyAssetSnapshot(this.readModel.listSourcesSync(), capturedAt, new Set()), true);
+      this.recordSource(source.id, capturedAt);
       return;
     }
 

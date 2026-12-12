@@ -4,7 +4,6 @@ import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridg
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
-import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
 import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { InvestmentBookId, InvestmentBookStore } from "@/domain/investment-books";
@@ -107,11 +106,7 @@ export class SqliteDashboardDatabase
         compareObservationTimes(next.sync.lastAttemptAt, current.sync.lastAttemptAt) >= 0;
       if (!upToDate) return false;
       this.stores.sourceData.writeSnapshotAndSync({ id: current.id, snapshot: next.snapshot, sync: next.sync });
-      if (input.recordObservation) {
-        this.stores.observations.record(buildDailyAssetSnapshot(
-          this.stores.readModel.listSourcesSync(), next.snapshot.syncedAt, new Set([next.id]),
-        ), true);
-      }
+      if (input.recordObservation) this.stores.observations.recordSource(next.id, next.snapshot.syncedAt);
       return true;
     })),
     release: (input) => Promise.resolve(this.transaction(() => this.stores.refreshState.releaseLease(

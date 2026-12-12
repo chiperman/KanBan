@@ -43,8 +43,8 @@ export class SqliteDashboardReadModel {
     return this.sources.listBookMemberSourcesSync();
   }
 
-  listSourcesSync(): AssetSourceSummary[] {
-    return this.sources.listSourcesSync();
+  listSourcesSync(detailSourceId?: string): AssetSourceSummary[] {
+    return this.sources.listSourcesSync(detailSourceId);
   }
 
   sourceById(id: string) {
