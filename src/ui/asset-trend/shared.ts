@@ -1,5 +1,3 @@
-import type { AssetSourceSummary } from "@/domain/asset-sources";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   type MarketBenchmarkComparison,
   type MarketBenchmarkSymbol,
@@ -54,17 +52,6 @@ export const TREND_CHART_AXIS_INSET = 4;
 export const TREND_CHART_COUNTER_AXIS_INSET = TREND_CHART_AXIS_INSET + 16;
 // Keep event shapes above the cursor and active dot.
 export const FUNDING_EVENT_Z_INDEX = 1300;
-
-export function usesRetainedTrendData(
-  source: Pick<AssetSourceSummary, "kind" | "lifecycle" | "sync">,
-  day: string,
-): boolean {
-  return source.kind !== "manual" && (
-    source.lifecycle === "disconnected" ||
-    source.sync.status === "expired" ||
-    shanghaiDay(source.sync.lastSuccessfulAt) < day
-  );
-}
 
 export function benchmarkAssetLabel({ assetScopeLabel, returnComparison }: AssetTrendBenchmark): string {
   if (returnComparison) return `${assetScopeLabel}收益率`;

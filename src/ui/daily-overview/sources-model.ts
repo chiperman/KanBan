@@ -1,4 +1,5 @@
 import type { WorkbenchSource } from "@/domain/asset-sources";
+import { hasCurrentAssetBalance } from "@/domain/daily-asset-snapshots";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalSubtract } from "@/domain/decimal";
 import {
@@ -20,7 +21,7 @@ type SourceComparison =
   | { state: "scope-change" }
   | { state: "unavailable" };
 
-function sourceHealth(source: OverviewSource): {
+function sourceHealth(source: OverviewSource, current: boolean): {
   label: string;
   tone: "error" | "success" | "warning" | "muted";
 } {
@@ -29,6 +30,7 @@ function sourceHealth(source: OverviewSource): {
   }
   const sync = sourceSyncStatus(source);
   if (sync !== null) return sync;
+  if (!current) return { label: "沿用上次余额", tone: "warning" };
   if (source.snapshot.coverage?.totalIsAuthoritative === true) {
     if (source.snapshot.coverage.status === "partial") {
       return { label: "来源总额已确认，明细范围有限", tone: "success" };
@@ -80,11 +82,13 @@ function sourceComparison(
 }
 
 export function buildOverviewSources({
+  currentDay,
   currency,
   longbridgeRates,
   priorObservation,
   recordedSources,
 }: {
+  currentDay: string;
   currency: ReportingCurrency;
   longbridgeRates: ReturnType<typeof longbridgeReferenceRates>;
   priorObservation: DailyAssetTrendObservation | null;
@@ -95,14 +99,11 @@ export function buildOverviewSources({
   );
   const sourceSummaries = recordedSources
     .map((source) => {
-      const health = sourceHealth(source);
+      const current = hasCurrentAssetBalance(source, currentDay);
+      const health = sourceHealth(source, current);
       const { amountIn, hasValueGap } = sourceValuationInputs(source, longbridgeRates);
       const sourceAmount = amountIn(currency);
       const incomplete = hasValueGap || sourceAmount === null;
-      const currentComparable =
-        source.lifecycle !== "disconnected" &&
-        sourceSyncStatus(source) === null &&
-        !incomplete;
       return {
         source,
         amount: sourceAmount,
@@ -110,7 +111,7 @@ export function buildOverviewSources({
         health,
         comparison: sourceComparison(
           sourceAmount,
-          currentComparable,
+          current && !incomplete,
           priorObservation,
           priorSourcesById.get(source.id),
           currency,

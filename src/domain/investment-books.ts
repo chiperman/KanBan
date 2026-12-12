@@ -1,6 +1,6 @@
 import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
 import { isFundingBeforeOpening, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
@@ -569,12 +569,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     const todayMembers = members.filter(member => isBookMemberOnDay(member, currentDay));
     const sources = todayMembers.map(member => input.sources.find(source => source.id === member.sourceId));
     const ready = todayMembers.length > 0 && todayMembers.every(member => member.confirmed) && sources.every(source => source &&
-      sourceBookId(source) === book.id &&
-      (source.kind !== "manual" || source.hasManualRecord !== false) &&
-      source.lifecycle !== "disconnected" && source.sync.status === "current" &&
-      (source.kind === "manual" || (shanghaiDay(source.snapshot.syncedAt) === currentDay &&
-        (source.sync.recentAttempts === undefined || source.sync.recentAttempts.some(attempt =>
-          attempt.mode === "all" && attempt.outcome === "success" && shanghaiDay(attempt.attemptedAt) === currentDay)))));
+      sourceBookId(source) === book.id && hasCurrentAssetBalance(source, currentDay));
     if (ready) {
       readySourceIds = todayMembers.map(member => member.sourceId);
       for (const source of sources) {

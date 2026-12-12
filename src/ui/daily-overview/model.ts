@@ -1,4 +1,5 @@
 import { decimalSubtract } from "@/domain/decimal";
+import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { PortfolioObservation } from "@/domain/investment-performance";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import type { BookMember } from "@/domain/source-investment-book";
@@ -52,8 +53,9 @@ export function buildOverviewTotal({
   valuation: TotalValuation;
 }): PortfolioObservation | null {
   if (valuation.amount === null || valuation.missingConversion) return null;
+  const day = shanghaiDay(currentObservedAt);
   const complete = !valuation.incomplete && valuation.expiredCount === 0 &&
-    recordedSources.every(source => source.lifecycle !== "disconnected" && source.sync.status === "current");
+    recordedSources.every(source => hasCurrentAssetBalance(source, day));
   return { amount: valuation.amount, complete, observedAt: currentObservedAt };
 }
 
@@ -123,7 +125,6 @@ export function buildOverviewTrend({
   currentDay,
   currentValuationComplete,
   priorObservation,
-  retainsPriorSourceValues,
   history,
   trendRange,
 }: {
@@ -132,7 +133,6 @@ export function buildOverviewTrend({
   currentDay: string;
   currentValuationComplete: boolean;
   priorObservation: DailyAssetTrendObservation | null;
-  retainsPriorSourceValues: boolean;
   history: OverviewTrend;
   trendRange: Pick<AssetTrendRangeSelection, "preset" | "customRange">;
 }) {
@@ -141,7 +141,7 @@ export function buildOverviewTrend({
     ? {
         amount: current.amount,
         status: currentValuationComplete
-          ? retainsPriorSourceValues ? "expired" : "complete"
+          ? current.complete ? "complete" : "expired"
           : "incomplete",
       }
     : priorObservation !== null && priorAmount != null

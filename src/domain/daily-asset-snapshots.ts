@@ -37,6 +37,19 @@ export function shanghaiDay(value: Date | string): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+export function hasCurrentAssetBalance(
+  source: Pick<AssetSourceSummary, "kind" | "snapshot" | "sync" | "hasManualRecord"> & { lifecycle?: string },
+  day: string,
+) {
+  const { sync, snapshot } = source;
+  if (source.lifecycle === "disconnected" || sync.status !== "current" || sync.error != null) return false;
+  if (source.kind === "manual") return hasManualAssetRecord(source);
+  const onDay = (time: string) => Number.isFinite(Date.parse(time)) && shanghaiDay(time) === day;
+  return onDay(snapshot.syncedAt) &&
+    (sync.recentAttempts === undefined || sync.recentAttempts.some(attempt =>
+      attempt.mode === "all" && attempt.outcome === "success" && onDay(attempt.attemptedAt)));
+}
+
 export function sourceTrendClass(
   source: SourceTrendIdentity,
 ): SourceTrendClass {

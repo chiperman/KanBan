@@ -9,7 +9,6 @@ import { buildTotalValuation, longbridgeReferenceRates } from "@/domain/valuatio
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
-import { usesRetainedTrendData } from "@/ui/asset-trend/shared";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { CURRENCY_OPTIONS } from "@/ui/reporting-currency-options";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
@@ -84,21 +83,21 @@ export function DailyOverviewWorkspace({
     () => buildOverviewTrend({
       currency, current, currentDay, currentValuationComplete,
       priorObservation: comparison.priorObservation,
-      retainsPriorSourceValues: recordedSources.some(source => usesRetainedTrendData(source, currentDay)),
       history, trendRange,
     }),
     [currency, current, currentDay, currentValuationComplete, comparison.priorObservation,
-      recordedSources, history, trendRange.preset, trendRange.customRange],
+      history, trendRange.preset, trendRange.customRange],
   );
   const { sourceSummaries, issues } = useMemo(
     () =>
       buildOverviewSources({
+        currentDay,
         currency,
         longbridgeRates,
         priorObservation: comparison.priorObservation,
         recordedSources,
       }),
-    [currency, longbridgeRates, comparison.priorObservation, recordedSources],
+    [currentDay, currency, longbridgeRates, comparison.priorObservation, recordedSources],
   );
   const remainingChangeIssueSources = issues.filter(
     (source) => !source.syncOnly || !failedSources.some((failed) => failed.id === source.id),
