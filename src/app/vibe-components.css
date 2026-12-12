@@ -560,6 +560,7 @@ textarea.vibe-field__input {
   appearance: none;
   display: grid;
   width: 100%;
+  height: auto;
   min-width: 0;
   min-height: var(--vibe-control-height);
   grid-template-columns: minmax(0, 1fr) 12px;

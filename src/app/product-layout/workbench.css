@@ -395,45 +395,6 @@
     max-width: 60ch;
   }
 
-  .page-data-health main {
-    max-width: 1280px;
-  }
-
-  .data-health-intro {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
-    gap: var(--vibe-space-6) var(--vibe-space-10);
-  }
-
-  .data-health-intro__eyebrow,
-  .data-health-intro__summary {
-    grid-column: 1;
-  }
-
-  .data-health-intro__boundary {
-    align-self: end;
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    margin: 0;
-    padding-left: var(--vibe-space-5);
-    border-left: 0.5px solid var(--line);
-  }
-
-  .data-health-source__columns,
-  .data-health-source {
-    grid-template-columns:
-      minmax(220px, 1.2fr)
-      minmax(140px, .8fr)
-      minmax(160px, .9fr)
-      minmax(170px, .9fr)
-      auto;
-    gap: var(--vibe-space-5);
-  }
-
-  .data-health-source {
-    padding-block: var(--vibe-space-5);
-  }
-
   .settings-main {
     padding-block: 0 var(--vibe-space-16);
   }

@@ -7,6 +7,7 @@ import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { daysForTrendRange, type TrendRange } from "@/domain/daily-trend-observations";
 import type { DataHealthSource, HistoryCoverage, ObservationState } from "@/ui/data-checks-model";
 import { VibeButton, VibeButtonSurface } from "@/ui/vibe/vibe-button";
+import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { useAssetSourceFilter } from "@/ui/use-asset-source-filter";
 import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
@@ -43,12 +44,13 @@ function matchesStatus(state: HistoryState, filter: HistoryFilter): boolean {
   }
 }
 
-function historyStatusLabel(state: HistoryState): string {
-  if (state === "complete") return "完整";
-  if (state === "expired") return "完整，数据过期";
-  if (state === "gap") return "数据缺口";
-  return "不完整历史";
-}
+const HISTORY_STATUS = {
+  complete: { label: "完整", tone: "success" },
+  expired: { label: "完整但过期", tone: "warning" },
+  incomplete: { label: "不完整", tone: "warning" },
+  "incomplete-expired": { label: "不完整且过期", tone: "warning" },
+  gap: { label: "数据缺口", tone: "muted" },
+} as const;
 
 function historyEntries(
   coverage: HistoryCoverage,
@@ -120,7 +122,7 @@ export function DataHealthDiagnostics({
   const rangeLabel = TIME_RANGE_OPTIONS.find((option) => option.value === range)?.label;
   const coverageSummary = entries.length === 0 ? "暂无历史观测"
     : incompleteCount > 0 || gapCount > 0
-      ? `不完整历史 ${incompleteCount} 天，数据缺口 ${gapCount} 天`
+      ? <><span>不完整历史 {incompleteCount} 天</span>，<span>数据缺口 {gapCount} 天</span></>
       : "观测完整";
 
   return (
@@ -138,40 +140,35 @@ export function DataHealthDiagnostics({
         }
       }}
     >
-      <div className="data-health-section-heading">
-        <div>
-          <h3>历史覆盖</h3>
-          <p className="data-health-history__summary">
-            {selectedSource ? `${assetSourceDisplayName(selectedSource)}，` : ""}
-            {rangeLabel}，{coverageSummary}
-            {expiredCount > 0 ? `，完整但过期 ${expiredCount} 天` : null}
-          </p>
-        </div>
+      <header className="data-maintenance-subheading">
+        <h3>历史覆盖</h3>
         <CollapsibleTrigger ref={trigger} render={props => (
-          <VibeButtonSurface {...props} variant="outline">
-            {open ? "收起历史覆盖" : "查看历史覆盖"}
+          <VibeButtonSurface {...props} variant="outline" aria-label={open ? "收起历史覆盖" : "查看历史覆盖"}>
+            {open ? "收起" : "查看"}
           </VibeButtonSurface>
         )} />
-      </div>
+      </header>
+      <p className="data-health-history__summary">
+        {selectedSource ? `${assetSourceDisplayName(selectedSource)}，` : ""}
+        <span>{rangeLabel}</span>，{coverageSummary}
+        {expiredCount > 0 ? <>，<span>完整但过期 {expiredCount} 天</span></> : null}
+      </p>
       <CollapsiblePanel id="history-coverage-details">
-        <p className="data-health-history__hint">
-          数据缺口表示当天没有观测，不代表当前同步失败。
-        </p>
         <div className="data-health-filters">
-          <VibeSelect<TimeRange>
-            fieldId="data-health-range"
-            label="时间范围"
-            onValueChange={setRange}
-            options={TIME_RANGE_OPTIONS}
-            value={range}
-            variant="wide"
-          />
           <VibeSelect
             fieldId="data-health-source"
             label="来源"
             onValueChange={setSourceId}
             options={sourceOptions}
             value={sourceId}
+            variant="wide"
+          />
+          <VibeSelect<TimeRange>
+            fieldId="data-health-range"
+            label="时间范围"
+            onValueChange={setRange}
+            options={TIME_RANGE_OPTIONS}
+            value={range}
             variant="wide"
           />
           <VibeSelect<HistoryFilter>
@@ -183,6 +180,9 @@ export function DataHealthDiagnostics({
             variant="wide"
           />
         </div>
+        {gapCount > 0 && matchesStatus("gap", status) ? (
+          <p className="data-health-history__hint">缺口表示当天没有观测，与当前同步状态无关。</p>
+        ) : null}
         {filteredEntries.length === 0 ? (
           <div className="empty-state" role="status">
             <p className="empty-title">
@@ -201,10 +201,11 @@ export function DataHealthDiagnostics({
           </div>
         ) : (
           <ol className="data-health-history__list" {...pagination.listProps}>
-            {pagination.visibleItems.map((entry) => (
-              <li data-state={entry.state} key={entry.day}>
-                <p>{entry.day}，{historyStatusLabel(entry.state)}</p>
-                <span>{historyDetail(entry.state, selectedSource)}</span>
+            {pagination.visibleItems.map(({ day, state }) => (
+              <li data-state={state} key={day}>
+                <time dateTime={day}>{day}</time>
+                <VibeStatusTag tone={HISTORY_STATUS[state].tone}>{HISTORY_STATUS[state].label}</VibeStatusTag>
+                <p>{historyDetail(state, selectedSource)}</p>
               </li>
             ))}
           </ol>

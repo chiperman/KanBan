@@ -305,8 +305,6 @@
 
 .asset-source-card,
 .asset-source-flow__panel,
-.data-health-intro,
-.data-health-source-section,
 .data-health-history,
 .settings-section,
 .investment-performance__current > article,
@@ -960,13 +958,84 @@
   border: 0;
 }
 
-.data-checks .data-health-history {
-  padding-inline: 0;
-  padding-block-end: 0;
-  border-radius: 0;
-  background: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+.data-health-history {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.data-health-history__summary,
+.data-health-history__hint,
+.data-health-history__list p {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--vibe-type-caption);
+  overflow-wrap: anywhere;
+}
+
+.data-health-history__summary {
+  margin-block-start: var(--vibe-space-2);
+  text-wrap: balance;
+}
+
+.data-health-history__summary > span {
+  white-space: nowrap;
+}
+
+.data-health-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  gap: var(--vibe-space-3);
+  margin-block: var(--vibe-space-4);
+}
+
+.data-health-filters .vibe-select {
+  min-width: 0;
+  align-content: start;
+}
+
+.data-health-history__list {
+  margin: var(--vibe-space-3) 0 0;
+  padding: 0;
+  border-block-start: 0.5px solid var(--line);
+  list-style: none;
+}
+
+.data-health-history__list > li {
+  display: grid;
+  grid-template-columns: 12ch 10em minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: var(--vibe-space-1) var(--vibe-space-4);
+  padding-block: var(--vibe-space-3);
+  border-block-end: 0.5px solid var(--line);
+}
+
+.data-health-history__list time {
+  color: var(--primary);
+  font-family: var(--f-mono);
+  font-size: var(--vibe-type-body-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 544px) {
+  .data-health-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .data-health-filters > :first-child,
+  .data-health-history__list p {
+    grid-column: 1 / -1;
+  }
+
+  .data-health-history__list > li {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+@container (max-width: 310px) {
+  .data-health-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .data-checks__issues {
@@ -1055,11 +1124,6 @@
 }
 
 @media (max-width: 639px) {
-  .data-checks .data-health-section-heading {
-    flex-wrap: wrap;
-    align-items: start;
-  }
-
   .automatic-daily-settlement .security-settings__statuses > div {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--vibe-space-1);
