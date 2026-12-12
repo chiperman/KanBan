@@ -3,7 +3,7 @@ import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
 import type { BackgroundCollectionStore, CollectionState } from "@/server/background-collection";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
-import type { AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
+import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { InvestmentBookId, InvestmentBookStore } from "@/domain/investment-books";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
@@ -190,7 +190,7 @@ export class SqliteDashboardDatabase
     return this.stores.transactions.run(operation);
   }
 
-  async readSourceDetail(query: { sourceId: string; from?: string; to?: string }) {
+  async readSourceDetail(query: AssetSourceDetailQuery) {
     return this.stores.readModel.readSourceDetail(query);
   }
 

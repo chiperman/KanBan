@@ -71,9 +71,13 @@ export class SqliteDashboardReadModel {
   }
 
   readSourceDetail(query: AssetSourceDetailQuery) {
+    const sources = this.sources.listSourcesSync(query.sourceId);
+    const manualRecords = this.sources.listManualAssetRecordsSync(query.sourceId);
+    if (query.includeHistory === false) {
+      return { sources, manualRecords, history: [], investmentRecords: [] };
+    }
     const investmentHistory = this.investments.getSourceInvestmentHistory(query.sourceId);
     const investmentRecords = this.investments.listSourceInvestmentRecordsSync(query.sourceId);
-    const manualRecords = this.sources.listManualAssetRecordsSync(query.sourceId);
     const history = this.observations.listDailyObservationsSync(
       "daily_asset_trend_observations", "daily_asset_source_trend_observations", undefined, query,
     );
@@ -91,7 +95,7 @@ export class SqliteDashboardReadModel {
       });
     }
     return {
-      sources: this.sources.listSourcesSync(query.sourceId),
+      sources,
       manualRecords,
       history: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)),
       firstDay: [

@@ -20,7 +20,8 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
   async readSourceDetail(query: AssetSourceDetailQuery) {
     const [sources, manualRecords, history, imported] = await Promise.all([
       this.sources.list(), this.manualRecords.list(),
-      this.snapshots.listTrendObservations(), this.snapshots.listImportedSourceHistoryObservations(),
+      query.includeHistory === false ? [] : this.snapshots.listTrendObservations(),
+      query.includeHistory === false ? [] : this.snapshots.listImportedSourceHistoryObservations(),
     ]);
     const records = manualRecords.filter(row => row.sourceId === query.sourceId);
     const observations = history

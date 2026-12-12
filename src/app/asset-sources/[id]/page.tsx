@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { longbridgeReferenceRates } from "@/domain/investment-performance";
+import { defaultManualAssetRecordCurrency } from "@/domain/manual-asset-records";
 import { manualSourceBookAssetHistory } from "@/domain/investment-books";
 import {
   redirectLoopbackIpToLocalhost,
@@ -41,24 +42,23 @@ export default async function AssetSourceDetailPage({
   const customRange = preset === "custom" && validDay(query?.from) && validDay(query?.to) && query.from <= query.to ? {startDay: query.from, endDay: query.to} : null;
   const effectivePreset = preset === "custom" && !customRange ? "all" : preset;
   const range = trendRangeBounds(effectivePreset, currentDay, undefined, customRange);
-  const detailQuery = { sourceId: id, ...(range ? { from: range.startDay, to: range.endDay } : {}) };
-  const [detail, fullRefreshState, books] = await Promise.all([
-    services.assetSourceDetails.readSourceDetail(detailQuery),
+  const overview = query?.view !== "manage";
+  const [detail, fullRefreshState] = await Promise.all([
+    services.assetSourceDetails.readSourceDetail({
+      sourceId: id, includeHistory: overview, from: range?.startDay, to: range?.endDay,
+    }),
     readAssetRefreshState(services),
-    services.investmentBooks.readInvestmentBooks(),
   ]);
   const { sources, manualRecords, history } = detail;
   const storedSource = sources.find((source) => source.id === id);
   if (!storedSource) notFound();
 
   const { credentialReference: _credentialReference, ...source } = storedSource;
-  const records = source.kind === "manual"
-    ? manualRecords.filter((record) => record.sourceId === source.id)
-    : [];
-  const trendHistory = manualSourceBookAssetHistory({
+  const manual = source.kind === "manual";
+  const books = overview || manual ? await services.investmentBooks.readInvestmentBooks() : null;
+  const trendHistory = overview && manual && books ? manualSourceBookAssetHistory({
     state: books, sourceId: id, sources, manualRecords, currentDay,
-  });
-  const reportingExchangeRates = longbridgeReferenceRates(sources);
+  }) : null;
   const profitColorScheme = await readProfitColorScheme();
 
   return (
@@ -68,10 +68,11 @@ export default async function AssetSourceDetailPage({
     >
       <AssetSourceDetail
         key={source.id}
-        view={query?.view === "manage" ? "manage" : "overview"}
+        view={overview ? "overview" : "manage"}
         initialUpdate={query?.action === "update"}
         checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
-        bookId={books.members.find(member => member.sourceId === id)?.bookId}
+        defaultCurrency={defaultManualAssetRecordCurrency(manualRecords)}
+        bookId={books?.members.find(member => member.sourceId === id)?.bookId}
         showAssetTrend={source.kind !== "manual" || source.hasManualRecord !== false ||
           detail.investmentRecords.length > 0 || detail.investmentHistory != null}
         initialPreset={effectivePreset}
@@ -80,8 +81,8 @@ export default async function AssetSourceDetailPage({
         currentDay={currentDay}
         history={history}
         profitColorScheme={profitColorScheme}
-        reportingExchangeRates={reportingExchangeRates}
-        source={{ ...source, ...(source.kind === "manual" ? { manualRecords: records, trendHistory } : {}) }}
+        reportingExchangeRates={overview ? longbridgeReferenceRates(sources) : []}
+        source={manual && overview ? { ...source, manualRecords, trendHistory } : source}
       />
     </WorkbenchPage>
   );

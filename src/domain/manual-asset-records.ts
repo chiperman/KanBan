@@ -169,16 +169,13 @@ export function parseCreateManualAssetSourceInput(
 export function defaultManualAssetRecordCurrency(
   records: readonly ManualAssetRecord[] | undefined,
 ): ManualAssetRecord["currency"] {
-  const latestFirst = records?.toSorted((left, right) => right.day.localeCompare(left.day)) ?? [];
+  if (!records?.length) return "CNY";
   const counts = new Map<ManualAssetRecord["currency"], number>();
-  for (const record of latestFirst) {
-    counts.set(record.currency, (counts.get(record.currency) ?? 0) + 1);
+  for (const { currency } of records) counts.set(currency, (counts.get(currency) ?? 0) + 1);
+  let preferred = records[0];
+  for (const record of records) {
+    const difference = counts.get(record.currency)! - counts.get(preferred.currency)!;
+    if (difference > 0 || (difference === 0 && record.day > preferred.day)) preferred = record;
   }
-  return latestFirst.reduce<ManualAssetRecord["currency"]>(
-    (preferred, record) =>
-      (counts.get(record.currency) ?? 0) > (counts.get(preferred) ?? 0)
-        ? record.currency
-        : preferred,
-    latestFirst[0]?.currency ?? "CNY",
-  );
+  return preferred.currency;
 }

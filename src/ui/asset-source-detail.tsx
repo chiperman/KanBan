@@ -14,7 +14,6 @@ import { type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { ManualAssetRecordCheck, ManualAssetRecordDialog } from "@/ui/manual-asset-record-dialog";
 
 import { assetSourceDefaultDisplayName, assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { defaultManualAssetRecordCurrency } from "@/domain/manual-asset-records";
 import {
   type InvestmentPerformanceCustomRange,
   type InvestmentPerformanceIntervalPreset,
@@ -345,6 +344,7 @@ export function AssetSourceDetail({
   view = "overview",
   initialUpdate = false,
   checkRecordDay,
+  defaultCurrency,
   bookId,
   showAssetTrend,
   initialPreset = "all",
@@ -359,6 +359,7 @@ export function AssetSourceDetail({
   view?: "overview" | "manage";
   initialUpdate?: boolean;
   checkRecordDay?: string;
+  defaultCurrency: ManualAssetRecord["currency"];
   bookId?: import("@/domain/investment-books").InvestmentBookId;
   showAssetTrend: boolean;
   initialPreset?: InvestmentPerformanceIntervalPreset;
@@ -561,7 +562,7 @@ export function AssetSourceDetail({
       {manual && editingRecord !== null ? <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
         checkBookId={bookId}
         currentDay={currentDay}
-        defaultCurrency={defaultManualAssetRecordCurrency(source.manualRecords)}
+        defaultCurrency={defaultCurrency}
         record={editingRecord}
         onClose={() => setEditingRecord(null)} /> : null}
 
