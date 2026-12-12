@@ -55,7 +55,7 @@ export function BookPerformanceView({
   );
   const bookId = analysis.book.id;
   const current = analysis.summary;
-  const firstValuationDay = analysis.points.find((point) => point.total !== null)?.day;
+  const { firstValuationDay, fundingProjection } = analysis;
   const startPoint = analysis.points.find((point) => point.day === startDay);
   const endPoint = analysis.points.find((point) => point.day === endDay);
   const analyzeInterval = useMemo(
@@ -240,12 +240,12 @@ export function BookPerformanceView({
               returnLabel={isInterval ? "区间收益率" : "累计收益率"}
             />
           ) : null}
-          {analysis.fundingProjectionAvailable &&
-          analysis.firstRecordDay &&
-          (!firstValuationDay || analysis.firstRecordDay < firstValuationDay) &&
-          (!firstValuationDay || days[0] < firstValuationDay) ? (
+          {fundingProjection && endDay >= fundingProjection.from &&
+          (!fundingProjection.until || startDay < fundingProjection.until) ? (
             <p className="trend-note">
-              {curve === "total"
+              {fundingProjection.until && fundingProjection.until !== firstValuationDay
+                ? `${formatShanghaiFullDayLabel(fundingProjection.until)} 前的总资产按累计资金推算，推算金额不计入收益率。`
+                : curve === "total"
                 ? firstValuationDay
                   ? `资产估值始于 ${formatShanghaiFullDayLabel(firstValuationDay)}；此前总资产按累计资金推算。`
                   : "当前没有真实资产估值，总资产按累计资金推算。"

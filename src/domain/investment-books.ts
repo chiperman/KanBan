@@ -349,6 +349,12 @@ type AutomaticValue = Pick<BookValuation, "day" | "amount" | "estimate"> & {
   missingAll?: boolean;
 };
 
+function firstUnconvertedFundingDay(records: readonly BookRecord[], currency: BookRecord["currency"]) {
+  return records.reduce<string | null>((day, row) =>
+    (row.kind === "deposit" || row.kind === "withdrawal") && row.currency !== currency &&
+    (day === null || row.day < day) ? row.day : day, null);
+}
+
 /** 固定起点的日末区间表现；起点当日资金已包含在起点资产内，不重复扣除。 */
 export function createInvestmentBookIntervalAnalyzer(input: {
   points: readonly BookPoint[];
@@ -361,10 +367,8 @@ export function createInvestmentBookIntervalAnalyzer(input: {
   const records = activeBookRecords(input.state, input.bookId);
   const opening = records.find(record => record.kind === "opening");
   const currency = investmentBook(input.bookId).currency;
-  const fundingRecords = records.filter(record => record.kind === "deposit" || record.kind === "withdrawal");
-  const firstPendingFXDay = fundingRecords.reduce<string | null>((day, record) =>
-    record.currency !== currency && (day === null || record.day < day) ? record.day : day, null);
-  const totals = createDailyCashflowTotals(fundingRecords, input.startDay, "closing");
+  const firstPendingFXDay = firstUnconvertedFundingDay(records, currency);
+  const totals = createDailyCashflowTotals(records, input.startDay, "closing");
   const fundingCompleteAtStart = opening !== undefined && opening.day <= input.startDay &&
     input.state.unassignedLegacyIds.length === 0;
 
@@ -625,18 +629,16 @@ export function projectInvestmentBook(input: BookInput) {
 type Ledger = ReturnType<typeof projectInvestmentBook>;
 
 function bookFunding({ opening, records, book }: Ledger, unresolved: boolean) {
-  const firstPendingFXDay = records.reduce<string | null>((day, row) =>
-    (row.kind === "deposit" || row.kind === "withdrawal") && row.currency !== book.currency &&
-    (day === null || row.day < day) ? row.day : day, null);
+  const firstPendingFXDay = firstUnconvertedFundingDay(records, book.currency);
   const fundingMissingReason = unresolved ? "旧资金记录尚有未确认归属，收益暂停计算，避免漏算或重复。" :
-      firstPendingFXDay ? "结单资金缺少当日参考汇率，已保留原币金额；本账美元本金、盈亏及收益率待补齐。" :
+      firstPendingFXDay ? `结单资金缺少参考汇率，已保留原币金额。从 ${firstPendingFXDay} 起暂停计算美元本金、盈亏及收益率。` :
       !opening ? "历史本金待补齐。请导入历史，或填写起点日期、期初本金及之后的入金出金。" : null;
   const assetMissingReason = "资产数据尚未完整。请检查来源同步、计价汇率和账本来源范围。";
   const pointAt = opening && !unresolved
     ? createInvestmentPointCalculator({ day: opening.day, amount: decimalAdd(opening.amount) }, records)
     : null;
   return {
-    fundingProjectionAvailable: !unresolved && !firstPendingFXDay,
+    firstPendingFXDay,
     fundingMissingReason,
     missingReason: (total?: string | null) => fundingMissingReason ?? (total == null ? assetMissingReason : null),
     point(day: string, amount: string | null) {
@@ -695,13 +697,18 @@ function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
     ...funding.point(day, amount), basis, ...(estimate !== undefined && { estimate }),
   }));
   const current = points.at(-1) ?? null;
+  const firstValuationDay = points.find(point => point.total !== null)?.day;
+  const until = funding.firstPendingFXDay && (!firstValuationDay || funding.firstPendingFXDay < firstValuationDay)
+    ? funding.firstPendingFXDay : firstValuationDay;
+  const fundingProjection = !state.unassignedLegacyIds.length && firstRecordDay && (!until || firstRecordDay < until)
+    ? { from: firstRecordDay, until } : null;
   // A summary keeps one actual valuation date; daily points and interval endpoints stay strict.
   const summary = points.findLast(point => point.total !== null) ?? current;
   return {
     book, opening, records, members, valuations, points, current, summary,
     firstRecordDay, firstAssetPointDay, firstTrendDay, historyComparison,
     fundingMissingReason: funding.fundingMissingReason,
-    fundingProjectionAvailable: funding.fundingProjectionAvailable,
+    firstValuationDay, fundingProjection,
     missingReason: funding.missingReason(current?.total),
     summaryMissingReason: funding.missingReason(summary?.total),
   };

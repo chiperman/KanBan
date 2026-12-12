@@ -75,17 +75,16 @@ function orderedFunding(records: BookRecord[]) {
 }
 
 function buildBookInferredTotals(analysis: BookAnalysis, days: readonly string[]) {
-  const firstValuationDay = analysis.points.find((point) => point.total !== null)?.day;
-  const rows = orderedFunding(analysis.records);
-  if (!rows.length || !analysis.fundingProjectionAvailable) return new Map<string, string>();
-
   const totals = new Map<string, string>();
+  const range = analysis.fundingProjection;
+  if (!range || (range.until && days[0] >= range.until)) return totals;
+  const rows = orderedFunding(analysis.records);
   let total = "0";
   let rowIndex = 0;
   let hasFunding = false;
 
   for (const day of days) {
-    if (firstValuationDay && day >= firstValuationDay) break;
+    if (range.until && day >= range.until) break;
     while (rowIndex < rows.length && rows[rowIndex].day <= day) {
       total = decimalAdd(total, signedFundingAmount(rows[rowIndex]));
       hasFunding = true;
