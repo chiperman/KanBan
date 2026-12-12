@@ -1113,6 +1113,11 @@ body {
   border-top: 0.5px solid var(--line);
 }
 
+.asset-holdings-detail > .vibe-field {
+  width: min(100%, 24rem);
+  margin: 0 0 var(--vibe-space-3);
+}
+
 .asset-holdings-disclosure + .asset-source-footer {
   margin-top: 0;
   border-top: 0;

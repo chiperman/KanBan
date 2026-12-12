@@ -32,6 +32,7 @@ import {
   formatAssetQuantity,
   formatAssetUnitPrice,
 } from "@/ui/asset-price-display";
+import { createHoldingSearch } from "@/ui/asset-holding-display";
 import { holdingTodayProfit } from "@/ui/asset-source-card/holding-detail-model";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { signedAmount } from "@/ui/signed-amount";
@@ -248,38 +249,26 @@ export function AssetsHoldingsWorkspace({
       }),
     [currency, liveSources, reportingRates],
   );
-  const filteredObservations = useMemo(
-    () =>
-      observations
-        .filter(({ holding, source }) => {
-          const query = searchQuery.trim().toLocaleLowerCase();
-          return query === "" || [
-            source.label, source.displayName, assetHoldingDisplayName(holding),
-            holding.symbol, holding.sourceAsset, holding.sourceAccount, holding.sourceProduct,
-          ].some((value) => value?.toLocaleLowerCase().includes(query));
-        })
-        .filter((item) => sourceId === "all" || item.source.id === sourceId)
-        .filter(
-          (item) =>
-            assetClass === "all" || item.holding.assetClass === assetClass,
-        )
-        .filter(({ holding, marketValue }) => {
-          if (valuation === "all") return true;
-          const needsAttention =
-            marketValue === null ||
-            holding.valuation.status !== "valued" ||
-            holding.quoteEvidence?.freshness === "retained";
-          return valuation === "attention" ? needsAttention : !needsAttention;
-        })
-        .toSorted((left, right) => compareNullableDecimalDescending(left.marketValue, right.marketValue)),
-    [
-      assetClass,
-      observations,
-      searchQuery,
-      sourceId,
-      valuation,
-    ],
+  const sortedObservations = useMemo(
+    () => observations
+      .filter(({ source, holding, marketValue }) => {
+        if (sourceId !== "all" && source.id !== sourceId) return false;
+        if (assetClass !== "all" && holding.assetClass !== assetClass) return false;
+        if (valuation === "all") return true;
+        const needsAttention =
+          marketValue === null ||
+          holding.valuation.status !== "valued" ||
+          holding.quoteEvidence?.freshness === "retained";
+        return valuation === "attention" ? needsAttention : !needsAttention;
+      })
+      .sort((left, right) => compareNullableDecimalDescending(left.marketValue, right.marketValue)),
+    [assetClass, observations, sourceId, valuation],
   );
+  const filteredObservations = useMemo(() => {
+    if (!searchQuery.trim()) return sortedObservations;
+    const matches = createHoldingSearch(searchQuery);
+    return sortedObservations.filter(({ holding, source }) => matches(holding, source));
+  }, [sortedObservations, searchQuery]);
 
   return (
     <section

@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { VibeCheckbox } from "@/ui/vibe/vibe-choice-control";
+import { useId, useMemo, useState } from "react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 
 import type { AssetHolding } from "@/server/ports";
@@ -10,8 +9,11 @@ import {
   assetHoldingKey,
   AssetProductCoverage,
 } from "@/ui/asset-product-coverage";
+import { createHoldingSearch } from "@/ui/asset-holding-display";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
+import { VibeCheckbox } from "@/ui/vibe/vibe-choice-control";
+import { VibeSearchField } from "@/ui/vibe/vibe-field";
 import { VibeSegmentedBar, VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
@@ -46,6 +48,8 @@ export function AssetSourceHoldings({
     assetClass: AssetHolding["assetClass"],
   ) => string | null;
 }) {
+  const searchId = useId();
+  const [search, setSearch] = useState("");
   const [hideSmallCryptoHoldings, setHideSmallCryptoHoldings] = useState(true);
   const [holdingsDetailExpanded, setHoldingsDetailExpanded] = useState(true);
   const {
@@ -67,7 +71,15 @@ export function AssetSourceHoldings({
     () => assetSourceHoldingsModel({ source, hideSmallCryptoHoldings }),
     [source, hideSmallCryptoHoldings],
   );
-  const pagination = useTablePagination(visibleHoldings, JSON.stringify([source.id, hideSmallCryptoHoldings]));
+  const query = search.trim();
+  const results = useMemo(() => {
+    if (!query) return visibleHoldings;
+    const matches = createHoldingSearch(query);
+    return visibleHoldings.filter(holding => matches(holding, source));
+  }, [query, source, visibleHoldings]);
+  const pagination = useTablePagination(results, JSON.stringify([hideSmallCryptoHoldings, query]));
+  const showCount = pagination.controls.pageCount === 1 &&
+    (!query || (holdingsDetailExpanded && results.length > 0));
   return (
     <>
       {supportsProductCoverage ? (
@@ -129,13 +141,23 @@ export function AssetSourceHoldings({
           </VibeButtonSurface>}
         />
         <CollapsiblePanel className="asset-holdings-detail" data-testid="asset-holdings-detail" keepMounted>
-          {visibleHoldings.length === 0 ? (
+          {visibleHoldings.length > 0 || hiddenSmallHoldingCount > 0 ? (
+            <VibeSearchField
+              fieldId={searchId}
+              label="搜索本来源持仓"
+              hideLabel
+              placeholder="搜索名称、代码或产品"
+              value={search}
+              onValueChange={setSearch}
+            />
+          ) : null}
+          {results.length === 0 ? (
             <p
               className="trend-empty"
               data-testid="asset-holdings-search-empty"
               role="status"
             >
-              {hiddenSmallHoldingCount > 0 ? "持仓已按金额筛选" : "暂无持仓"}
+              {visibleHoldings.length > 0 ? "无匹配持仓" : hiddenSmallHoldingCount > 0 ? "持仓已按金额筛选" : "暂无持仓"}
             </p>
           ) : (
             <div className="asset-table-wrap" {...pagination.listProps}>
@@ -202,9 +224,9 @@ export function AssetSourceHoldings({
       />
       <div className="asset-source-footer">
         <div className="asset-source-footer__meta">
-          {pagination.controls.pageCount === 1 ? (
+          {showCount ? (
             <p className="asset-source-footer__count" role="status">
-              共 {pagination.controls.total} 项持仓
+              {query ? "找到" : "共"} {results.length} 项持仓
             </p>
           ) : null}
           <p className="asset-updated">
