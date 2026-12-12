@@ -153,6 +153,7 @@ export function createTestServices(): TestServices {
     ]);
     const days = snapshots.map(({ day }) => day).sort();
     return {
+      checksum: "test-only-checksum",
       sourceCount: sources.length,
       cardCount: cards.length,
       snapshotRange: {
@@ -227,11 +228,15 @@ export function createTestServices(): TestServices {
         }
         return backupPreview();
       },
-      async restore(fileName: string) {
+      async restore(fileName, confirmation) {
         if (fileName !== exportedBackupFileName) {
           throw new Error("本机备份文件不存在");
         }
-        return backupPreview();
+        const preview = await backupPreview();
+        if (confirmation.checksum !== preview.checksum || confirmation.discardConfirmation !== undefined) {
+          throw new Error("请重新预演恢复");
+        }
+        return preview;
       },
     },
   };

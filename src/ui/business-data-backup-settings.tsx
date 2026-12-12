@@ -180,7 +180,7 @@ export function BusinessDataBackupSettings() {
     const candidate = preview.fileName;
     if (!beginOperation("restore")) return;
     try {
-      const result = await requestBackupRestore(candidate, preview.discardConfirmation);
+      const result = await requestBackupRestore(candidate, preview);
       const restoredPreview = { ...result, fileName: candidate };
       setPreview(null);
       setRestored(restoredPreview);
@@ -189,15 +189,10 @@ export function BusinessDataBackupSettings() {
       clearRefreshState();
       router.refresh();
     } catch (caught) {
-      if (caught instanceof BackupOutcomeUnknown) {
-        // 恢复可能已经生效：关闭确认框并要求重新预演，避免把重放当作唯一出路。
-        setPreview(null);
-        setConfirmOpen(false);
-        setRestoreNeedsCheck(true);
-        setError(caught.message);
-      } else {
-        setError(caught instanceof Error ? caught.message : "恢复业务数据失败");
-      }
+      setPreview(null);
+      setConfirmOpen(false);
+      setRestoreNeedsCheck(caught instanceof BackupOutcomeUnknown);
+      setError(caught instanceof Error ? caught.message : "恢复业务数据失败");
     } finally {
       finishOperation();
     }

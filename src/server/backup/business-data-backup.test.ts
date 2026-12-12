@@ -89,16 +89,16 @@ async function fixture() {
 test("备份完整保留零金额来源历史，旧版缺失时须先确认丢弃", async () => {
   const f = await fixture();
   try {
-    await f.backup.restore("valid.json");
+    await f.backup.restore("valid.json", await f.backup.previewRestore("valid.json"));
     assert.deepEqual(f.restored()?.importedAssetSourceHistoryObservations, [observation]);
     f.document.formatVersion = 3;
     delete f.document.payload.importedAssetSourceHistoryObservations;
     await f.rewrite();
     const preview = await f.backup.previewRestore("candidate.json");
     assert.equal(preview.omittedHistory?.importedAssetSourceHistoryObservations, 1);
-    await assert.rejects(f.backup.restore("candidate.json"), /明确确认/);
+    await assert.rejects(f.backup.restore("candidate.json", { checksum: preview.checksum }), /明确确认/);
     assert.deepEqual(f.restored()?.importedAssetSourceHistoryObservations, [observation]);
-    await f.backup.restore("candidate.json", preview.discardConfirmation);
+    await f.backup.restore("candidate.json", preview);
     assert.deepEqual(f.restored()?.importedAssetSourceHistoryObservations, []);
   } finally { await rm(f.directory, { recursive: true, force: true }); }
 });
@@ -111,7 +111,7 @@ test("备份往返保留可选同步诊断与最近尝试，并丢弃非白名�
     assert.equal(sync.diagnostic.category, "rate-limit");
     assert.equal(sync.recentAttempts.length, 1);
     assert.equal("unsafeRawError" in sync, false);
-    await f.backup.restore("valid.json");
+    await f.backup.restore("valid.json", await f.backup.previewRestore("valid.json"));
     const restored = f.restored()!.assetSources[0].sync;
     assert.equal(restored.diagnostic?.httpStatus, 429);
     assert.equal(restored.recentAttempts?.[0].outcome, "failure");
@@ -137,7 +137,7 @@ test("来源历史恢复拒绝无效字段、重复日期和悬空引用，失�
     try {
       f.document.payload.importedAssetSourceHistoryObservations = value;
       await f.rewrite();
-      await assert.rejects(f.backup.restore("candidate.json"), /备份/);
+      await assert.rejects(f.backup.restore("candidate.json", { checksum: f.document.checksum.value }), /备份/);
       assert.equal(f.restored(), null);
     } finally { await rm(f.directory, { recursive: true, force: true }); }
   }
@@ -222,7 +222,7 @@ test("真实 SQLite 全业务替换保留多日手工原始记录和正式日结
       dailyAssetTrendObservations: [], importedAssetSourceHistoryObservations: [],
       investmentCashflows: [], manualAssetRecords: [], formalDailySettlements: [],
     });
-    await f.backup.restore(exported.fileName);
+    await f.backup.restore(exported.fileName, exported);
     assert.deepEqual(await f.database.listManualAssetRecords(), before.manualAssetRecords);
     assert.deepEqual(await f.database.listFormalDailySettlements(), before.formalDailySettlements);
     assert.deepEqual(await readBusinessState(f.database), before);
@@ -233,12 +233,12 @@ test("损坏备份和恢复中途失败都不覆盖原 SQLite", async () => {
   const f = await sqliteFixture();
   try {
     const before = await readBusinessState(f.database);
-    await f.backup.exportBackup("corrupt.json");
+    const exported = await f.backup.exportBackup("corrupt.json");
     const corruptPath = path.join(f.directory, "corrupt.json");
     const corrupt = JSON.parse(await readFile(corruptPath, "utf8"));
     corrupt.checksum.value = "0".repeat(64);
     await writeFile(corruptPath, JSON.stringify(corrupt));
-    await assert.rejects(f.backup.restore("corrupt.json"), /校验和/);
+    await assert.rejects(f.backup.restore("corrupt.json", exported), /校验和/);
     assert.deepEqual(await readBusinessState(f.database), before);
 
     const triggerConnection = new DatabaseSync(path.join(f.directory, "business.sqlite"));
@@ -272,7 +272,7 @@ test("备份包含未知来源时预演与恢复均失败且不覆盖 SQLite 的
       .update(JSON.stringify({ format, formatVersion, createdAt, payload })).digest("hex");
     await writeFile(file, JSON.stringify(document));
     await assert.rejects(f.backup.previewRestore("unknown-kind.json"), /资产来源类型无效或不受支持/);
-    await assert.rejects(f.backup.restore("unknown-kind.json"), /资产来源类型无效或不受支持/);
+    await assert.rejects(f.backup.restore("unknown-kind.json", { checksum: document.checksum.value }), /资产来源类型无效或不受支持/);
     assert.deepEqual(await readBusinessState(f.database), before);
   } finally { await f.close(); }
 });
@@ -285,7 +285,7 @@ test("业务备份排除运维执行记录，恢复业务数据也不改写最�
       outcome: "error" as const, reason: "source-read-failed" as const, settlementStatus: null,
     };
     await f.database.recordFormalSettlementExecution(execution);
-    await f.backup.exportBackup("without-operations.json");
+    const exported = await f.backup.exportBackup("without-operations.json");
     const raw = await readFile(path.join(f.directory, "without-operations.json"), "utf8");
     assert.ok(!raw.includes("source-read-failed"));
     const payload = JSON.parse(raw).payload;
@@ -294,7 +294,7 @@ test("业务备份排除运维执行记录，恢复业务数据也不改写最�
       "formalDailySettlements", "importedAssetSourceHistoryObservations", "investmentCashflows", "manualAssetRecords",
       "sourceInvestmentHistories", "sourceInvestmentRecords",
     ].sort());
-    await f.backup.restore("without-operations.json");
+    await f.backup.restore("without-operations.json", exported);
     assert.deepEqual(await f.database.latestFormalSettlementExecution(), execution);
   } finally { await f.close(); }
 });
@@ -324,10 +324,10 @@ test("旧版本默认保护已有历史并绑定显式丢弃确认", async () =>
         ...(version < 4 ? { importedAssetSourceHistoryObservations: 1 } : {}),
         ...(version === 1 ? { dailyAssetTrendObservations: 2, investmentCashflows: 1 } : {}) });
       assert.deepEqual(await readBusinessState(f.database), before);
-      await assert.rejects(f.backup.restore("legacy.json"), /明确确认/);
-      await assert.rejects(f.backup.restore("legacy.json", "invalid"), /明确确认/);
+      await assert.rejects(f.backup.restore("legacy.json", { checksum: preview.checksum }), /明确确认/);
+      await assert.rejects(f.backup.restore("legacy.json", { ...preview, discardConfirmation: "invalid" }), /明确确认/);
       assert.deepEqual(await readBusinessState(f.database), before);
-      await f.backup.restore("legacy.json", preview.discardConfirmation);
+      await f.backup.restore("legacy.json", preview);
       assert.deepEqual(await f.database.listFormalDailySettlements(), []);
     } finally { await f.close(); }
   }
@@ -336,9 +336,9 @@ test("旧版本默认保护已有历史并绑定显式丢弃确认", async () =>
 test("恢复后手工记录仍可编辑，同日唯一，删除最新值回退", async () => {
   const f = await sqliteFixture();
   try {
-    await f.backup.exportBackup("editable.json");
-    await f.backup.restore("editable.json");
-    await f.backup.restore("editable.json");
+    const exported = await f.backup.exportBackup("editable.json");
+    await f.backup.restore("editable.json", exported);
+    await f.backup.restore("editable.json", exported);
     const [source] = await f.database.listSources();
     await f.database.recordManualAssetSource(source.id, {day:"2026-08-02",amount:"99",currency:"USD"}, "2026-08-03T12:00:00.000Z");
     assert.equal((await f.database.listManualAssetRecords()).length, 2);
@@ -368,11 +368,16 @@ test("备份预演完成数据库校验但不落库，数据库拒绝时原业�
     assert.equal(preview.cardCount, before.assetCards.length);
     assert.deepEqual(await readBusinessState(f.database), before);
 
+    document.payload.assetCards[0].title = "同名备份已替换";
+    await rewrite();
+    await assert.rejects(f.backup.restore("candidate.json", preview), /重新预演/);
+    assert.deepEqual(await readBusinessState(f.database), before);
+
     // 卡片宽度由 SQLite 约束校验，文档校验通过也不得跳过这一层。
     document.payload.assetCards[0].span = 99;
     await rewrite();
     await assert.rejects(f.backup.previewRestore("candidate.json"), /CHECK constraint failed/);
-    await assert.rejects(f.backup.restore("candidate.json"), /CHECK constraint failed/);
+    await assert.rejects(f.backup.restore("candidate.json", { checksum: document.checksum.value }), /CHECK constraint failed/);
     assert.deepEqual(await readBusinessState(f.database), before);
   } finally { await f.close(); }
 });
@@ -406,7 +411,7 @@ test("旧备份丢弃确认绑定文件内容和当前来源记账，变化后�
     await f.database.saveSourceInvestmentRecord(source.id, { ...record, amount: "1" }, capturedAt);
     const changedRecords = await f.database.listSourceInvestmentRecords();
     const before = await readBusinessState(f.database);
-    await assert.rejects(f.backup.restore("legacy.json", first.discardConfirmation), /明确确认/);
+    await assert.rejects(f.backup.restore("legacy.json", first), /明确确认/);
     assert.deepEqual(await f.database.listSourceInvestmentRecords(), changedRecords);
     assert.deepEqual(await readBusinessState(f.database), before);
     const second = await f.backup.previewRestore("legacy.json");
@@ -414,12 +419,12 @@ test("旧备份丢弃确认绑定文件内容和当前来源记账，变化后�
 
     document.payload.assetCards[0].title = "预演后变更";
     await rewrite();
-    await assert.rejects(f.backup.restore("legacy.json", second.discardConfirmation), /明确确认/);
+    await assert.rejects(f.backup.restore("legacy.json", second), /明确确认/);
     assert.deepEqual(await f.database.listSourceInvestmentRecords(), changedRecords);
     assert.deepEqual(await readBusinessState(f.database), before);
     const third = await f.backup.previewRestore("legacy.json");
     assert.notEqual(second.discardConfirmation, third.discardConfirmation);
-    await f.backup.restore("legacy.json", third.discardConfirmation);
+    await f.backup.restore("legacy.json", third);
     assert.deepEqual(await f.database.listSourceInvestmentRecords(), []);
     assert.equal((await f.database.listAssetCards())[0].title, "预演后变更");
     assert.deepEqual(await f.database.listManualAssetRecords(), before.manualAssetRecords);

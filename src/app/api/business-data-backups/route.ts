@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 type BackupRequest = {
   action?: unknown;
   fileName?: unknown;
+  checksum?: unknown;
   discardConfirmation?: unknown;
 };
 
@@ -65,10 +66,15 @@ export const POST = ownerWrite(async (services, request) => {
       (body?.action === "preview" || body?.action === "restore") &&
       typeof body.fileName === "string"
     ) {
-      const result = body.action === "preview"
-        ? await services.businessDataBackups.previewRestore(body.fileName)
-        : await services.businessDataBackups.restore(body.fileName, typeof body.discardConfirmation === "string" ? body.discardConfirmation : undefined);
-      return Response.json(result);
+      if (body.action === "preview") {
+        return Response.json(await services.businessDataBackups.previewRestore(body.fileName));
+      }
+      const { checksum, discardConfirmation } = body;
+      if (typeof checksum !== "string" || !checksum ||
+          (discardConfirmation !== undefined && typeof discardConfirmation !== "string")) {
+        return Response.json({ error: "恢复确认信息不完整，请重新预演恢复" }, { status: 400 });
+      }
+      return Response.json(await services.businessDataBackups.restore(body.fileName, { checksum, discardConfirmation }));
     }
     return Response.json({ error: "备份操作无效" }, { status: 400 });
   } catch (error) {

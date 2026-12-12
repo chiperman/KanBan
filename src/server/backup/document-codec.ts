@@ -69,9 +69,12 @@ export interface BusinessDataState {
   formalDailySettlements: FormalDailySettlement[];
 }
 
-export interface BackupRestorePreview {
-  /** Explicit loss consent binds to this file and current omitted facts. */
+export interface BackupRestoreConfirmation {
+  checksum: string;
   discardConfirmation?: string;
+}
+
+export interface BackupRestorePreview extends BackupRestoreConfirmation {
   omittedHistory?: {
     manualAssetRecords: number;
     formalDailySettlements: number;
@@ -105,7 +108,7 @@ export interface BusinessDataBackup {
     fileName: string;
   }): Promise<{ fileName: string; warning: string }>;
   previewRestore(fileName: string): Promise<BackupRestorePreview>;
-  restore(fileName: string, discardConfirmation?: string): Promise<BackupRestorePreview>;
+  restore(fileName: string, confirmation: BackupRestoreConfirmation): Promise<BackupRestorePreview>;
 }
 
 /** 备份目录里可被选择恢复的一个备份。只列业务数据 JSON，不列其它本机文件。 */

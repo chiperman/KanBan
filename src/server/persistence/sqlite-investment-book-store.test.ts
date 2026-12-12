@@ -60,14 +60,14 @@ test("三本账事务记账、重复导入、更正作废审计、失败回滚�
     assert.deepEqual(await db.readInvestmentBooks(), corrected, "再次导入不会复活更正前原件");
     await assert.rejects(db.saveBookRecord("a-shares", { id: "invalid", replacesId: "a-shares", day: "2026-10-12", kind: "opening", amount: "1", currency: "CNY" }, at), /类型/);
     assert.deepEqual(await db.readInvestmentBooks(), corrected, "失败操作整体回滚");
-    await backup.exportBackup("after.json");
-    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date(at) }).restore("after.json");
+    const exported = await backup.exportBackup("after.json");
+    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date(at) }).restore("after.json", exported);
     assert.deepEqual(await restored.readStoredInvestmentBooks(), corrected);
     const preview = await backup.previewRestore("before.json");
     assert.ok(preview.omittedHistory?.investmentBookRecords);
-    await assert.rejects(backup.restore("before.json"), /明确确认/);
+    await assert.rejects(backup.restore("before.json", { checksum: preview.checksum }), /明确确认/);
     await db.saveBookRecord("crypto", { id: "later", day: "2026-10-18", kind: "deposit", amount: "1", currency: "USD" }, at);
-    await assert.rejects(backup.restore("before.json", preview.discardConfirmation), /明确确认/);
+    await assert.rejects(backup.restore("before.json", preview), /明确确认/);
     const document = JSON.parse(await readFile(path.join(root, "after.json"), "utf8"));
     document.payload.investmentBooks.records.find((row: { id: string }) => row.id === old.id).amount = "999";
     const { format, formatVersion, createdAt, payload } = document;

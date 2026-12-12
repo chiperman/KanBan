@@ -12,6 +12,7 @@ import {
   decodeBackupDocument,
   encodeBackupDocument,
   SENSITIVE_ASSET_DATA_WARNING,
+  type BackupRestoreConfirmation,
   type BackupRestorePreview,
   type BackupSummary,
   type BusinessDataBackup,
@@ -21,6 +22,7 @@ import {
 
 export { SENSITIVE_ASSET_DATA_WARNING } from "./document-codec";
 export type {
+  BackupRestoreConfirmation,
   BackupRestorePreview,
   BackupSummary,
   BusinessDataBackup,
@@ -105,6 +107,7 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
     const dropsHistory = Object.keys(discarded).length > 0;
     const days = state.dailyAssetSnapshots.map(({ day }) => day).sort();
     return {
+      checksum,
       ...(dropsHistory ? {
         omittedHistory,
         discardConfirmation: createHash("sha256").update(JSON.stringify({ checksum, discarded })).digest("hex"),
@@ -182,11 +185,14 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
     return { fileName, warning: SENSITIVE_ASSET_DATA_WARNING };
   }
 
-  async restore(fileName: string, discardConfirmation?: string): Promise<BackupRestorePreview> {
+  async restore(fileName: string, confirmation: BackupRestoreConfirmation): Promise<BackupRestorePreview> {
     const decoded = await this.decode(fileName);
+    if (decoded.checksum !== confirmation.checksum) {
+      throw new Error("备份内容已变化，请重新预演并明确确认恢复");
+    }
     const result = await this.store.replaceBusinessData(decoded.state, current => {
       const preview = this.previewFor(decoded, current);
-      if (discardConfirmation !== preview.discardConfirmation) {
+      if (confirmation.discardConfirmation !== preview.discardConfirmation) {
         throw new Error("备份内容或将丢弃的历史与确认信息不符，请重新预演并明确确认丢弃范围");
       }
       return preview;

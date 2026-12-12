@@ -49,7 +49,7 @@ test("来源历史事务导入、身份隔离、幂等与备份恢复", async ()
 
     const clock = { now: () => new Date("2026-01-12T00:00:00Z") };
     const backups = new CredentialFreeBusinessDataBackup(database, root, clock);
-    await backups.exportBackup("history.json");
+    const exported = await backups.exportBackup("history.json");
     const legacy = JSON.parse(await readFile(path.join(root, "history.json"), "utf8"));
     legacy.formatVersion = 5;
     delete legacy.payload.sourceInvestmentHistories;
@@ -58,10 +58,10 @@ test("来源历史事务导入、身份隔离、幂等与备份恢复", async ()
     const preview = await backups.previewRestore("legacy.json");
     assert.equal(preview.omittedHistory?.sourceInvestmentHistories, 1);
     assert.ok(preview.discardConfirmation);
-    await assert.rejects(backups.restore("legacy.json"), /丢弃/);
+    await assert.rejects(backups.restore("legacy.json", { checksum: preview.checksum }), /丢弃/);
     assert.deepEqual(await database.listSourceInvestmentHistories(), [history]);
     const restore = new CredentialFreeBusinessDataBackup(restored, root, clock);
-    await restore.restore("history.json");
+    await restore.restore("history.json", exported);
     assert.deepEqual(await restored.listSourceInvestmentHistories(), [history]);
     assert.equal((await restored.listSourceInvestmentRecords(aShare.id))[0].day, early.day);
     await restored.deleteAssetSourceData(aShare.id);
@@ -103,8 +103,8 @@ test("长桥禁止手动记账，外部导入和旧记录备份恢复保持可�
     sql.prepare("INSERT INTO source_investment_records (id, source_id, day, kind, amount, currency, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run("legacy", source.id, "2026-09-28", "valuation", "1300", "CNY", "2026-09-29T12:00:00Z");
     const backup = new CredentialFreeBusinessDataBackup(database, root, { now: () => new Date("2026-09-29T12:00:00Z") });
-    await backup.exportBackup("longbridge.json");
-    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date("2026-09-29T12:00:00Z") }).restore("longbridge.json");
+    const exported = await backup.exportBackup("longbridge.json");
+    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date("2026-09-29T12:00:00Z") }).restore("longbridge.json", exported);
     assert.deepEqual(await restored.listSourceInvestmentHistories(), [history]);
     assert.deepEqual(await restored.listSourceInvestmentRecords(source.id), await database.listSourceInvestmentRecords(source.id));
     await assert.rejects(restored.deleteSourceInvestmentRecord(source.id, "legacy"), /只有手工资产/);

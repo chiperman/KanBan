@@ -1,4 +1,5 @@
 import type {
+  BackupRestoreConfirmation,
   BackupRestorePreview,
   BackupSummary,
   BusinessDataBackup,
@@ -53,7 +54,7 @@ function isBackupExport(value: unknown): value is BackupExport {
 }
 
 function isBackupPreview(value: unknown): value is BackupRestorePreview {
-  if (!isRecord(value) || !isCount(value.sourceCount) || !isCount(value.cardCount) ||
+  if (!isRecord(value) || !isNonemptyString(value.checksum) || !isCount(value.sourceCount) || !isCount(value.cardCount) ||
     !isNonemptyString(value.warning) || !isRecord(value.snapshotRange) || !isRecord(value.replaces)) return false;
   const { from, to } = value.snapshotRange;
   if (!(from === null && to === null) && !(isDay(from) && isDay(to) && from <= to)) return false;
@@ -104,7 +105,7 @@ async function requestBackup<T>(
   action: Exclude<BackupAction, "upload">,
   accepts: (value: unknown) => value is T,
   fileName?: string,
-  discardConfirmation?: string,
+  confirmation?: BackupRestoreConfirmation,
   cancellation?: AbortSignal,
 ): Promise<T> {
   const readOnly = action === "list" || action === "preview";
@@ -116,7 +117,7 @@ async function requestBackup<T>(
       method: action === "list" ? "GET" : "POST",
       ...(action === "list" ? { cache: "no-store" } : {
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, fileName, discardConfirmation }),
+        body: JSON.stringify({ action, fileName, checksum: confirmation?.checksum, discardConfirmation: confirmation?.discardConfirmation }),
       }),
       signal,
     }).catch((caught: unknown) => {
@@ -149,8 +150,10 @@ export function requestBackupPreview(fileName: string) {
   return requestBackup("preview", isBackupPreview, fileName);
 }
 
-export function requestBackupRestore(fileName: string, discardConfirmation?: string) {
-  return requestBackup("restore", isBackupPreview, fileName, discardConfirmation);
+export function requestBackupRestore(fileName: string, confirmation: BackupRestoreConfirmation) {
+  return requestBackup("restore", (result): result is BackupRestorePreview =>
+    isBackupPreview(result) && result.checksum === confirmation.checksum &&
+    result.discardConfirmation === confirmation.discardConfirmation, fileName, confirmation);
 }
 
 export function readBackupUploadResponse(response: Response) {
