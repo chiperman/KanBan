@@ -51,6 +51,10 @@ function validPositiveDecimal(value: string): boolean {
   return /^\d+(?:\.\d+)?$/.test(value) && decimalCompare(value, "0") > 0;
 }
 
+export function hasMarketBenchmarkPrices(candles: readonly MarketBenchmarkCandlestick[]): boolean {
+  return candles.some(candle => validTime(candle.time) && validPositiveDecimal(candle.close));
+}
+
 function completeAssetPoint(
   point: MarketBenchmarkAssetPoint,
 ): point is MarketBenchmarkAssetPoint & { amount: string; observedAt: string } {
