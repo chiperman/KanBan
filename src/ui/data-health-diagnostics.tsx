@@ -4,34 +4,14 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { useMemo, useState } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import {
-  daysForTrendRange,
-  sourceTrendObservationStatus,
-  type TrendRange,
-} from "@/domain/daily-trend-observations";
-import {
-  activeSourceHoldings,
-} from "@/domain/evm-token-preferences";
-import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import {
-  buildTotalValuation,
-  holdingMakesTotalIncomplete,
-} from "@/domain/valuation";
-import type {
-  AssetSourceSummary,
-  DailyAssetTrendObservation,
-} from "@/server/ports";
+import { daysForTrendRange, type TrendRange } from "@/domain/daily-trend-observations";
+import type { DataHealthSource, HistoryCoverage } from "@/ui/data-checks-model";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
-import { sourceSyncStatus, sourceSyncFailureReason } from "@/ui/asset-source-status";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { useAssetSourceFilter } from "@/ui/use-asset-source-filter";
 import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
 
-export type DataHealthSource = Omit<
-  AssetSourceSummary,
-  "credentialReference"
->;
-
+type HistorySource = Pick<DataHealthSource, "id" | "kind" | "label" | "displayName">;
 type TimeRange = Extract<TrendRange, "7d" | "30d" | "all">;
 type CompletenessFilter = "all" | "complete" | "incomplete";
 type HistoryState = "complete" | "expired" | "incomplete" | "gap";
@@ -40,14 +20,6 @@ type HistoryEntry = {
   day: string;
   detail: string;
   state: HistoryState;
-};
-
-export type DiagnosticSource = {
-  manualWithoutRecord: boolean;
-  name: string;
-  reasons: { label: string; tone: "error" | "warning" | "muted" | "success"; recovery?: boolean }[];
-  source: DataHealthSource;
-  valuation: ReturnType<typeof valuationSummary>;
 };
 
 const TIME_RANGE_OPTIONS = [
@@ -69,223 +41,47 @@ function historyStatusLabel(state: HistoryState): string {
   return "不完整历史";
 }
 
-function unvaluedReasons(source: DataHealthSource): string[] {
-  return [
-    ...new Set(
-      activeSourceHoldings(source)
-        .filter(holdingMakesTotalIncomplete)
-        .flatMap((holding) =>
-          holding.valuation.status === "unvalued"
-            ? [holding.valuation.reason]
-            : [],
-        ),
-    ),
-  ];
-}
-
-function valuationSummary(
-  source: DataHealthSource,
-  rateSources: DataHealthSource[],
-): {
-  label: string;
-  reasons: string[];
-  tone: "error" | "warning" | "muted" | "success";
-} {
-  if (!hasManualAssetRecord(source)) {
-    return {
-      label: "尚无估值",
-      reasons: ["尚未添加首条手工记录"],
-      tone: "muted",
-    };
-  }
-
-  const coverage = source.snapshot.coverage;
-  const reasons = coverage?.totalIsAuthoritative === true
-    ? []
-    : unvaluedReasons(source);
-  const valuation = buildTotalValuation(
-    [source],
-    "USD",
-    "source",
-    rateSources,
-  );
-  const coverageReasons = coverage?.products.flatMap(({ message }) =>
-    message ? [message] : []
-  ) ?? [];
-
-  if (reasons.length > 0) {
-    return { label: "估值不完整，未估值", reasons, tone: "error" };
-  }
-  if (valuation.incomplete) {
-    return {
-      label: "估值不完整",
-      tone: coverage?.status === "unknown" ? "warning" : "error",
-      reasons: [
-        coverage?.status === "partial"
-          ? "来源覆盖不完整"
-          : coverage?.status === "unknown"
-            ? "尚未确认来源总额覆盖"
-            : "缺少可靠估值或折算依据",
-        ...coverageReasons,
-      ],
-    };
-  }
-  if (source.sync.status === "expired") {
-    return {
-      label: "估值基于过期数据",
-      reasons: ["最后成功数据已过期", ...coverageReasons],
-      tone: "warning",
-    };
-  }
-  if (coverage?.status === "partial" && coverage.totalIsAuthoritative === true) {
-    return {
-      label: "来源总额可用，明细范围有限",
-      reasons: [],
-      tone: "success",
-    };
-  }
-  if (coverage?.status === "partial") {
-    return {
-      label: "来源总额覆盖不完整",
-      reasons: ["来源覆盖不完整", ...coverageReasons],
-      tone: "warning",
-    };
-  }
-  if (coverage?.status === "unknown") {
-    return {
-      label: coverage.totalIsAuthoritative === true
-        ? "来源总额可用，明细范围待确认"
-        : "来源总额待确认",
-      reasons: coverage.totalIsAuthoritative === true
-        ? []
-        : ["尚未确认来源总额覆盖", ...coverageReasons],
-      tone: coverage.totalIsAuthoritative === true ? "success" : "warning",
-    };
-  }
-  return { label: "估值完整", reasons: [], tone: "success" };
-}
-
-function observationDetail(
-  observation: DailyAssetTrendObservation,
-  selectedSource: DataHealthSource | null,
-): Pick<HistoryEntry, "detail" | "state"> {
-  const observed = selectedSource === null
-    ? observation
-    : observation.sources.find(item => item.sourceId === selectedSource.id);
-  if (observed === undefined) {
-    return {
-      state: "gap",
-      detail: missingObservationDetail(selectedSource),
-    };
-  }
-
-  const scope = selectedSource === null ? "观测" : "来源观测";
-  const status = sourceTrendObservationStatus(observed);
-  if (!observed.complete || status === "incomplete") {
-    return {
-      state: "incomplete",
-      detail: status === "expired" ? `${scope}不完整，包含过期数据`
-        : selectedSource === null ? "观测包含未估值或不完整来源"
-          : "来源观测不完整",
-    };
-  }
-  if (status === "expired") {
-    return { state: "expired", detail: `${scope}包含过期数据` };
-  }
-  return {
-    state: "complete",
-    detail: selectedSource === null ? "所有已纳入来源均有完整观测" : "来源观测完整",
-  };
-}
-
-function missingObservationDetail(source: DataHealthSource | null): string {
-  return source === null ? "没有每日趋势观测" : `没有 ${assetSourceDisplayName(source)} 观测`;
-}
-
-function selectedDays(
-  history: DailyAssetTrendObservation[],
-  currentDay: string,
-  range: TimeRange,
-): string[] {
-  if (range === "all") {
-    const firstDay = history
-      .map((observation) => observation.day)
-      .sort()[0];
-    return firstDay === undefined
-      ? []
-      : daysForTrendRange(range, currentDay, firstDay);
-  }
-  return daysForTrendRange(range, currentDay);
-}
-
 function historyEntries(
-  history: DailyAssetTrendObservation[],
+  coverage: HistoryCoverage,
   currentDay: string,
   range: TimeRange,
-  source: DataHealthSource | null,
+  source: HistorySource | null,
 ): HistoryEntry[] {
-  const byDay = new Map(history.map((observation) => [observation.day, observation]));
-  return selectedDays(history, currentDay, range).map((day) => {
-    const observation = byDay.get(day);
-    if (observation === undefined) {
-      return {
-        day,
-        state: "gap",
-        detail: missingObservationDetail(source),
-      };
+  if (range === "all" && !coverage.firstDay) return [];
+  const observations = source ? coverage.bySource.get(source.id) : coverage.portfolio;
+  const scope = source ? "来源观测" : "观测";
+  const missing = source ? `没有 ${assetSourceDisplayName(source)} 观测` : "没有每日趋势观测";
+  return daysForTrendRange(range, currentDay, coverage.firstDay).map(day => {
+    switch (observations?.get(day)) {
+      case "complete":
+        return { day, state: "complete", detail: source ? "来源观测完整" : "所有已纳入来源均有完整观测" };
+      case "expired":
+        return { day, state: "expired", detail: `${scope}包含过期数据` };
+      case "incomplete-expired":
+        return { day, state: "incomplete", detail: `${scope}不完整，包含过期数据` };
+      case "incomplete":
+        return { day, state: "incomplete", detail: source ? "来源观测不完整" : "观测包含未估值或不完整来源" };
+      default:
+        return { day, state: "gap", detail: missing };
     }
-    return {
-      day,
-      ...observationDetail(observation, source),
-    };
   });
-}
-
-function sourceDiagnosticReasons(
-  source: DataHealthSource,
-  valuation: ReturnType<typeof valuationSummary>,
-): DiagnosticSource["reasons"] {
-  const sync = sourceSyncStatus(source);
-  return [
-    ...(sync === null || source.sync.error === null ? [] : [{
-      label: `同步失败：${sourceSyncFailureReason(source.sync)}`,
-      tone: sync.tone,
-      recovery: true,
-    }]),
-    ...valuation.reasons.map(label => ({ label, tone: valuation.tone })),
-  ];
-}
-
-export function diagnoseSources(sources: DataHealthSource[]): DiagnosticSource[] {
-  return sources.map((source) => {
-    const valuation = valuationSummary(source, sources);
-    return {
-      manualWithoutRecord: source.kind === "manual" && !hasManualAssetRecord(source),
-      name: assetSourceDisplayName(source),
-      reasons: sourceDiagnosticReasons(source, valuation),
-      source,
-      valuation,
-    };
-  }).sort((left, right) =>
-    Number(right.reasons.length > 0) - Number(left.reasons.length > 0),
-  );
 }
 
 export function DataHealthDiagnostics({
   currentDay,
-  history,
+  coverage,
   sources,
 }: {
   currentDay: string;
-  history: DailyAssetTrendObservation[];
-  sources: DataHealthSource[];
+  coverage: HistoryCoverage;
+  sources: HistorySource[];
 }) {
   const [range, setRange] = useState<TimeRange>("30d");
   const { sourceId, setSourceId, selectedSource, sourceOptions } = useAssetSourceFilter(sources);
   const [completeness, setCompleteness] = useState<CompletenessFilter>("incomplete");
   const entries = useMemo(
-    () => historyEntries(history, currentDay, range, selectedSource),
-    [currentDay, history, range, selectedSource],
+    () => historyEntries(coverage, currentDay, range, selectedSource),
+    [currentDay, coverage, range, selectedSource],
   );
   const filteredEntries = entries.filter((entry) => {
     if (completeness === "all") return true;

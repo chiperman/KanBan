@@ -18,6 +18,22 @@ export async function readProfitColorScheme() {
   return (await readSavedProfitColorScheme()) ?? DEFAULT_PROFIT_COLOR_SCHEME;
 }
 
+export function assetRefreshSource(source: Omit<AssetSourceSummary, "credentialReference">) {
+  return {
+    id: source.id,
+    kind: source.kind,
+    displayName: assetSourceDisplayName(source),
+    lifecycle: source.lifecycle,
+    sync: {
+      status: source.sync.status,
+      lastSuccessfulAt: source.sync.lastSuccessfulAt,
+      lastAttemptAt: source.sync.lastAttemptAt,
+      error: source.sync.error,
+      diagnostic: source.sync.diagnostic,
+    },
+  };
+}
+
 export function assetRefreshRegistration(
   state: Awaited<ReturnType<typeof readAssetRefreshState>> | undefined,
   sources: readonly AssetSourceSummary[],
@@ -26,18 +42,8 @@ export function assetRefreshRegistration(
   return {
     ...state,
     sources: sources.map((source) => ({
-      id: source.id,
-      kind: source.kind,
-      displayName: assetSourceDisplayName(source),
-      lifecycle: source.lifecycle,
+      ...assetRefreshSource(source),
       credentialAvailable: source.credentialReference !== null,
-      sync: {
-        status: source.sync.status,
-        lastSuccessfulAt: source.sync.lastSuccessfulAt,
-        lastAttemptAt: source.sync.lastAttemptAt,
-        error: source.sync.error,
-        diagnostic: source.sync.diagnostic,
-      },
     })),
   };
 }
