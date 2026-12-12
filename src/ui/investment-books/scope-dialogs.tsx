@@ -112,7 +112,7 @@ export function ResolveDialog({
           <AssetFinancialValue unit={flow.currency}>
             {showSensitiveInfo ? flow.amount : "••••••"}
           </AssetFinancialValue>
-          ，{flow.note ?? "无备注"}
+          {showSensitiveInfo ? `，${flow.note ?? "无备注"}` : null}
         </>
       }
       dirty={target !== bookId || recordId !== ""}
