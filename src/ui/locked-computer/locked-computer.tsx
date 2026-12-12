@@ -26,39 +26,14 @@ function Solid({ paths, dark = false }: { paths: SolidPaths; dark?: boolean }) {
   );
 }
 
-export function LockedComputer({ children, reducedMotion }: {
-  children: ReactNode;
-  reducedMotion: boolean;
-}) {
+export function LockedComputer({ children }: { children: ReactNode }) {
   const [powered, setPowered] = useState(true);
-  const svgRef = useRef<SVGSVGElement>(null);
   const pressedKey = useRef<SVGGElement | null>(null);
   const keyPressedAt = useRef(0);
   const keyReleaseTimers = useRef(new Map<SVGGElement, ReturnType<typeof setTimeout>>());
   const id = useId();
   const screenId = `${id}-screen`;
   const scanlineId = `${id}-scanlines`;
-
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    let visible = false;
-    const update = () => {
-      if (powered && visible && !document.hidden && !reducedMotion) svg.unpauseAnimations();
-      else svg.pauseAnimations();
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      update();
-    });
-    observer.observe(svg);
-    document.addEventListener("visibilitychange", update);
-    update();
-    return () => {
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", update);
-    };
-  }, [powered, reducedMotion]);
 
   useEffect(() => {
     const timers = keyReleaseTimers.current;
@@ -115,7 +90,6 @@ export function LockedComputer({ children, reducedMotion }: {
         onPointerCancel={releaseKey}
         onPointerDown={pressKey}
         onPointerUp={releaseKey}
-        ref={svgRef}
         role="img"
         viewBox="0 0 680 600"
       >
@@ -183,14 +157,6 @@ export function LockedComputer({ children, reducedMotion }: {
               <g transform={SCREEN_CONTENT}>{children}</g>
               <g className="locked-computer-scanlines" aria-hidden="true">
                 <path className="locked-computer-raster" d={SCREEN_OUTLINE} fill={`url(#${scanlineId})`} />
-                {reducedMotion ? null : (
-                  <g className="locked-computer-sweep">
-                    <rect className="locked-computer-scanline" x="-103" y="-184" width="206" height="1.4">
-                      <animateTransform attributeName="transform" type="translate" from="0 0" to="0 124" dur="7s" repeatCount="indefinite" />
-                      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.04;0.96;1" dur="7s" repeatCount="indefinite" />
-                    </rect>
-                  </g>
-                )}
               </g>
             </g>
           </g>

@@ -33,246 +33,39 @@ function recoveryRetryAt(response: Response): number {
   return Number.isFinite(date) ? date : Date.now() + 300_000;
 }
 
-const LOCKED_FLOW_DURATION = "12s";
-const LOCKED_FLOW_BEGIN = "0s";
-const LOCKED_FLOW_SOURCE_ACTIVE = 0.06;
-const LOCKED_FLOW_SYNC_ACTIVE = 0.3;
-const LOCKED_FLOW_VALUE_ACTIVE = 0.56;
-const LOCKED_FLOW_DASHBOARD_ACTIVE = 0.82;
-const LOCKED_FLOW_FADE_DURATION = 0.03;
-const LOCKED_FLOW_DIM_START = 0.92;
-const LOCKED_FLOW_MASK_HOLD = 0.949;
-const LOCKED_FLOW_RESET = 0.95;
-
 const LOCKED_FLOW_SOURCES = [
-  {
-    id: "source-1",
-    label: "Longbridge",
-    tone: "signal",
-    y: 72,
-    route: "M148 88H160C184 88 184 212 212 212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-  {
-    id: "source-2",
-    label: "Binance",
-    tone: "signal",
-    y: 134,
-    route: "M148 150H170C190 150 190 212 212 212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-  {
-    id: "source-3",
-    label: "OKX",
-    tone: "signal",
-    y: 196,
-    route: "M148 212H212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-  {
-    id: "source-4",
-    label: "Bitget",
-    tone: "signal",
-    y: 258,
-    route: "M148 274H170C190 274 190 212 212 212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-  {
-    id: "source-5",
-    label: "Web3",
-    tone: "signal",
-    y: 320,
-    route: "M148 336H160C184 336 184 212 212 212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-] as const;
+  { label: "Longbridge", y: 72, route: "M148 88H160C184 88 184 212 212 212" },
+  { label: "Binance", y: 134, route: "M148 150H170C190 150 190 212 212 212" },
+  { label: "OKX", y: 196, route: "M148 212H212" },
+  { label: "Bitget", y: 258, route: "M148 274H170C190 274 190 212 212 212" },
+  { label: "Web3", y: 320, route: "M148 336H160C184 336 184 212 212 212" },
+];
 
-const LOCKED_FLOW_CONTINUATION = [
-  {
-    id: "sync-value",
-    tone: "signal",
-    route: "M276 212H328",
-    start: 0.4,
-    end: LOCKED_FLOW_VALUE_ACTIVE,
-  },
-  {
-    id: "value-dashboard",
-    tone: "signal",
-    route: "M392 212H436",
-    start: 0.64,
-    end: LOCKED_FLOW_DASHBOARD_ACTIVE,
-  },
-] as const;
-
-const LOCKED_FLOW_ROUTES = [...LOCKED_FLOW_SOURCES, ...LOCKED_FLOW_CONTINUATION];
-
-interface LockedFlowOpacityProps {
-  activeAt: number;
-  inactiveOpacity: number;
-  reducedMotion: boolean;
-}
-
-function LockedFlowOpacity({
-  activeAt,
-  inactiveOpacity,
-  reducedMotion,
-}: LockedFlowOpacityProps) {
-  if (reducedMotion) {
-    return null;
-  }
-
-  const fullyActiveAt = activeAt + LOCKED_FLOW_FADE_DURATION;
-
-  return (
-    <animate
-      attributeName="opacity"
-      begin={LOCKED_FLOW_BEGIN}
-      calcMode="linear"
-      dur={LOCKED_FLOW_DURATION}
-      keyTimes={`0;${activeAt};${fullyActiveAt};${LOCKED_FLOW_DIM_START};${LOCKED_FLOW_RESET};1`}
-      repeatCount="indefinite"
-      values={`${inactiveOpacity};${inactiveOpacity};1;1;${inactiveOpacity};${inactiveOpacity}`}
-    />
-  );
-}
-
-interface LockedFlowRouteProps {
-  reducedMotion: boolean;
-  route: (typeof LOCKED_FLOW_ROUTES)[number];
-}
-
-function LockedFlowRoute({ reducedMotion, route }: LockedFlowRouteProps) {
-  const maskId = `locked-flow-mask-${route.id}`;
-  const motionKeyTimes = `0;${route.start};${route.end};${LOCKED_FLOW_RESET};1`;
-
-  return (
-    <g className={`locked-flow-route locked-flow-route--${route.tone}`}>
-      <path className="locked-flow-route-base" d={route.route} />
-      {reducedMotion ? null : (
-        <>
-          <path
-            className="locked-flow-route-active"
-            d={route.route}
-            mask={`url(#${maskId})`}
-          >
-            <animate
-              attributeName="opacity"
-              begin={LOCKED_FLOW_BEGIN}
-              calcMode="linear"
-              dur={LOCKED_FLOW_DURATION}
-              keyTimes={`0;${LOCKED_FLOW_DIM_START};${LOCKED_FLOW_RESET};1`}
-              repeatCount="indefinite"
-              values="0.92;0.92;0;0"
-            />
-          </path>
-          <circle className="locked-flow-route-runner" r="3.5">
-            <animate
-              attributeName="opacity"
-              begin={LOCKED_FLOW_BEGIN}
-              calcMode="discrete"
-              dur={LOCKED_FLOW_DURATION}
-              keyTimes={motionKeyTimes}
-              repeatCount="indefinite"
-              values="0;1;0;0;0"
-            />
-            <animateMotion
-              begin={LOCKED_FLOW_BEGIN}
-              calcMode="linear"
-              dur={LOCKED_FLOW_DURATION}
-              keyPoints="0;0;1;1;1"
-              keyTimes={motionKeyTimes}
-              path={route.route}
-              repeatCount="indefinite"
-            />
-          </circle>
-        </>
-      )}
-    </g>
-  );
-}
+const LOCKED_FLOW_ROUTES = [
+  ...LOCKED_FLOW_SOURCES.map(({ route }) => route),
+  "M276 212H328",
+  "M392 212H436",
+];
 
 function LockedProductFlow() {
-  const reducedMotion = true;
-
   return (
-    <LockedComputer reducedMotion={reducedMotion}>
-      <defs>
-        {reducedMotion
-          ? null
-          : LOCKED_FLOW_ROUTES.map((route) => (
-              <mask
-                height="580"
-                id={`locked-flow-mask-${route.id}`}
-                key={route.id}
-                maskUnits="userSpaceOnUse"
-                width="680"
-                x="0"
-                y="0"
-              >
-                <path
-                  className="locked-flow-route-reveal"
-                  d={route.route}
-                  pathLength="1"
-                >
-                  <animate
-                    attributeName="stroke-dashoffset"
-                    begin={LOCKED_FLOW_BEGIN}
-                    calcMode="linear"
-                    dur={LOCKED_FLOW_DURATION}
-                    keyTimes={`0;${route.start};${route.end};${LOCKED_FLOW_MASK_HOLD};${LOCKED_FLOW_RESET};1`}
-                    repeatCount="indefinite"
-                    values="1;1;0;0;1;1"
-                  />
-                </path>
-              </mask>
-            ))}
-      </defs>
+    <LockedComputer>
       <g className="locked-flow-screen">
-        {LOCKED_FLOW_SOURCES.map((source, index) => {
-          const centerY = source.y + 16;
-          return (
-            <g
-              className={`locked-flow-source locked-flow-source--${index + 1}`}
-              key={source.label}
-            >
-              <LockedFlowOpacity
-                activeAt={source.start}
-                inactiveOpacity={0.54}
-                reducedMotion={reducedMotion}
-              />
-              <rect height="32" rx="3" width="96" x="52" y={source.y} />
-              <text dominantBaseline="middle" textAnchor="middle" x="100" y={centerY}>
-                {source.label}
-              </text>
-            </g>
-          );
-        })}
-        {LOCKED_FLOW_SOURCES.map((route) => (
-          <LockedFlowRoute
-            key={route.id}
-            reducedMotion={reducedMotion}
-            route={route}
-          />
+        {LOCKED_FLOW_SOURCES.map(({ label, y }, index) => (
+          <g className={`locked-flow-source locked-flow-source--${index + 1}`} key={label}>
+            <rect height="32" rx="3" width="96" x="52" y={y} />
+            <text dominantBaseline="middle" textAnchor="middle" x="100" y={y + 16}>
+              {label}
+            </text>
+          </g>
         ))}
-        {LOCKED_FLOW_CONTINUATION.map((route) => (
-          <LockedFlowRoute
-            key={route.id}
-            reducedMotion={reducedMotion}
-            route={route}
-          />
+        {LOCKED_FLOW_ROUTES.map((route) => (
+          <g className="locked-flow-route locked-flow-route--signal" key={route}>
+            <path className="locked-flow-route-base" d={route} />
+          </g>
         ))}
 
         <g className="locked-flow-stage locked-flow-stage--sync">
-          <LockedFlowOpacity
-            activeAt={LOCKED_FLOW_SYNC_ACTIVE}
-            inactiveOpacity={0.5}
-            reducedMotion={reducedMotion}
-          />
           <rect height="76" rx="4" width="64" x="212" y="174" />
           <text dominantBaseline="middle" textAnchor="middle" x="244" y="212">
             SYNC
@@ -280,11 +73,6 @@ function LockedProductFlow() {
         </g>
 
         <g className="locked-flow-stage locked-flow-stage--value">
-          <LockedFlowOpacity
-            activeAt={LOCKED_FLOW_VALUE_ACTIVE}
-            inactiveOpacity={0.5}
-            reducedMotion={reducedMotion}
-          />
           <rect height="76" rx="4" width="64" x="328" y="174" />
           <text dominantBaseline="middle" textAnchor="middle" x="360" y="212">
             VALUE
@@ -292,11 +80,6 @@ function LockedProductFlow() {
         </g>
 
         <g className="locked-flow-stage locked-flow-stage--dashboard">
-          <LockedFlowOpacity
-            activeAt={LOCKED_FLOW_DASHBOARD_ACTIVE}
-            inactiveOpacity={0.5}
-            reducedMotion={reducedMotion}
-          />
           <text className="locked-flow-dashboard-label" x="436" y="142">
             READ ONLY
           </text>
@@ -320,13 +103,7 @@ function LockedProductFlow() {
             cy="232"
             r="3"
           />
-          <circle className="locked-flow-dashboard-point" cx="606" cy="232" r="3">
-            <LockedFlowOpacity
-              activeAt={LOCKED_FLOW_DASHBOARD_ACTIVE}
-              inactiveOpacity={0}
-              reducedMotion={reducedMotion}
-            />
-          </circle>
+          <circle className="locked-flow-dashboard-point" cx="606" cy="232" r="3" />
           <rect height="12" width="12" x="544" y="252" />
           <rect height="12" width="12" x="568" y="252" />
           <rect height="12" width="12" x="592" y="252" />
@@ -337,13 +114,7 @@ function LockedProductFlow() {
             cy="170"
             r="3"
           />
-          <circle className="locked-flow-dashboard-point" cx="594" cy="170" r="3">
-            <LockedFlowOpacity
-              activeAt={LOCKED_FLOW_DASHBOARD_ACTIVE}
-              inactiveOpacity={0}
-              reducedMotion={reducedMotion}
-            />
-          </circle>
+          <circle className="locked-flow-dashboard-point" cx="594" cy="170" r="3" />
         </g>
       </g>
     </LockedComputer>

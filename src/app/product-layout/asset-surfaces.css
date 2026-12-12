@@ -396,11 +396,6 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--vibe-space-1);
-  font-family: var(--f-display);
-  font-variant-numeric: tabular-nums;
-  font-variation-settings: "ROND" 100;
-  font-weight: 500;
-  letter-spacing: -0.045em;
 }
 
 .asset-trend-tooltip-amount > :last-child {

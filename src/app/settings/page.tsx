@@ -1,7 +1,8 @@
 import { createDemoOfficialIntegrationsData } from "@/domain/demo-official-integrations";
 import { AssetRefreshReset } from "@/ui/asset-refresh-provider";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
-import { OfficialIntegrations } from "@/ui/official-integrations";
+import { PluginMarketplace } from "@/ui/plugin-marketplace";
+import "../product-layout/plugin-marketplace.css";
 import { BackgroundCollectionSettings } from "@/ui/background-collection-settings";
 import { WorkspaceViewNavigation } from "@/ui/workspace-view-navigation";
 import { AutomaticDailySettlementSettings } from "@/ui/automatic-daily-settlement-settings";
@@ -58,7 +59,7 @@ export default async function SettingsPage({
               <ThemeSwitcher persist={false} />
             </>}
           />
-          <OfficialIntegrations initialStatus={demo.status} demoMode />
+          <PluginMarketplace initialStatus={demo.status} demoMode />
         </main>
       </div>
     );
@@ -117,7 +118,7 @@ export default async function SettingsPage({
           recoveryConfigured={recoveryConfigured}
         />
       </section>
-      </> : view === "plugins" ? (services.pluginManagement ? <OfficialIntegrations initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
+      </> : view === "plugins" ? (services.pluginManagement ? <PluginMarketplace initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
         {sourceCleanupPending ? <VibeNotice role="status" tone="warning">来源数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
         <section id="asset-sources" className="data-maintenance-section" aria-labelledby="asset-sources-title">
           <h2 id="asset-sources-title">资产来源</h2>

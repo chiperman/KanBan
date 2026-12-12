@@ -1,3 +1,4 @@
+import "./product-layout/locked-home.css"
 import Image from "next/image"
 import { INVESTMENT_BOOKS, automaticBookValues, prepareBookSummary } from "@/domain/investment-books"
 import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend"
@@ -63,7 +64,7 @@ export default async function AssetDashboardPage({
               <span className="header-system demo-mode-indicator">
                 演示数据
               </span>
-              <LocalClock initialTime={now.toISOString()} compact />
+              <LocalClock initialTime={now.toISOString()} />
             </div>
             <div className="page-header__actions" aria-label="页面操作">
               <VibeLink href="/settings?view=plugins&mode=demo" variant="outline">
@@ -117,7 +118,7 @@ export default async function AssetDashboardPage({
           <OwnerLogin ownerProvisioned={owner !== null} recoveryConfigured={recovery !== null} />
         </main>
         <footer className="locked-footer">
-          <LocalClock initialTime={new Date().toISOString()} compact />
+          <LocalClock initialTime={new Date().toISOString()} />
         </footer>
       </div>
     )
