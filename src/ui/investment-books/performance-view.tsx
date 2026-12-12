@@ -2,7 +2,7 @@ import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { decimalMultiply } from "@/domain/decimal";
 import {
   createInvestmentBookIntervalAnalyzer,
-  type InvestmentBookState,
+  type BookViewState,
 } from "@/domain/investment-books";
 import { type MarketBenchmarkSymbol } from "@/domain/market-benchmark";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
@@ -23,7 +23,7 @@ import type { BookAnalysis } from "./model";
 
 type PerformanceViewProps = {
   analysis: BookAnalysis;
-  state: InvestmentBookState;
+  state: BookViewState;
   sources: InvestmentBookSource[];
   showSensitiveInfo: boolean;
   enabledSymbols: MarketBenchmarkSymbol[];

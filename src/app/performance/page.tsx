@@ -9,7 +9,8 @@ import { assetRefreshRegistration } from "@/server/workbench-pages";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { parseManualAssetRecordDay } from "@/domain/manual-asset-records";
 import { InvestmentBooksWorkspace } from "@/ui/investment-books-workspace";
-import { INVESTMENT_BOOKS } from "@/domain/investment-books";
+import { scopeAssetObservations } from "@/domain/total-asset-trend";
+import { automaticBookValues, INVESTMENT_BOOKS } from "@/domain/investment-books";
 import { SessionGuard } from "@/ui/session-guard";
 import { WorkbenchShell } from "@/ui/workbench-shell";
 import { WorkbenchPage } from "@/ui/workbench-page";
@@ -25,6 +26,8 @@ export default async function PerformancePage({
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
   const now = services.clock.now();
+  const query = await searchParams;
+  const book = INVESTMENT_BOOKS.find(book => book.id === query?.book) ?? INVESTMENT_BOOKS[0];
   const [
     cashflows,
     sources,
@@ -35,13 +38,17 @@ export default async function PerformancePage({
   ] = await Promise.all([
     services.investmentCashflows.list(),
     services.assetSources.list(),
-    services.dailyAssetSnapshots.listTrendObservations(),
+    book.automatic ? services.dailyAssetSnapshots.listTrendObservations() : [],
     readAssetRefreshState(services),
     services.investmentBooks.readInvestmentBooks(),
     services.manualAssetRecords.list(),
   ]);
-  const query = await searchParams;
-  const initialBook = INVESTMENT_BOOKS.find(book => book.id === query?.book)?.id;
+  const { members, historyThroughDay, unassignedLegacyIds } = books;
+  const records = books.records.filter(row => row.bookId === book.id ||
+    (!row.voidedAt && (row.kind === "opening" || (unassignedLegacyIds.length > 0 && row.kind !== "valuation"))));
+  const unassigned = new Set(unassignedLegacyIds);
+  const automaticValues = automaticBookValues(book.id, members,
+    scopeAssetObservations({ observations: trendObservations, sources, members, manualRecords }));
   let initialRecordDay: string | undefined;
   try {
     const day = parseManualAssetRecordDay(query?.recordDay);
@@ -56,16 +63,16 @@ export default async function PerformancePage({
       >
         <WorkbenchPage className="page-workbench-destination">
           <InvestmentBooksWorkspace
-              state={books}
-              key={initialBook ?? "us-stocks"}
-              initialBookId={initialBook}
+              state={{ members, records, historyThroughDay, unassignedLegacyIds }}
+              key={book.id}
+              bookId={book.id}
               initialRecordDay={initialRecordDay}
               checkSourceId={typeof query?.recordSource === "string" ? query.recordSource : undefined}
               view={query?.view === "records" || query?.view === "manage" ? "records" : "performance"}
               sources={sources.map(({ credentialReference: _credential, permissions: _permissions, ...source }) => source)}
-              observations={trendObservations}
-              manualRecords={manualRecords}
-              cashflows={cashflows}
+              automaticValues={automaticValues}
+              manualRecords={book.automatic ? manualRecords.filter(row => row.sourceId === query?.recordSource) : manualRecords}
+              unassignedCashflows={cashflows.filter(flow => unassigned.has(flow.id))}
               currentDay={shanghaiDay(now)}
             />
         </WorkbenchPage>

@@ -4,11 +4,12 @@ import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   analyzeInvestmentBook,
+  type automaticBookValues,
   projectInvestmentBook,
   INVESTMENT_BOOKS,
   type BookRecord,
   type InvestmentBookId,
-  type InvestmentBookState,
+  type BookViewState,
 } from "@/domain/investment-books";
 import type { BookMember } from "@/domain/source-investment-book";
 import {
@@ -16,7 +17,6 @@ import {
   type MarketBenchmarkSymbol,
 } from "@/domain/market-benchmark";
 import type {
-  DailyAssetTrendObservation,
   InvestmentCashflow,
   ManualAssetRecord,
 } from "@/server/ports";
@@ -47,28 +47,27 @@ export { bookMoney, type InvestmentBookSource } from "./investment-books/shared"
 
 export function InvestmentBooksWorkspace({
   state,
-  initialBookId = "us-stocks",
+  bookId,
   initialRecordDay,
   checkSourceId,
   view = "performance",
   sources,
-  observations,
+  automaticValues,
   manualRecords,
-  cashflows,
+  unassignedCashflows,
   currentDay,
 }: {
-  state: InvestmentBookState;
-  initialBookId?: InvestmentBookId;
+  state: BookViewState;
+  bookId: InvestmentBookId;
   initialRecordDay?: string;
   checkSourceId?: string;
   view?: "performance" | "records";
   sources: InvestmentBookSource[];
-  observations: DailyAssetTrendObservation[];
+  automaticValues: ReturnType<typeof automaticBookValues>;
   manualRecords: ManualAssetRecord[];
-  cashflows: InvestmentCashflow[];
+  unassignedCashflows: InvestmentCashflow[];
   currentDay: string;
 }) {
-  const bookId = initialBookId;
   const [curve, setCurve] = useState<"return" | "total">("total");
   const [enabledSymbols, setEnabledSymbols] = useState<MarketBenchmarkSymbol[]>([
     ...DEFAULT_MARKET_BENCHMARK_SYMBOLS,
@@ -90,16 +89,13 @@ export function InvestmentBooksWorkspace({
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
   const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources);
   const content = useMemo(() => {
-    const input = { state, bookId, sources: liveSources, observations, manualRecords, currentDay };
+    const input = { state, bookId, sources: liveSources, automaticValues, manualRecords, currentDay };
     return view === "records"
       ? { view, analysis: projectInvestmentBook(input) }
       : { view, analysis: analyzeInvestmentBook(input) };
-  }, [view, state, bookId, liveSources, observations, manualRecords, currentDay]);
+  }, [view, state, bookId, liveSources, automaticValues, manualRecords, currentDay]);
   const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state.records, showSensitiveInfo);
   const pendingMembers = content.analysis.members.filter((row) => !row.confirmed);
-  const unassignedCashflows = cashflows.filter((flow) =>
-    state.unassignedLegacyIds.includes(flow.id),
-  );
   const bookHref = (id: InvestmentBookId, section = view) =>
     `/performance?book=${id}&view=${section}&recordFilter=${recordList.recordFilter}`;
   return (

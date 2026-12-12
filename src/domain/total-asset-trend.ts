@@ -14,13 +14,13 @@ type TrendSource = Pick<AssetSourceSummary,
  * 来源范围采用观测时保存的集合及已确认日期，不从当前连接状态或首次采集日推断。
  * 只在内存中恢复手工余额及历史折算，使用当日已存汇率，不写回历史观测或当日基准。
  */
-export function projectTotalAssetTrendObservations(input: {
+export function scopeAssetObservations(input: {
   observations: DailyAssetTrendObservation[];
   sources: TrendSource[];
   manualRecords: ManualAssetRecord[];
-  importedHistory?: ImportedAssetSourceHistoryObservation[];
   members?: BookMember[];
-}): DailyAssetTrendObservation[] {
+}) {
+  if (!input.observations.length) return [];
   const sourcesById = new Map(input.sources.map(source => [source.id, source]));
   const membersById = new Map((input.members ?? []).map(member => [member.sourceId, member]));
   // 无范围证据的旧记录保守要求已知来源；持久化会冻结该集合，后续接入不追溯扩张。
@@ -29,11 +29,6 @@ export function projectTotalAssetTrendObservations(input: {
   const datedMembers = (input.members ?? []).filter(member => member.confirmed &&
     (member.fromDay !== null || member.toDay !== null) && sourcesById.has(member.sourceId))
     .map(member => member.sourceId);
-  const officialByDay = new Map((input.importedHistory ?? [])
-    .filter(row => row.kind === "longbridge" && row.complete &&
-      (row.status ?? "complete") === "complete")
-    .map(row => [`${row.sourceId}:${row.day}`, row]));
-
   return input.observations.map(observation => {
     const expected = new Set([
       ...(observation.sourceScope ?? legacyScope),
@@ -80,6 +75,22 @@ export function projectTotalAssetTrendObservations(input: {
         total,
       });
     }
+    return { observation, expected, byId };
+  });
+}
+
+export type ScopedObservations = ReturnType<typeof scopeAssetObservations>;
+
+export function projectTotalAssetTrendObservations(
+  observations: ScopedObservations,
+  importedHistory: ImportedAssetSourceHistoryObservation[] = [],
+): DailyAssetTrendObservation[] {
+  const officialByDay = new Map(importedHistory
+    .filter(row => row.kind === "longbridge" && row.complete &&
+      (row.status ?? "complete") === "complete")
+    .map(row => [`${row.sourceId}:${row.day}`, row]));
+
+  return observations.map(({ observation, expected, byId }) => {
     const rows = [...byId.values()].map(row => {
       const official = officialByDay.get(`${row.sourceId}:${observation.day}`);
       // 官方历史的美元完整性独立于缺失的其他币种，必须与已校准分量匹配。
@@ -123,11 +134,9 @@ export function projectTotalAssetTrendObservations(input: {
 
 /** 折算币种的有效性独立判断；其他币种缺失不撤销本币种的完整覆盖。 */
 export function totalAssetTrendStatus(
-  observation: DailyAssetTrendObservation,
+  observation: Pick<DailyAssetTrendObservation, "total" | "status">,
   currency: "USD" | "CNY" | "HKD",
 ): "complete" | "incomplete" | "expired" {
-  if (observation.sources.some(source => source.status === "expired")) {
-    return "expired";
-  }
+  if (observation.status === "expired") return "expired";
   return observation.total[currency] == null ? "incomplete" : "complete";
 }

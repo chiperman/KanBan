@@ -1,4 +1,7 @@
 import Image from "next/image"
+import { INVESTMENT_BOOKS, automaticBookValues, prepareBookSummary } from "@/domain/investment-books"
+import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend"
+import { prepareOverviewTrend } from "@/ui/daily-overview/model"
 
 import { shanghaiDay } from "@/domain/daily-asset-snapshots"
 import { createDemoDashboardData } from "@/domain/demo-dashboard"
@@ -36,6 +39,9 @@ export default async function AssetDashboardPage({
   if (demoMode) {
     const now = new Date()
     const demo = createDemoDashboardData(now)
+    const scoped = scopeAssetObservations({
+      observations: demo.dailyAssetTrendObservations, sources: demo.assetSources, manualRecords: demo.manualRecords,
+    })
 
     return (
       <div className="page page-dashboard page-demo" data-testid="demo-mode-dashboard">
@@ -84,10 +90,9 @@ export default async function AssetDashboardPage({
               currentDay={demo.currentDay}
               currentObservedAt={now.toISOString()}
               demoMode
-              manualRecords={demo.manualRecords}
               profitColorScheme={DEFAULT_PROFIT_COLOR_SCHEME}
               sources={demo.assetSources}
-              trendObservations={demo.dailyAssetTrendObservations}
+              history={prepareOverviewTrend(projectTotalAssetTrendObservations(scoped), demo.currentDay)}
             />
           </WorkbenchDisplayPreferencesProvider>
         </main>
@@ -142,6 +147,15 @@ export default async function AssetDashboardPage({
   const assetSources = storedSources.map(
     ({ credentialReference: _credentialReference, permissions: _permissions, ...source }) => source,
   )
+  const currentDay = shanghaiDay(now)
+  const scoped = scopeAssetObservations({
+    observations: dailyAssetTrendObservations, sources: assetSources, manualRecords, members: investmentBooks.members,
+  })
+  const summaries = INVESTMENT_BOOKS.map(({ id }) => prepareBookSummary({
+    state: investmentBooks, bookId: id, sources: assetSources, manualRecords, currentDay,
+    automaticValues: automaticBookValues(id, investmentBooks.members, scoped),
+  }))
+  const history = prepareOverviewTrend(projectTotalAssetTrendObservations(scoped, importedSourceHistory), currentDay)
   const profitColorScheme = await readProfitColorScheme()
 
   return (
@@ -152,15 +166,13 @@ export default async function AssetDashboardPage({
       >
         <WorkbenchPage className="page-dashboard">
           <DailyOverviewWorkspace
-              investmentBooks={investmentBooks}
-              manualRecords={manualRecords}
-              importedHistory={importedSourceHistory}
+              investmentBooks={summaries}
+              history={history}
               cashflows={cashflows}
               currentObservedAt={now.toISOString()}
-              currentDay={shanghaiDay(now)}
+              currentDay={currentDay}
               profitColorScheme={profitColorScheme}
               sources={assetSources}
-              trendObservations={dailyAssetTrendObservations}
             />
         </WorkbenchPage>
       </WorkbenchShell>

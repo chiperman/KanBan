@@ -4,7 +4,7 @@ import {
   activeBookRecords,
   INVESTMENT_BOOKS,
   type InvestmentBookId,
-  type InvestmentBookState,
+  type BookViewState,
 } from "@/domain/investment-books";
 import type { BookMember } from "@/domain/source-investment-book";
 import type { InvestmentCashflow } from "@/server/ports";
@@ -87,7 +87,7 @@ export function ResolveDialog({
 }: {
   flow: InvestmentCashflow;
   bookId: InvestmentBookId;
-  state: InvestmentBookState;
+  state: BookViewState;
   onClose(): void;
 }) {
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();

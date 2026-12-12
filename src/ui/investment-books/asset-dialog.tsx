@@ -1,5 +1,5 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { type InvestmentBookState } from "@/domain/investment-books";
+import { type BookViewState } from "@/domain/investment-books";
 import type { ManualAssetRecord } from "@/server/ports";
 import { bookRequest } from "@/ui/financial-record-requests";
 import { VibeAmountField } from "@/ui/vibe/vibe-amount-field";
@@ -22,7 +22,7 @@ export function AssetDialog({
 }: {
   currentDay: string;
   initialDay?: string;
-  state: InvestmentBookState;
+  state: BookViewState;
   sources: InvestmentBookSource[];
   manualRecords: ManualAssetRecord[];
   onClose(): void;

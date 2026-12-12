@@ -3,20 +3,14 @@
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import { useMemo } from "react";
 
-import { type InvestmentBookState } from "@/domain/investment-books";
+import type { prepareBookSummary } from "@/domain/investment-books";
 import {
   analyzeCurrentInvestmentPerformance,
   longbridgeReferenceRates,
 } from "@/domain/investment-performance";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { projectTotalAssetTrendObservations } from "@/domain/total-asset-trend";
 import { buildTotalValuation } from "@/domain/valuation";
-import type {
-  DailyAssetTrendObservation,
-  ImportedAssetSourceHistoryObservation,
-  InvestmentCashflow,
-  ManualAssetRecord,
-} from "@/server/ports";
+import type { InvestmentCashflow } from "@/server/ports";
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
@@ -33,6 +27,7 @@ import {
   buildOverviewTotals,
   buildOverviewTrend,
   compareOverviewObservations,
+  type OverviewTrend,
 } from "./daily-overview/model";
 import { OverviewBooks } from "./daily-overview/overview-books";
 import { OverviewSources } from "./daily-overview/overview-sources";
@@ -46,42 +41,27 @@ import {
 
 export function DailyOverviewWorkspace({
   investmentBooks,
-  manualRecords = [],
-  importedHistory = [],
   cashflows,
   currentDay,
   currentObservedAt,
   demoMode = false,
   profitColorScheme,
   sources,
-  trendObservations,
+  history,
 }: {
-  investmentBooks?: InvestmentBookState | null;
-  manualRecords?: ManualAssetRecord[];
-  importedHistory?: ImportedAssetSourceHistoryObservation[];
+  investmentBooks?: ReturnType<typeof prepareBookSummary>[];
   cashflows: InvestmentCashflow[];
   currentDay: string;
   currentObservedAt: string;
   demoMode?: boolean;
   profitColorScheme: ProfitColorScheme;
   sources: OverviewSource[];
-  trendObservations: DailyAssetTrendObservation[];
+  history: OverviewTrend;
 }) {
   const { currency, setCurrency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
 
   const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources, !demoMode);
   const { failedSources } = useAssetRefresh();
-  const totalTrendObservations = useMemo(
-    () =>
-      projectTotalAssetTrendObservations({
-        observations: trendObservations,
-        sources,
-        manualRecords,
-        importedHistory,
-        members: investmentBooks?.members,
-      }),
-    [trendObservations, sources, manualRecords, importedHistory, investmentBooks],
-  );
   const recordedSources = useMemo(() => liveSources.filter(hasManualAssetRecord), [liveSources]);
   const usdValuation = useMemo(
     () => buildTotalValuation(recordedSources, "USD", "source"),
@@ -113,10 +93,10 @@ export function DailyOverviewWorkspace({
         currency,
         currentDay,
         current,
-        totalTrendObservations,
+        history,
         recordedSources,
       }),
-    [currency, currentDay, current, totalTrendObservations, recordedSources],
+    [currency, currentDay, current, history, recordedSources],
   );
   const analysis = useMemo(
     () =>
@@ -135,10 +115,10 @@ export function DailyOverviewWorkspace({
       currency, current, currentDay, currentValuationComplete,
       priorObservation: comparison.priorObservation,
       retainsPriorSourceValues: recordedSources.some(source => usesRetainedTrendData(source, currentDay)),
-      totalTrendObservations, trendRange,
+      history, trendRange,
     }),
     [currency, current, currentDay, currentValuationComplete, comparison.priorObservation,
-      recordedSources, totalTrendObservations, trendRange.preset, trendRange.customRange],
+      recordedSources, history, trendRange.preset, trendRange.customRange],
   );
   const sourceSummaries = useMemo(
     () =>
@@ -239,9 +219,6 @@ export function DailyOverviewWorkspace({
             <OverviewBooks
               investmentBooks={investmentBooks}
               liveSources={liveSources}
-              trendObservations={trendObservations}
-              manualRecords={manualRecords}
-              currentDay={currentDay}
               showSensitiveInfo={showSensitiveInfo}
               profitColorScheme={profitColorScheme}
               currency={currency}

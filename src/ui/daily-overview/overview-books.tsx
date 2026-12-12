@@ -1,13 +1,11 @@
 import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 
 import {
-  analyzeInvestmentBook,
-  INVESTMENT_BOOKS,
-  type InvestmentBookState,
+  type prepareBookSummary,
+  resolveBookSummary,
 } from "@/domain/investment-books";
 import { analyzeCurrentInvestmentPerformance } from "@/domain/investment-performance";
 import { type ReportingCurrency } from "@/domain/valuation";
-import type { DailyAssetTrendObservation, ManualAssetRecord } from "@/server/ports";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeLink } from "@/ui/vibe/vibe-button";
 
@@ -17,20 +15,14 @@ import type { OverviewSource } from "./sources-model";
 export function OverviewBooks({
   investmentBooks,
   liveSources,
-  trendObservations,
-  manualRecords,
-  currentDay,
   showSensitiveInfo,
   profitColorScheme,
   currency,
   analysis,
   demoMode,
 }: {
-  investmentBooks?: InvestmentBookState | null;
+  investmentBooks?: ReturnType<typeof prepareBookSummary>[];
   liveSources: OverviewSource[];
-  trendObservations: DailyAssetTrendObservation[];
-  manualRecords: ManualAssetRecord[];
-  currentDay: string;
   showSensitiveInfo: boolean;
   profitColorScheme: ProfitColorScheme;
   currency: ReportingCurrency;
@@ -44,18 +36,11 @@ export function OverviewBooks({
   return investmentBooks ? (
     <section className="daily-overview__books" aria-label="投资账本">
       <div className="daily-overview__books-grid">
-        {INVESTMENT_BOOKS.map((book) => {
-          const result = analyzeInvestmentBook({
-            state: investmentBooks,
-            bookId: book.id,
-            sources: liveSources,
-            observations: trendObservations,
-            manualRecords,
-            currentDay,
-          });
-          const summary = result.summary;
+        {investmentBooks.map((entry) => {
+          const result = resolveBookSummary(entry, liveSources);
+          const { book, summary } = result;
           const hasBookValues =
-            summary !== null &&
+            summary != null &&
             [summary.total, summary.netInvestment, summary.profit].some((value) => value !== null);
           return (
             <article key={book.id} className="daily-overview__book">

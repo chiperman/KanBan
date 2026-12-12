@@ -58,7 +58,7 @@ export default async function AssetSourceDetailPage({
     ? manualRecords.filter((record) => record.sourceId === source.id)
     : [];
   const trendHistory = manualSourceBookAssetHistory({
-    state: books, sourceId: id, sources, observations: history, manualRecords, currentDay,
+    state: books, sourceId: id, sources, manualRecords, currentDay,
   });
   const reportingExchangeRates = longbridgeReferenceRates(sources);
   const profitColorScheme = await readProfitColorScheme();

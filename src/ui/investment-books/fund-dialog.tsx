@@ -4,7 +4,7 @@ import {
   investmentBook,
   type BookRecord,
   type InvestmentBookId,
-  type InvestmentBookState,
+  type BookViewState,
 } from "@/domain/investment-books";
 import { bookRequest } from "@/ui/financial-record-requests";
 import { VibeAmountField } from "@/ui/vibe/vibe-amount-field";
@@ -24,7 +24,7 @@ export function FundDialog({
 }: {
   initialBookId: InvestmentBookId;
   currentDay: string;
-  state: InvestmentBookState;
+  state: BookViewState;
   record?: BookRecord;
   onClose(): void;
 }) {

@@ -3,11 +3,10 @@ import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId } from "@/domain/source-investment-book";
 import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
-import type { DailyAssetTrendObservation } from "@/domain/asset-history";
 import { createDailyCashflowTotals, createInvestmentPointCalculator, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
-import { projectTotalAssetTrendObservations } from "@/domain/total-asset-trend";
+import type { ScopedObservations } from "@/domain/total-asset-trend";
 
 export const INVESTMENT_BOOKS = [
   { id: "us-stocks", name: "美股", currency: "USD", automatic: true },
@@ -39,6 +38,10 @@ export interface InvestmentBookState {
   historyThroughDay: Partial<Record<InvestmentBookId, string>>;
   imports: SourceInvestmentHistory[];
 }
+export type BookViewState = Pick<InvestmentBookState,
+  "members" | "records" | "unassignedLegacyIds" | "historyThroughDay"
+>;
+
 export interface InvestmentBookStore {
   readInvestmentBooks(): Promise<InvestmentBookState>;
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void>;
@@ -103,7 +106,7 @@ export function createManualBookBalance(
   };
 }
 
-export function activeBookRecords(state: InvestmentBookState, bookId: InvestmentBookId) {
+export function activeBookRecords(state: Pick<BookViewState, "records">, bookId: InvestmentBookId) {
   return state.records.filter(row => row.bookId === bookId && !row.voidedAt);
 }
 export function bookHistoryPrefix(history: Pick<SourceInvestmentHistory, "provider" | "accountId">): string {
@@ -319,7 +322,7 @@ export type BookValuation = { day: string; amount: string | null; basis: string 
 /** 固定起点的日末区间表现；起点当日资金已包含在起点资产内，不重复扣除。 */
 export function createInvestmentBookIntervalAnalyzer(input: {
   points: readonly BookPoint[];
-  state: InvestmentBookState;
+  state: BookViewState;
   bookId: InvestmentBookId;
   startDay: string;
 }) {
@@ -350,39 +353,67 @@ export function createInvestmentBookIntervalAnalyzer(input: {
   };
 }
 
-export function projectInvestmentBook(input: {
-  state: InvestmentBookState;
+export function automaticBookValues(
+  bookId: InvestmentBookId,
+  members: BookMember[],
+  observations: ScopedObservations,
+) {
+  const book = investmentBook(bookId);
+  if (!book.automatic) return [];
+  const roster = members.filter(member => member.bookId === bookId);
+  return observations.map(({ observation: { day }, byId }) => {
+    const amounts: string[] = [];
+    for (const member of roster) {
+      if (!isBookMemberOnDay(member, day)) continue;
+      const row = byId.get(member.sourceId);
+      const amount = row?.total[book.currency];
+      if (!member.confirmed || !row?.complete || (row.status ?? "complete") !== "complete" || amount == null) {
+        return { day, amount: null };
+      }
+      amounts.push(amount);
+    }
+    return { day, amount: amounts.length ? decimalAdd(...amounts) : null };
+  });
+}
+
+type BookInput = {
+  state: BookViewState;
   bookId: InvestmentBookId;
   sources: BookSource[];
-  observations: DailyAssetTrendObservation[];
+  automaticValues: ReturnType<typeof automaticBookValues>;
   manualRecords: ManualAssetRecord[];
   currentDay: string;
-}) {
+};
+
+function liveBookAmount(book: typeof INVESTMENT_BOOKS[number], sourceIds: string[], sources: BookSource[]) {
+  if (!sourceIds.length) return null;
+  const ids = new Set(sourceIds);
+  const included = sources.filter(source => ids.has(source.id));
+  if (included.length !== sourceIds.length) return null;
+  const valuation = buildTotalValuation(included, book.currency, "source", sources);
+  return valuation.incomplete || valuation.expiredCount ? null : valuation.amount;
+}
+
+function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   const book = investmentBook(input.bookId);
   const records = activeBookRecords(input.state, book.id).filter(row => row.day <= input.currentDay);
   const members = input.state.members.filter(member => member.bookId === book.id);
   const historyThrough = input.state.historyThroughDay[book.id];
   const values = new Map<string, BookValuation & { record?: BookRecord }>();
-  const automaticValues = new Map<string, string | null>();
-  const required = (day: string) => members.filter(member => isBookMemberOnDay(member, day));
-  const observations = book.automatic ? projectTotalAssetTrendObservations({
-    observations: input.observations,
-    sources: input.sources,
-    manualRecords: input.manualRecords,
-    members: input.state.members,
-  }) : [];
-  for (const observation of observations) {
-    const roster = required(observation.day);
-    const rows = roster.map(member => observation.sources.find(row => row.sourceId === member.sourceId));
-    const complete = roster.length > 0 && roster.every(member => member.confirmed) &&
-      rows.every(row => row?.complete && (row.status ?? "complete") === "complete" && row.total[book.currency] != null);
-    const amount = complete ? decimalAdd(...rows.map(row => row!.total[book.currency]!)) : null;
-    automaticValues.set(observation.day, amount);
-    // Crypto imports only take precedence on recorded dates; complete same-day observations fill gaps.
-    if (!historyThrough || observation.day > historyThrough || (book.id === "crypto" && amount !== null)) values.set(observation.day, { day: observation.day, amount, basis: observation.day === input.currentDay ? "当日累计观测" : "自动同步汇总" });
+  const automaticValues = mode === "ledger" ? new Map<string, string | null>() : null;
+  let observedToday = false;
+  const acceptsAutomatic = (day: string, amount: string | null) =>
+    !historyThrough || day > historyThrough || (book.id === "crypto" && amount !== null);
+  for (const { day, amount } of input.automaticValues) {
+    if (day === input.currentDay) observedToday = true;
+    automaticValues?.set(day, amount);
+    if (acceptsAutomatic(day, amount)) {
+      values.set(day, { day, amount, basis: day === input.currentDay ? "当日累计观测" : "自动同步汇总" });
+    }
   }
-  const todayMembers = required(input.currentDay);
-  if (book.automatic && !automaticValues.has(input.currentDay)) {
+  let liveSourceIds: string[] = [];
+  if (book.automatic && !observedToday) {
+    const todayMembers = members.filter(member => isBookMemberOnDay(member, input.currentDay));
     const sources = todayMembers.map(member => input.sources.find(source => source.id === member.sourceId));
     const ready = todayMembers.length > 0 && todayMembers.every(member => member.confirmed) && sources.every(source => source &&
       sourceBookId(source) === book.id &&
@@ -391,10 +422,12 @@ export function projectInvestmentBook(input: {
       (source.kind === "manual" || (shanghaiDay(source.snapshot.syncedAt) === input.currentDay &&
         (source.sync.recentAttempts === undefined || source.sync.recentAttempts.some(attempt =>
           attempt.mode === "all" && attempt.outcome === "success" && shanghaiDay(attempt.attemptedAt) === input.currentDay)))));
-    const valuation = ready ? buildTotalValuation(sources as BookSource[], book.currency, "source", input.sources) : null;
-    const amount = valuation && !valuation.incomplete && valuation.expiredCount === 0 ? valuation.amount : null;
-    automaticValues.set(input.currentDay, amount);
-    if (!historyThrough || input.currentDay > historyThrough || (book.id === "crypto" && amount !== null)) values.set(input.currentDay, { day: input.currentDay, amount, basis: "自动同步汇总（含手动补充来源）" });
+    if (ready) liveSourceIds = todayMembers.map(member => member.sourceId);
+    const amount = mode === "ledger" ? liveBookAmount(book, liveSourceIds, input.sources) : null;
+    automaticValues?.set(input.currentDay, amount);
+    if (acceptsAutomatic(input.currentDay, amount)) {
+      values.set(input.currentDay, { day: input.currentDay, amount, basis: "自动同步汇总（含手动补充来源）" });
+    }
   }
   if (!book.automatic) {
     const memberIds = new Set(members.map(member => member.sourceId));
@@ -408,36 +441,95 @@ export function projectInvestmentBook(input: {
     }
   }
   // Canonical explicit totals replace the day's automatic/manual evidence; never add them together.
-  const recordsById = new Map(input.state.records.map(row => [row.id, row]));
+  const recordsById = mode === "ledger" ? new Map(input.state.records.map(row => [row.id, row])) : null;
   const importedValuationDays = new Set<string>();
   for (const row of records.filter(row => row.kind === "valuation").toSorted((a,b) => a.origin === b.origin ? 0 : a.origin === "import" ? -1 : 1)) {
     if (book.automatic && row.origin === "import" && historyThrough && row.day > historyThrough) continue;
     values.set(row.day, { day: row.day, amount: row.amount, record: row, basis: row.origin === "provider" ? "长桥每日资产" : row.origin === "import" ? "导入历史总额" : "手动账本总额" });
+    if (row.day === input.currentDay) liveSourceIds = [];
+    if (!recordsById) continue;
     let original = row;
     while (original.replacesId) original = recordsById.get(original.replacesId)!;
     if (original.origin === "import") importedValuationDays.add(row.day);
   }
-  const historyComparison = [...automaticValues.entries()].filter(([day, amount]) => {
-    const historical = values.get(day);
-    return day <= input.currentDay && historyThrough && day <= historyThrough &&
-      amount !== null && importedValuationDays.has(day) && historical?.amount != null &&
-      decimalCompare(decimalToFixed(amount, 2), decimalToFixed(historical.amount, 2)) !== 0;
-  }).toSorted(([a], [b]) => b.localeCompare(a)).map(([day, amount]) => ({
-    day, historicalTotal: values.get(day)!.amount!, automaticTotal: amount!,
-    difference: decimalSubtract(amount!, values.get(day)!.amount!),
-  }))[0] ?? null;
+  let historyComparison: { day: string; historicalTotal: string; automaticTotal: string; difference: string } | null = null;
+  for (const day of importedValuationDays) {
+    if (!historyThrough || day > historyThrough || (historyComparison && day < historyComparison.day)) continue;
+    const automaticTotal = automaticValues?.get(day);
+    const historicalTotal = values.get(day)?.amount;
+    if (automaticTotal != null && historicalTotal != null &&
+        decimalToFixed(automaticTotal, 2) !== decimalToFixed(historicalTotal, 2)) {
+      historyComparison = { day, historicalTotal, automaticTotal, difference: decimalSubtract(automaticTotal, historicalTotal) };
+    }
+  }
+  if (historyThrough && input.currentDay <= historyThrough && book.id !== "crypto") liveSourceIds = [];
   const opening = records.find(row => row.kind === "opening");
   const valuations = [...values.values()].filter(row => row.day <= input.currentDay);
-  return { book, members, opening, records, valuations, historyComparison };
+  return { ledger: { book, members, opening, records, valuations, historyComparison }, liveSourceIds };
 }
 
-export function analyzeInvestmentBook(input: Parameters<typeof projectInvestmentBook>[0]) {
-  const { book, members, opening, records, valuations, historyComparison } = projectInvestmentBook(input);
-  const unresolved = input.state.unassignedLegacyIds.length > 0;
-  const pendingFX = records.filter(row => (row.kind === "deposit" || row.kind === "withdrawal") && row.currency !== book.currency);
-  const firstPendingFXDay = pendingFX.reduce<string | null>((day, row) =>
-    day === null || row.day < day ? row.day : day, null);
-  const fundingProjectionAvailable = !unresolved && pendingFX.length === 0;
+export function projectInvestmentBook(input: BookInput) {
+  return bookLedger(input, "ledger").ledger;
+}
+
+type Ledger = ReturnType<typeof projectInvestmentBook>;
+
+function bookFunding({ opening, records, book }: Ledger, unresolved: boolean) {
+  const firstPendingFXDay = records.reduce<string | null>((day, row) =>
+    (row.kind === "deposit" || row.kind === "withdrawal") && row.currency !== book.currency &&
+    (day === null || row.day < day) ? row.day : day, null);
+  const fundingMissingReason = unresolved ? "旧资金记录尚有未确认归属，收益暂停计算，避免漏算或重复。" :
+      firstPendingFXDay ? "结单资金缺少当日参考汇率，已保留原币金额；本账美元本金、盈亏及收益率待补齐。" :
+      !opening ? "历史本金待补齐。请导入历史，或填写起点日期、期初本金及之后的入金出金。" : null;
+  const assetMissingReason = "资产数据尚未完整。请检查来源同步、计价汇率和账本来源范围。";
+  const pointAt = opening && !unresolved
+    ? createInvestmentPointCalculator({ day: opening.day, amount: decimalAdd(opening.amount) }, records)
+    : null;
+  return {
+    fundingProjectionAvailable: !unresolved && !firstPendingFXDay,
+    fundingMissingReason,
+    missingReason: (total?: string | null) => fundingMissingReason ?? (total == null ? assetMissingReason : null),
+    point(day: string, amount: string | null) {
+      return opening && pointAt && day >= opening.day && (!firstPendingFXDay || day < firstPendingFXDay)
+        ? pointAt(day, amount)
+        : { day, total: amount, netInvestment: null, profit: null, returnRatio: null };
+    },
+  };
+}
+
+export function prepareBookSummary(input: BookInput) {
+  const { ledger, liveSourceIds } = bookLedger(input, "summary");
+  const funding = bookFunding(ledger, input.state.unassignedLegacyIds.length > 0);
+  let latest: BookValuation | undefined;
+  let valued: BookValuation | undefined;
+  for (const value of ledger.valuations) {
+    if (!latest || value.day > latest.day) latest = value;
+    if (value.amount !== null && (!valued || value.day > valued.day)) valued = value;
+  }
+  const endpoint = valued ?? latest;
+  const summary = endpoint && funding.point(endpoint.day, endpoint.amount);
+  const live = liveSourceIds.length ? {
+    sourceIds: liveSourceIds,
+    day: input.currentDay,
+    netInvestment: funding.point(input.currentDay, null).netInvestment,
+    missingReason: funding.fundingMissingReason,
+  } : null;
+  return { book: ledger.book, live, summary, summaryMissingReason: funding.missingReason(summary?.total) };
+}
+
+export function resolveBookSummary(input: ReturnType<typeof prepareBookSummary>, sources: BookSource[]) {
+  const { book, live } = input;
+  const total = live && liveBookAmount(book, live.sourceIds, sources);
+  if (!live || total === null) return input;
+  const { day, netInvestment } = live;
+  const profit = netInvestment === null ? null : decimalSubtract(total, netInvestment);
+  return { book, summary: { day, netInvestment, total, profit }, summaryMissingReason: live.missingReason };
+}
+
+export function analyzeInvestmentBook(input: BookInput) {
+  const ledger = projectInvestmentBook(input);
+  const { book, members, opening, records, valuations, historyComparison } = ledger;
+  const funding = bookFunding(ledger, input.state.unassignedLegacyIds.length > 0);
   const firstRecordDay = records.reduce<string | null>((day, row) =>
     day === null || row.day < day ? row.day : day, null);
   valuations.sort((a, b) => a.day.localeCompare(b.day));
@@ -445,33 +537,22 @@ export function analyzeInvestmentBook(input: Parameters<typeof projectInvestment
   const firstTrendDay = firstRecordDay && firstAssetPointDay
     ? (firstRecordDay < firstAssetPointDay ? firstRecordDay : firstAssetPointDay)
     : firstRecordDay ?? firstAssetPointDay;
-  const pointAt = opening ? createInvestmentPointCalculator({ day: opening.day, amount: decimalAdd(opening.amount) }, records) : null;
-  const points: BookPoint[] = valuations.map(value => {
-    const valid = opening && value.day >= opening.day && !unresolved &&
-      (firstPendingFXDay === null || firstPendingFXDay > value.day);
-    const point = valid && pointAt
-      ? pointAt(value.day, value.amount)
-      : { day: value.day, total: value.amount, netInvestment: null, profit: null, returnRatio: null };
-    return { ...point, basis: value.basis };
-  });
+  const points = valuations.map(({ day, amount, basis }) => ({ ...funding.point(day, amount), basis }));
   const current = points.at(-1) ?? null;
   // A summary keeps one actual valuation date; daily points and interval endpoints stay strict.
   const summary = points.findLast(point => point.total !== null) ?? current;
-  const fundingMissingReason = unresolved ? "旧资金记录尚有未确认归属，收益暂停计算，避免漏算或重复。" :
-      pendingFX.length ? "结单资金缺少当日参考汇率，已保留原币金额；本账美元本金、盈亏及收益率待补齐。" :
-      !opening ? "历史本金待补齐。请导入历史，或填写起点日期、期初本金及之后的入金出金。" : null;
-  const assetMissingReason = "资产数据尚未完整。请检查来源同步、计价汇率和账本来源范围。";
   return {
     book, opening, records, members, points, current, summary,
-    firstRecordDay, firstAssetPointDay, firstTrendDay, historyComparison, fundingMissingReason,
-    fundingProjectionAvailable,
-    missingReason: fundingMissingReason ?? (current?.total == null ? assetMissingReason : null),
-    summaryMissingReason: fundingMissingReason ?? (summary?.total == null ? assetMissingReason : null),
+    firstRecordDay, firstAssetPointDay, firstTrendDay, historyComparison,
+    fundingMissingReason: funding.fundingMissingReason,
+    fundingProjectionAvailable: funding.fundingProjectionAvailable,
+    missingReason: funding.missingReason(current?.total),
+    summaryMissingReason: funding.missingReason(summary?.total),
   };
 }
 
 /** 单一手工来源可复用本账生效资产历史；多来源整账总额不能分摊到单个账户。 */
-export function manualSourceBookAssetHistory(input: Omit<Parameters<typeof analyzeInvestmentBook>[0], "bookId"> & {
+export function manualSourceBookAssetHistory(input: Omit<BookInput, "bookId" | "automaticValues"> & {
   sourceId: string;
 }) {
   const source = input.sources.find(source => source.id === input.sourceId);
@@ -479,7 +560,7 @@ export function manualSourceBookAssetHistory(input: Omit<Parameters<typeof analy
   if (source?.kind !== "manual" || sourceBookId(source) !== "a-shares" ||
       members.length !== 1 || members[0].sourceId !== input.sourceId || !members[0].confirmed ||
       !activeBookRecords(input.state, "a-shares").some(record => record.kind === "valuation")) return null;
-  const analysis = projectInvestmentBook({ ...input, bookId: "a-shares" });
+  const analysis = projectInvestmentBook({ ...input, bookId: "a-shares", automaticValues: [] });
   return {
     currency: analysis.book.currency,
     records: analysis.valuations.sort((a, b) => a.day.localeCompare(b.day)).map(point => ({
