@@ -147,6 +147,15 @@ export class SqliteSchemaMigrationStore {
       });
       schemaVersion = "25";
     }
+    if (schemaVersion === "25") {
+      this.transaction(() => {
+        if (!this.database.prepare("SELECT 1 FROM pragma_table_info('manual_asset_records') WHERE name = 'note'").get()) {
+          this.database.exec("ALTER TABLE manual_asset_records ADD COLUMN note TEXT");
+        }
+        this.database.prepare("UPDATE schema_metadata SET value = '26' WHERE key = 'schema_version'").run();
+      });
+      schemaVersion = "26";
+    }
     if (schemaVersion !== String(SQLITE_SCHEMA_VERSION)) {
       throw new Error(`不支持的 SQLite schema 版本: ${schemaVersion}`);
     }

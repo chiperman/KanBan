@@ -6,6 +6,7 @@ export interface ManualAssetRecordInput {
   /** 按 Asia/Shanghai 解释的自然日，格式 YYYY-MM-DD。 */
   day: string;
   amount: string;
+  note?: string;
   currency: "USD" | "CNY" | "HKD";
 }
 
@@ -142,6 +143,14 @@ export function parseManualAssetClass(
   throw new InvalidManualAssetRecordError("手工资产类别无效");
 }
 
+export function manualAssetNote(value: unknown): { note?: string } {
+  if (value === undefined) return {};
+  if (typeof value !== "string" || value.trim().length > 1000) {
+    throw new InvalidManualAssetRecordError("备注须为 1000 字以内的文本");
+  }
+  return { note: value.trim() };
+}
+
 export function parseManualAssetRecordInput(
   value: unknown,
 ): ManualAssetRecordInput {
@@ -151,6 +160,7 @@ export function parseManualAssetRecordInput(
   return {
     day: parseManualAssetRecordDay(value.day),
     amount: parseManualAssetRecordAmount(value.amount),
+    ...manualAssetNote(value.note),
     currency: normalizeCurrency(value.currency),
   };
 }

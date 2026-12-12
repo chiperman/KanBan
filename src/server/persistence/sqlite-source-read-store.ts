@@ -128,7 +128,7 @@ export class SqliteSourceReadStore {
   listManualAssetRecordsSync(sourceId?: string, latestOnly = false): ManualAssetRecord[] {
     const rows = this.database
       .prepare(`
-        SELECT source_id, day, amount, currency, recorded_at
+        SELECT source_id, day, amount, currency, recorded_at, note
         FROM manual_asset_records
         ${sourceId === undefined ? "" : "WHERE source_id = ?"}
         ORDER BY source_id, day DESC
@@ -141,6 +141,7 @@ export class SqliteSourceReadStore {
       amount: row.amount as string,
       currency: row.currency as ManualAssetRecord["currency"],
       recordedAt: row.recorded_at as string,
+      ...(typeof row.note === "string" && row.note ? { note: row.note } : {}),
     }));
   }
 }

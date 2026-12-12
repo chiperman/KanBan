@@ -2,12 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ManualAssetRecord } from "@/server/ports";
 
 const insertRecord = `
-  INSERT INTO manual_asset_records (source_id, day, amount, currency, recorded_at)
-  VALUES (?, ?, ?, ?, ?)
+  INSERT INTO manual_asset_records (source_id, day, amount, currency, recorded_at, note)
+  VALUES (?, ?, ?, ?, ?, ?)
 `;
 
 function values(record: ManualAssetRecord) {
-  return [record.sourceId, record.day, record.amount, record.currency, record.recordedAt];
+  return [record.sourceId, record.day, record.amount, record.currency, record.recordedAt, record.note ?? null];
 }
 
 /** 手工资产原始记录写入模块；来源校验、快照派生与事务边界由调用方持有。 */
@@ -24,7 +24,8 @@ export class SqliteManualAssetRecordStore {
       ON CONFLICT(source_id, day) DO UPDATE SET
         amount = excluded.amount,
         currency = excluded.currency,
-        recorded_at = excluded.recorded_at
+        recorded_at = excluded.recorded_at,
+        note = COALESCE(excluded.note, manual_asset_records.note)
     `).run(...values(record));
   }
 

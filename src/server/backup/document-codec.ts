@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { manualAssetNote } from "@/domain/manual-asset-records";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { assertPluginSnapshot } from "@/server/asset-source-plugins/snapshot-validation";
@@ -484,6 +485,7 @@ function restoredManualRecords(value: unknown): ManualAssetRecord[] {
     assertStrictIsoTime(raw.recordedAt, label + '.recordedAt');
     return {
       sourceId: raw.sourceId, day: raw.day, amount: raw.amount,
+      ...manualAssetNote(raw.note),
       currency: enumValue(raw.currency, ["USD", "CNY", "HKD"], label + '.currency'),
       recordedAt: raw.recordedAt,
     };
