@@ -559,8 +559,10 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   }
   const explicit = new Map<string, BookRecord>();
   const providers = new Map<string, BookRecord>();
+  let firstStoredValuation: string | undefined;
   for (const row of records) {
     if (row.kind !== "valuation") continue;
+    if (!firstStoredValuation || row.day < firstStoredValuation) firstStoredValuation = row.day;
     if (row.origin === "provider") providers.set(row.day, row);
     else if (!(book.automatic && row.origin === "import" && historyThrough && row.day > historyThrough)) explicit.set(row.day, row);
   }
@@ -590,12 +592,16 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
         basis: record ? "长桥每日资产" : "自动同步", assetAction: "修改" });
     }
     for (const { day, amount, estimate, missingAll, syncedAt } of input.automaticValues) {
-      if (day > currentDay || (!acceptsAutomatic(day) && !explicit.has(day))) continue;
-      if (amount !== null) setAutomatic(day, amount, syncedAt);
+      if (day > currentDay) continue;
+      const historyGap = !acceptsAutomatic(day) && !explicit.has(day);
+      if (historyGap && (mode === "summary" || !firstStoredValuation || day < firstStoredValuation)) continue;
+      if (amount !== null && !historyGap) setAutomatic(day, amount, syncedAt);
       else {
-        const basis = estimate === undefined ? "数据不完整"
+        const reference = amount ?? estimate;
+        const basis = amount !== null ? "导入历史缺失，参考自动同步金额"
+          : estimate === undefined ? "数据不完整"
           : missingAll ? "数据不完整，沿用上次金额" : "数据不完整，部分沿用上次金额";
-        totals.set(day, { day, amount, basis, assetAction: "补录", ...(estimate !== undefined && { estimate }) });
+        totals.set(day, { day, amount: null, basis, assetAction: "补录", ...(reference !== undefined && { estimate: reference }) });
       }
     }
     if (needsToday && (acceptsAutomatic(currentDay) || todayRecord)) {
