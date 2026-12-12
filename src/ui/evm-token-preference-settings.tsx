@@ -36,9 +36,6 @@ export function EvmTokenPreferenceSettings({
 }) {
   const saving = useAssetSourceCommand();
   const pendingCommand = saving.pendingRequest?.command;
-  const pendingAssetKey = pendingCommand?.action === "evm-token-preference"
-    ? pendingCommand.assetKeys[0]
-    : null;
   const { busy, blocked, refreshing } = saving;
   const [saved, setSaved] = useState(false);
   const [nativeAssetToIgnore, setNativeAssetToIgnore] = useState<PreferenceAsset | null>(null);
@@ -68,21 +65,23 @@ export function EvmTokenPreferenceSettings({
   }
 
   function actions(group: keyof EvmPreferenceGroups, token: PreferenceAsset) {
-    const pending = pendingAssetKey === token.sourceAsset;
+    const pendingStatus = pendingCommand?.action === "evm-token-preference" &&
+      pendingCommand.assetKeys.includes(token.sourceAsset) ? pendingCommand.status : null;
     const ignore = (
       <VibeButton disabled={blocked} onClick={() => ignoreAsset(token)} type="button" variant="text">
-        {pending && group === "recognized" ? "正在保存…" : "忽略"}
+        {pendingStatus === "ignored" ? "正在保存…" : "忽略"}
       </VibeButton>
     );
     if (group === "recognized") return ignore;
+    const changeStatus = group === "pending" ? "included" : "unrecognized";
     const change = (
       <VibeButton
         disabled={blocked}
-        onClick={() => void updatePreference(token, group === "pending" ? "included" : "unrecognized")}
+        onClick={() => void updatePreference(token, changeStatus)}
         type="button"
         variant="outline"
       >
-        {pending ? "正在保存…" : CHANGE_LABEL[group]}
+        {pendingStatus === changeStatus ? "正在保存…" : CHANGE_LABEL[group]}
       </VibeButton>
     );
     if (group === "ignored") return change;
