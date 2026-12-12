@@ -9,7 +9,7 @@ import {
   OWNER_SESSION_EXPIRED_MESSAGE,
   readJsonResult,
 } from "@/ui/owner-request-lock";
-import { isRecord } from "@/shared/guards";
+import { isCalendarDay, isRecord } from "@/shared/guards";
 
 export type BackupExport = Awaited<ReturnType<BusinessDataBackup["exportBackup"]>>;
 export type UploadedBackup = Awaited<ReturnType<BusinessDataBackup["importBackup"]>>;
@@ -24,12 +24,6 @@ function isCount(value: unknown): value is number {
 
 function isNonemptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
-}
-
-function isDay(value: unknown): value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function isBackupSummary(value: unknown): value is BackupSummary {
@@ -57,7 +51,7 @@ function isBackupPreview(value: unknown): value is BackupRestorePreview {
   if (!isRecord(value) || !isNonemptyString(value.checksum) || !isCount(value.sourceCount) || !isCount(value.cardCount) ||
     !isNonemptyString(value.warning) || !isRecord(value.snapshotRange) || !isRecord(value.replaces)) return false;
   const { from, to } = value.snapshotRange;
-  if (!(from === null && to === null) && !(isDay(from) && isDay(to) && from <= to)) return false;
+  if (!(from === null && to === null) && !(isCalendarDay(from) && isCalendarDay(to) && from <= to)) return false;
   if (!isCount(value.replaces.sourceCount) || !isCount(value.replaces.cardCount) ||
     !isCount(value.replaces.snapshotCount)) return false;
   const history = value.omittedHistory;

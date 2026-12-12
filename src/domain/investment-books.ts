@@ -1,3 +1,4 @@
+import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { compareObservationTimes } from "@/domain/asset-history";
@@ -177,9 +178,7 @@ export function bookHistoryRecords(history: SourceInvestmentHistory, bookId: Inv
   });
 }
 function assertDay(value: unknown): asserts value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-      !Number.isFinite(Date.parse(value + "T00:00:00Z")) ||
-      new Date(value + "T00:00:00Z").toISOString().slice(0, 10) !== value) throw new InvalidInvestmentBookError("账本日期无效");
+  if (!isCalendarDay(value)) throw new InvalidInvestmentBookError("账本日期无效");
 }
 function text(value: unknown): asserts value is string {
   if (typeof value !== "string" || !value.trim() || value.length > 10000) throw new InvalidInvestmentBookError("账本标识无效");
@@ -190,7 +189,7 @@ function validateCorrections(records: ReadonlyMap<string, BookRecord>) {
     if (!row.replacesId) continue;
     const old = records.get(row.replacesId);
     if (!old?.voidedAt || old.id === row.id || old.bookId !== row.bookId || old.kind !== row.kind) throw new InvalidInvestmentBookError("账本更正关联无效");
-    if (successors.has(old.id) || Date.parse(old.recordedAt) > Date.parse(row.recordedAt)) throw new InvalidInvestmentBookError("账本更正顺序无效");
+    if (successors.has(old.id) || compareObservationTimes(old.voidedAt, row.recordedAt) !== 0) throw new InvalidInvestmentBookError("账本更正顺序无效");
     successors.set(old.id, row);
   }
   if (!successors.size) return;
@@ -213,7 +212,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   const recordsById = new Map<string, BookRecord>();
   const origins = new Set<string>(), members = new Set<string>(), links = new Set<string>();
   for (const row of state.records) {
-    if (!row || typeof row !== "object" || !Number.isFinite(Date.parse(row.recordedAt))) throw new InvalidInvestmentBookError("账本记录无效");
+    if (!row || typeof row !== "object") throw new InvalidInvestmentBookError("账本记录无效");
     const book = investmentBook(row.bookId);
     text(row.id);
     if (!["opening", "deposit", "withdrawal", "valuation"].includes(row.kind)) throw new InvalidInvestmentBookError("账本记录类型无效");
@@ -229,7 +228,9 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
     text(row.originKey);
     if (row.replacesId !== undefined) text(row.replacesId);
     if (recordsById.has(row.id) || origins.has(row.originKey)) throw new InvalidInvestmentBookError("账本记录重复");
-    if (row.voidedAt && !Number.isFinite(Date.parse(row.voidedAt))) throw new InvalidInvestmentBookError("账本更正时间无效");
+    if (row.voidedAt !== undefined && (!isIsoInstant(row.voidedAt) || compareObservationTimes(row.voidedAt, row.recordedAt) < 0)) {
+      throw new InvalidInvestmentBookError("作废时间无效或早于记账时间");
+    }
     recordsById.set(row.id, row);
     origins.add(row.originKey);
   }

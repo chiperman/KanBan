@@ -4,6 +4,7 @@ import {
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
+import { isIsoInstant } from "@/shared/guards";
 import { randomUUID } from "node:crypto";
 import { assertManualAssetRecordNotFuture, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
@@ -260,6 +261,7 @@ export class InvestmentBookLedger {
     const history = parseInvestmentBookCommandInput(() => parseSourceInvestmentHistory(value));
     const book = parseInvestmentBookCommandInput(() => investmentBook(bookId));
     if (history.currency !== book.currency) throw new InvestmentBookCommandError("导入币种与账本不一致");
+    if (!isIsoInstant(capturedAt) || Date.parse(history.importedAt) > Date.parse(capturedAt)) throw new InvestmentBookCommandError("不能导入未来记录");
     const state = this.read();
     const prefix = bookHistoryPrefix(history);
     const incoming = new Map(bookHistoryRecords(history, bookId).map(row => [row.id, row]));
@@ -275,7 +277,6 @@ export class InvestmentBookLedger {
         throw new InvestmentBookCommandError("导入包含历史删除、改写或账本冲突");
       }
     }
-    if (history.reconciliation.asOf > shanghaiDay(capturedAt)) throw new InvestmentBookCommandError("不能导入未来记录");
     const additions = [...incoming.values()];
     const manualRecords = bookId === "a-shares" ? this.readModel.listManualAssetRecordsSync() : [];
     const members = state.members.filter(member => member.bookId === bookId);

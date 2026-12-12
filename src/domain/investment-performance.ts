@@ -1,3 +1,4 @@
+import { isIsoInstant } from "@/shared/guards";
 import { decimalCompare } from "@/domain/decimal";
 import { convertCurrencyAmount, longbridgeReferenceRates } from "@/domain/valuation";
 import type { AssetExchangeRate, AssetSnapshot } from "@/domain/assets";
@@ -25,12 +26,6 @@ const SUPPORTED_CURRENCIES = new Set<InvestmentCashflowCurrency>([
   "HKD",
 ]);
 
-function asDate(value: string, label: string): Date {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.valueOf())) throw new Error(`${label}必须是有效 ISO 时间`);
-  return parsed;
-}
-
 function assertPositiveDecimal(value: string, label: string): void {
   if (!/^(?:0|[1-9]\d{0,17})(?:\.\d{1,8})?$/.test(value)) {
     throw new Error(`${label}格式无效`);
@@ -52,7 +47,8 @@ export function normalizeInvestmentCashflowInput(
     throw new Error("资金币种仅支持 USD、CNY 或 HKD");
   }
   assertPositiveDecimal(input.amount, "资金金额");
-  const occurredAt = asDate(input.occurredAt, "资金发生时间").toISOString();
+  if (!isIsoInstant(input.occurredAt)) throw new Error("资金发生时间必须是有效 ISO 时间");
+  const occurredAt = new Date(input.occurredAt).toISOString();
   if (
     input.note !== null &&
     (typeof input.note !== "string" ||

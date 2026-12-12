@@ -25,7 +25,7 @@ import {
 import { decimalCompare } from "@/domain/decimal";
 import { convertCurrencyAmount } from "@/domain/valuation";
 import { validateBookLegacyCoverage, validateInvestmentBookState, type InvestmentBookState } from "@/domain/investment-books";
-import { isRecord } from "@/shared/guards";
+import { isCalendarDay, isIsoInstant, isRecord } from "@/shared/guards";
 
 const BACKUP_FORMAT = "personal-asset-dashboard-business-data";
 export const BACKUP_FORMAT_VERSION = 9;
@@ -237,30 +237,11 @@ function assertUnique(values: string[], label: string): void {
 }
 
 function assertIsoTime(value: unknown, label: string): asserts value is string {
-  assertString(value, label);
-  if (Number.isNaN(new Date(value).valueOf())) {
-    throw new Error(`备份字段无效: ${label}`);
-  }
+  if (!isIsoInstant(value)) throw new Error(`备份字段无效: ${label}`);
 }
 
 function assertCalendarDay(value: unknown, label: string): asserts value is string {
-  assertString(value, label);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error(`备份字段无效: ${label}`);
-  }
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value) {
-    throw new Error(`备份字段无效: ${label}`);
-  }
-}
-
-function assertStrictIsoTime(value: unknown, label: string): asserts value is string {
-  assertString(value, label);
-  const match = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
-  if (match === null || Number.isNaN(new Date(value).valueOf())) {
-    throw new Error(`备份字段无效: ${label}`);
-  }
-  assertCalendarDay(match[1], label);
+  if (!isCalendarDay(value)) throw new Error(`备份字段无效: ${label}`);
 }
 
 function nullableNonNegativeAmount(value: unknown, label: string): string | null {
@@ -307,7 +288,7 @@ function restoredImportedSourceHistory(
     assertString(raw.sourceId, label + ".sourceId");
     assertString(raw.label, label + ".label");
     assertString(raw.kind, label + ".kind");
-    assertStrictIsoTime(raw.capturedAt, label + ".capturedAt");
+    assertIsoTime(raw.capturedAt, label + ".capturedAt");
     if (typeof raw.complete !== "boolean" || !isRecord(raw.total)) {
       throw new Error("备份字段无效: " + label);
     }
@@ -477,7 +458,7 @@ function nullableText(value: unknown, label: string): string | null {
 
 function nullableTime(value: unknown, label: string): string | null {
   if (value === null) return null;
-  assertStrictIsoTime(value, label);
+  assertIsoTime(value, label);
   return value;
 }
 
@@ -490,7 +471,7 @@ function restoredManualRecords(value: unknown): ManualAssetRecord[] {
     assertCalendarDay(raw.day, label + '.day');
     assertString(raw.amount, label + '.amount');
     nullableNonNegativeAmount(raw.amount, label + '.amount');
-    assertStrictIsoTime(raw.recordedAt, label + '.recordedAt');
+    assertIsoTime(raw.recordedAt, label + '.recordedAt');
     return {
       sourceId: raw.sourceId, day: raw.day, amount: raw.amount,
       ...manualAssetNote(raw.note),
@@ -524,7 +505,7 @@ function restoredFormalSettlements(value: unknown): FormalDailySettlement[] {
     const anchor = raw.anchor;
     assertString(anchor.key, label + '.anchor.key');
     assertCalendarDay(anchor.tradingDay, label + '.anchor.tradingDay');
-    assertStrictIsoTime(anchor.scheduledCloseAt, label + '.anchor.scheduledCloseAt');
+    assertIsoTime(anchor.scheduledCloseAt, label + '.anchor.scheduledCloseAt');
     const kind = enumValue(anchor.kind, ["securities-close", "crypto-cutoff"], label + '.anchor.kind');
     const market = kind === "securities-close"
       ? enumValue(anchor.market, SECURITIES_MARKETS, label + '.anchor.market') : null;
@@ -545,7 +526,7 @@ function restoredFormalSettlements(value: unknown): FormalDailySettlement[] {
       assertString(rate.rate, rateLabel + '.rate');
       nullableAmount(rate.rate, rateLabel + '.rate');
       assertString(rate.source, rateLabel + '.source');
-      assertStrictIsoTime(rate.observedAt, rateLabel + '.observedAt');
+      assertIsoTime(rate.observedAt, rateLabel + '.observedAt');
       return { baseCurrency: rate.baseCurrency, quoteCurrency: rate.quoteCurrency,
         rate: rate.rate, source: rate.source, observedAt: rate.observedAt };
     });
@@ -790,8 +771,7 @@ function restoredState(document: BackupDocument): BusinessDataState {
     ...(document.payload.investmentBooks !== undefined ? { investmentBooks: validateInvestmentBookState(document.payload.investmentBooks) } : {}),
     sourceInvestmentHistories: (document.payload.sourceInvestmentHistories ?? []).map(parseSourceInvestmentHistory),
     sourceInvestmentRecords: (document.payload.sourceInvestmentRecords ?? []).map(record => {
-      if (!isRecord(record) || typeof record.sourceId !== "string" || typeof record.recordedAt !== "string" ||
-          !Number.isFinite(Date.parse(record.recordedAt))) throw new Error("来源投资记录备份格式无效");
+      if (!isRecord(record) || typeof record.sourceId !== "string" || typeof record.recordedAt !== "string") throw new Error("来源投资记录备份格式无效");
       return { ...parseSourceInvestmentRecordInput(record, record.recordedAt), sourceId: record.sourceId, recordedAt: record.recordedAt };
     }),
     assetCards: document.payload.assetCards,

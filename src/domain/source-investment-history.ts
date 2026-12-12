@@ -1,3 +1,4 @@
+import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { decimalAdd, decimalCompare, decimalSubtract } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
@@ -30,13 +31,8 @@ export interface SourceInvestmentPoint {
 
 export class InvalidSourceInvestmentHistoryError extends Error {}
 
-const dayTime = (day: string) => Date.parse(day + "T00:00:00.000Z");
-
 function assertDay(day: unknown): asserts day is string {
-  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-      !Number.isFinite(dayTime(day)) || new Date(dayTime(day)).toISOString().slice(0, 10) !== day) {
-    throw new InvalidSourceInvestmentHistoryError("来源历史日期无效");
-  }
+  if (!isCalendarDay(day)) throw new InvalidSourceInvestmentHistoryError("来源历史日期无效");
 }
 function assertAmount(amount: unknown, signed = false): asserts amount is string {
   if (typeof amount !== "string" || !(signed ? /^-?\d{1,18}(\.\d{1,8})?$/ : /^\d{1,18}(\.\d{1,8})?$/).test(amount)) {
@@ -75,7 +71,8 @@ export function parseSourceInvestmentHistory(value: unknown): SourceInvestmentHi
   assertDay(reconciliation.asOf); assertAmount(reconciliation.netInvestment, true);
   assertAmount(reconciliation.total); assertAmount(reconciliation.profit, true);
   const importedAt = text(raw.importedAt);
-  if (!Number.isFinite(Date.parse(importedAt))) throw new InvalidSourceInvestmentHistoryError("来源历史导入时间无效");
+  if (!isIsoInstant(importedAt)) throw new InvalidSourceInvestmentHistoryError("来源历史导入时间无效");
+  if (reconciliation.asOf > shanghaiDay(importedAt)) throw new InvalidSourceInvestmentHistoryError("对账截止日不能晚于导入日期");
   const result: SourceInvestmentHistory = {
     sourceId: text(raw.sourceId), sourceLabel: text(raw.sourceLabel), provider: raw.provider,
     accountId: text(raw.accountId), accountName: text(raw.accountName), currency: raw.currency,
