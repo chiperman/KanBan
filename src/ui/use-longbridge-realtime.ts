@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   applyLongbridgeRealtimeQuotes,
@@ -172,14 +172,16 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
       ? source : applyLongbridgeRealtimeQuotes(source, batch.quotes));
   }, [batch, sources, subscriptionKey]);
 
+  const retry = useCallback(() => {
+    setState("connecting");
+    setRetryKey((current) => current + 1);
+  }, []);
+
   return {
     active: subscriptionKey !== "",
     liveSources,
     quotes: batch.key === subscriptionKey ? batch.quotes as ReadonlyMap<string, ReceivedQuote> : EMPTY_QUOTES,
     state,
-    retry: () => {
-      setState("connecting");
-      setRetryKey((current) => current + 1);
-    },
+    retry,
   };
 }

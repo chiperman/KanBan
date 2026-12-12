@@ -397,82 +397,109 @@ function liveBookAmount(book: typeof INVESTMENT_BOOKS[number], sourceIds: string
   return valuation.incomplete || valuation.expiredCount ? null : valuation.amount;
 }
 
+function compareBookTotals(day: string, historicalTotal: string, automaticTotal: string | null) {
+  if (automaticTotal === null || decimalToFixed(automaticTotal, 2) === decimalToFixed(historicalTotal, 2)) return null;
+  return { day, historicalTotal, automaticTotal, difference: decimalSubtract(automaticTotal, historicalTotal) };
+}
+
 function bookLedger(input: BookInput, mode: "ledger" | "summary") {
+  const { currentDay } = input;
   const book = investmentBook(input.bookId);
-  const records = activeBookRecords(input.state, book.id).filter(row => row.day <= input.currentDay);
+  const records = activeBookRecords(input.state, book.id).filter(row => row.day <= currentDay);
   const members = input.state.members.filter(member => member.bookId === book.id);
   const historyThrough = input.state.historyThroughDay[book.id];
-  const values = new Map<string, BookValuation & { record?: BookRecord }>();
-  const automaticValues = mode === "ledger" ? new Map<string, string | null>() : null;
-  let observedToday = false;
-  const acceptsAutomatic = (day: string, amount: string | null) =>
-    !historyThrough || day > historyThrough || (book.id === "crypto" && amount !== null);
-  for (const { day, amount } of input.automaticValues) {
-    if (day === input.currentDay) observedToday = true;
-    automaticValues?.set(day, amount);
-    if (acceptsAutomatic(day, amount)) {
-      values.set(day, { day, amount, basis: day === input.currentDay ? "当日累计观测" : "自动同步汇总" });
-    }
-  }
-  let liveSourceIds: string[] = [];
-  if (book.automatic && !observedToday) {
-    const todayMembers = members.filter(member => isBookMemberOnDay(member, input.currentDay));
+  const acceptsAutomatic = (day: string, complete: boolean) =>
+    !historyThrough || day > historyThrough || (book.id === "crypto" && complete);
+  let readySourceIds: string[] = [];
+  const needsToday = book.automatic && !input.automaticValues.some(row => row.day === currentDay);
+  if (needsToday) {
+    const todayMembers = members.filter(member => isBookMemberOnDay(member, currentDay));
     const sources = todayMembers.map(member => input.sources.find(source => source.id === member.sourceId));
     const ready = todayMembers.length > 0 && todayMembers.every(member => member.confirmed) && sources.every(source => source &&
       sourceBookId(source) === book.id &&
       (source.kind !== "manual" || source.hasManualRecord !== false) &&
       source.lifecycle !== "disconnected" && source.sync.status === "current" &&
-      (source.kind === "manual" || (shanghaiDay(source.snapshot.syncedAt) === input.currentDay &&
+      (source.kind === "manual" || (shanghaiDay(source.snapshot.syncedAt) === currentDay &&
         (source.sync.recentAttempts === undefined || source.sync.recentAttempts.some(attempt =>
-          attempt.mode === "all" && attempt.outcome === "success" && shanghaiDay(attempt.attemptedAt) === input.currentDay)))));
-    if (ready) liveSourceIds = todayMembers.map(member => member.sourceId);
-    const amount = mode === "ledger" ? liveBookAmount(book, liveSourceIds, input.sources) : null;
-    automaticValues?.set(input.currentDay, amount);
-    if (acceptsAutomatic(input.currentDay, amount)) {
-      values.set(input.currentDay, { day: input.currentDay, amount, basis: "自动同步汇总（含手动补充来源）" });
+          attempt.mode === "all" && attempt.outcome === "success" && shanghaiDay(attempt.attemptedAt) === currentDay)))));
+    if (ready) readySourceIds = todayMembers.map(member => member.sourceId);
+  }
+  const explicit = records.filter(row => row.kind === "valuation" &&
+    !(book.automatic && row.origin === "import" && historyThrough && row.day > historyThrough))
+    .toSorted((a, b) => a.origin === b.origin ? 0 : a.origin === "import" ? -1 : 1);
+  let historyComparison: ReturnType<typeof compareBookTotals> = null;
+  let compareToday: string | null = null;
+  if (mode === "ledger" && historyThrough && explicit.length) {
+    const recordsById = new Map(input.state.records.map(row => [row.id, row]));
+    const automaticValues = new Map(input.automaticValues.map(row => [row.day, row.amount]));
+    for (const row of explicit) {
+      if (row.day > historyThrough || (historyComparison && row.day < historyComparison.day)) continue;
+      let original = row;
+      while (original.replacesId) original = recordsById.get(original.replacesId)!;
+      if (original.origin !== "import") continue;
+      if (row.day === currentDay && readySourceIds.length) compareToday = row.amount;
+      else historyComparison = compareBookTotals(row.day, row.amount, automaticValues.get(row.day) ?? null) ?? historyComparison;
     }
   }
-  if (!book.automatic) {
-    const memberIds = new Set(members.map(member => member.sourceId));
-    const days = new Set<string>();
-    for (const record of input.manualRecords) {
-      if (memberIds.has(record.sourceId)) days.add(record.day);
-    }
-    const balanceOn = createManualBookBalance(members, book.currency, input.manualRecords);
-    for (const day of days) {
-      values.set(day, { day, amount: balanceOn(day), basis: "手动资产金额" });
-    }
-  }
-  // Canonical explicit totals replace the day's automatic/manual evidence; never add them together.
-  const recordsById = mode === "ledger" ? new Map(input.state.records.map(row => [row.id, row])) : null;
-  const importedValuationDays = new Set<string>();
-  for (const row of records.filter(row => row.kind === "valuation").toSorted((a,b) => a.origin === b.origin ? 0 : a.origin === "import" ? -1 : 1)) {
-    if (book.automatic && row.origin === "import" && historyThrough && row.day > historyThrough) continue;
-    values.set(row.day, { day: row.day, amount: row.amount, record: row, basis: row.origin === "provider" ? "长桥每日资产" : row.origin === "import" ? "导入历史总额" : "手动账本总额" });
-    if (row.day === input.currentDay) liveSourceIds = [];
-    if (!recordsById) continue;
-    let original = row;
-    while (original.replacesId) original = recordsById.get(original.replacesId)!;
-    if (original.origin === "import") importedValuationDays.add(row.day);
-  }
-  let historyComparison: { day: string; historicalTotal: string; automaticTotal: string; difference: string } | null = null;
-  for (const day of importedValuationDays) {
-    if (!historyThrough || day > historyThrough || (historyComparison && day < historyComparison.day)) continue;
-    const automaticTotal = automaticValues?.get(day);
-    const historicalTotal = values.get(day)?.amount;
-    if (automaticTotal != null && historicalTotal != null &&
-        decimalToFixed(automaticTotal, 2) !== decimalToFixed(historicalTotal, 2)) {
-      historyComparison = { day, historicalTotal, automaticTotal, difference: decimalSubtract(automaticTotal, historicalTotal) };
-    }
-  }
-  if (historyThrough && input.currentDay <= historyThrough && book.id !== "crypto") liveSourceIds = [];
+  const liveSourceIds = acceptsAutomatic(currentDay, true) && !explicit.some(row => row.day === currentDay)
+    ? readySourceIds : [];
   const opening = records.find(row => row.kind === "opening");
-  const valuations = [...values.values()].filter(row => row.day <= input.currentDay);
-  return { ledger: { book, members, opening, records, valuations, historyComparison }, liveSourceIds };
+  function project(amount: string | null) {
+    const totals = new Map<string, BookValuation & { record?: BookRecord }>();
+    for (const { day, amount } of input.automaticValues) {
+      if (day <= currentDay && acceptsAutomatic(day, amount !== null)) {
+        totals.set(day, { day, amount, basis: day === currentDay ? "当日累计观测" : "自动同步汇总" });
+      }
+    }
+    if (needsToday && acceptsAutomatic(currentDay, amount !== null)) {
+      totals.set(currentDay, { day: currentDay, amount, basis: "自动同步汇总（含手动补充来源）" });
+    }
+    if (!book.automatic) {
+      const memberIds = new Set(members.map(member => member.sourceId));
+      const days = new Set<string>();
+      for (const record of input.manualRecords) {
+        if (record.day <= currentDay && memberIds.has(record.sourceId)) days.add(record.day);
+      }
+      const balanceOn = createManualBookBalance(members, book.currency, input.manualRecords);
+      for (const day of days) {
+        totals.set(day, { day, amount: balanceOn(day), basis: "手动资产金额" });
+      }
+    }
+    for (const row of explicit) {
+      const basis = row.origin === "provider" ? "长桥每日资产" : row.origin === "import" ? "导入历史总额" : "手动账本总额";
+      totals.set(row.day, { day: row.day, amount: row.amount, record: row, basis });
+    }
+    return { book, members, opening, records, valuations: [...totals.values()], historyComparison };
+  }
+  const snapshot = mode === "ledger" ? liveBookAmount(book, readySourceIds, input.sources) : null;
+  const quoteSourceIds = compareToday === null ? liveSourceIds : readySourceIds;
+  function resolveAmount(amount: string | null) {
+    return {
+      amount: liveSourceIds.length ? amount : snapshot,
+      historyComparison: compareToday === null ? historyComparison
+        : compareBookTotals(currentDay, compareToday, amount) ?? historyComparison,
+    };
+  }
+  const initial = resolveAmount(snapshot);
+  return {
+    project, liveSourceIds, initial,
+    resolve(sources: BookSource[]) {
+      if (!quoteSourceIds.length || sources === input.sources || !sources.some((source, i) =>
+        source !== input.sources[i] && quoteSourceIds.includes(source.id))) return initial;
+      const amount = liveBookAmount(book, quoteSourceIds, sources);
+      return amount === snapshot ? initial : resolveAmount(amount);
+    },
+  };
+}
+
+export function prepareInvestmentBook(input: BookInput) {
+  const { project, resolve } = bookLedger(input, "ledger");
+  return { project, resolve, analyze: (amount: string | null) => analyzeBookLedger(project(amount), input.state) };
 }
 
 export function projectInvestmentBook(input: BookInput) {
-  return bookLedger(input, "ledger").ledger;
+  const { project, initial } = bookLedger(input, "ledger");
+  return { ...project(initial.amount), historyComparison: initial.historyComparison };
 }
 
 type Ledger = ReturnType<typeof projectInvestmentBook>;
@@ -501,7 +528,8 @@ function bookFunding({ opening, records, book }: Ledger, unresolved: boolean) {
 }
 
 export function prepareBookSummary(input: BookInput) {
-  const { ledger, liveSourceIds } = bookLedger(input, "summary");
+  const { project, liveSourceIds } = bookLedger(input, "summary");
+  const ledger = project(null);
   const funding = bookFunding(ledger, input.state.unassignedLegacyIds.length > 0);
   let latest: BookValuation | undefined;
   let valued: BookValuation | undefined;
@@ -530,9 +558,12 @@ export function resolveBookSummary(input: ReturnType<typeof prepareBookSummary>,
 }
 
 export function analyzeInvestmentBook(input: BookInput) {
-  const ledger = projectInvestmentBook(input);
+  return analyzeBookLedger(projectInvestmentBook(input), input.state);
+}
+
+function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
   const { book, members, opening, records, valuations, historyComparison } = ledger;
-  const funding = bookFunding(ledger, input.state.unassignedLegacyIds.length > 0);
+  const funding = bookFunding(ledger, state.unassignedLegacyIds.length > 0);
   const firstRecordDay = records.reduce<string | null>((day, row) =>
     day === null || row.day < day ? row.day : day, null);
   valuations.sort((a, b) => a.day.localeCompare(b.day));

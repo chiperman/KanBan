@@ -23,6 +23,7 @@ import type { BookAnalysis } from "./model";
 
 type PerformanceViewProps = {
   analysis: BookAnalysis;
+  historyComparison: BookAnalysis["historyComparison"];
   state: BookViewState;
   sources: InvestmentBookSource[];
   showSensitiveInfo: boolean;
@@ -36,6 +37,7 @@ type PerformanceViewProps = {
 
 export function BookPerformanceView({
   analysis,
+  historyComparison,
   state,
   sources,
   showSensitiveInfo,
@@ -149,17 +151,17 @@ export function BookPerformanceView({
           计算区间收益需选择至少两个日期。
         </VibeNotice>
       ) : null}
-      {showSensitiveInfo && analysis.historyComparison ? (
+      {showSensitiveInfo && historyComparison ? (
         <VibeDisclosure className="daily-trend-details investment-books__reconciliation" summary={<>
             <span className="investment-books__reconciliation-label">
-              <time dateTime={analysis.historyComparison.day}>
-                {analysis.historyComparison.day}
+              <time dateTime={historyComparison.day}>
+                {historyComparison.day}
               </time>
               <span>历史与同步差额</span>
             </span>
             <span className="investment-books__reconciliation-amount">
               <AssetFinancialValue unit={analysis.book.currency}>
-                {bookMoney(analysis.historyComparison.difference)}
+                {bookMoney(historyComparison.difference)}
               </AssetFinancialValue>
             </span>
           </>}>
@@ -169,7 +171,7 @@ export function BookPerformanceView({
                 <dt>历史总额</dt>
                 <dd>
                   <AssetFinancialValue unit={analysis.book.currency}>
-                    {bookMoney(analysis.historyComparison.historicalTotal)}
+                    {bookMoney(historyComparison.historicalTotal)}
                   </AssetFinancialValue>
                 </dd>
               </div>
@@ -177,7 +179,7 @@ export function BookPerformanceView({
                 <dt>自动汇总</dt>
                 <dd>
                   <AssetFinancialValue unit={analysis.book.currency}>
-                    {bookMoney(analysis.historyComparison.automaticTotal)}
+                    {bookMoney(historyComparison.automaticTotal)}
                   </AssetFinancialValue>
                 </dd>
               </div>

@@ -3,9 +3,8 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
-  analyzeInvestmentBook,
   type automaticBookValues,
-  projectInvestmentBook,
+  prepareInvestmentBook,
   INVESTMENT_BOOKS,
   type BookRecord,
   type InvestmentBookId,
@@ -25,13 +24,13 @@ import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { bookRequest } from "@/ui/financial-record-requests";
 import { useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
-import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
+import { type LongbridgeRealtimeState, useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeMenu } from "@/ui/vibe/vibe-menu";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { WorkspaceViewNavigation } from "@/ui/workspace-view-navigation";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { ActionDialog } from "./investment-books/action-dialog";
 import { AssetDialog } from "./investment-books/asset-dialog";
@@ -45,18 +44,7 @@ import { bookMoney, labels, type InvestmentBookSource } from "./investment-books
 
 export { bookMoney, type InvestmentBookSource } from "./investment-books/shared";
 
-export function InvestmentBooksWorkspace({
-  state,
-  bookId,
-  initialRecordDay,
-  checkSourceId,
-  view = "performance",
-  sources,
-  automaticValues,
-  manualRecords,
-  unassignedCashflows,
-  currentDay,
-}: {
+type WorkspaceProps = {
   state: BookViewState;
   bookId: InvestmentBookId;
   initialRecordDay?: string;
@@ -67,6 +55,49 @@ export function InvestmentBooksWorkspace({
   manualRecords: ManualAssetRecord[];
   unassignedCashflows: InvestmentCashflow[];
   currentDay: string;
+};
+
+export function InvestmentBooksWorkspace(props: WorkspaceProps) {
+  const { state, bookId, sources, automaticValues, manualRecords, currentDay } = props;
+  const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources);
+  const prepared = useMemo(
+    () => prepareInvestmentBook({ state, bookId, sources, automaticValues, manualRecords, currentDay }),
+    [state, bookId, sources, automaticValues, manualRecords, currentDay],
+  );
+  const { amount, historyComparison } = useMemo(() => prepared.resolve(liveSources), [prepared, liveSources]);
+  return (
+    <BookWorkspace
+      {...props}
+      prepared={prepared}
+      bookAmount={amount}
+      historyComparison={props.view === "records" ? null : historyComparison}
+      realtimeState={realtimeState}
+      retry={retry}
+    />
+  );
+}
+
+const BookWorkspace = memo(function BookWorkspace({
+  state,
+  bookId,
+  initialRecordDay,
+  checkSourceId,
+  view = "performance",
+  sources,
+  manualRecords,
+  unassignedCashflows,
+  currentDay,
+  prepared,
+  bookAmount,
+  historyComparison,
+  realtimeState,
+  retry,
+}: WorkspaceProps & {
+  prepared: ReturnType<typeof prepareInvestmentBook>;
+  bookAmount: string | null;
+  historyComparison: ReturnType<typeof prepared.resolve>["historyComparison"];
+  realtimeState: LongbridgeRealtimeState;
+  retry(): void;
 }) {
   const [curve, setCurve] = useState<"return" | "total">("total");
   const [enabledSymbols, setEnabledSymbols] = useState<MarketBenchmarkSymbol[]>([
@@ -87,13 +118,12 @@ export function InvestmentBooksWorkspace({
   const [member, setMember] = useState<BookMember | null>(null);
   const [resolving, setResolving] = useState<InvestmentCashflow | null>(null);
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources);
-  const content = useMemo(() => {
-    const input = { state, bookId, sources: liveSources, automaticValues, manualRecords, currentDay };
-    return view === "records"
-      ? { view, analysis: projectInvestmentBook(input) }
-      : { view, analysis: analyzeInvestmentBook(input) };
-  }, [view, state, bookId, liveSources, automaticValues, manualRecords, currentDay]);
+  const content = useMemo(
+    () => view === "records"
+      ? { view, analysis: prepared.project(bookAmount) }
+      : { view, analysis: prepared.analyze(bookAmount) },
+    [view, prepared, bookAmount],
+  );
   const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state.records, showSensitiveInfo);
   const pendingMembers = content.analysis.members.filter((row) => !row.confirmed);
   const bookHref = (id: InvestmentBookId, section = view) =>
@@ -218,7 +248,8 @@ export function InvestmentBooksWorkspace({
         <BookPerformanceView
           analysis={content.analysis}
           state={state}
-          sources={liveSources}
+          sources={sources}
+          historyComparison={historyComparison}
           showSensitiveInfo={showSensitiveInfo}
           enabledSymbols={enabledSymbols}
           setEnabledSymbols={setEnabledSymbols}
@@ -307,4 +338,4 @@ export function InvestmentBooksWorkspace({
       ) : null}
     </div>
   );
-}
+});
