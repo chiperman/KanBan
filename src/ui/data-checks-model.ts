@@ -55,7 +55,7 @@ export function diagnoseSources(sources: DataHealthSource[]) {
   });
 }
 
-type ObservationState = "complete" | "expired" | "incomplete" | "incomplete-expired";
+export type ObservationState = "complete" | "expired" | "incomplete" | "incomplete-expired";
 
 function observationState(observation: Pick<DailyAssetTrendObservation, "status" | "complete">): ObservationState {
   const status = sourceTrendObservationStatus(observation);

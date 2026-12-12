@@ -5,22 +5,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { daysForTrendRange, type TrendRange } from "@/domain/daily-trend-observations";
-import type { DataHealthSource, HistoryCoverage } from "@/ui/data-checks-model";
-import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
+import type { DataHealthSource, HistoryCoverage, ObservationState } from "@/ui/data-checks-model";
+import { VibeButton, VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { useAssetSourceFilter } from "@/ui/use-asset-source-filter";
 import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
 
 type HistorySource = Pick<DataHealthSource, "id" | "kind" | "label" | "displayName">;
 type TimeRange = Extract<TrendRange, "7d" | "30d" | "all">;
-type CompletenessFilter = "all" | "complete" | "incomplete";
-type HistoryState = "complete" | "expired" | "incomplete" | "gap";
-
-type HistoryEntry = {
-  day: string;
-  detail: string;
-  state: HistoryState;
-};
+type HistoryState = ObservationState | "gap";
+type HistoryFilter = typeof STATUS_OPTIONS[number]["value"];
 
 const TIME_RANGE_OPTIONS = [
   { value: "7d", label: "最近 7 天" },
@@ -28,11 +22,26 @@ const TIME_RANGE_OPTIONS = [
   { value: "all", label: "全部已有观测" },
 ] as const;
 
-const COMPLETENESS_OPTIONS = [
+const STATUS_OPTIONS = [
   { value: "all", label: "全部状态" },
   { value: "complete", label: "仅完整" },
-  { value: "incomplete", label: "仅不完整" },
+  { value: "issues", label: "缺口与不完整" },
+  { value: "gap", label: "仅数据缺口" },
+  { value: "incomplete", label: "仅不完整观测" },
+  { value: "expired", label: "含过期数据" },
 ] as const;
+
+function matchesStatus(state: HistoryState, filter: HistoryFilter): boolean {
+  const incomplete = state === "incomplete" || state === "incomplete-expired";
+  switch (filter) {
+    case "all": return true;
+    case "complete": return state === "complete" || state === "expired";
+    case "issues": return state === "gap" || incomplete;
+    case "gap": return state === "gap";
+    case "incomplete": return incomplete;
+    case "expired": return state === "expired" || state === "incomplete-expired";
+  }
+}
 
 function historyStatusLabel(state: HistoryState): string {
   if (state === "complete") return "完整";
@@ -46,25 +55,24 @@ function historyEntries(
   currentDay: string,
   range: TimeRange,
   source: HistorySource | null,
-): HistoryEntry[] {
+): { day: string; state: HistoryState }[] {
   if (!coverage.firstDay) return [];
   const observations = source ? coverage.bySource.get(source.id) : coverage.portfolio;
+  return daysForTrendRange(range, currentDay, coverage.firstDay).reverse().map(day => ({
+    day,
+    state: observations?.get(day) ?? "gap",
+  }));
+}
+
+function historyDetail(state: HistoryState, source: HistorySource | null) {
   const scope = source ? "来源观测" : "观测";
-  const missing = source ? `没有 ${assetSourceDisplayName(source)} 观测` : "没有每日趋势观测";
-  return daysForTrendRange(range, currentDay, coverage.firstDay).map(day => {
-    switch (observations?.get(day)) {
-      case "complete":
-        return { day, state: "complete", detail: source ? "来源观测完整" : "所有已纳入来源均有完整观测" };
-      case "expired":
-        return { day, state: "expired", detail: `${scope}包含过期数据` };
-      case "incomplete-expired":
-        return { day, state: "incomplete", detail: `${scope}不完整，包含过期数据` };
-      case "incomplete":
-        return { day, state: "incomplete", detail: source ? "来源观测不完整" : "观测包含未估值或不完整来源" };
-      default:
-        return { day, state: "gap", detail: missing };
-    }
-  });
+  switch (state) {
+    case "complete": return source ? "来源观测完整" : "所有已纳入来源均有完整观测";
+    case "expired": return `${scope}包含过期数据`;
+    case "incomplete-expired": return `${scope}不完整，包含过期数据`;
+    case "incomplete": return source ? "来源观测不完整" : "观测包含未估值或不完整来源";
+    case "gap": return source ? `没有 ${assetSourceDisplayName(source)} 观测` : "没有每日趋势观测";
+  }
 }
 
 export function DataHealthDiagnostics({
@@ -91,20 +99,24 @@ export function DataHealthDiagnostics({
 
   const [range, setRange] = useState<TimeRange>("30d");
   const { sourceId, setSourceId, selectedSource, sourceOptions } = useAssetSourceFilter(sources);
-  const [completeness, setCompleteness] = useState<CompletenessFilter>("incomplete");
-  const entries = useMemo(
-    () => historyEntries(coverage, currentDay, range, selectedSource),
-    [currentDay, coverage, range, selectedSource],
+  const [status, setStatus] = useState<HistoryFilter>("issues");
+  const { entries, incompleteCount, gapCount, expiredCount } = useMemo(() => {
+    const entries = historyEntries(coverage, currentDay, range, selectedSource);
+    let incompleteCount = 0;
+    let gapCount = 0;
+    let expiredCount = 0;
+    for (const { state } of entries) {
+      if (matchesStatus(state, "incomplete")) incompleteCount++;
+      else if (state === "gap") gapCount++;
+      else if (state === "expired") expiredCount++;
+    }
+    return { entries, incompleteCount, gapCount, expiredCount };
+  }, [currentDay, coverage, range, selectedSource]);
+  const filteredEntries = useMemo(
+    () => entries.filter(entry => matchesStatus(entry.state, status)),
+    [entries, status],
   );
-  const filteredEntries = entries.filter((entry) => {
-    if (completeness === "all") return true;
-    const complete = entry.state === "complete" || entry.state === "expired";
-    return completeness === "complete" ? complete : !complete;
-  });
-  const pagination = useTablePagination(filteredEntries, JSON.stringify([range, sourceId, completeness]));
-  const incompleteCount = entries.filter((entry) => entry.state === "incomplete").length;
-  const gapCount = entries.filter((entry) => entry.state === "gap").length;
-  const expiredCount = entries.filter((entry) => entry.state === "expired").length;
+  const pagination = useTablePagination(filteredEntries, JSON.stringify([range, sourceId, status]));
   const rangeLabel = TIME_RANGE_OPTIONS.find((option) => option.value === range)?.label;
   const coverageSummary = entries.length === 0 ? "暂无历史观测"
     : incompleteCount > 0 || gapCount > 0
@@ -146,10 +158,10 @@ export function DataHealthDiagnostics({
           数据缺口表示当天没有观测，不代表当前同步失败。
         </p>
         <div className="data-health-filters">
-          <VibeSelect
+          <VibeSelect<TimeRange>
             fieldId="data-health-range"
             label="时间范围"
-            onValueChange={(value) => setRange(value as TimeRange)}
+            onValueChange={setRange}
             options={TIME_RANGE_OPTIONS}
             value={range}
             variant="wide"
@@ -162,29 +174,37 @@ export function DataHealthDiagnostics({
             value={sourceId}
             variant="wide"
           />
-          <VibeSelect
-            fieldId="data-health-completeness"
-            label="完整性"
-            onValueChange={(value) => setCompleteness(value as CompletenessFilter)}
-            options={COMPLETENESS_OPTIONS}
-            value={completeness}
+          <VibeSelect<HistoryFilter>
+            fieldId="data-health-status"
+            label="观测状态"
+            onValueChange={setStatus}
+            options={STATUS_OPTIONS}
+            value={status}
             variant="wide"
           />
         </div>
         {filteredEntries.length === 0 ? (
           <div className="empty-state" role="status">
             <p className="empty-title">
-              {!entries.length ? "暂无历史观测" : completeness === "incomplete"
+              {!entries.length ? "暂无历史观测" : status === "issues"
                 ? "无数据缺口或不完整记录"
                 : "无匹配记录"}
             </p>
+            {entries.length > 0 ? (
+              <VibeButton variant="text" onClick={() => {
+                setStatus("all");
+                document.getElementById("data-health-status")?.focus();
+              }}>
+                查看全部状态
+              </VibeButton>
+            ) : null}
           </div>
         ) : (
           <ol className="data-health-history__list" {...pagination.listProps}>
             {pagination.visibleItems.map((entry) => (
               <li data-state={entry.state} key={entry.day}>
                 <p>{entry.day}，{historyStatusLabel(entry.state)}</p>
-                <span>{entry.detail}</span>
+                <span>{historyDetail(entry.state, selectedSource)}</span>
               </li>
             ))}
           </ol>

@@ -18,6 +18,7 @@ export const COMMAND_SHORTCUTS = [
   { href: "/settings?view=data#asset-sources", label: "资产来源", keywords: "设置 账户 管理" },
   { href: "/settings?view=data#collection-settlement-title", label: "自动采集与日结", keywords: "设置 后台" },
   { href: "/settings?view=data#data-checks-title", label: "数据检查", keywords: "设置 同步 诊断" },
+  { href: "/settings?view=data#history-coverage", label: "历史覆盖", keywords: "设置 观测 缺口 过期" },
   { href: "/settings?view=data#external-services", label: "行情与链上服务", keywords: "设置 节点 参考价格" },
   { href: "/settings?view=data#business-data-backup-title", label: "备份与恢复", keywords: "设置 导入 导出" },
 ] as const;

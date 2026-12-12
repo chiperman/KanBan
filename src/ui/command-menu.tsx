@@ -81,7 +81,11 @@ export function CommandMenu({
         keywords: `前往${label} ${keywords} 跳转 导航 工作台`,
         action() {
           close(false);
-          router.push(commandHref(href));
+          if (href.startsWith(window.location.pathname + window.location.search + "#")) {
+            window.location.assign(href);
+          } else {
+            router.push(commandHref(href));
+          }
         },
       };
     }
