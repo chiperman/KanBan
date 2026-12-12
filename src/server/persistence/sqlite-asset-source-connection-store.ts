@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { compareObservationTimes } from "@/domain/asset-history";
 import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity, type LongbridgeConnectionState, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
@@ -189,8 +190,11 @@ export class SqliteAssetSourceConnectionStore {
     if (!source) return;
     const id = source.id as string;
     const previous = this.longbridgeTransport(id, reference);
-    // 同一通道最多每分钟更新一次；切换通道立即记录，不对每个报价写库。
-    if (previous?.transport === status.transport && previous.fallback === status.fallback && Date.parse(status.at) - Date.parse(previous.at) < 60_000) return;
+    if (previous) {
+      const elapsed = compareObservationTimes(status.at, previous.at);
+      const unchanged = previous.transport === status.transport && previous.fallback === status.fallback;
+      if (elapsed < 0 || (unchanged && elapsed < 60_000)) return;
+    }
     this.metadata.set(`longbridge_transport:${id}`, JSON.stringify({ reference, status }));
   }
 

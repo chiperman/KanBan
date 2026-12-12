@@ -5,6 +5,7 @@ import type { LongbridgeConnectionState, LongbridgeTransportStatus } from "@/ser
 import type { AssetSourcePlugin, AssetSourcePluginAuthorization } from "./protocol";
 import { PluginSession, type PluginPackage } from "./stdio-host";
 import { AssetSourcePluginUnavailableError } from "@/server/asset-sync-diagnostics";
+import { isIsoInstant } from "@/shared/guards";
 
 interface ConnectionStore {
  longbridgeConnectionState(): LongbridgeConnectionState;
@@ -26,9 +27,11 @@ export function longbridgePluginClient(packageInput: PluginPackage | undefined |
    if (method === "connection.pin" && typeof p.id === "string" && p.account) {
      store.pinLongbridgeAccount(p.id, p.account); return null;
    }
-   if (method === "connection.transport" && typeof p.reference === "string" && p.status && ["cli", "sdk"].includes(p.status.transport) && typeof p.status.fallback === "boolean" && Number.isFinite(Date.parse(p.status.at))) {
+   if (method === "connection.transport" && typeof p.reference === "string" && p.reference.trim() &&
+       p.status && ["cli", "sdk"].includes(p.status.transport) && typeof p.status.fallback === "boolean" && isIsoInstant(p.status.at)) {
      // During preview a reference need not exist yet. The store only updates matching sources.
-     store.recordLongbridgeTransport(p.reference, p.status); return null;
+     const { transport, fallback, at } = p.status;
+     store.recordLongbridgeTransport(p.reference, { transport, fallback, at }); return null;
    }
    throw new Error("不支持插件请求的账户能力");
  });
