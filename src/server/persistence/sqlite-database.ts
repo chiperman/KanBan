@@ -159,8 +159,13 @@ export class SqliteDashboardDatabase
   async resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.resolveLegacy(bookId, cashflowId, recordId));
   }
-  private requireLegacyInvestmentWrites(): void {
-    if (this.database.prepare("SELECT 1 FROM investment_book_state WHERE id = 1").get()) throw new Error("资金记账已统一到三本账，请到投资账本中选择账本操作");
+  private writeLegacyInvestment<T>(operation: () => T): T {
+    return this.transaction(() => {
+      if (this.database.prepare("SELECT 1 FROM investment_book_state WHERE id = 1").get()) {
+        throw new Error("资金记账已统一到三本账，请到投资账本中选择账本操作");
+      }
+      return operation();
+    });
   }
 
   async readAssetFullRefreshState(): Promise<{
@@ -208,15 +213,17 @@ export class SqliteDashboardDatabase
   }
 
   async saveSourceInvestmentRecord(sourceId: string, input: SourceInvestmentRecordInput, capturedAt: string): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    const record = parseSourceInvestmentRecordInput(input, capturedAt);
-    this.transaction(() => this.stores.sourceInvestments.saveRecord(sourceId, record, capturedAt));
+    this.writeLegacyInvestment(() => {
+      const record = parseSourceInvestmentRecordInput(input, capturedAt);
+      this.stores.sourceInvestments.saveRecord(sourceId, record, capturedAt);
+    });
   }
 
   async deleteSourceInvestmentRecord(sourceId: string, id: string): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    if (!id.trim()) throw new InvalidSourceInvestmentRecordError("记录 ID 无效");
-    this.transaction(() => this.stores.sourceInvestments.deleteRecord(sourceId, id));
+    this.writeLegacyInvestment(() => {
+      if (!id.trim()) throw new InvalidSourceInvestmentRecordError("记录 ID 无效");
+      this.stores.sourceInvestments.deleteRecord(sourceId, id);
+    });
   }
 
   async listSourceInvestmentHistories(): Promise<SourceInvestmentHistory[]> {
@@ -224,9 +231,9 @@ export class SqliteDashboardDatabase
   }
 
   async importSourceInvestmentHistory(input: unknown): Promise<{ imported: boolean; records: number }> {
-    this.requireLegacyInvestmentWrites();
-    const history = parseSourceInvestmentHistory(input);
-    return this.transaction(() => this.stores.sourceInvestments.importHistory(history));
+    return this.writeLegacyInvestment(() =>
+      this.stores.sourceInvestments.importHistory(parseSourceInvestmentHistory(input)),
+    );
   }
 
   async listAssetCards(): Promise<Card[]> {
@@ -282,26 +289,17 @@ export class SqliteDashboardDatabase
   async createInvestmentCashflow(
     cashflow: InvestmentCashflow,
   ): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    this.transaction(() => {
-      this.stores.investmentCashflows.insert(cashflow);
-    });
+    this.writeLegacyInvestment(() => this.stores.investmentCashflows.insert(cashflow));
   }
 
   async updateInvestmentCashflow(
     cashflow: InvestmentCashflow,
   ): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    this.transaction(() => {
-      this.stores.investmentCashflows.update(cashflow);
-    });
+    this.writeLegacyInvestment(() => this.stores.investmentCashflows.update(cashflow));
   }
 
   async deleteInvestmentCashflow(id: string): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    this.transaction(() => {
-      this.stores.investmentCashflows.delete(id);
-    });
+    this.writeLegacyInvestment(() => this.stores.investmentCashflows.delete(id));
   }
 
   async latestFormalSettlementExecution(): Promise<FormalSettlementExecution | null> {
