@@ -77,7 +77,7 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
         read: () => structuredClone(state),
         write: next => { state = structuredClone(next); },
       }, {
-        listSourcesSync: () => sources,
+        listBookMemberSourcesSync: () => sources,
         listInvestmentCashflowsSync: () => cashflows,
         listSourceInvestmentHistories: () => histories,
         listSourceInvestmentRecordsSync: () => sourceRecords,

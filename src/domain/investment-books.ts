@@ -1,6 +1,6 @@
 import { decimalAdd, decimalCompare, decimalDivide, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId } from "@/domain/source-investment-book";
+import { isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
 import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import { createDailyCashflowTotals, createInvestmentPointCalculator, type InvestmentCashflow } from "@/domain/investment-cashflows";
@@ -15,6 +15,9 @@ export const INVESTMENT_BOOKS = [
 ] as const;
 export type { InvestmentBookId } from "@/domain/source-investment-book";
 export type BookSource = ValuationSource & { lifecycle?: string };
+export type BookMemberSource = Pick<BookSource, "id" | keyof SourceBookIdentity> & {
+  snapshot: Pick<BookSource["snapshot"], "syncedAt">;
+};
 export type BookRecord = {
   id: string;
   bookId: InvestmentBookId;
@@ -256,7 +259,7 @@ export function validateBookLegacyCoverage(state: InvestmentBookState, cashflows
 }
 
 export function migrateInvestmentBooks(input: {
-  sources: BookSource[];
+  sources: BookMemberSource[];
   histories: SourceInvestmentHistory[];
   sourceRecords: SourceInvestmentRecord[];
   cashflows: InvestmentCashflow[];

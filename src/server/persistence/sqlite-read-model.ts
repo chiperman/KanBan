@@ -38,6 +38,10 @@ export class SqliteDashboardReadModel {
     return this.observations.dailySourceRows(day, table);
   }
 
+  listBookMemberSourcesSync() {
+    return this.sources.listBookMemberSourcesSync();
+  }
+
   listSourcesSync(): AssetSourceSummary[] {
     return this.sources.listSourcesSync();
   }

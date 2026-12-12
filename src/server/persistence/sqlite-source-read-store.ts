@@ -1,4 +1,7 @@
+import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizeIgnoredAssetKeys, withEffectiveEvmSnapshotCoverage } from "@/domain/evm-token-preferences";
+import type { BookMemberSource } from "@/domain/investment-books";
+import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
 import type { SqliteRow } from "@/server/persistence/contracts";
 import { migrateAssetSource } from "@/server/persistence/migrations";
@@ -78,6 +81,30 @@ export class SqliteSourceReadStore {
     const sync = this.database.prepare("SELECT * FROM asset_source_sync_states WHERE source_id = ?").get(id) as SqliteRow | undefined;
     if (!snapshot || !sync) throw new Error("资产来源缺少快照或同步状态");
     return decodeSource(row, snapshot, sync);
+  }
+
+  listBookMemberSourcesSync(): BookMemberSource[] {
+    const rows = this.database.prepare(`
+      SELECT source.id, source.kind, source.investment_book_id, source.manual_asset_class,
+             snapshot.synced_at, sync.source_id AS sync_id
+      FROM asset_sources AS source
+      LEFT JOIN asset_source_snapshots AS snapshot ON snapshot.source_id = source.id
+      LEFT JOIN asset_source_sync_states AS sync ON sync.source_id = source.id
+      ORDER BY source.position
+    `).all();
+    return rows.map(row => {
+      if (typeof row.synced_at !== "string" || row.sync_id === null) throw new Error("资产来源缺少快照或同步状态");
+      if (!isPersistedAssetSourceKind(row.kind)) throw new Error("资产来源类型无效或不受支持");
+      const source = {
+        id: row.id as string,
+        kind: row.kind,
+        investmentBookId: row.investment_book_id as BookMemberSource["investmentBookId"],
+        ...(row.kind === "manual" && typeof row.manual_asset_class === "string"
+          ? { manualAssetClass: row.manual_asset_class as ManualAssetClass } : {}),
+        snapshot: { syncedAt: row.synced_at },
+      };
+      return { ...source, investmentBookId: normalizedSourceBookId(source) };
+    });
   }
 
   listSourcesSync(detailSourceId?: string): AssetSourceSummary[] {

@@ -1,6 +1,7 @@
 import {
   activeBookRecords, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  validateBookLegacyCoverage, validateInvestmentBookState, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
+  validateBookLegacyCoverage, validateInvestmentBookState,
+  type BookMemberSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { randomUUID } from "node:crypto";
@@ -10,7 +11,7 @@ import { parseSourceInvestmentHistory } from "@/domain/source-investment-history
 import { decimalCompare } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { dailyAssetRecordId } from "@/server/asset-sources/longbridge-daily-assets";
-import type { AssetSourceSummary, InvestmentCashflow } from "@/server/ports";
+import type { InvestmentCashflow } from "@/server/ports";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import { InvestmentBookCommandError, parseInvestmentBookCommandInput, requireValuationChoices } from "@/server/investment-book-errors";
@@ -21,7 +22,7 @@ export interface InvestmentBookStateStore {
 }
 
 export interface InvestmentBookFacts {
-  listSourcesSync(): AssetSourceSummary[];
+  listBookMemberSourcesSync(): BookMemberSource[];
   listSourceInvestmentHistories(): SourceInvestmentHistory[];
   listSourceInvestmentRecordsSync(): SourceInvestmentRecord[];
   listInvestmentCashflowsSync(): InvestmentCashflow[];
@@ -48,29 +49,36 @@ export class InvestmentBookLedger {
   }
 
   read(): InvestmentBookState {
-    const stored = this.stored();
-    const sources = this.readModel.listSourcesSync();
-    const state = stored ?? migrateInvestmentBooks({
-      sources, histories: this.readModel.listSourceInvestmentHistories(),
-      sourceRecords: this.readModel.listSourceInvestmentRecordsSync(),
-      cashflows: this.readModel.listInvestmentCashflowsSync(),
-    });
-    let changed = !stored;
+    return this.readWithSources().state;
+  }
+
+  private readWithSources() {
+    const state = this.stored();
+    const sources = this.readModel.listBookMemberSourcesSync();
+    if (!state) {
+      const migrated = migrateInvestmentBooks({
+        sources, histories: this.readModel.listSourceInvestmentHistories(),
+        sourceRecords: this.readModel.listSourceInvestmentRecordsSync(),
+        cashflows: this.readModel.listInvestmentCashflowsSync(),
+      });
+      this.write(migrated);
+      return { state: migrated, sources };
+    }
+    const members = new Map(state.members.map(member => [member.sourceId, member]));
+    let changed = false;
     for (const source of sources) {
       const bookId = sourceBookId(source);
-      if (bookId && !state.members.some(member => member.sourceId === source.id)) {
+      const member = members.get(source.id);
+      if (!member && bookId) {
         state.members.push({ bookId, sourceId: source.id, fromDay: shanghaiDay(source.snapshot.syncedAt), toDay: null, confirmed: false });
         changed = true;
-      } else {
-        const member = state.members.find(member => member.sourceId === source.id);
-        if (member && member.toDay === null && member.bookId !== bookId && member.confirmed) {
-          member.confirmed = false;
-          changed = true;
-        }
+      } else if (member?.confirmed && member.toDay === null && member.bookId !== bookId) {
+        member.confirmed = false;
+        changed = true;
       }
     }
     if (changed) this.write(state);
-    return state;
+    return { state, sources };
   }
 
   removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]): void {
@@ -145,7 +153,9 @@ export class InvestmentBookLedger {
     this.store.write(state);
   }
   save(bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
-    const state = this.read();
+    this.saveRecord(this.read(), bookId, value, capturedAt);
+  }
+  private saveRecord(state: InvestmentBookState, bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
     const book = parseInvestmentBookCommandInput(() => investmentBook(bookId));
     const input = parseInvestmentBookCommandInput(() => parseSourceInvestmentRecordInput(value, capturedAt));
     if (input.currency !== book.currency) throw new InvestmentBookCommandError(`本账使用 ${book.currency} 记账`);
@@ -177,10 +187,10 @@ export class InvestmentBookLedger {
       assertManualAssetRecordNotFuture(parsed.day, shanghaiDay(capturedAt));
       return parsed;
     });
-    const state = this.read();
+    const { state, sources } = this.readWithSources();
     const members = state.members.filter(row => row.bookId === "a-shares");
     const member = members.find(row => row.sourceId === sourceId);
-    const source = this.readModel.listSourcesSync().find(row => row.id === sourceId);
+    const source = sources.find(row => row.id === sourceId);
     if (source?.kind !== "manual" || sourceBookId(source) !== "a-shares" || !member?.confirmed ||
         !isBookMemberOnDay(member, input.day)) {
       throw new InvestmentBookCommandError("所选来源不在当天账本范围内");
@@ -199,7 +209,7 @@ export class InvestmentBookLedger {
     const resolved = requireValuationChoices(conflict ? [conflict] : [], choices);
     if (conflict && existing) {
       if (resolved.get(conflict.key) === "existing") return null;
-      this.save("a-shares", {
+      this.saveRecord(state, "a-shares", {
         id: randomUUID(), replacesId: existing.id, day: input.day, kind: "valuation",
         amount: total, currency: "CNY", note: "按手工来源资产更正",
       }, capturedAt);
@@ -267,10 +277,10 @@ export class InvestmentBookLedger {
     toDay: string | null,
     capturedAt: string,
   ): void {
-    const state = this.read();
+    const { state, sources } = this.readWithSources();
     const member = state.members.find(row => row.sourceId === sourceId);
     if (!member) throw new InvestmentBookCommandError("账本来源不存在");
-    const source = this.readModel.listSourcesSync().find(source => source.id === sourceId);
+    const source = sources.find(row => row.id === sourceId);
     if (toDay === null && (!source || sourceBookId(source) !== member.bookId)) throw new InvestmentBookCommandError("来源已删除或类别已改变，请填写退出日期");
     const currentDay = shanghaiDay(capturedAt);
     if (fromDay > currentDay || (toDay && toDay > currentDay)) throw new InvestmentBookCommandError("来源日期不能晚于今天");
