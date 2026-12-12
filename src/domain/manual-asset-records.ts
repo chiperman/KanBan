@@ -16,6 +16,13 @@ export interface ManualAssetRecord extends ManualAssetRecordInput {
   recordedAt: string;
 }
 
+/** 单个来源按日期倒序排列。跨区间沿用余额时，只需额外读取这笔记录当天的折算依据。 */
+export function manualTrendOpeningDay(records: readonly ManualAssetRecord[], from?: string) {
+  if (!from) return undefined;
+  const day = records.find(record => record.day <= from)?.day;
+  return day === from ? undefined : day;
+}
+
 export function createManualRecordLookup<T extends { day: string }>(records: readonly T[]) {
   const byDay = new Map<string, T>();
   for (const record of records) {

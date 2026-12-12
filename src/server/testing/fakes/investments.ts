@@ -1,4 +1,5 @@
 import type { InvestmentBookId, InvestmentBookState, InvestmentBookStore } from "@/domain/investment-books";
+import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
 import { InvestmentBookLedger } from "@/server/investment-books";
 import type {
   AssetSourceDetailQuery,
@@ -24,6 +25,7 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
       query.includeHistory === false ? [] : this.snapshots.listImportedSourceHistoryObservations(),
     ]);
     const records = manualRecords.filter(row => row.sourceId === query.sourceId);
+    const openingDay = manualTrendOpeningDay(records, query.from);
     const observations = history
       .filter(row => row.sources.some(source => source.sourceId === query.sourceId))
       .map(row => ({ ...row, sources: row.sources.filter(source => source.sourceId === query.sourceId) }));
@@ -36,7 +38,7 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
       sources,
       manualRecords: records,
       history: [...byDay.values()]
-        .filter(row => (!query.from || row.day >= query.from) && (!query.to || row.day <= query.to))
+        .filter(row => (!query.from || row.day >= query.from || row.day === openingDay) && (!query.to || row.day <= query.to))
         .sort((a, b) => a.day.localeCompare(b.day)),
       firstDay: [...observations, ...sourceHistory, ...records].map(row => row.day).sort()[0],
       investmentHistory: null,

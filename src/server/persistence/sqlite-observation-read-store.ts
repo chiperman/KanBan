@@ -61,8 +61,8 @@ export class SqliteObservationReadStore {
     return this.listDailyObservationsSync("daily_asset_snapshots", "daily_asset_source_snapshots", day);
   }
 
-  listDailyAssetTrendObservationsSync(day?: string): DailyAssetTrendObservation[] {
-    return this.listDailyObservationsSync("daily_asset_trend_observations", "daily_asset_source_trend_observations", day);
+  listDailyAssetTrendObservationsSync(day?: string, query?: AssetSourceDetailQuery): DailyAssetTrendObservation[] {
+    return this.listDailyObservationsSync("daily_asset_trend_observations", "daily_asset_source_trend_observations", day, query);
   }
 
   listImportedSourceHistoryObservationsSync(query?: AssetSourceDetailQuery): ImportedAssetSourceHistoryObservation[] {
@@ -87,7 +87,7 @@ export class SqliteObservationReadStore {
     return typeof row?.day === "string" ? row.day : undefined;
   }
 
-  listDailyObservationsSync(
+  private listDailyObservationsSync(
     snapshotTable: DailyObservationTable,
     sourceTable: DailySourceTable,
     day?: string,

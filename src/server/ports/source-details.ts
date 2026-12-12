@@ -16,6 +16,7 @@ export interface AssetSourceDetailQuery {
 export interface AssetSourceDetailResult {
   sources: AssetSourceSummary[];
   manualRecords: ManualAssetRecord[];
+  /** 手工余额从区间前沿用时，包含该记录日的观测，供历史折算使用。 */
   history: DailyAssetTrendObservation[];
   firstDay?: string;
   investmentHistory?: SourceInvestmentHistory | null;
