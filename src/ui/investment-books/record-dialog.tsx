@@ -28,7 +28,8 @@ export function RecordDialog({
   record?: BookRecord;
   onClose(): void;
 }) {
-  const defaultKind = book.automatic ? "deposit" : "valuation";
+  const backfill = book.automatic && !record && initialDay !== undefined;
+  const defaultKind = book.automatic && !backfill ? "deposit" : "valuation";
   const startDay = record?.day ?? initialDay ?? currentDay;
   const accounts = useMemo(() => {
     if (book.automatic || record) return [];
@@ -46,7 +47,7 @@ export function RecordDialog({
     const available = accountsOn(day);
     const sourceId = available.some(row => row.value === selection.sourceId)
       ? selection.sourceId : available[0]?.value ?? "";
-    const saved = record ?? (kind === "valuation"
+    const saved = record ?? (!book.automatic && kind === "valuation"
       ? manualRecords.find(row => row.sourceId === sourceId && row.day === day) : undefined);
     const amount = saved?.amount ?? "";
     const note = saved?.note ?? "";
@@ -56,11 +57,11 @@ export function RecordDialog({
   const [pending, setPending] = useState<Selection | null>(null);
   const [dateCleared, setDateCleared] = useState(false);
   const { id, kind, day, sourceId, amount, note } = draft;
-  const asset = !record && kind === "valuation";
+  const asset = !book.automatic && !record && kind === "valuation";
   const available = asset ? accountsOn(day) : [];
   const selected = available.some(row => row.value === sourceId);
-  const action = record ? "更正记录" : kind === "opening" ? "设置期初本金" : "新增记录";
-  const amountLabel = asset ? "资产总额" : kind === "deposit" || kind === "withdrawal" ? `${labels[kind]}金额` : labels[kind];
+  const action = record ? "更正记录" : backfill ? "补录资产" : kind === "opening" ? "设置期初本金" : "新增记录";
+  const amountLabel = asset || backfill ? "资产总额" : kind === "deposit" || kind === "withdrawal" ? `${labels[kind]}金额` : labels[kind];
   const modified = amount !== draft.originalAmount || note !== draft.originalNote;
   const checkQuery = asset
     ? new URLSearchParams({ recordFilter: "valuations", recordDay: day, recordSource: sourceId })
@@ -88,7 +89,7 @@ export function RecordDialog({
     <ActionDialog
       title={`${action}（${book.name}）`}
       description={record ? "更正后重算收益，原记录保留。" : undefined}
-      initialFocus={record ? undefined : '[role="radio"][aria-checked="true"]'}
+      initialFocus={record || backfill ? undefined : '[role="radio"][aria-checked="true"]'}
       checkBookId={book.id}
       checkHref={`/performance?book=${book.id}&view=records&${checkQuery}`}
       dirty={modified || (!asset && day !== startDay)}
@@ -113,8 +114,9 @@ export function RecordDialog({
       }}
     >
       <VibeDateField fieldId="book-record-day" label="记录日期" max={currentDay}
+        disabled={book.automatic && kind === "valuation"}
         value={dateCleared ? "" : day} onValueChange={changeDay} />
-      {!record && kind !== "opening" ? (
+      {!record && !backfill && kind !== "opening" ? (
         <div className="vibe-field">
           <span className="vibe-field__label">操作</span>
           <VibeRadioGroup<Selection["kind"]> label="操作" className="investment-books__record-filters"
@@ -143,11 +145,12 @@ export function RecordDialog({
         <p className="trend-note">
           {kind === "opening" ? "填写起点当天已投入的本金。从零开始填 0，之后的出入金逐笔记录。"
             : asset ? "填写持仓和现金合计。当天有出入金，请另记一笔。"
+              : backfill ? "填写这本账当天的资产总额，包含已同步的账户。补录后重算收益。"
               : kind === "valuation" ? "更正当天资产总额，不改变本金。"
                 : "出入金只改变净投入。买卖、分红和同一本账内的互转无需记录。"}
         </p>
       </>}
-      {!opening && !record ? (
+      {!opening && !record && !backfill ? (
         <VibeButton type="button" variant="text" onClick={() => request({ kind: kind === "opening" ? defaultKind : "opening" })}>
           {kind === "opening" ? "返回记账" : "设置期初本金"}
         </VibeButton>

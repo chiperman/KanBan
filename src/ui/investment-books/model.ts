@@ -184,6 +184,7 @@ export function buildBookTimeline(analysis: BookLedger, manualRecords: ManualAss
       kind: "valuation" as const,
       amount: point.amount ?? point.estimate ?? null,
       basis: point.basis,
+      assetAction: point.assetAction,
       record: point.record,
       note: notes.has(point.day)
         ? [point.record?.note, notes.get(point.day)].filter(Boolean).join("\n")

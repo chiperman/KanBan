@@ -178,13 +178,14 @@ export function BookRecordsView({
                     作废
                   </VibeButton>
                 </>
-              ) : row.basis === "手动资产金额" ? (
+              ) : "assetAction" in row && row.assetAction ? (
                 <VibeButton
                   type="button"
                   variant="text"
+                  aria-label={row.assetAction === "补录" ? `补录 ${row.day} 资产金额` : `更新 ${row.day} 资产金额`}
                   onClick={() => onUpdateAsset(row.day)}
                 >
-                  更新资产
+                  {row.assetAction}
                 </VibeButton>
               ) : null}
             </div>
