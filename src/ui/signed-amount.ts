@@ -9,11 +9,7 @@ export function signedAmount(
   format: (value: string) => string = (input) => input,
   options: { signZero?: boolean } = {},
 ): string {
-  const formatted = format(value);
-  const comparison = decimalCompare(value, "0");
-  return options.signZero === true
-    ? comparison < 0 ? formatted : `+${formatted}`
-    : comparison > 0 ? `+${formatted}` : formatted;
+  return signedDisplayAmount(value, format(value), options);
 }
 
 /** 已格式化后再判正负，避免同一数值重复格式化。 */
