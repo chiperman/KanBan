@@ -76,7 +76,6 @@ export class SqliteObservationReadStore {
   }
 
   firstSourceObservationDay(sourceId: string): string | undefined {
-    // 详情区间可能不含任何观测，首日仍取完整来源历史。
     const row = this.database.prepare(`
       SELECT MIN(day) AS day FROM (
         SELECT MIN(day) AS day FROM daily_asset_source_trend_observations WHERE source_id = ?
