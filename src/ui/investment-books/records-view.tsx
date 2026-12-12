@@ -25,10 +25,10 @@ export function BookRecordsView({
   manualRecords,
   list,
   unassignedLegacyCount,
-  setDialog,
-  setEditing,
+  onImport,
+  onEdit,
   setVoiding,
-  setAssetDay,
+  onUpdateAsset,
 }: {
   analysis: BookLedger;
   showSensitiveInfo: boolean;
@@ -38,10 +38,10 @@ export function BookRecordsView({
   manualRecords: ManualAssetRecord[];
   list: ReturnType<typeof useBookRecords>;
   unassignedLegacyCount: number;
-  setDialog(value: "import" | "asset"): void;
-  setEditing(record: BookRecord): void;
+  onImport(): void;
+  onEdit(record: BookRecord): void;
   setVoiding(record: BookRecord): void;
-  setAssetDay(day: string): void;
+  onUpdateAsset(day: string): void;
 }) {
   const { recordFilter, setRecordFilter, text, setText, recordPagination, checkedRowKey, check } = list;
   const searching = text.trim() !== "";
@@ -66,7 +66,7 @@ export function BookRecordsView({
     <section className="source-performance" aria-label="统一记账记录">
       <header className="investment-books__section-heading">
         <h2>记账记录</h2>
-        <VibeButton type="button" variant="outline" onClick={() => setDialog("import")}>
+        <VibeButton type="button" variant="outline" onClick={onImport}>
           导入历史记账
         </VibeButton>
       </header>
@@ -162,7 +162,7 @@ export function BookRecordsView({
                     <VibeButton
                       type="button"
                       variant="text"
-                      onClick={() => setEditing(row.record!)}
+                      onClick={() => onEdit(row.record!)}
                       aria-label={`更正 ${row.day} ${row.label}`}
                     >
                       更正
@@ -182,18 +182,15 @@ export function BookRecordsView({
                 <VibeButton
                   type="button"
                   variant="text"
-                  onClick={() => {
-                    setAssetDay(row.day);
-                    setDialog("asset");
-                  }}
+                  onClick={() => onUpdateAsset(row.day)}
                 >
                   更新资产
                 </VibeButton>
               ) : null}
             </div>
-            {row.record?.note ? (
+            {row.note ? (
               <VibeDisclosure className="investment-books__record-note" summary="备注">
-                <p>{showSensitiveInfo ? row.record.note : "••••••"}</p>
+                <p>{showSensitiveInfo ? row.note : "••••••"}</p>
               </VibeDisclosure>
             ) : null}
           </li>

@@ -26,6 +26,7 @@ interface VibeDialogProps
   children?: ReactNode;
   confirmation?: VibeDialogConfirmation;
   description?: ReactNode;
+  initialFocus?: ComponentProps<typeof DialogContent>["initialFocus"];
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   headerActions?: ReactNode;
   onClose: () => void;
@@ -43,6 +44,7 @@ export function VibeDialog({
   className,
   confirmation,
   description,
+  initialFocus,
   finalFocus,
   headerActions,
   onClose,
@@ -150,7 +152,7 @@ export function VibeDialog({
       <Backdrop className="vibe-dialog-backdrop" />
       <Content
         ref={contentRef}
-        initialFocus={alert ? () => contentRef.current?.querySelector<HTMLElement>(".vibe-dialog__footer button:not(:disabled)") ?? null : undefined}
+        initialFocus={alert ? () => contentRef.current?.querySelector<HTMLElement>(".vibe-dialog__footer button:not(:disabled)") ?? null : initialFocus}
         finalFocus={finalFocus}
         className={panelClassName}
         data-vibe-component="modal"

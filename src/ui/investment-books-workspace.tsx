@@ -26,15 +26,13 @@ import { useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { type LongbridgeRealtimeState, useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import { VibeButton } from "@/ui/vibe/vibe-button";
-import { VibeMenu } from "@/ui/vibe/vibe-menu";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { WorkspaceViewNavigation } from "@/ui/workspace-view-navigation";
 import { memo, useMemo, useState } from "react";
 
 import { ActionDialog } from "./investment-books/action-dialog";
-import { AssetDialog } from "./investment-books/asset-dialog";
-import { FundDialog } from "./investment-books/fund-dialog";
+import { RecordDialog } from "./investment-books/record-dialog";
 import { ImportDialog } from "./investment-books/import-dialog";
 import { BookPerformanceView } from "./investment-books/performance-view";
 import { BookRecordsView } from "./investment-books/records-view";
@@ -111,9 +109,7 @@ const BookWorkspace = memo(function BookWorkspace({
   const checkSource = checkSourceId
     ? sources.find((source) => source.id === checkSourceId && source.kind === "manual")
     : undefined;
-  const [dialog, setDialog] = useState<"fund" | "asset" | "import" | null>(null);
-  const [assetDay, setAssetDay] = useState<string | undefined>();
-  const [editing, setEditing] = useState<BookRecord | null>(null);
+  const [dialog, setDialog] = useState<"import" | { day?: string; record?: BookRecord } | null>(null);
   const [voiding, setVoiding] = useState<BookRecord | null>(null);
   const [member, setMember] = useState<BookMember | null>(null);
   const [resolving, setResolving] = useState<InvestmentCashflow | null>(null);
@@ -124,7 +120,7 @@ const BookWorkspace = memo(function BookWorkspace({
       : { view, analysis: prepared.analyze(bookAmount) },
     [view, prepared, bookAmount],
   );
-  const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state.records, showSensitiveInfo);
+  const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state.records, showSensitiveInfo, manualRecords, sources);
   const pendingMembers = content.analysis.members.filter((row) => !row.confirmed);
   const bookHref = (id: InvestmentBookId, section = view) =>
     `/performance?book=${id}&view=${section}&recordFilter=${recordList.recordFilter}`;
@@ -135,21 +131,9 @@ const BookWorkspace = memo(function BookWorkspace({
         actions={
           <>
             <AssetGlobalRefreshControl />
-            {bookId === "a-shares" ? (
-              <VibeMenu
-                label="A股记账操作"
-                triggerLabel="记账"
-                triggerVariant="primary"
-                items={[
-                  { key: "fund", label: "记录出入金", onSelect: () => setDialog("fund") },
-                  { key: "asset", label: "更新A股资产", onSelect: () => setDialog("asset") },
-                ]}
-              />
-            ) : (
-              <VibeButton type="button" variant="primary" onClick={() => setDialog("fund")}>
-                记录出入金
-              </VibeButton>
-            )}
+            <VibeButton type="button" variant="primary" onClick={() => setDialog({})}>
+              记账
+            </VibeButton>
           </>
         }
       />
@@ -269,35 +253,21 @@ const BookWorkspace = memo(function BookWorkspace({
           manualRecords={manualRecords}
           list={recordList}
           unassignedLegacyCount={state.unassignedLegacyIds.length}
-          setDialog={setDialog}
-          setEditing={setEditing}
+          onImport={() => setDialog("import")}
+          onEdit={record => setDialog({ record })}
+          onUpdateAsset={day => setDialog({ day })}
           setVoiding={setVoiding}
-          setAssetDay={setAssetDay}
         />
       ) : null}
-      {dialog === "fund" || editing ? (
-        <FundDialog
-          initialBookId={bookId}
-          state={state}
-          currentDay={currentDay}
-          record={editing ?? undefined}
-          onClose={() => {
-            setDialog(null);
-            setEditing(null);
-          }}
-        />
-      ) : null}
-      {dialog === "asset" ? (
-        <AssetDialog
-          state={state}
+      {dialog && dialog !== "import" ? (
+        <RecordDialog
+          ledger={content.analysis}
           sources={sources}
           manualRecords={manualRecords}
           currentDay={currentDay}
-          initialDay={assetDay}
-          onClose={() => {
-            setDialog(null);
-            setAssetDay(undefined);
-          }}
+          initialDay={dialog.day}
+          record={dialog.record}
+          onClose={() => setDialog(null)}
         />
       ) : null}
       {dialog === "import" ? (

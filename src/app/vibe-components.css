@@ -1235,59 +1235,6 @@ textarea.vibe-field__input {
   margin-block-end: var(--vibe-space-4);
 }
 
-.vibe-menu {
-  position: relative;
-}
-
-.vibe-menu__panel {
-  display: grid;
-  width: max-content;
-  min-width: 168px;
-  max-width: calc(100dvw - 24px);
-  gap: 2px;
-  padding: 4px;
-  border: 0.5px solid var(--line-2);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-}
-
-.vibe-menu__item {
-  appearance: none;
-  min-height: var(--vibe-control-height-compact);
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--secondary);
-  cursor: pointer;
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-caption);
-  letter-spacing: 0.04em;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.vibe-menu__item--danger {
-  color: var(--accent-text);
-}
-
-.vibe-menu__item:focus-visible,
-.vibe-menu__item[data-highlighted] {
-  outline: 0.5px solid var(--primary);
-  outline-offset: -2px;
-}
-
-@media (hover: hover) {
-  .vibe-menu__item:hover {
-    background: var(--raised);
-    color: var(--display);
-  }
-
-  .vibe-menu__item--danger:hover {
-    color: var(--accent-text);
-  }
-}
-
 .vibe-auth-surface {
   border: 0;
   border-radius: var(--r-md);

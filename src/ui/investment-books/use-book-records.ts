@@ -1,6 +1,8 @@
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import type { ManualAssetRecord } from "@/domain/manual-asset-records";
+import type { InvestmentBookSource } from "./shared";
 import type { BookRecord } from "@/domain/investment-books";
 import { useTablePagination } from "@/ui/vibe/vibe-table-pagination";
 import { buildBookTimeline, type BookLedger } from "./model";
@@ -14,7 +16,10 @@ function changeFilter(value: RecordFilter, keepRecordId: boolean) {
   window.history.replaceState(null, "", url.pathname + url.search + url.hash);
 }
 
-export function useBookRecords(ledger: BookLedger | null, records: BookRecord[], showSensitiveInfo: boolean) {
+export function useBookRecords(
+  ledger: BookLedger | null, records: BookRecord[], showSensitiveInfo: boolean,
+  manualRecords: ManualAssetRecord[], sources: InvestmentBookSource[],
+) {
   const params = useSearchParams();
   const filter = params.get("recordFilter");
   const recordFilter: RecordFilter = filter === "all" || filter === "valuations" ? filter : "funds";
@@ -27,7 +32,10 @@ export function useBookRecords(ledger: BookLedger | null, records: BookRecord[],
     setSearch({ scope, recordId, text: keepText ? search.text : "" });
   }
   const query = search.text.trim().toLowerCase();
-  const timeline = useMemo(() => ledger && buildBookTimeline(ledger), [ledger]);
+  const timeline = useMemo(
+    () => ledger && buildBookTimeline(ledger, manualRecords, sources),
+    [ledger, manualRecords, sources],
+  );
   const matches = useMemo(() => {
     if (!timeline || (!query && recordFilter === "all")) return timeline;
     const terms = query ? query.split(/\s+/) : [];
@@ -35,7 +43,7 @@ export function useBookRecords(ledger: BookLedger | null, records: BookRecord[],
       const valuation = row.kind === "valuation";
       if (recordFilter !== "all" && (recordFilter === "valuations") !== valuation) return false;
       if (!terms.length) return true;
-      const note = showSensitiveInfo ? row.record?.note ?? "" : "";
+      const note = showSensitiveInfo ? row.note : "";
       const type = valuation ? `${row.label} 资产估值` : row.label;
       const text = `${row.day} ${type} ${row.basis} ${note}`.toLowerCase();
       return terms.every(term => text.includes(term));

@@ -226,14 +226,6 @@ UI SDK Dialog 管理浏览器顶层、遮罩、Tab 循环和关闭后的焦点�
 
 ---
 
-## 下拉菜单 `.vibe-menu`
-
-复用 [VibeMenu](../../src/ui/vibe/vibe-menu.tsx)。触发器用 `.vibe-button--text` + `.vibe-menu__trigger`（紧凑高 40px）。面板 `--surface` + `--line-2` + `--r-sm`，由 UI SDK Menu 定位在浏览器顶层。
-
-- 悬停底色 `--raised`，**不是强调色**。
-- 危险项 `--vibe-menu__item--danger` 用 `--accent-text` 作为**前景色**，不是红底白字。
-- 键盘：`ArrowDown/Up` 循环、`Home/End` 首尾、`Esc` 关闭并归还焦点、失焦即关闭。
-
 ## 提示 · `.vibe-tooltip`
 
 复用 [VibeTooltip](../../src/ui/vibe/vibe-tooltip.tsx)，提示不承载完成操作所必需的唯一信息。
