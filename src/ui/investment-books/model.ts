@@ -3,10 +3,11 @@ import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manua
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { decimalAdd, decimalCompare, decimalMultiply } from "@/domain/decimal";
-import type {
-  analyzeInvestmentBook, BookRecord,
-  projectInvestmentBook,
-  createInvestmentBookIntervalAnalyzer,
+import {
+  manualRecordsForBook,
+  type analyzeInvestmentBook, type BookRecord,
+  type projectInvestmentBook,
+  type createInvestmentBookIntervalAnalyzer,
 } from "@/domain/investment-books";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import type { AssetTrendEvent } from "@/ui/asset-trend-chart";
@@ -164,14 +165,11 @@ export function buildBookDepositTotals(analysis: BookLedger, unassignedLegacyCou
 export function buildBookTimeline(analysis: BookLedger, manualRecords: ManualAssetRecord[], sources: InvestmentBookSource[]) {
   const notes = new Map<string, string>();
   if (!analysis.book.automatic) {
-    const members = new Map(analysis.members.map(member => [member.sourceId, member]));
     const names = new Map(sources.map(source => [source.id, assetSourceDisplayName(source)]));
-    for (const { day, sourceId, note } of manualRecords) {
+    for (const { day, sourceId, note } of manualRecordsForBook(analysis.members, manualRecords)) {
       if (!note) continue;
-      const member = members.get(sourceId);
-      if (!member?.confirmed || !isBookMemberOnDay(member, day)) continue;
       const name = names.get(sourceId);
-      const text = name && members.size > 1 ? `${name}，${note}` : note;
+      const text = name && analysis.members.length > 1 ? `${name}，${note}` : note;
       const previous = notes.get(day);
       notes.set(day, previous ? `${previous}\n${text}` : text);
     }

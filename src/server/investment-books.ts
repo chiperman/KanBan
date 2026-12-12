@@ -1,6 +1,6 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  validateBookLegacyCoverage, validateInvestmentBookState,
+  manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
@@ -277,11 +277,7 @@ export class InvestmentBookLedger {
     const additions = [...incoming.values()];
     const manualRecords = bookId === "a-shares" ? this.readModel.listManualAssetRecordsSync() : [];
     const members = state.members.filter(member => member.bookId === bookId);
-    const bySource = new Map(members.map(member => [member.sourceId, member]));
-    const manualByDay = Map.groupBy(manualRecords.filter(record => {
-      const member = bySource.get(record.sourceId);
-      return member && isBookMemberOnDay(member, record.day);
-    }), record => record.day);
+    const manualByDay = Map.groupBy(manualRecordsForBook(members, manualRecords), record => record.day);
     const balanceOn = createManualBookBalance(members, book.currency, manualRecords);
     const overlaps = additions.filter(row => row.kind === "valuation").map(row => {
       const current = valuations.get(row.day);

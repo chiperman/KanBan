@@ -92,6 +92,15 @@ export function investmentBook(id: unknown) {
   return book;
 }
 export const sourceBookId = sourceInvestmentBookId;
+
+export function manualRecordsForBook(members: readonly BookMember[], records: readonly ManualAssetRecord[]) {
+  const bySource = new Map(members.map(member => [member.sourceId, member]));
+  return records.filter(record => {
+    const member = bySource.get(record.sourceId);
+    return member?.confirmed && isBookMemberOnDay(member, record.day);
+  });
+}
+
 /** 手工账本按当天来源范围汇总余额；缺少任一必要来源时不能拿部分金额对账。 */
 export function createManualBookBalance(
   members: readonly BookMember[],
@@ -541,10 +550,9 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     }
     for (const row of providers) setAutomatic(row.day, row.amount, row.recordedAt, row);
     if (!book.automatic) {
-      const memberIds = new Set(members.map(member => member.sourceId));
       const days = new Set<string>();
-      for (const record of input.manualRecords) {
-        if (record.day <= currentDay && memberIds.has(record.sourceId)) days.add(record.day);
+      for (const record of manualRecordsForBook(members, input.manualRecords)) {
+        if (record.day <= currentDay) days.add(record.day);
       }
       const balanceOn = createManualBookBalance(members, book.currency, input.manualRecords);
       for (const day of days) {
