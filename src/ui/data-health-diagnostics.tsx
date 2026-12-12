@@ -1,7 +1,7 @@
 "use client";
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { daysForTrendRange, type TrendRange } from "@/domain/daily-trend-observations";
@@ -47,7 +47,7 @@ function historyEntries(
   range: TimeRange,
   source: HistorySource | null,
 ): HistoryEntry[] {
-  if (range === "all" && !coverage.firstDay) return [];
+  if (!coverage.firstDay) return [];
   const observations = source ? coverage.bySource.get(source.id) : coverage.portfolio;
   const scope = source ? "来源观测" : "观测";
   const missing = source ? `没有 ${assetSourceDisplayName(source)} 观测` : "没有每日趋势观测";
@@ -76,6 +76,19 @@ export function DataHealthDiagnostics({
   coverage: HistoryCoverage;
   sources: HistorySource[];
 }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    function followHistoryLink() {
+      if (window.location.hash !== "#history-coverage") return;
+      setOpen(true);
+      trigger.current?.focus({ preventScroll: true });
+    }
+    followHistoryLink();
+    window.addEventListener("hashchange", followHistoryLink);
+    return () => window.removeEventListener("hashchange", followHistoryLink);
+  }, []);
+
   const [range, setRange] = useState<TimeRange>("30d");
   const { sourceId, setSourceId, selectedSource, sourceOptions } = useAssetSourceFilter(sources);
   const [completeness, setCompleteness] = useState<CompletenessFilter>("incomplete");
@@ -105,16 +118,24 @@ export function DataHealthDiagnostics({
       className="data-health-history"
       data-testid="data-health-history"
       id="history-coverage"
+      open={open}
+      onOpenChange={next => {
+        setOpen(next);
+        if (!next && window.location.hash === "#history-coverage") {
+          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+        }
+      }}
     >
       <div className="data-health-section-heading">
         <div>
           <h3>历史覆盖</h3>
           <p className="data-health-history__summary">
+            {selectedSource ? `${assetSourceDisplayName(selectedSource)}，` : ""}
             {rangeLabel}，{coverageSummary}
             {expiredCount > 0 ? `，完整但过期 ${expiredCount} 天` : null}
           </p>
         </div>
-        <CollapsibleTrigger render={(props, { open }) => (
+        <CollapsibleTrigger ref={trigger} render={props => (
           <VibeButtonSurface {...props} variant="outline">
             {open ? "收起历史覆盖" : "查看历史覆盖"}
           </VibeButtonSurface>
@@ -151,10 +172,12 @@ export function DataHealthDiagnostics({
           />
         </div>
         {filteredEntries.length === 0 ? (
-          <div className="empty-state">
-            <p className="empty-title">{completeness === "incomplete"
-              ? "无数据缺口或不完整记录"
-              : "无匹配记录"}</p>
+          <div className="empty-state" role="status">
+            <p className="empty-title">
+              {!entries.length ? "暂无历史观测" : completeness === "incomplete"
+                ? "无数据缺口或不完整记录"
+                : "无匹配记录"}
+            </p>
           </div>
         ) : (
           <ol className="data-health-history__list" {...pagination.listProps}>
