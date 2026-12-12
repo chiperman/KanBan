@@ -58,11 +58,7 @@ export class SqliteDashboardDatabase
   }
 
   pinLongbridgeAccount(sourceId: string, account: LongbridgeAccountIdentity): void {
-    this.transaction(() => {
-      const existing = this.longbridgeAccount(sourceId);
-      if (existing) sameAccount(existing, account);
-      this.stores.metadata.set(`longbridge_account:${sourceId}`, JSON.stringify(account));
-    });
+    this.transaction(() => this.stores.sourceConnections.pinLongbridgeAccount(sourceId, account));
   }
 
   longbridgeTransport(sourceId: string): LongbridgeTransportStatus | null {

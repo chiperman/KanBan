@@ -7,6 +7,7 @@ import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { parseSourceInvestmentRecordAmount } from "@/domain/source-investment-records";
 import type { AssetSourceSummary, Clock } from "@/server/ports";
 import { type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
+import { isLongbridgeAccountIdentity } from "./longbridge-connection";
 
 import { LONG_BRIDGE_DAILY_PATH, dailyAssetQuery, isDailyAssetDay } from "../../../plugins/sdk/longbridge-daily-query";
 export { LONG_BRIDGE_DAILY_PATH, dailyAssetQuery } from "../../../plugins/sdk/longbridge-daily-query";
@@ -43,7 +44,7 @@ export interface LongbridgeDailyAssetsStore {
 }
 
 function archiveDirectory(dataDir: string, account: LongbridgeAccountIdentity): string {
-  if (!/^[a-zA-Z0-9_-]+$/.test(account.accountChannel) || !/^\d+$/.test(account.memberId)) throw new Error("长桥账户身份无效");
+  if (!isLongbridgeAccountIdentity(account)) throw new Error("长桥账户身份无效");
   return path.join(dataDir, "provider-history", "longbridge", `${account.accountChannel}-${account.memberId}`);
 }
 

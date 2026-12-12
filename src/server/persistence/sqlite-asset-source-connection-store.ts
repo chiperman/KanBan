@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
-import { isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
+import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "./source-record";
@@ -159,10 +159,25 @@ export class SqliteAssetSourceConnectionStore {
     if (result.changes === 0) throw new Error("资产来源连接已改变，请刷新后重试");
   }
 
-  longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
+  private longbridgeReference(sourceId: string) {
     const source = this.database.prepare("SELECT credential_reference FROM asset_sources WHERE id = ? AND kind = 'longbridge'")
       .get(sourceId) as { credential_reference: string | null } | undefined;
-    return source ? this.boundAccount(sourceId, source.credential_reference) : null;
+    return source?.credential_reference;
+  }
+
+  longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
+    const reference = this.longbridgeReference(sourceId);
+    return reference === undefined ? null : this.boundAccount(sourceId, reference);
+  }
+
+  pinLongbridgeAccount(sourceId: string, account: LongbridgeAccountIdentity): void {
+    const reference = this.longbridgeReference(sourceId);
+    if (!reference) throw new Error("长桥来源不存在或未授权");
+    if (!isLongbridgeAccountIdentity(account)) throw new Error("长桥账户身份无效");
+    const existing = this.boundAccount(sourceId, reference);
+    if (existing) sameAccount(existing, account);
+    const { memberId, accountChannel } = account;
+    this.metadata.set(`longbridge_account:${sourceId}`, JSON.stringify({ memberId, accountChannel }));
   }
 
   private boundAccount(sourceId: string, reference: string | null): LongbridgeAccountIdentity | null {

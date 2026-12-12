@@ -23,16 +23,16 @@ export function longbridgePluginClient(packageInput: PluginPackage | undefined |
    return pkg;
  };
  const createWorker = (pkg: PluginPackage) => new PluginSession(pkg, undefined, undefined, async (method, raw) => {
-   const sources = (await store.listSources()).filter(s => s.kind === "longbridge");
-   if (method === "connection.state") return { sources,
-     accounts: Object.fromEntries(sources.flatMap(s => { const a = store.longbridgeAccount(s.id); return a ? [[s.id, a]] : []; })),
-     transports: Object.fromEntries(sources.flatMap(s => { const t = store.longbridgeTransport(s.id); return t ? [[s.id, t]] : []; })),
-   };
+   if (method === "connection.state") {
+     const sources = (await store.listSources()).filter(s => s.kind === "longbridge");
+     return { sources,
+       accounts: Object.fromEntries(sources.flatMap(s => { const a = store.longbridgeAccount(s.id); return a ? [[s.id, a]] : []; })),
+       transports: Object.fromEntries(sources.flatMap(s => { const t = store.longbridgeTransport(s.id); return t ? [[s.id, t]] : []; })),
+     };
+   }
    const p = raw as { id?: string; account?: LongbridgeAccountIdentity; reference?: string; status?: LongbridgeTransportStatus };
-   if (method === "connection.pin" && sources.some(s => s.id === p.id) && p.account && /^\d+$/.test(p.account.memberId) && /^[\w-]+$/.test(p.account.accountChannel)) {
-     const prior = store.longbridgeAccount(p.id!);
-     if (prior && (prior.memberId !== p.account.memberId || prior.accountChannel !== p.account.accountChannel)) throw new Error("账户绑定已改变");
-     store.pinLongbridgeAccount(p.id!, p.account); return null;
+   if (method === "connection.pin" && typeof p.id === "string" && p.account) {
+     store.pinLongbridgeAccount(p.id, p.account); return null;
    }
    if (method === "connection.transport" && typeof p.reference === "string" && p.status && ["cli", "sdk"].includes(p.status.transport) && typeof p.status.fallback === "boolean" && Number.isFinite(Date.parse(p.status.at))) {
      // During preview a reference need not exist yet. The store only updates matching sources.
