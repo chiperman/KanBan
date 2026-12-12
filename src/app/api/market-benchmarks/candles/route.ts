@@ -1,3 +1,4 @@
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { withOwner } from "@/server/http/owner-route";
 import type { AppServices } from "@/server/app-services";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
@@ -14,9 +15,7 @@ const dailyCandles = new WeakMap<AppServices, {
 
 export const GET = withOwner(async (services) => {
   const connectedLongbridge = (await services.assetSources.list()).filter((source) =>
-    source.kind === "longbridge" &&
-    source.lifecycle !== "disconnected" &&
-    source.credentialReference !== null
+    source.kind === "longbridge" && isRefreshableAssetSource(source)
   );
   if (connectedLongbridge.length === 0) {
     dailyCandles.delete(services);

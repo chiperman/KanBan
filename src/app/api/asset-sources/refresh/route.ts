@@ -1,3 +1,4 @@
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import type { AssetRefreshIntent } from "@/server/ports";
@@ -52,9 +53,7 @@ export const POST = ownerWrite(async (services, request) => {
   const sources = await services.assetSources.list();
   const invalidTarget = targetIds.some((id) => {
     const source = sources.find((item) => item.id === id);
-    return source === undefined ||
-      source.lifecycle === "disconnected" ||
-      source.credentialReference === null;
+    return source === undefined || !isRefreshableAssetSource(source);
   });
   if (invalidTarget) {
     return Response.json(

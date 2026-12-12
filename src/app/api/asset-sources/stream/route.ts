@@ -1,3 +1,4 @@
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { getServices } from "@/server/composition";
 import { readCookie } from "@/server/auth/cookies";
 import { lookupSession, onSessionInvalidated, SESSION_COOKIE } from "@/server/auth/session";
@@ -19,14 +20,11 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ error: "需要所有者身份" }, { status: 401 });
   }
 
-  const sources = await services.assetSources.list();
+  const sources = (await services.assetSources.list()).filter(source =>
+    source.kind === "longbridge" && isRefreshableAssetSource(source),
+  );
   const symbols = [...new Set(
     sources
-      .filter((source) =>
-        source.kind === "longbridge" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-      )
       .flatMap((source) => source.snapshot.holdings)
       .map((holding) => holding.symbol)
       .filter((symbol) => symbol.length > 0 && !symbol.includes("CASH.")),
@@ -78,7 +76,6 @@ export async function GET(request: Request): Promise<Response> {
         const subscriptions: { close(): void }[] = [];
         for (const source of sources) {
           if (closed) break;
-          if (source.kind !== "longbridge" || source.lifecycle === "disconnected" || !source.credentialReference) continue;
           try {
             const item = services.longbridgeConnections?.subscribeQuotes(source,
               source.snapshot.holdings.map(holding => holding.symbol).filter(symbol => symbols.includes(symbol)),
