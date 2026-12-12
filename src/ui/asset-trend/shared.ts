@@ -1,5 +1,3 @@
-import { type ReactNode } from "react";
-
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
@@ -68,8 +66,19 @@ export function usesRetainedTrendData(
   );
 }
 
-export function assetLabel(assetScopeLabel: string): string {
+export function benchmarkAssetLabel({ assetScopeLabel, returnComparison }: AssetTrendBenchmark): string {
+  if (returnComparison) return `${assetScopeLabel}收益率`;
   return assetScopeLabel.endsWith("资产") ? assetScopeLabel : `${assetScopeLabel}资产`;
+}
+
+export function trendDomain(minimum: number, maximum: number, minimumPadding: number): [number, number] {
+  const padding = maximum === minimum
+    ? Math.max(Math.abs(maximum) * 0.1, minimumPadding)
+    : (maximum - minimum) * 0.08;
+  return [
+    minimum >= 0 ? Math.max(0, minimum - padding) : minimum - padding,
+    maximum + padding,
+  ];
 }
 
 export function percentage(value: number, signed = false): string {
@@ -100,13 +109,4 @@ export type AssetTrendChartProps = {
   lineType?: "linear" | "monotone" | "stepAfter";
   plotPresentation?: "default" | "minimal";
   variant?: "source" | "total";
-};
-
-export type ResolvedChartProps = Required<Omit<AssetTrendChartProps, "benchmark" | "chartHeight" | "showLineGlow">> &
-  Pick<AssetTrendChartProps, "chartHeight">;
-export type PlotFrameProps = {
-  dateAxis: ReactNode;
-  benchmarkLegend: ReactNode;
-  dotFillId: string;
-  glowId?: string;
 };
