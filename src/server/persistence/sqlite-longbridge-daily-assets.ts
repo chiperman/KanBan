@@ -62,7 +62,6 @@ export class SqliteLongbridgeDailyAssets {
       if (row.sourceId !== source.id || row.day < config.fromDay || members.length !== 1 ||
           members[0].sourceId !== source.id || !members[0].confirmed) throw new Error("长桥每日资产与账本来源范围不匹配");
     }
-    if (state.records.some(row => row.bookId === "us-stocks" && row.kind === "valuation" && days.has(row.day) && row.origin === "import")) throw new Error("需要先核对已有导入资产原件");
     const previousCount = state.records.length;
     const voided = new Set<string>();
     state.records = state.records.filter(row => {
