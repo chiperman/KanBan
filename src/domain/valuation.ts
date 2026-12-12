@@ -3,9 +3,7 @@ import {
   decimalCompare,
   decimalDivide,
   decimalMultiply,
-  decimalSubtract,
-  decimalToFixed,
-  decimalTruncateToFixed,
+  decimalAllocateRounded,
 } from "@/domain/decimal";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import {
@@ -39,7 +37,7 @@ export type DistributionDimension = "class" | "source" | "currency";
 export interface ValuationGroup {
   key: string;
   label: string;
-  amount: string | null;
+  amount: string;
 }
 
 export interface ValuationReconciliationIssue {
@@ -444,52 +442,15 @@ export function buildTotalValuation(
     }
   }
 
-  let groups = [...grouped.values()];
+  const groups = [...grouped.values()];
   if (dimension === "class") {
     groups.sort((a, b) => classOrder.indexOf(a.key) - classOrder.indexOf(b.key));
   }
-  if (
-    groups.length > 0 &&
-    groups.every((group) => group.amount !== null)
-  ) {
-    const roundedTotal = decimalToFixed(
-      decimalAdd(...groups.map((group) => group.amount!)),
-      2,
-    );
-    const allocations = groups.map((group, index) => {
-      const truncated = decimalTruncateToFixed(group.amount!, 2);
-      return {
-        index,
-        amount: truncated,
-        remainder: decimalSubtract(group.amount!, truncated),
-      };
-    });
-    const allocated = decimalAdd(...allocations.map((item) => item.amount));
-    let difference = decimalSubtract(roundedTotal, allocated);
-    const direction = decimalCompare(difference, "0");
-    if (direction !== 0) {
-      allocations.sort((left, right) => {
-        const order = decimalCompare(left.remainder, right.remainder);
-        return direction > 0 ? -order : order;
-      });
-      const step = direction > 0 ? "0.01" : "-0.01";
-      let cursor = 0;
-      while (decimalCompare(difference, "0") !== 0) {
-        const target = allocations[cursor % allocations.length];
-        target.amount = decimalAdd(target.amount, step);
-        difference = decimalSubtract(difference, step);
-        cursor += 1;
-      }
-    }
-    allocations.sort((left, right) => left.index - right.index);
-    groups = groups.map((group, index) => ({
-      ...group,
-      amount: allocations[index].amount,
-    }));
-  }
-  groups = groups.toSorted((left, right) =>
-    compareNullableDecimalDescending(left.amount, right.amount),
-  );
+  const amounts = decimalAllocateRounded(groups.map(group => group.amount), 2);
+  groups.forEach((group, index) => {
+    group.amount = amounts[index];
+  });
+  groups.sort((left, right) => decimalCompare(right.amount, left.amount));
   return {
     amount: totalInReportingCurrency,
     currency,
