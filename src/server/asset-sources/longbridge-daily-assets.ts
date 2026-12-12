@@ -125,16 +125,17 @@ export class LongbridgeDailyAssets {
     if (!await this.store.claimLongbridgeDailyAssets(token, this.clock.now().toISOString())) return;
     const ownsLease = () => this.store.ownsLongbridgeDailyAssets(token, this.clock.now().toISOString());
     const signal = AbortSignal.timeout(45_000);
+    let remaining = 7;
     try {
       for (const { config, source, days } of await this.store.listLongbridgeDailyAssets(this.clock.now().toISOString())) {
-        if (signal.aborted) break;
+        if (signal.aborted || remaining === 0) break;
         const now = this.clock.now().toISOString();
         if (!days.length || (config.nextAttemptAt && config.nextAttemptAt > now)) continue;
-        try {
-          for (const day of days.slice(0, 7)) {
-            if (!await ownsLease()) return;
+        for (const day of days.slice(0, remaining)) {
+          if (!await ownsLease() || signal.aborted) return;
+          remaining--;
+          try {
             const query = dailyAssetQuery(day);
-            signal.throwIfAborted();
             const response = await this.readDailyAsset(source, config.account, day, signal);
             const row: LongbridgeDailyAsset = { day, sourceId: source.id, account: config.account,
               timeZone: "Asia/Shanghai", path: LONG_BRIDGE_DAILY_PATH, query, fetchedAt: this.clock.now().toISOString(), response };
@@ -144,12 +145,15 @@ export class LongbridgeDailyAssets {
               { ...config, error: null, lastSuccessDay: day, nextAttemptAt: undefined },
               [row], this.clock.now().toISOString(), token, () => archiveDailyAsset(this.dataDir, row),
             );
-            await delay(1000, undefined, { signal });
+          } catch {
+            if (!await ownsLease()) return;
+            await this.store.saveLongbridgeDailyAssets({ ...config, error: "daily-assets-unavailable", nextAttemptAt: new Date(this.clock.now().getTime() + 5 * 60_000).toISOString() }, [], this.clock.now().toISOString(), token);
+            console.warn("长桥每日资产补取失败，保留已取得数据，稍后重试。");
+            break;
+          } finally {
+            try { await delay(1000, undefined, { signal }); }
+            catch (error) { if (!signal.aborted) throw error; }
           }
-        } catch {
-          if (!await ownsLease()) return;
-          await this.store.saveLongbridgeDailyAssets({ ...config, error: "daily-assets-unavailable", nextAttemptAt: new Date(this.clock.now().getTime() + 5 * 60_000).toISOString() }, [], this.clock.now().toISOString(), token);
-          console.warn("长桥每日资产补取失败，保留已取得数据，稍后重试。");
         }
       }
     } finally {
