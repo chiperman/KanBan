@@ -142,20 +142,30 @@ function sourceSnapshot(
   };
 }
 
+function valued(total: DailyAssetSourceSnapshot["total"]) {
+  return total.USD != null && total.CNY != null && total.HKD != null;
+}
+
 export function withDailyConversions(
   source: DailyAssetSourceSnapshot,
   observation: Pick<DailyAssetTrendObservation, "day" | "exchangeRates">,
 ): DailyAssetSourceSnapshot {
   const { exchangeRates, day } = observation;
-  if (!exchangeRates?.length || source.kind === "manual" || source.total.USD == null ||
-      (source.total.CNY != null && source.total.HKD != null) ||
-      !source.complete || (source.status ?? "complete") !== "complete" ||
-      !Number.isFinite(Date.parse(source.capturedAt)) || shanghaiDay(source.capturedAt) !== day) return source;
+  if (!exchangeRates?.length || valued(source.total)) return source;
+  const manual = source.kind === "manual";
+  if (!manual && (source.total.USD == null || !source.complete ||
+      !Number.isFinite(Date.parse(source.capturedAt)) || shanghaiDay(source.capturedAt) !== day)) return source;
   function convert<T extends DailyAssetClassTotal>(row: T): T {
     const { USD, CNY, HKD } = row.total;
-    if (!row.complete || (row.status ?? "complete") !== "complete" || USD == null || (CNY != null && HKD != null)) return row;
-    const total = historicalRecordTotals({ currency: "USD", amount: USD }, exchangeRates, row.total);
-    return total.CNY === CNY && total.HKD === (HKD ?? null) ? row : { ...row, total };
+    if (row.status === "expired" || valued(row.total)) return row;
+    if (!manual && (!row.complete || row.status === "incomplete" || USD == null)) return row;
+    // 手工余额可沿用至今日。没有美元折算时，仍可从原币金额开始。
+    const currency = USD != null ? "USD" : CNY != null ? "CNY" : "HKD";
+    const amount = row.total[currency];
+    if (amount == null) return row;
+    const total = historicalRecordTotals({ currency, amount }, exchangeRates, row.total);
+    if (total.USD === USD && total.CNY === CNY && total.HKD === (HKD ?? null)) return row;
+    return { ...row, complete: true, status: "complete", total };
   }
   const converted = convert(source);
   const classes = source.assetClassTotals;
@@ -164,8 +174,6 @@ export function withDailyConversions(
 }
 
 export function dailyTotals(sources: DailyAssetSourceSnapshot[], total = sumAvailableSourceTotals(sources)) {
-  const valued = (amounts: DailyAssetSourceSnapshot["total"]) =>
-    amounts.USD != null && amounts.CNY != null && amounts.HKD != null;
   const complete = sources.length > 0 && valued(total) &&
     sources.every(source => source.complete && source.status !== "incomplete" && valued(source.total));
   const status = sources.some(source => source.status === "expired")
@@ -213,9 +221,9 @@ export function mergeDailyTrendObservation(
     previous.sources.map((source) => [source.sourceId, source]),
   );
   // 新观测声明当前参与的来源集合；仅沿用同日有效的来源值。
-  const sources = next.sources.map((source) => {
+  function select(source: DailyAssetSourceSnapshot) {
     const previousSource = previousBySourceId.get(source.sourceId);
-    if (!previousSource) return withDailyConversions(source, observation);
+    if (!previousSource) return source;
     const timeOrder = compareObservationTimes(source.capturedAt, previousSource.capturedAt);
     if (source.kind === "manual") {
       if (timeOrder < 0) return previousSource;
@@ -231,9 +239,9 @@ export function mergeDailyTrendObservation(
     const previousUsable = previousSource.complete &&
       (previousSource.status ?? "complete") === "complete" &&
       shanghaiDay(previousSource.capturedAt) === next.day;
-    const selected = previousUsable && (!source.complete || timeOrder < 0) ? previousSource : source;
-    return withDailyConversions(selected, observation);
-  });
+    return previousUsable && (!source.complete || timeOrder < 0) ? previousSource : source;
+  }
+  const sources = next.sources.map(source => withDailyConversions(select(source), observation));
   const capturedAt = sources.reduce(
     (latest, source) =>
       !latest || compareObservationTimes(source.capturedAt, latest) > 0 ? source.capturedAt : latest,
