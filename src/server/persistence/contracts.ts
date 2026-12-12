@@ -100,6 +100,7 @@ export interface ManualAssetRecordDatabase {
 
 /** 来源授权写入持久化所需的最小接口。 */
 export interface AssetSourceConnectionDatabase {
+  rollbackAssetSourceConnection(credentialReference: string): Promise<AssetSourceExternalCleanup | null>;
   connectPlugin?(kind: import("@/server/asset-source-plugins/protocol").AssetSourcePluginId, result: import("@/server/asset-source-plugins/protocol").AssetSourcePluginAuthorization, reference: string, capturedAt: string): Promise<void>;
   connectLongbridge(
     result: LongbridgeAuthorizationResult,

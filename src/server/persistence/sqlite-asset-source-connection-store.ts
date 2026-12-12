@@ -174,16 +174,16 @@ export class SqliteAssetSourceConnectionStore {
     return pinned ? JSON.parse(pinned) : null;
   }
 
-  delete(sourceId: string): string | null {
+  delete(sourceId: string) {
     const source = this.database.prepare("SELECT kind, credential_reference FROM asset_sources WHERE id = ?")
       .get(sourceId) as { kind: string; credential_reference: string | null } | undefined;
     if (source === undefined) throw new Error("资产来源不存在");
     const reference = source.credential_reference;
     const credentialReference = reference !== null && !isLongbridgeExternalReference(reference) ? reference : null;
     const longbridgeAccount = source.kind === "longbridge" ? this.boundAccount(sourceId, reference) : null;
-    if (credentialReference !== null || longbridgeAccount !== null) {
-      this.recordExternalCleanup({ id: randomUUID(), sourceId, credentialReference, longbridgeAccount });
-    }
+    const cleanup = credentialReference !== null || longbridgeAccount !== null
+      ? { id: randomUUID(), sourceId, credentialReference, longbridgeAccount } : null;
+    if (cleanup) this.recordExternalCleanup(cleanup);
     const baselineDays = this.database
       .prepare(
         "SELECT day FROM daily_asset_source_snapshots WHERE source_id = ?",
@@ -232,7 +232,7 @@ export class SqliteAssetSourceConnectionStore {
       });
     }
     for (const { day } of trendDays) this.observations.recalculateTrend(day as string);
-    return reference;
+    return { reference, cleanup };
   }
 
   recordExternalCleanup(cleanup: AssetSourceExternalCleanup): void {

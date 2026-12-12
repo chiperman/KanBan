@@ -204,11 +204,9 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
         await this.secrets.commit(credentialReference);
       } catch (error) {
         try {
-          const source = (await this.database.listSources()).find(
-            (item) => item.credentialReference === credentialReference,
-          );
-          if (source) await this.database.deleteAssetSourceData(source.id);
+          const cleanup = await this.database.rollbackAssetSourceConnection(credentialReference);
           await this.secrets.remove(credentialReference);
+          if (cleanup && !cleanup.longbridgeAccount) await this.database.completeAssetSourceCleanup(cleanup.id);
         } catch (cleanupError) {
           throw new AggregateError(
             [error, cleanupError],

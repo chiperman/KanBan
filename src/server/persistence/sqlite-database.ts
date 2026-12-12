@@ -457,14 +457,23 @@ export class SqliteDashboardDatabase
   }
 
   async deleteAssetSourceData(sourceId: string): Promise<string | null> {
+    return this.transaction(() => this.deleteSourceData(sourceId).reference);
+  }
+
+  async rollbackAssetSourceConnection(credentialReference: string): Promise<AssetSourceExternalCleanup | null> {
     return this.transaction(() => {
-      const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
-      const reference = this.stores.sourceConnections.delete(sourceId);
-      // 来源删除与独立账本状态必须在同一事务内收敛，避免提交后留下不存在的账本成员。
-      this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
-      this.clearRefreshCycleWhenNoAutomaticSources();
-      return reference;
+      const source = this.database.prepare("SELECT id FROM asset_sources WHERE credential_reference = ?")
+        .get(credentialReference) as { id: string } | undefined;
+      return source ? this.deleteSourceData(source.id).cleanup : null;
     });
+  }
+
+  private deleteSourceData(sourceId: string) {
+    const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
+    const result = this.stores.sourceConnections.delete(sourceId);
+    this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
+    this.clearRefreshCycleWhenNoAutomaticSources();
+    return result;
   }
 
   private clearRefreshCycleWhenNoAutomaticSources(): void {
