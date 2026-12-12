@@ -49,20 +49,7 @@ type TrendValueObservation = Pick<
   "capturedAt" | "complete" | "status" | "total"
 >;
 
-function dayAtOffset(day: string, offset: number): string {
-  const [year, month, date] = day.split("-").map(Number);
-  const value = new Date(Date.UTC(year, month - 1, date + offset));
-  return value.toISOString().slice(0, 10);
-}
-
-function daysBetween(start: string, end: string): string[] {
-  if (start > end) return [];
-  const days: string[] = [];
-  for (let day = start; day <= end; day = dayAtOffset(day, 1)) {
-    days.push(day);
-  }
-  return days;
-}
+const DAY_MS = 86_400_000;
 
 function dayAtMonthOffset(day: string, offset: number): string {
   const [year, month, date] = day.split("-").map(Number);
@@ -77,34 +64,43 @@ function dayAtMonthOffset(day: string, offset: number): string {
   ).toISOString().slice(0, 10);
 }
 
+export function trendRangeBounds(
+  preset: InvestmentPerformanceIntervalPreset,
+  currentDay: string,
+  firstTrendDay?: string,
+  customRange?: InvestmentPerformanceCustomRange | null,
+): InvestmentPerformanceCustomRange | null {
+  if (preset === "custom") {
+    return customRange && customRange.startDay <= customRange.endDay && customRange.endDay <= currentDay
+      ? customRange : null;
+  }
+  if (preset === "all") {
+    return firstTrendDay && firstTrendDay <= currentDay ? { startDay: firstTrendDay, endDay: currentDay } : null;
+  }
+  const startDay = preset === "7d"
+    ? new Date(Date.parse(currentDay) - 6 * DAY_MS).toISOString().slice(0, 10)
+    : preset === "month-to-date"
+      ? `${currentDay.slice(0, 7)}-01`
+      : preset === "year-to-date"
+        ? `${currentDay.slice(0, 4)}-01-01`
+        : dayAtMonthOffset(currentDay, preset === "1m" ? -1 : preset === "6m" ? -6 : -12);
+  return { startDay, endDay: currentDay };
+}
+
 export function rangeDays(
   preset: InvestmentPerformanceIntervalPreset,
   currentDay: string,
   firstTrendDay: string | undefined,
   customRange?: InvestmentPerformanceCustomRange | null,
 ): string[] {
-  if (preset === "custom") {
-    return customRange !== undefined &&
-        customRange !== null &&
-        customRange.startDay <= customRange.endDay &&
-        customRange.endDay <= currentDay
-      ? daysBetween(customRange.startDay, customRange.endDay)
-      : [];
+  const range = trendRangeBounds(preset, currentDay, firstTrendDay, customRange);
+  if (!range) return [];
+  const end = Date.parse(range.endDay);
+  const days: string[] = [];
+  for (let time = Date.parse(range.startDay); time <= end; time += DAY_MS) {
+    days.push(new Date(time).toISOString().slice(0, 10));
   }
-  if (preset === "all") {
-    return firstTrendDay === undefined ? [] : daysBetween(firstTrendDay, currentDay);
-  }
-  const start = preset === "7d"
-    ? dayAtOffset(currentDay, -6)
-    : preset === "month-to-date"
-    ? `${currentDay.slice(0, 7)}-01`
-    : preset === "year-to-date"
-      ? `${currentDay.slice(0, 4)}-01-01`
-      : dayAtMonthOffset(
-          currentDay,
-          preset === "1m" ? -1 : preset === "6m" ? -6 : -12,
-        );
-  return daysBetween(start, currentDay);
+  return days;
 }
 
 function observationStatus(

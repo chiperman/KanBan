@@ -1,4 +1,4 @@
-import { rangeDays, type InvestmentPerformanceIntervalPreset } from "@/domain/investment-performance-trend";
+import { trendRangeBounds, type InvestmentPerformanceIntervalPreset } from "@/domain/investment-performance-trend";
 import { notFound, redirect } from "next/navigation";
 
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
@@ -42,8 +42,8 @@ export default async function AssetSourceDetailPage({
   }
   const customRange = preset === "custom" && validDay(query?.from) && validDay(query?.to) && query.from <= query.to ? {startDay: query.from, endDay: query.to} : null;
   const effectivePreset = preset === "custom" && !customRange ? "all" : preset;
-  const days = rangeDays(effectivePreset, currentDay, undefined, customRange);
-  const detailQuery = { sourceId: id, ...(effectivePreset === "all" ? {} : {from: days[0], to: days.at(-1)}) };
+  const range = trendRangeBounds(effectivePreset, currentDay, undefined, customRange);
+  const detailQuery = { sourceId: id, ...(range ? { from: range.startDay, to: range.endDay } : {}) };
   const [detail, fullRefreshState, books] = await Promise.all([
     services.assetSourceDetails.readSourceDetail(detailQuery),
     readAssetRefreshState(services),

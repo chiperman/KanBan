@@ -2,7 +2,7 @@
 
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import {
-  rangeDays,
+  trendRangeBounds,
   type InvestmentPerformanceCustomRange,
   type InvestmentPerformanceIntervalPreset,
 } from "@/domain/investment-performance-trend";
@@ -134,11 +134,8 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
       range.onChange(preset, null);
       return;
     }
-    const days = rangeDays(range.preset, range.currentDay, range.firstDay, range.customRange);
-    setDraft([
-      range.customRange?.startDay ?? days[0] ?? range.firstDay ?? range.currentDay,
-      range.customRange?.endDay ?? days.at(-1) ?? range.currentDay,
-    ]);
+    const bounds = trendRangeBounds(range.preset, range.currentDay, range.firstDay, range.customRange);
+    setDraft([bounds?.startDay ?? range.currentDay, bounds?.endDay ?? range.currentDay]);
     setEditing(true);
   }
 

@@ -10,7 +10,12 @@ import {
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { AssetTrendClass, DailyAssetClassTotal, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation } from "@/domain/asset-history";
 
-const SHANGHAI_TIME_ZONE = "Asia/Shanghai";
+const shanghaiDayFormatter = new Intl.DateTimeFormat("en", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 const ASSET_TREND_CLASSES: readonly AssetTrendClass[] = [
   "securities",
   "crypto",
@@ -23,12 +28,7 @@ type SourceTrendIdentity = Pick<DailyAssetSourceSnapshot, "kind"> &
 
 export function shanghaiDay(value: Date | string): string {
   const date = typeof value === "string" ? new Date(value) : value;
-  const parts = new Intl.DateTimeFormat("en", {
-    timeZone: SHANGHAI_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
+  const parts = shanghaiDayFormatter.formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((item) => item.type === type)?.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
