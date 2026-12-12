@@ -390,7 +390,7 @@ export function createInvestmentBookIntervalAnalyzer(input: {
   };
 }
 
-export function analyzeInvestmentBook(input: {
+export function projectInvestmentBook(input: {
   state: InvestmentBookState;
   bookId: InvestmentBookId;
   sources: BookSource[];
@@ -402,7 +402,7 @@ export function analyzeInvestmentBook(input: {
   const records = activeBookRecords(input.state, book.id).filter(row => row.day <= input.currentDay);
   const members = input.state.members.filter(member => member.bookId === book.id);
   const historyThrough = input.state.historyThroughDay[book.id];
-  const values = new Map<string, BookValuation>();
+  const values = new Map<string, BookValuation & { record?: BookRecord }>();
   const automaticValues = new Map<string, string | null>();
   const required = (day: string) => members.filter(member => (member.fromDay === null || member.fromDay <= day) && (member.toDay === null || day < member.toDay));
   const observations = book.automatic ? projectTotalAssetTrendObservations({
@@ -448,7 +448,7 @@ export function analyzeInvestmentBook(input: {
   const importedValuationDays = new Set<string>();
   for (const row of records.filter(row => row.kind === "valuation").toSorted((a,b) => a.origin === b.origin ? 0 : a.origin === "import" ? -1 : 1)) {
     if (book.automatic && row.origin === "import" && historyThrough && row.day > historyThrough) continue;
-    values.set(row.day, { day: row.day, amount: row.amount, basis: row.origin === "provider" ? "长桥每日资产" : row.origin === "import" ? "导入历史总额" : "手动账本总额" });
+    values.set(row.day, { day: row.day, amount: row.amount, record: row, basis: row.origin === "provider" ? "长桥每日资产" : row.origin === "import" ? "导入历史总额" : "手动账本总额" });
     let original = row;
     while (original.replacesId) original = recordsById.get(original.replacesId)!;
     if (original.origin === "import") importedValuationDays.add(row.day);
@@ -463,21 +463,26 @@ export function analyzeInvestmentBook(input: {
     difference: decimalSubtract(amount!, values.get(day)!.amount!),
   }))[0] ?? null;
   const opening = records.find(row => row.kind === "opening");
+  const valuations = [...values.values()].filter(row => row.day <= input.currentDay);
+  return { book, members, opening, records, valuations, historyComparison };
+}
+
+export function analyzeInvestmentBook(input: Parameters<typeof projectInvestmentBook>[0]) {
+  const { book, members, opening, records, valuations, historyComparison } = projectInvestmentBook(input);
   const unresolved = input.state.unassignedLegacyIds.length > 0;
   const pendingFX = records.filter(row => (row.kind === "deposit" || row.kind === "withdrawal") && row.currency !== book.currency);
   const firstPendingFXDay = pendingFX.reduce<string | null>((day, row) =>
     day === null || row.day < day ? row.day : day, null);
   const fundingProjectionAvailable = !unresolved && pendingFX.length === 0;
-  const firstRecordDay = records.map(row => row.day).toSorted()[0] ?? null;
-  const firstAssetPointDay = [...values.values()]
-    .filter(row => row.day <= input.currentDay)
-    .map(row => row.day)
-    .toSorted()[0] ?? null;
-  const firstTrendDay = [firstRecordDay, firstAssetPointDay]
-    .filter((day): day is string => day !== null)
-    .toSorted()[0] ?? null;
+  const firstRecordDay = records.reduce<string | null>((day, row) =>
+    day === null || row.day < day ? row.day : day, null);
+  valuations.sort((a, b) => a.day.localeCompare(b.day));
+  const firstAssetPointDay = valuations[0]?.day ?? null;
+  const firstTrendDay = firstRecordDay && firstAssetPointDay
+    ? (firstRecordDay < firstAssetPointDay ? firstRecordDay : firstAssetPointDay)
+    : firstRecordDay ?? firstAssetPointDay;
   const totals = opening ? createDailyCashflowTotals(records, opening.day, "opening") : null;
-  const points: BookPoint[] = [...values.values()].filter(row => row.day <= input.currentDay).sort((a,b) => a.day.localeCompare(b.day)).map(value => {
+  const points: BookPoint[] = valuations.map(value => {
     const valid = opening && value.day >= opening.day && !unresolved &&
       (firstPendingFXDay === null || firstPendingFXDay > value.day);
     const flows = valid && totals ? totals(value.day) : null;

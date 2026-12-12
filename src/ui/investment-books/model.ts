@@ -1,6 +1,7 @@
 import { decimalAdd, decimalCompare, decimalMultiply } from "@/domain/decimal";
 import type {
   analyzeInvestmentBook,
+  projectInvestmentBook,
   createInvestmentBookIntervalAnalyzer,
 } from "@/domain/investment-books";
 import { rangeDays } from "@/domain/investment-performance-trend";
@@ -11,6 +12,7 @@ import { labels } from "./shared";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
 
+export type BookLedger = ReturnType<typeof projectInvestmentBook>;
 export type BookAnalysis = ReturnType<typeof analyzeInvestmentBook>;
 
 export function buildBookRange({
@@ -28,13 +30,11 @@ export function buildBookRange({
     analysis.firstTrendDay ?? undefined,
     trendRange.customRange,
   );
-  const selectedDays = new Set(days);
   const isInterval = trendRange.preset !== "all";
   const startDay = days[0] ?? currentDay;
   const endDay = days.at(-1) ?? currentDay;
   return {
     days,
-    selectedDays,
     isInterval,
     startDay,
     endDay,
@@ -110,11 +110,11 @@ export function buildBookChartPoints({
   fundingEvents: ReturnType<typeof buildBookFundingEvents>;
 }) {
   const pointMap = new Map(analysis.points.map((row) => [row.day, row]));
-  const inferredTotals = buildBookInferredTotals(analysis, days);
+  const inferredTotals = curve === "total" ? buildBookInferredTotals(analysis, days) : null;
   const points = days.map((day) => {
     const row = pointMap.get(day);
-    const inferred = curve === "total" && row?.total == null && inferredTotals.has(day);
-    let amount = row?.total ?? (inferred ? inferredTotals.get(day)! : null);
+    const inferred = row?.total == null && inferredTotals?.has(day);
+    let amount = row?.total ?? inferredTotals?.get(day) ?? null;
     if (curve === "return") {
       const periodReturn = isInterval
         ? days.length > 1 &&
@@ -140,7 +140,7 @@ export function buildBookChartPoints({
   return points;
 }
 
-export function buildBookDepositTotals(analysis: BookAnalysis, unassignedLegacyCount: number) {
+export function buildBookDepositTotals(analysis: BookLedger, unassignedLegacyCount: number) {
   const totals = new Map<string, string | null>();
   let total = unassignedLegacyCount > 0 ? null : (analysis.opening?.amount ?? null);
   const funds = analysis.records
@@ -161,16 +161,16 @@ export function buildBookDepositTotals(analysis: BookAnalysis, unassignedLegacyC
   return totals;
 }
 
-export function buildBookTimeline(analysis: BookAnalysis) {
+export function buildBookTimeline(analysis: BookLedger) {
   const timeline = [
-    ...analysis.points.map((point) => ({
+    ...analysis.valuations.map((point) => ({
       key: `asset:${point.day}`,
       day: point.day,
       label: "资产金额",
       kind: "valuation" as const,
-      amount: point.total,
+      amount: point.amount,
       basis: point.basis,
-      record: analysis.records.find((row) => row.kind === "valuation" && row.day === point.day),
+      record: point.record,
     })),
     ...analysis.records
       .filter((row) => row.kind !== "valuation")

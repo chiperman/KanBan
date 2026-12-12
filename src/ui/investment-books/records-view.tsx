@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { type BookRecord } from "@/domain/investment-books";
@@ -13,7 +13,7 @@ import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pa
 
 import { bookMoney, type InvestmentBookSource } from "./shared";
 
-import type { BookAnalysis, buildBookTimeline } from "./model";
+import { buildBookDepositTotals, type BookLedger, type buildBookTimeline } from "./model";
 
 export type BookRecordFilter = "all" | "funds" | "valuations";
 type TimelineRow = ReturnType<typeof buildBookTimeline>[number];
@@ -27,17 +27,16 @@ export function BookRecordsView({
   manualRecords,
   recordFilter,
   setRecordFilter,
-  filteredTimeline,
   recordPagination,
   checkedRowKey,
   recordCheckMessage,
-  depositTotals,
+  unassignedLegacyCount,
   setDialog,
   setEditing,
   setVoiding,
   setAssetDay,
 }: {
-  analysis: BookAnalysis;
+  analysis: BookLedger;
   showSensitiveInfo: boolean;
   checkSourceId?: string;
   initialRecordDay?: string;
@@ -45,16 +44,19 @@ export function BookRecordsView({
   manualRecords: ManualAssetRecord[];
   recordFilter: BookRecordFilter;
   setRecordFilter(value: BookRecordFilter): void;
-  filteredTimeline: TimelineRow[];
   recordPagination: ReturnType<typeof useTablePagination<TimelineRow>>;
   checkedRowKey?: string;
   recordCheckMessage?: string;
-  depositTotals: Map<string, string | null>;
+  unassignedLegacyCount: number;
   setDialog(value: "import" | "asset"): void;
   setEditing(record: BookRecord): void;
   setVoiding(record: BookRecord): void;
   setAssetDay(day: string): void;
 }) {
+  const depositTotals = useMemo(
+    () => buildBookDepositTotals(analysis, unassignedLegacyCount),
+    [analysis, unassignedLegacyCount],
+  );
   const checkedRow = useRef<HTMLLIElement>(null);
   const focusedRowKey = useRef<string>(undefined);
   const currentPage = recordPagination.controls.currentPage;
@@ -102,7 +104,7 @@ export function BookRecordsView({
           ))}
         </VibeRadioGroup>
       </div>
-      {filteredTimeline.length === 0 ? (
+      {recordPagination.controls.total === 0 ? (
         <div className="investment-books__empty">
           <p className="trend-note">
             暂无

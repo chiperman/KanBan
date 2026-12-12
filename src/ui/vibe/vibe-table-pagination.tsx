@@ -17,9 +17,11 @@ interface TablePaginationControls {
   setPageInput(value: string): void;
 }
 
-export function useTablePagination<T>(items: readonly T[], scope = "", initialItemIndex = -1) {
-  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  const initialPage = initialItemIndex >= 0 && initialItemIndex < items.length
+export function useTablePagination<T>(items: readonly T[] | null, scope = "", initialItemIndex = -1) {
+  const active = items !== null;
+  const total = items?.length ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const initialPage = initialItemIndex >= 0 && initialItemIndex < total
     ? Math.floor(initialItemIndex / PAGE_SIZE) + 1
     : 1;
   const [state, setState] = useState({ scope, page: initialPage, input: null as string | null });
@@ -27,14 +29,14 @@ export function useTablePagination<T>(items: readonly T[], scope = "", initialIt
   const pageInput = state.scope === scope && state.page === currentPage ? state.input : null;
 
   useEffect(() => {
-    if (state.scope === scope && state.page === currentPage) return;
+    if (!active || (state.scope === scope && state.page === currentPage)) return;
     setState({ scope, page: currentPage, input: null });
-  }, [currentPage, scope, state.page, state.scope]);
+  }, [active, currentPage, scope, state.page, state.scope]);
 
   const controls: TablePaginationControls = {
     currentPage,
     pageCount,
-    total: items.length,
+    total,
     pageInput,
     changePage(page) {
       if (Number.isInteger(page) && page >= 1 && page <= pageCount) {
@@ -46,7 +48,7 @@ export function useTablePagination<T>(items: readonly T[], scope = "", initialIt
     },
   };
   return {
-    visibleItems: items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    visibleItems: items?.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE) ?? [],
     controls,
   };
 }

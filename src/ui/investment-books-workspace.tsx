@@ -4,6 +4,7 @@ import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   analyzeInvestmentBook,
+  projectInvestmentBook,
   INVESTMENT_BOOKS,
   type BookMember,
   type BookRecord,
@@ -38,11 +39,7 @@ import { ActionDialog } from "./investment-books/action-dialog";
 import { AssetDialog } from "./investment-books/asset-dialog";
 import { FundDialog } from "./investment-books/fund-dialog";
 import { ImportDialog } from "./investment-books/import-dialog";
-import {
-  buildBookDepositTotals,
-  buildBookRange,
-  buildBookTimeline,
-} from "./investment-books/model";
+import { buildBookTimeline } from "./investment-books/model";
 import { BookPerformanceView } from "./investment-books/performance-view";
 import { BookRecordsView, type BookRecordFilter } from "./investment-books/records-view";
 import { MemberDialog, ResolveDialog } from "./investment-books/scope-dialogs";
@@ -106,37 +103,21 @@ export function InvestmentBooksWorkspace({
   const [resolving, setResolving] = useState<InvestmentCashflow | null>(null);
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
   const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources);
-  const analysis = useMemo(
-    () =>
-      analyzeInvestmentBook({
-        state,
-        bookId,
-        sources: liveSources,
-        observations,
-        manualRecords,
-        currentDay,
-      }),
-    [state, bookId, liveSources, observations, manualRecords, currentDay],
+  const content = useMemo(() => {
+    const input = { state, bookId, sources: liveSources, observations, manualRecords, currentDay };
+    return view === "records"
+      ? { view, analysis: projectInvestmentBook(input) }
+      : { view, analysis: analyzeInvestmentBook(input) };
+  }, [view, state, bookId, liveSources, observations, manualRecords, currentDay]);
+  const timeline = useMemo(
+    () => content.view === "records" ? buildBookTimeline(content.analysis) : null,
+    [content],
   );
-  const { preset, customRange } = trendRange;
-  const range = useMemo(
-    () => buildBookRange({ analysis, currentDay, trendRange: { preset, customRange } }),
-    [analysis, currentDay, preset, customRange],
-  );
-  const depositTotals = useMemo(
-    () => buildBookDepositTotals(analysis, state.unassignedLegacyIds.length),
-    [analysis, state.unassignedLegacyIds.length],
-  );
-  const timeline = useMemo(() => buildBookTimeline(analysis), [analysis]);
-  const filteredTimeline = useMemo(
-    () => timeline.filter(
-      (row) =>
-        (recordFilter === "all" ||
-          (recordFilter === "valuations" ? row.kind === "valuation" : row.kind !== "valuation")),
-    ),
-    [timeline, recordFilter],
-  );
-  const checkedRecordIndex = checkRecordId === null ? -1 :
+  const filteredTimeline = useMemo(() => {
+    if (!timeline || recordFilter === "all") return timeline;
+    return timeline.filter(row => recordFilter === "valuations" ? row.kind === "valuation" : row.kind !== "valuation");
+  }, [timeline, recordFilter]);
+  const checkedRecordIndex = checkRecordId === null || !filteredTimeline ? -1 :
     filteredTimeline.findIndex((row) => row.record?.id === checkRecordId);
   const storedCheckRecord = checkRecordId !== null && checkedRecordIndex < 0
     ? state.records.find((row) => row.bookId === bookId && row.id === checkRecordId)
@@ -153,7 +134,7 @@ export function InvestmentBooksWorkspace({
     JSON.stringify([bookId, recordFilter, checkRecordId, checkedRecordIndex]),
     checkedRecordIndex,
   );
-  const pendingMembers = analysis.members.filter((row) => !row.confirmed);
+  const pendingMembers = content.analysis.members.filter((row) => !row.confirmed);
   const unassignedCashflows = cashflows.filter((flow) =>
     state.unassignedLegacyIds.includes(flow.id),
   );
@@ -275,10 +256,9 @@ export function InvestmentBooksWorkspace({
           )?.id
         }
       />
-      {view === "performance" ? (
+      {content.view === "performance" ? (
         <BookPerformanceView
-          {...range}
-          analysis={analysis}
+          analysis={content.analysis}
           state={state}
           sources={liveSources}
           showSensitiveInfo={showSensitiveInfo}
@@ -290,9 +270,9 @@ export function InvestmentBooksWorkspace({
           setCurve={setCurve}
         />
       ) : null}
-      {view === "records" ? (
+      {content.view === "records" && filteredTimeline ? (
         <BookRecordsView
-          analysis={analysis}
+          analysis={content.analysis}
           showSensitiveInfo={showSensitiveInfo}
           checkSourceId={checkSourceId}
           initialRecordDay={initialRecordDay}
@@ -300,11 +280,10 @@ export function InvestmentBooksWorkspace({
           manualRecords={manualRecords}
           recordFilter={recordFilter}
           setRecordFilter={setRecordFilter}
-          filteredTimeline={filteredTimeline}
           recordPagination={recordPagination}
           checkedRowKey={filteredTimeline[checkedRecordIndex]?.key}
           recordCheckMessage={recordCheckMessage}
-          depositTotals={depositTotals}
+          unassignedLegacyCount={state.unassignedLegacyIds.length}
           setDialog={setDialog}
           setEditing={setEditing}
           setVoiding={setVoiding}

@@ -15,13 +15,13 @@ import { VibeMetric } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useMemo } from "react";
 
-import { buildBookChartPoints, buildBookFundingEvents } from "./model";
+import { buildBookChartPoints, buildBookFundingEvents, buildBookRange } from "./model";
 import { bookMoney, type InvestmentBookSource } from "./shared";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
-import type { BookAnalysis, buildBookRange } from "./model";
+import type { BookAnalysis } from "./model";
 
-type PerformanceViewProps = ReturnType<typeof buildBookRange> & {
+type PerformanceViewProps = {
   analysis: BookAnalysis;
   state: InvestmentBookState;
   sources: InvestmentBookSource[];
@@ -45,12 +45,12 @@ export function BookPerformanceView({
   currentDay,
   curve,
   setCurve,
-  days,
-  selectedDays,
-  isInterval,
-  startDay,
-  endDay,
 }: PerformanceViewProps) {
+  const { preset, customRange } = trendRange;
+  const { days, isInterval, startDay, endDay } = useMemo(
+    () => buildBookRange({ analysis, currentDay, trendRange: { preset, customRange } }),
+    [analysis, currentDay, preset, customRange],
+  );
   const bookId = analysis.book.id;
   const current = analysis.summary;
   const firstValuationDay = analysis.points.find((point) => point.total !== null)?.day;
@@ -63,8 +63,10 @@ export function BookPerformanceView({
   const interval = useMemo(() => analyzeInterval(endDay), [analyzeInterval, endDay]);
   const fundingEvents = useMemo(() => buildBookFundingEvents(analysis), [analysis]);
   const selectedPoints = useMemo(
-    () => analysis.points.filter((point) => selectedDays.has(point.day)),
-    [analysis.points, selectedDays],
+    () => !days.length ? [] : isInterval
+      ? analysis.points.filter(point => point.day >= startDay && point.day <= endDay)
+      : analysis.points,
+    [analysis.points, days.length, isInterval, startDay, endDay],
   );
   const benchmarkVisible = curve === "return" && showSensitiveInfo;
   const benchmarkDataState = useInvestmentBookBenchmarkComparison({
