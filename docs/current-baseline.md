@@ -13,8 +13,9 @@
 | `/performance` 投资账本 | 美股、A股、虚拟货币三本账；分“收益表现 / 记账记录”，全部日期显示累计表现，其他日期显示区间统计；总资产图从最早账本记录开始，首条真实估值前可显示标明“按累计资金推算”的视觉资金线，收益计算只使用真实估值；记账记录覆盖全部日期，可按类型筛选，组合搜索日期、类型、来源和备注，跨类型定位核对记录；承载历史导入与生效记录维护，入金行附带截至本笔的累计净投入；待确认来源范围与旧资金核对始终保留；记录每页 20 条分页及指定页跳转；A股更新资产，美股与虚拟货币沿用自动同步 | [页面](../src/app/performance/page.tsx) / [InvestmentBooksWorkspace](../src/ui/investment-books-workspace.tsx) |
 | `/asset-sources` 兼容入口 | 认证后跳转 `/settings?view=data#asset-sources` | [页面](../src/app/asset-sources/page.tsx) |
 | `/asset-sources/[id]` 来源详情 | 以来源真实名称为标题；“资产概况”展示来源余额、趋势并进入所属投资账，“连接与管理”维护名称、类别、授权及生命周期；手工来源可更新资产总额，资金统一在三本账维护 | [页面](../src/app/asset-sources/[id]/page.tsx) / [AssetSourceDetail](../src/ui/asset-source-detail.tsx) / [资产更新表单](../src/ui/manual-asset-record-dialog.tsx) / [手工类别表单](../src/ui/source-manual-asset-class-form.tsx) |
-| `/settings` 设置 | 分“偏好 / 安全 / 数据与维护 / 插件市场”；插件页展示官方集成、社区收录和外部插件，支持目录安装、明确 GitHub Release 安装、本地 `.tar.gz` 导入，以及启停、卸载、更新和回滚；每次安装显示来源、审核状态、能力、许可证、发布版本和 SHA-256，并提示第三方代码会在本机执行；数据与维护按资产来源、自动采集与日结、数据检查、行情与链上服务、备份与恢复组成纵向设置面板 | [页面](../src/app/settings/page.tsx) / [插件市场](../src/ui/plugin-marketplace.tsx) / [数据检查](../src/ui/data-checks-settings.tsx) / [后台采集状态](../src/ui/background-collection-settings.tsx) |
-| `/data-health` 兼容入口 | 认证后跳转设置的数据与维护中的历史覆盖区域 | [跳转入口](../src/app/data-health/page.tsx) |
+| `/asset-sources/[id]/settings` 资产范围 | 仅适用于 EVM 观察钱包。服务端按当前钱包生成已识别、待确认、已忽略和已关注列表。忽略原生币需二次确认 | [页面](../src/app/asset-sources/[id]/settings/page.tsx) / [分组](../src/ui/evm-token-preference-model.ts) |
+| `/settings` 设置 | 分“偏好 / 安全 / 数据与维护 / 插件市场”；插件页展示官方集成、社区收录和外部插件，支持目录安装、明确 GitHub Release 安装、本地 `.tar.gz` 导入，以及启停、卸载、更新和回滚；每次安装显示来源、审核状态、能力、许可证、发布版本和 SHA-256，并提示第三方代码会在本机执行；数据与维护按资产来源、自动采集与日结、数据检查、行情与链上服务、备份与恢复组成纵向设置面板。数据检查在服务端汇总异常，浏览器按来源、日期和观测状态筛选历史覆盖 | [页面](../src/app/settings/page.tsx) / [插件市场](../src/ui/plugin-marketplace.tsx) / [数据检查](../src/ui/data-checks-settings.tsx) / [后台采集状态](../src/ui/background-collection-settings.tsx) |
+| `/data-health` 兼容入口 | 认证后跳转 `/settings?view=data#history-coverage`，展开历史覆盖并聚焦收起按钮。快捷命令「历史覆盖」直达同一区域 | [跳转入口](../src/app/data-health/page.tsx) |
 
 主导航为总览、资产、投资账本；桌面设置位于侧栏底部，手机底栏展示四项。实现以 [WorkbenchShell](../src/ui/workbench-shell.tsx) 为准。正式日结不在首页展示，设置页与后台相关能力仍保留；不能按旧规格把首页日结面板恢复。
 
