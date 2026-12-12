@@ -3,7 +3,15 @@ import { InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
 import { InvalidSourceInvestmentHistoryError } from "@/domain/source-investment-history";
 import { InvalidSourceInvestmentRecordError } from "@/domain/source-investment-records";
 
-export class InvestmentBookCommandError extends Error {}
+const bookCommandRejection = Symbol.for("kanban.investment-book-rejection");
+
+export class InvestmentBookCommandError extends Error {
+  readonly [bookCommandRejection] = true;
+
+  static is(error: unknown): error is InvestmentBookCommandError {
+    return error instanceof Error && bookCommandRejection in error && error[bookCommandRejection] === true;
+  }
+}
 
 export class InvestmentBookValuationConflict extends InvestmentBookCommandError {
   constructor(readonly conflicts: BookValuationConflict[]) {

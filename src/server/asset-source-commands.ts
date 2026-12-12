@@ -213,7 +213,7 @@ export async function executeAssetSourceDelete(
 
 export function isAssetSourceCommandInputError(error: unknown): boolean {
   return error instanceof AssetSourceCommandError ||
-    error instanceof InvestmentBookCommandError ||
+    InvestmentBookCommandError.is(error) ||
     error instanceof InvalidAssetSourceDisplayNameError ||
     error instanceof InvalidEvmTokenPreferenceError ||
     error instanceof InvalidManualAssetRecordError ||

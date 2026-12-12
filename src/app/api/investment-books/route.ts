@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     if (isInvestmentBookValuationConflict(error)) {
       return Response.json({ error: error.message, valuationConflicts: error.conflicts }, { status: 409 });
     }
-    const rejected = error instanceof InvestmentBookCommandError;
+    const rejected = InvestmentBookCommandError.is(error);
     return Response.json(
       { error: rejected ? error.message : "尚未确认账本保存结果，请先核对最新记录" },
       { status: rejected ? 400 : 500 },
