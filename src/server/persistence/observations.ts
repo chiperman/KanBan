@@ -1,5 +1,5 @@
 import { sourceTrendClassTotals } from "@/domain/daily-asset-snapshots";
-import { manualRecordTotals } from "@/domain/valuation";
+import { historicalRecordTotals } from "@/domain/valuation";
 import type { AssetExchangeRate, AssetSourceSummary, DailyAssetSourceSnapshot, ManualAssetRecord } from "@/server/ports";
 
 export function manualDailySource(
@@ -17,7 +17,7 @@ export function manualDailySource(
     capturedAt: record.recordedAt,
     complete: true,
     status: "complete",
-    total: manualRecordTotals(record, exchangeRates),
+    total: historicalRecordTotals(record, exchangeRates),
   } satisfies DailyAssetSourceSnapshot;
   return {
     ...observation,

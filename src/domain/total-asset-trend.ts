@@ -1,7 +1,7 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { bookScopeChangeDays, isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
-import { convertCurrencyAmount, latestReportingRates, manualRecordTotals, type ReportingCurrency } from "@/domain/valuation";
+import { historicalRecordTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import { compareObservationTimes, type DailyAssetTrendObservation, type ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 
@@ -54,7 +54,7 @@ export function scopeAssetObservations(input: {
         continue;
       }
       const previous = byId.get(source.id);
-      const total = manualRecordTotals(record, observation.exchangeRates, previous?.total);
+      const total = historicalRecordTotals(record, observation.exchangeRates, previous?.total);
       byId.set(source.id, {
         ...previous,
         sourceId: source.id,
@@ -88,16 +88,11 @@ export function projectTotalAssetTrendObservations(
       if (row.kind === "longbridge" && official &&
           compareObservationTimes(row.capturedAt, official.capturedAt) === 0 && row.total.USD != null &&
           official.total.USD != null && decimalCompare(row.total.USD, official.total.USD) === 0) {
-        const rates = latestReportingRates(observation.exchangeRates);
         return {
           ...row,
           complete: true,
           status: "complete" as const,
-          total: {
-            ...row.total,
-            CNY: row.total.CNY ?? convertCurrencyAmount(row.total.USD, "USD", "CNY", rates),
-            HKD: row.total.HKD ?? convertCurrencyAmount(row.total.USD, "USD", "HKD", rates),
-          },
+          total: historicalRecordTotals({ currency: "USD", amount: row.total.USD }, observation.exchangeRates, row.total),
         };
       }
       return row;

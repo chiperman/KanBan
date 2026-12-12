@@ -369,7 +369,7 @@ export function valueSourceSnapshot(source: ValuationSource, reportingRates: Ass
   };
 }
 
-export function matchingManualTotals(
+export function matchingRecordTotals(
   record: { currency: ReportingCurrency; amount: string | null },
   total: DailyAssetSourceSnapshot["total"] | undefined,
 ) {
@@ -378,12 +378,12 @@ export function matchingManualTotals(
     ? total : undefined;
 }
 
-export function manualRecordTotals(
+export function historicalRecordTotals(
   record: { currency: ReportingCurrency; amount: string | null },
   rates: AssetExchangeRate[] | undefined,
   previous?: DailyAssetSourceSnapshot["total"],
 ) {
-  const matched = matchingManualTotals(record, previous);
+  const matched = matchingRecordTotals(record, previous);
   let selected: AssetExchangeRate[] | undefined;
   function amount(currency: ReportingCurrency) {
     if (matched?.[currency] != null) return matched[currency];

@@ -4,7 +4,7 @@ import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
   longbridgeReferenceRates,
-  matchingManualTotals,
+  matchingRecordTotals,
   sourceReportingConversionRates,
   sumAvailableSourceTotals,
   valueSourceSnapshot,
@@ -182,7 +182,7 @@ export function mergeDailyTrendObservation(
       const changed = (["USD", "CNY", "HKD"] as const).some(currency => {
         const amount = source.total[currency];
         return amount != null && (timeOrder > 0 ||
-          !matchingManualTotals({ currency, amount }, previousSource.total));
+          !matchingRecordTotals({ currency, amount }, previousSource.total));
       });
       return changed ? source : previousSource;
     }

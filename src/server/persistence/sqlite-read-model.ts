@@ -1,4 +1,5 @@
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
+import { historicalRecordTotals } from "@/domain/valuation";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { InvestmentCashflow } from "@/server/ports";
@@ -92,13 +93,17 @@ export class SqliteDashboardReadModel {
     const byDay = new Map(history.map(row => [row.day, row]));
     // 返回值只用于该来源页面；不向组合存储补造完整观测。
     for (const source of imported) {
+      const rates = byDay.get(source.day)?.exchangeRates;
+      const total = source.complete && (source.status ?? "complete") === "complete" && source.total.USD != null
+        ? historicalRecordTotals({ currency: "USD", amount: source.total.USD }, rates, source.total)
+        : source.total;
       byDay.set(source.day, {
         day: source.day,
         capturedAt: source.capturedAt,
         complete: false,
         status: "incomplete",
-        total: source.total,
-        sources: [source],
+        total,
+        sources: [{ ...source, total }],
       });
     }
     return {

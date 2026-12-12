@@ -1,6 +1,6 @@
 import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
 import { createManualRecordLookup } from "@/domain/manual-asset-records";
-import { manualRecordTotals, type ReportingCurrency } from "@/domain/valuation";
+import { historicalRecordTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/server/ports";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend-chart";
 import type { AssetSourceView } from "./types";
@@ -47,7 +47,7 @@ export function assetSourceTrendModel({
         lastRecord = record;
         lastAmount = record.currency === reportingCurrency
           ? record.amount
-          : manualRecordTotals(record, ratesByDay?.get(record.day), sourceByDay.get(record.day)?.total)[reportingCurrency];
+          : historicalRecordTotals(record, ratesByDay?.get(record.day), sourceByDay.get(record.day)?.total)[reportingCurrency];
       }
       return {
         day,
