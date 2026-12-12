@@ -1,5 +1,9 @@
 import type { AssetExchangeRate } from "@/domain/assets";
 
+export function compareObservationTimes(left: string, right: string) {
+  return Date.parse(left) - Date.parse(right);
+}
+
 export interface DailyAssetSourceSnapshot {
   sourceId: string;
   label: string;

@@ -3,7 +3,7 @@ import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from
 import { bookScopeChangeDays, isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
 import { convertCurrencyAmount, latestReportingRates, manualRecordTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
-import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
+import { compareObservationTimes, type DailyAssetTrendObservation, type ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 
 type TrendSource = Pick<AssetSourceSummary,
   "id" | "kind" | "label" | "hasManualRecord"
@@ -138,7 +138,7 @@ export function totalAssetTrendPoints(observations: DailyAssetTrendObservation[]
   const changes = bookScopeChangeDays(members);
   const latest = new Map<string, Partial<Record<ReportingCurrency, string>>>();
   const ordered = observations.toSorted((a, b) =>
-    a.day.localeCompare(b.day) || a.capturedAt.localeCompare(b.capturedAt));
+    a.day.localeCompare(b.day) || compareObservationTimes(a.capturedAt, b.capturedAt));
   return ordered.map(({ day, status, total, sources, sourceScope }, index) => {
     const scope = new Set(sourceScope);
     for (const id of latest.keys()) if (!scope.has(id)) latest.delete(id);

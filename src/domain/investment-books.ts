@@ -1,5 +1,6 @@
 import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { compareObservationTimes } from "@/domain/asset-history";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
 import { isFundingBeforeOpening, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
@@ -443,7 +444,7 @@ export function automaticBookValues(
         amounts.push(amount);
         if (throughDay) {
           previous.set(member.sourceId, amount);
-          if (!syncedAt || row.capturedAt > syncedAt) syncedAt = row.capturedAt;
+          if (!syncedAt || compareObservationTimes(row.capturedAt, syncedAt) > 0) syncedAt = row.capturedAt;
         }
         fresh++;
       } else {
@@ -525,7 +526,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     if (ready) {
       readySourceIds = todayMembers.map(member => member.sourceId);
       for (const source of sources) {
-        if (source && (!liveAt || source.snapshot.syncedAt > liveAt)) liveAt = source.snapshot.syncedAt;
+        if (source && (!liveAt || compareObservationTimes(source.snapshot.syncedAt, liveAt) > 0)) liveAt = source.snapshot.syncedAt;
       }
     }
   }

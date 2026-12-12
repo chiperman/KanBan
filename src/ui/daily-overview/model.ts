@@ -4,7 +4,7 @@ import { rangeDays } from "@/domain/investment-performance-trend";
 import type { BookMember } from "@/domain/source-investment-book";
 import { totalAssetTrendPoints, totalAssetTrendStatus } from "@/domain/total-asset-trend";
 import type { ReportingCurrency, TotalValuation } from "@/domain/valuation";
-import type { DailyAssetTrendObservation } from "@/server/ports";
+import { compareObservationTimes, type DailyAssetTrendObservation } from "@/domain/asset-history";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 
@@ -22,9 +22,9 @@ export function prepareOverviewTrend(
       (point.day < currentDay && point.carry?.[currency] != null))?.day;
     for (const row of observations) {
       if (totalAssetTrendStatus(row, currency) !== "complete") continue;
-      if (row.day === currentDay && (!today || row.capturedAt > today.capturedAt)) today = row;
+      if (row.day === currentDay && (!today || compareObservationTimes(row.capturedAt, today.capturedAt) > 0)) today = row;
       if (row.day < currentDay && (!prior || row.day > prior.day ||
-          (row.day === prior.day && row.capturedAt > prior.capturedAt))) prior = row;
+          (row.day === prior.day && compareObservationTimes(row.capturedAt, prior.capturedAt) > 0))) prior = row;
     }
     return { prior, today, firstDay };
   }

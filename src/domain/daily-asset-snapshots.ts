@@ -11,7 +11,7 @@ import {
   holdingMakesTotalIncomplete,
 } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
-import type { AssetTrendClass, DailyAssetClassTotal, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation } from "@/domain/asset-history";
+import { compareObservationTimes, type AssetTrendClass, type DailyAssetClassTotal, type DailyAssetSnapshot, type DailyAssetSourceSnapshot, type DailyAssetTrendObservation } from "@/domain/asset-history";
 
 const shanghaiDayFormatter = new Intl.DateTimeFormat("en", {
   timeZone: "Asia/Shanghai",
@@ -174,13 +174,14 @@ export function mergeDailyTrendObservation(
   const sources = next.sources.map((source) => {
     const previousSource = previousBySourceId.get(source.sourceId);
     if (!previousSource) return source;
+    const timeOrder = compareObservationTimes(source.capturedAt, previousSource.capturedAt);
     if (source.kind === "manual") {
-      if (source.capturedAt < previousSource.capturedAt) return previousSource;
+      if (timeOrder < 0) return previousSource;
       if (source.complete) return source;
       // 更正原币余额后即使缺少折算汇率，也不能把旧余额保留为当天观测。
       const changed = (["USD", "CNY", "HKD"] as const).some(currency => {
         const amount = source.total[currency];
-        return amount != null && (source.capturedAt > previousSource.capturedAt ||
+        return amount != null && (timeOrder > 0 ||
           !matchingManualTotals({ currency, amount }, previousSource.total));
       });
       return changed ? source : previousSource;
@@ -188,12 +189,12 @@ export function mergeDailyTrendObservation(
     const previousUsable = previousSource.complete &&
       (previousSource.status ?? "complete") === "complete" &&
       shanghaiDay(previousSource.capturedAt) === next.day;
-    return previousUsable && (!source.complete || source.capturedAt < previousSource.capturedAt)
+    return previousUsable && (!source.complete || timeOrder < 0)
       ? previousSource : source;
   });
   const capturedAt = sources.reduce(
     (latest, source) =>
-      source.capturedAt > latest ? source.capturedAt : latest,
+      !latest || compareObservationTimes(source.capturedAt, latest) > 0 ? source.capturedAt : latest,
     "",
   ) || next.capturedAt;
   return {
