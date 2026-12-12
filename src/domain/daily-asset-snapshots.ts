@@ -1,11 +1,12 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
-import { activeSourceHoldings } from "@/domain/evm-token-preferences";
+import type { AssetExchangeRate } from "@/domain/assets";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
-  buildTotalValuation,
+  longbridgeReportingExchangeRatesForSources,
+  sumAvailableSourceTotals,
+  valueSourceSnapshot,
   holdingMakesTotalIncomplete,
-  type ReportingCurrency,
 } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { AssetTrendClass, DailyAssetClassTotal, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation } from "@/domain/asset-history";
@@ -32,12 +33,6 @@ export function shanghaiDay(value: Date | string): string {
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((item) => item.type === type)?.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
-}
-
-function hasOnlyUnknownHoldings(source: AssetSourceSummary): boolean {
-  if (decimalCompare(source.snapshot.total.amount, "0") !== 0) return false;
-  const holdings = activeSourceHoldings(source);
-  return holdings.length > 0 && holdings.every(holdingMakesTotalIncomplete);
 }
 
 export function sourceTrendClass(
@@ -102,39 +97,41 @@ export function sourceTrendClassTotals(
 function sourceSnapshot(
   source: AssetSourceSummary,
   day: string,
-  rateSources: AssetSourceSummary[],
+  reportingRates: AssetExchangeRate[],
   successfulSourceIds?: ReadonlySet<string>,
 ): DailyAssetSourceSnapshot {
   const observed = source.kind === "manual" || (
     shanghaiDay(source.snapshot.syncedAt) === day &&
     (successfulSourceIds === undefined || successfulSourceIds.has(source.id))
   );
-  const total: DailyAssetSourceSnapshot["total"] = { USD: null, CNY: null, HKD: null };
-  let complete = false;
-  if (observed && !hasOnlyUnknownHoldings(source)) {
-    const usd = buildTotalValuation([source], "USD", "source", rateSources);
-    total.USD = usd.amount;
-    total.CNY = buildTotalValuation([source], "CNY", "source", rateSources).amount;
-    total.HKD = buildTotalValuation([source], "HKD", "source", rateSources).amount;
-    complete = !usd.incomplete && usd.amount !== null;
-  }
+  const valuation = observed ? valueSourceSnapshot(source, reportingRates) : null;
+  const onlyUnknown = valuation && decimalCompare(source.snapshot.total.amount, "0") === 0 &&
+    valuation.holdings.length > 0 && valuation.holdings.every(holdingMakesTotalIncomplete);
+  const total = valuation && !onlyUnknown ? valuation.total : { USD: null, CNY: null, HKD: null };
+  const complete = total.USD !== null && !valuation?.hasValueGap;
   // 历史观测的有效性不随后续同步失败而撤销；实时同步状态另行展示。
-  const status = complete
-      ? "complete" as const
-      : "incomplete" as const;
   const snapshot = {
     sourceId: source.id,
     label: source.label,
     kind: source.kind,
     capturedAt: source.snapshot.syncedAt,
     complete,
-    status,
+    status: complete ? "complete" as const : "incomplete" as const,
     total,
   };
   return {
     ...snapshot,
     assetClassTotals: sourceTrendClassTotals(source, snapshot),
   };
+}
+
+function dailyTotals(sources: DailyAssetSourceSnapshot[]) {
+  const total = sumAvailableSourceTotals(sources);
+  const complete = sources.length > 0 && sources.every(source => source.complete) &&
+    total.USD !== null && total.HKD !== null;
+  const status = sources.some(source => source.status === "expired")
+    ? "expired" : complete ? "complete" : "incomplete";
+  return { complete, status, total } as const;
 }
 
 export function buildDailyAssetSnapshot(
@@ -149,35 +146,16 @@ export function buildDailyAssetSnapshot(
   const exchangeRates = recordedSources.flatMap(
     (source) => source.snapshot.exchangeRates,
   );
+  const reportingRates = longbridgeReportingExchangeRatesForSources(recordedSources);
   const sourceSnapshots = recordedSources.map((source) =>
-    sourceSnapshot(source, day, recordedSources, successfulSourceIds),
+    sourceSnapshot(source, day, reportingRates, successfulSourceIds),
   );
-  const sum = (currency: ReportingCurrency) => {
-    const values = sourceSnapshots.flatMap((source) => source.total[currency] ?? []);
-    return values.length > 0 ? decimalAdd(...values) : null;
-  };
-  const total = {
-    USD: sum("USD"),
-    CNY: sum("CNY"),
-    HKD: sum("HKD"),
-  };
-  const complete =
-    sourceSnapshots.length > 0 &&
-    sourceSnapshots.every((source) => source.complete) &&
-    total.USD !== null &&
-    total.HKD !== null;
   return {
     day,
     capturedAt,
     exchangeRates,
     sourceScope: recordedSources.map(source => source.id),
-    complete,
-    status: sourceSnapshots.some((source) => source.status === "expired")
-      ? "expired"
-      : complete
-        ? "complete"
-        : "incomplete",
-    total,
+    ...dailyTotals(sourceSnapshots),
     sources: sourceSnapshots,
   };
 }
@@ -229,16 +207,6 @@ export function mergeDailyTrendObservation(
     return previousUsable && (!source.complete || source.capturedAt < previousSource.capturedAt)
       ? previousSource : source;
   });
-  const sum = (currency: "USD" | "CNY" | "HKD") => {
-    const values = sources.flatMap((source) => source.total[currency] ?? []);
-    return values.length > 0 ? decimalAdd(...values) : null;
-  };
-  const total = { USD: sum("USD"), CNY: sum("CNY"), HKD: sum("HKD") };
-  const complete =
-    sources.length > 0 &&
-    total.USD !== null &&
-    total.HKD !== null &&
-    sources.every((source) => source.complete);
   const capturedAt = sources.reduce(
     (latest, source) =>
       source.capturedAt > latest ? source.capturedAt : latest,
@@ -248,12 +216,6 @@ export function mergeDailyTrendObservation(
     ...next,
     capturedAt,
     sources,
-    total,
-    complete,
-    status: sources.some((source) => source.status === "expired")
-      ? "expired"
-      : complete
-        ? "complete"
-        : "incomplete",
+    ...dailyTotals(sources),
   };
 }
