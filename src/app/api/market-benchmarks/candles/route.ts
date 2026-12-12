@@ -1,4 +1,5 @@
-import { getServices } from "@/server/composition";
+import { withOwner } from "@/server/http/owner-route";
+import type { AppServices } from "@/server/app-services";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { MARKET_BENCHMARKS, hasMarketBenchmarkPrices } from "@/domain/market-benchmark";
 import type { LongbridgeBenchmarkCandlestick } from "@/server/ports";
@@ -6,16 +7,12 @@ import type { LongbridgeBenchmarkCandlestick } from "@/server/ports";
 export const dynamic = "force-dynamic";
 
 const CANDLE_COUNT = 1_000;
-const dailyCandles = new WeakMap<ReturnType<typeof getServices>, {
+const dailyCandles = new WeakMap<AppServices, {
   key: string;
   request: Promise<Record<string, LongbridgeBenchmarkCandlestick[]>>;
 }>();
 
-export async function GET() {
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+export const GET = withOwner(async (services) => {
   const connectedLongbridge = (await services.assetSources.list()).filter((source) =>
     source.kind === "longbridge" &&
     source.lifecycle !== "disconnected" &&
@@ -66,4 +63,4 @@ export async function GET() {
       { status: 500 },
     );
   }
-}
+});

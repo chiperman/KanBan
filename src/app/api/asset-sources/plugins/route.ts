@@ -1,7 +1,5 @@
-import { getServices } from "@/server/composition";
+import { withOwner } from "@/server/http/owner-route";
 export const dynamic = "force-dynamic";
-export async function GET() {
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) return Response.json({ error: "需要所有者身份" }, { status: 401 });
+export const GET = withOwner((services) => {
   return Response.json({ providers: services.assetSourcePlugins?.descriptions() ?? [] });
-}
+});

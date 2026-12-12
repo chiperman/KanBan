@@ -1,13 +1,10 @@
+import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import type { PluginManagementAction } from "@/domain/plugin-management";
-import { getServices } from "@/server/composition";
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
 import { pluginManagementFailure } from "@/server/asset-source-plugins/http-response";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) return Response.json({ error: "需要所有者身份" }, { status: 401 });
+export const GET = withOwner(async (services, request: Request) => {
   if (!services.pluginManagement) return Response.json({ error: "当前运行环境不支持插件管理" }, { status: 503 });
   try {
     const params = new URL(request.url).searchParams;
@@ -17,13 +14,9 @@ export async function GET(request: Request) {
   } catch (error) {
     return pluginManagementFailure(error, "无法读取插件信息，请重试");
   }
-}
+});
 
-export async function POST(request: Request) {
-  const originError = rejectCrossOrigin(request);
-  if (originError) return originError;
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) return Response.json({ error: "需要所有者身份" }, { status: 401 });
+export const POST = ownerWrite(async (services, request) => {
   if (!services.pluginManagement) return Response.json({ error: "当前运行环境不支持插件管理" }, { status: 503 });
   const body = await request.json().catch(() => null) as {
     action?: unknown;
@@ -61,4 +54,4 @@ export async function POST(request: Request) {
   } catch (error) {
     return pluginManagementFailure(error, "无法确认插件操作结果，请核对当前插件状态");
   }
-}
+});

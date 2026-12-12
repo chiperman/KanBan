@@ -1,14 +1,10 @@
-import { getServices } from '@/server/composition';
-import { rejectCrossOrigin } from '@/server/auth/request-origin';
+import { ownerWrite } from '@/server/http/owner-route';
 import { PluginManagementError } from '@/server/asset-source-plugins/installation';
 import { pluginManagementFailure } from '@/server/asset-source-plugins/http-response';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: Request) {
-  const originError = rejectCrossOrigin(request); if (originError) return originError;
-  const services = getServices();
-  if (await services.auth.currentSession() === null) return Response.json({ error: '需要所有者身份' }, { status: 401 });
+export const POST = ownerWrite(async (services, request) => {
   if (!services.pluginManagement) return Response.json({ error: '当前运行环境不支持插件管理' }, { status: 503 });
   const body = await request.json().catch(() => null) as { action?: unknown; source?: unknown; id?: unknown; version?: unknown; repository?: unknown; sha256?: unknown } | null;
   if (!body || typeof body.source !== 'string' || body.source.length > 500 || !['inspect', 'install'].includes(String(body.action))) return Response.json({ error: '请输入 GitHub 仓库或 Release 地址' }, { status: 400 });
@@ -19,4 +15,4 @@ export async function POST(request: Request) {
   } catch (error) {
     return pluginManagementFailure(error, '无法读取或安装此仓库的插件，请核对当前状态或联系开发者');
   }
-}
+});

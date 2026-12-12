@@ -1,17 +1,9 @@
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
+import { ownerWrite } from "@/server/http/owner-route";
 import { updateAssetCardLayout } from "@/server/asset-cards";
-import { getServices } from "@/server/composition";
 
 export const dynamic = "force-dynamic";
 
-export async function PUT(request: Request) {
-  const originError = rejectCrossOrigin(request);
-  if (originError) return originError;
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
-
+export const PUT = ownerWrite(async (services, request) => {
   try {
     const cards = updateAssetCardLayout(
       await services.assetCards.list(),
@@ -26,4 +18,4 @@ export async function PUT(request: Request) {
   }
 
   return Response.json({ ok: true });
-}
+});

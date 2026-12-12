@@ -1,5 +1,4 @@
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
-import { getServices } from "@/server/composition";
+import { ownerWrite } from "@/server/http/owner-route";
 import {
   InvalidManualAssetRecordError,
   parseCreateManualAssetSourceInput,
@@ -7,13 +6,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
-  const originError = rejectCrossOrigin(request);
-  if (originError) return originError;
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+export const POST = ownerWrite(async (services, request) => {
   try {
     const input = parseCreateManualAssetSourceInput(
       await request.json().catch(() => null),
@@ -30,4 +23,4 @@ export async function POST(request: Request) {
     );
   }
   return Response.json({ ok: true });
-}
+});

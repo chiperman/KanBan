@@ -1,5 +1,5 @@
+import { withOwner } from "@/server/http/owner-route";
 import { supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
-import { getServices } from "@/server/composition";
 import type { LongbridgeHoldingCandlePeriod } from "@/server/ports";
 
 export const dynamic = "force-dynamic";
@@ -19,14 +19,11 @@ function candlePeriod(value: string | null): LongbridgeHoldingCandlePeriod | nul
     : null;
 }
 
-export async function GET(
+export const GET = withOwner(async (
+  services,
   request: Request,
   { params }: { params: Promise<{ id: string }> },
-) {
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+) => {
   const { id } = await params;
   const source = (await services.assetSources.list()).find((item) => item.id === id);
   if (!source) return Response.json({ error: "资产来源不存在" }, { status: 404 });
@@ -79,4 +76,4 @@ export async function GET(
       { status: 500 },
     );
   }
-}
+});
