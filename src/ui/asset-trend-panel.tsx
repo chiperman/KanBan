@@ -1,19 +1,22 @@
 "use client";
 
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import { useId, useState, type ReactNode } from "react";
 import {
   calendarTrendRange,
   trendRangeBounds,
   type InvestmentPerformanceCustomRange,
   type InvestmentPerformanceIntervalPreset,
 } from "@/domain/investment-performance-trend";
-import { AssetTrendChart } from "@/ui/asset-trend-chart";
+import type { AssetTrendChartProps } from "@/ui/asset-trend/shared";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeDateRangeField } from "@/ui/vibe/vibe-date-field";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
+
+const AssetTrendChart = dynamic(() => import("./asset-trend-chart").then(module => module.AssetTrendChart));
 
 const RANGE_OPTIONS = [
   { value: "7d", label: "1周" },
@@ -64,7 +67,7 @@ export function AssetTrendPanel({
   title,
   showRangeControls = true,
   ...chart
-}: Omit<ComponentProps<typeof AssetTrendChart>, "currentDay" | "showDotFill"> & {
+}: Omit<AssetTrendChartProps, "currentDay" | "showDotFill"> & {
   range: AssetTrendRange;
   metricControls?: ReactNode;
   children?: ReactNode;
