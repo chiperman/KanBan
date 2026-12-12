@@ -1,6 +1,6 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
-import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
+import { bookScopeChangeDays, isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
 import { convertCurrencyAmount, matchingManualTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
@@ -141,8 +141,7 @@ export function totalAssetTrendStatus(
 /** 只给走势图提供沿用金额，比较端点仍取原始观测。 */
 export function totalAssetTrendPoints(observations: DailyAssetTrendObservation[], members: BookMember[]) {
   const pending = new Set(members.filter(member => !member.confirmed).map(member => member.sourceId));
-  const changes = members.filter(member => member.confirmed)
-    .flatMap(member => [member.fromDay, member.toDay]).filter(day => day !== null).sort();
+  const changes = bookScopeChangeDays(members);
   const latest = new Map<string, Partial<Record<ReportingCurrency, string>>>();
   const ordered = observations.toSorted((a, b) =>
     a.day.localeCompare(b.day) || a.capturedAt.localeCompare(b.capturedAt));

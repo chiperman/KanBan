@@ -1,10 +1,11 @@
 import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
 import { createManualRecordLookup } from "@/domain/manual-asset-records";
 import { convertCurrencyAmount, matchingManualTotals, type ReportingCurrency } from "@/domain/valuation";
-import type { DailyAssetTrendObservation, ManualAssetRecord } from "@/server/ports";
+import type { DailyAssetTrendObservation } from "@/server/ports";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend-chart";
+import type { AssetSourceView } from "./types";
 
-type ManualTrendRecord = Pick<ManualAssetRecord, "day" | "currency"> & { amount: string | null };
+type ManualTrendRecord = NonNullable<AssetSourceView["trendHistory"]>["records"][number];
 
 export function assetSourceTrendModel({
   history,
@@ -32,7 +33,7 @@ export function assetSourceTrendModel({
   const points = trendDays.map((day): AssetTrendChartPoint => {
     if (recordOn) {
       const record = recordOn(day);
-      if (record === undefined) {
+      if (record === undefined || (record.until && record.until <= day)) {
         return {
           day,
           amount: null,

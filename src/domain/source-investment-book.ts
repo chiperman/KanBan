@@ -15,6 +15,18 @@ export function isBookMemberOnDay(member: BookMember, day: string): boolean {
     (member.toDay === null || day < member.toDay);
 }
 
+export function bookScopeChangeDays(members: readonly BookMember[]) {
+  return members.filter(member => member.confirmed && member.fromDay !== member.toDay)
+    .flatMap(member => [member.fromDay, member.toDay]).filter(day => day !== null).sort();
+}
+
+/** 整账金额只能沿用到首次范围变化之前。即使成员后来退出，也不恢复之前的整账金额。 */
+export function createBookCarryLimit(members: readonly BookMember[]) {
+  if (members.some(member => !member.confirmed)) return (day: string) => day;
+  const changes = bookScopeChangeDays(members);
+  return (day: string) => changes.find(change => change > day);
+}
+
 export interface SourceBookIdentity {
   kind: string;
   manualAssetClass?: ManualAssetClass;

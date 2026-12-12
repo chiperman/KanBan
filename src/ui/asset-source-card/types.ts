@@ -24,7 +24,7 @@ export interface AssetSourceView {
   manualRecords?: ManualAssetRecord[];
   trendHistory?: {
     currency: ReportingCurrency;
-    records: Array<Pick<ManualAssetRecord, "day" | "currency"> & { amount: string | null }>;
+    records: Array<Pick<ManualAssetRecord, "day" | "currency"> & { amount: string | null; until?: string }>;
   } | null;
   lifecycle?: "connected" | "disconnected";
 }

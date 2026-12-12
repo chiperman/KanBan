@@ -1,6 +1,6 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
-import { isBookMemberOnDay } from "@/domain/source-investment-book";
+import { createBookCarryLimit } from "@/domain/source-investment-book";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { decimalAdd, decimalCompare, decimalMultiply } from "@/domain/decimal";
 import {
@@ -113,11 +113,12 @@ export function buildBookChartPoints({
   const pointMap = new Map(analysis.points.map((row) => [row.day, row]));
   const inferredTotals = curve === "total" ? buildBookInferredTotals(analysis, days) : null;
   const manualOn = curve === "total" && !analysis.book.automatic ? createManualRecordLookup(analysis.points) : null;
+  const carryLimit = manualOn && createBookCarryLimit(analysis.members);
   const points = days.map((day) => {
     const row = pointMap.get(day);
     const previous = !row && manualOn?.(day);
-    const manual = previous && previous.total !== null && analysis.members.every(member =>
-      isBookMemberOnDay(member, previous.day) === isBookMemberOnDay(member, day)) ? previous : null;
+    const until = previous && carryLimit?.(previous.day);
+    const manual = previous && previous.total !== null && (!until || day < until) ? previous : null;
     const estimate = curve === "total" ? row?.estimate : undefined;
     const inferred = row?.total == null && estimate === undefined && inferredTotals?.has(day);
     let amount = row?.total ?? estimate ?? manual?.total ?? inferredTotals?.get(day) ?? null;

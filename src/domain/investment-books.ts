@@ -1,6 +1,6 @@
 import { decimalAdd, decimalCompare, decimalDivide, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
+import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
 import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import { createDailyCashflowTotals, createInvestmentPointCalculator, type InvestmentCashflow } from "@/domain/investment-cashflows";
@@ -573,14 +573,16 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
       }
     }
     if (mode === "ledger" && (explicit.size || providers.length) && book.automatic) {
+      const carryLimit = createBookCarryLimit(members);
       let lastRecord: BookValuation | undefined;
       for (const { day, missingAll } of input.automaticValues) {
         if (day > currentDay) continue;
         const row = totals.get(day);
         const prior = lastRecord;
+        const until = prior && carryLimit(prior.day);
         const partial = row && !missingAll;
         if (prior?.amount != null && row?.amount == null && (!partial || row.estimate === undefined) &&
-            members.every(member => member.confirmed && isBookMemberOnDay(member, prior.day) === isBookMemberOnDay(member, day))) {
+            (!until || day < until)) {
           const basis = partial ? `数据不完整，沿用 ${prior.day} 整账金额` : "数据不完整，沿用上次金额";
           totals.set(day, { day, amount: null, estimate: prior.amount, basis, assetAction: "补录" });
         } else {
@@ -716,10 +718,12 @@ export function manualSourceBookAssetHistory(input: Omit<BookInput, "bookId" | "
       members.length !== 1 || members[0].sourceId !== input.sourceId || !members[0].confirmed ||
       !activeBookRecords(input.state, "a-shares").some(record => record.kind === "valuation")) return null;
   const analysis = projectInvestmentBook({ ...input, bookId: "a-shares", automaticValues: [] });
+  const carryLimit = createBookCarryLimit(members);
   return {
     currency: analysis.book.currency,
     records: analysis.valuations.sort((a, b) => a.day.localeCompare(b.day)).map(point => ({
       day: point.day,
+      until: carryLimit(point.day),
       amount: point.amount,
       currency: analysis.book.currency,
     })),
