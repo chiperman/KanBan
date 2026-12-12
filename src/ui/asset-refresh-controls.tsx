@@ -22,24 +22,6 @@ function resultLabel(state: "success" | "partial" | "error"): string {
   return "刷新失败";
 }
 
-function AssetRefreshIcon({ className }: { className: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={`asset-refresh-icon ${className}`}
-      fill="none"
-      focusable="false"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.6"
-      viewBox="0 0 24 24"
-    >
-      <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />
-    </svg>
-  );
-}
-
 export function AssetGlobalRefreshControl({
   hideSourceNames = false,
 }: {
@@ -116,7 +98,7 @@ export function AssetGlobalRefreshControl({
           title="刷新全部已连接的自动来源"
           variant="outline"
         >
-          <AssetRefreshIcon className="asset-global-refresh-icon" />
+          <VibeIcon name="refresh" className="asset-refresh-icon" />
           <span>{pending ? "刷新中…" : "刷新资产"}</span>
         </VibeButton> : null}
         {showStatus && !showDetails ? (
@@ -200,7 +182,7 @@ export function AssetSourceRefreshButton({
         title={`仅刷新 ${sourceName}`}
         variant="outline"
       >
-        <AssetRefreshIcon className="asset-source-refresh-icon" />
+        <VibeIcon name="refresh" className="asset-refresh-icon" />
         <span>{pending ? "刷新中…" : canRetry ? "重试刷新" : "刷新"}</span>
       </VibeButton>
       {terminal ? (

@@ -95,7 +95,7 @@
 
 ## 命令面板
 
-实现入口为 [CommandMenu](../../src/ui/command-menu.tsx) 与 [command-menu.css](../../src/app/command-menu.css)。遮罩使用 `--overlay`；面板使用 `--surface`、`--line-2` 与 `--r-md`，不加阴影。当前项用 `--raised` 与中性轮廓，快捷键提示使用等宽字体。
+实现入口为 [CommandMenu](../../src/ui/command-menu.tsx) 与 [command-menu.css](../../src/app/command-menu.css)。遮罩使用 `--overlay`；面板使用 `--surface`、`--line-2` 与 `--r-md`，不加阴影。搜索与关闭按钮共用一行，结果按主导航、常用操作和页面快捷入口排列。当前项沿用共享按钮的黑白反转选中态，快捷键提示使用等宽字体。
 
 支持方向键移动、`Enter` 执行、`Esc` 关闭并归还焦点；可见焦点、可访问名称与命中区沿用组件规范。
 

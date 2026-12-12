@@ -216,7 +216,6 @@ body {
 .login-cancel,
 .logout-button,
 .command-menu-trigger,
-.command-menu-close,
 .owner-toolbar button,
 .asset-refresh-controls button,
 .secondary-button{
@@ -259,7 +258,6 @@ body {
 .login-cancel,
 .logout-button,
 .command-menu-trigger,
-.command-menu-close,
 .owner-toolbar button,
 .secondary-button {
   padding: 0 var(--vibe-space-5);
@@ -945,8 +943,7 @@ body {
 
 .field-label input,
 .field-label select,
-.field-label textarea,
-.command-menu-search input {
+.field-label textarea {
   min-height: 44px;
   border: 0.5px solid var(--line-2);
   border-radius: var(--r-sm);
@@ -954,11 +951,6 @@ body {
   color: var(--primary);
   font-family: var(--f-mono);
   font-size: var(--vibe-type-caption);
-}
-
-.field-label input,
-.field-label select,
-.field-label textarea {
   padding: var(--vibe-space-3) var(--vibe-space-4);
 }
 
@@ -1753,13 +1745,6 @@ body {
   color: var(--display);
   font-size: var(--vibe-type-subheading);
   font-weight: 500;
-}
-
-.command-menu-panel {
-  border: 0.5px solid var(--line-2);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: none;
 }
 
 .editor-actions {

@@ -205,8 +205,7 @@ body {
 .login-primary,
 .login-cancel,
 .logout-button,
-.command-menu-trigger,
-.command-menu-close {
+.command-menu-trigger {
   min-height: 40px;
 }
 
@@ -1390,8 +1389,7 @@ body {
 
 .field-label input,
 .field-label select,
-.field-label textarea,
-.command-menu-search input {
+.field-label textarea {
   min-height: 40px;
   border-color: var(--line-2);
   border-radius: var(--r-sm);
@@ -1533,26 +1531,6 @@ body {
 
 .restricted-lines span {
   background: var(--line-2);
-}
-
-.command-menu-panel {
-  border-color: var(--line-2);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: none;
-}
-
-.command-menu-eyebrow {
-  color: var(--display);
-}
-
-.command-menu-item {
-  min-height: 46px;
-}
-
-[data-command-target]:focus-visible,
-[data-command-highlight="true"] {
-  outline-color: var(--display);
 }
 
 @media (max-width: 1023px) {

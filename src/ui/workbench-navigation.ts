@@ -11,8 +11,7 @@ export const SETTINGS_SECTIONS = [
   { href: "/settings?view=plugins", label: "插件市场", keywords: "设置 集成 插件" },
 ] as const;
 
-export const COMMAND_DESTINATIONS = [
-  ...WORKBENCH_DESTINATIONS,
+export const COMMAND_SHORTCUTS = [
   { href: "/asset-sources/new", label: "新增来源", keywords: "添加 接入 账户" },
   { href: "/performance?view=records", label: "记账记录", keywords: "账本 出入金 估值 历史导入" },
   ...SETTINGS_SECTIONS,

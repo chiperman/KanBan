@@ -1705,8 +1705,7 @@ body:has(.page-locked)::before {
   color: var(--accent-text);
 }
 
-.command-menu-trigger.vibe-button,
-.command-menu-close.vibe-button {
+.command-menu-trigger.vibe-button {
   min-height: var(--vibe-control-height);
   border-radius: var(--r-sm);
   background: transparent;
@@ -1731,23 +1730,27 @@ body:has(.page-locked)::before {
   box-shadow: none;
 }
 
-.command-menu-eyebrow,
-.command-menu-empty {
-  font-family: var(--f-mono);
+.command-menu-search .vibe-field__input {
+  min-width: 0;
+  min-height: var(--vibe-control-height);
+  padding-inline: var(--vibe-space-1);
+  border: 0;
+  background: transparent;
+  font-family: var(--f-ui);
+  font-size: var(--vibe-type-body);
 }
 
-.command-menu-search .vibe-field__input {
-  min-height: var(--vibe-control-height);
-  background: transparent;
-  font-size: var(--vibe-type-body);
+.command-menu-search .vibe-button {
+  min-width: var(--vibe-control-height);
 }
 
 .command-menu-item.vibe-button {
   width: 100%;
   min-width: 0;
-  min-height: 46px;
-  justify-content: space-between;
-  padding: 9px 10px;
+  min-height: var(--vibe-control-height);
+  justify-content: flex-start;
+  gap: var(--vibe-space-3);
+  padding: var(--vibe-space-2) var(--vibe-space-3);
   border-radius: var(--r-sm);
   font-family: var(--f-ui);
   font-size: var(--vibe-type-body-sm);
@@ -1763,10 +1766,8 @@ body:has(.page-locked)::before {
   color: var(--bg);
 }
 
-.command-menu-item.vibe-button small {
-  color: var(--muted);
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-micro);
+.command-menu-item:not([data-highlighted]) .vibe-icon {
+  color: var(--secondary);
 }
 
 @media (max-width: 639px) {

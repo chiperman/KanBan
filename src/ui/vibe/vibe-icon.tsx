@@ -1,6 +1,29 @@
 import type { ReactNode } from "react";
 
 const paths = {
+  overview: (
+    <>
+      <rect height="6.5" rx="1" width="6.5" x="3.75" y="3.75" />
+      <rect height="6.5" rx="1" width="6.5" x="13.75" y="3.75" />
+      <rect height="6.5" rx="1" width="6.5" x="3.75" y="13.75" />
+      <rect height="6.5" rx="1" width="6.5" x="13.75" y="13.75" />
+    </>
+  ),
+  holdings: (
+    <>
+      <path d="M4 7.5h16v11.75H4z" />
+      <path d="M4 10h16" />
+      <circle cx="16" cy="14.25" r="1" />
+    </>
+  ),
+  performance: (
+    <>
+      <path d="m4 18.5 5.5-5.5 4 3.5L20 8.5" />
+      <path d="M15 8.5h5v5" />
+    </>
+  ),
+  security: <path d="M12 3.5 19 6.5v5.25c0 4.25-2.75 7.75-7 8.75-4.25-1-7-4.5-7-8.75V6.5z" />,
+  refresh: <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />,
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" /></>,
