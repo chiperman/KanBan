@@ -30,6 +30,7 @@ export interface FinancialRecordDialogProps {
   disabled?: boolean;
   dirty?: boolean;
   button?: string;
+  secondaryAction?: ReactNode;
 }
 
 export function FinancialRecordDialog({
@@ -46,6 +47,7 @@ export function FinancialRecordDialog({
   disabled = false,
   dirty = false,
   button = "保存",
+  secondaryAction,
 }: FinancialRecordDialogProps) {
   const router = useRouter();
   const requestRef = useRef<AbortController | null>(null);
@@ -131,6 +133,7 @@ export function FinancialRecordDialog({
       }}
       actions={(requestClose) => (
         <>
+          {!resolvingConflict && !needsCheck && !pending ? secondaryAction : null}
           {!resolvingConflict ? (
             <VibeButton key="cancel" type="button" variant="text" disabled={pending} onClick={requestClose}>
               取消

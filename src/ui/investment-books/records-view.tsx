@@ -156,7 +156,16 @@ export function BookRecordsView({
               ) : null}
             </strong>
             <div className="source-performance__record-actions">
-              {row.record ? (
+              {"assetAction" in row && row.assetAction ? (
+                <VibeButton
+                  type="button"
+                  variant="text"
+                  aria-label={`${row.assetAction === "更新资产" ? "更新" : row.assetAction} ${row.day} 资产金额`}
+                  onClick={() => onUpdateAsset(row.day)}
+                >
+                  {row.assetAction}
+                </VibeButton>
+              ) : row.record ? (
                 <>
                   {row.record.currency === analysis.book.currency ? (
                     <VibeButton
@@ -178,15 +187,6 @@ export function BookRecordsView({
                     作废
                   </VibeButton>
                 </>
-              ) : "assetAction" in row && row.assetAction ? (
-                <VibeButton
-                  type="button"
-                  variant="text"
-                  aria-label={row.assetAction === "补录" ? `补录 ${row.day} 资产金额` : `更新 ${row.day} 资产金额`}
-                  onClick={() => onUpdateAsset(row.day)}
-                >
-                  {row.assetAction}
-                </VibeButton>
               ) : null}
             </div>
             {row.note ? (

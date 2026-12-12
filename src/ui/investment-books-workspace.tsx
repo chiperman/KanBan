@@ -262,11 +262,16 @@ const BookWorkspace = memo(function BookWorkspace({
       {dialog && dialog !== "import" ? (
         <RecordDialog
           ledger={content.analysis}
+          records={state.records}
           sources={sources}
           manualRecords={manualRecords}
           currentDay={currentDay}
           initialDay={dialog.day}
           record={dialog.record}
+          onVoid={row => {
+            setDialog(null);
+            setVoiding(row);
+          }}
           onClose={() => setDialog(null)}
         />
       ) : null}

@@ -47,7 +47,7 @@ export async function POST(request: Request) {
         await store.resolveLegacyCashflow(book.id, body.cashflowId, body.recordId);
         break;
       case "asset": {
-        if (book.automatic) throw new InvestmentBookCommandError("本账资产通过自动同步更新");
+        if (book.automatic) throw new InvestmentBookCommandError("请通过当天资产金额记录整本账的总额");
         if (typeof body.sourceId !== "string") throw new InvestmentBookCommandError("资产来源无效");
         await store.saveBookAsset(body.sourceId, body, capturedAt, body.valuationChoices);
         break;
