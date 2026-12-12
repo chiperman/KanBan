@@ -2,7 +2,7 @@ import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { withOwner } from "@/server/http/owner-route";
 import type { AppServices } from "@/server/app-services";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { MARKET_BENCHMARKS, hasMarketBenchmarkPrices } from "@/domain/market-benchmark";
+import { MARKET_BENCHMARKS, isMarketBenchmarkPrice } from "@/domain/market-benchmark";
 import type { LongbridgeBenchmarkCandlestick } from "@/server/ports";
 
 export const dynamic = "force-dynamic";
@@ -35,10 +35,11 @@ export const GET = withOwner(async (services) => {
         const candles: Record<string, LongbridgeBenchmarkCandlestick[]> = {};
         // CLI 并发身份检查可能返回不完整账户信息；两个指数依次读取，保留前后身份校验。
         for (const { symbol } of MARKET_BENCHMARKS) {
-          candles[symbol] = await services.longbridgeBenchmarkCandlesticks.readDailyCandlesticks({
+          const daily = await services.longbridgeBenchmarkCandlesticks.readDailyCandlesticks({
             count: CANDLE_COUNT,
             symbol,
           });
+          candles[symbol] = daily.filter(isMarketBenchmarkPrice);
         }
         return candles;
       })();
@@ -46,7 +47,7 @@ export const GET = withOwner(async (services) => {
       dailyCandles.set(services, cached);
       const entry = cached;
       void request.then((candles) => {
-        if (MARKET_BENCHMARKS.some(({ symbol }) => !hasMarketBenchmarkPrices(candles[symbol])) &&
+        if (MARKET_BENCHMARKS.some(({ symbol }) => !candles[symbol].length) &&
             dailyCandles.get(services) === entry) dailyCandles.delete(services);
       }, () => {
         if (dailyCandles.get(services) === entry) dailyCandles.delete(services);
