@@ -168,38 +168,6 @@ function signedCashflowAmount(
   return cashflow.kind === "external-withdrawal" ? `-${amount}` : amount;
 }
 
-function sumCashflows(
-  cashflows: InvestmentCashflow[],
-  currency: InvestmentCashflowCurrency,
-): string | null {
-  const amounts = cashflows.map((cashflow) =>
-    signedCashflowAmount(cashflow, currency),
-  );
-  return amounts.some((amount) => amount === null)
-    ? null
-    : decimalAdd(...(amounts as string[]));
-}
-
-function completeObservation(observation: PortfolioObservation): boolean {
-  return (
-    observation.complete &&
-    !Number.isNaN(new Date(observation.observedAt).valueOf())
-  );
-}
-
-function cashflowsWithin(
-  cashflows: InvestmentCashflow[],
-  startExclusive: string,
-  endInclusive: string,
-): InvestmentCashflow[] {
-  const start = new Date(startExclusive).valueOf();
-  const end = new Date(endInclusive).valueOf();
-  return cashflows.filter((cashflow) => {
-    const occurredAt = new Date(cashflow.occurredAt).valueOf();
-    return occurredAt > start && occurredAt <= end;
-  });
-}
-
 export function assertInvestmentCashflowSequence(
   cashflows: InvestmentCashflow[],
 ): void {
@@ -245,6 +213,23 @@ export function analyzeCurrentInvestmentPerformance(input: {
   };
 }
 
+function cumulativeInvestment(
+  cashflows: InvestmentCashflow[],
+  currency: InvestmentCashflowCurrency,
+  asOf: number,
+) {
+  let hasInitial = false;
+  const amounts: string[] = [];
+  for (const flow of cashflows) {
+    if (!(Date.parse(flow.occurredAt) <= asOf)) continue;
+    const amount = signedCashflowAmount(flow, currency);
+    if (amount === null) return null;
+    if (flow.kind === "initial-investment") hasInitial = true;
+    amounts.push(amount);
+  }
+  return hasInitial ? decimalAdd(...amounts) : null;
+}
+
 export function analyzeInvestmentPerformance(input: {
   currency: InvestmentCashflowCurrency;
   asOf: string;
@@ -253,116 +238,54 @@ export function analyzeInvestmentPerformance(input: {
   interval: { start: PortfolioObservation; end: PortfolioObservation } | null;
 }): InvestmentPerformanceAnalysis {
   const asOf = asDate(input.asOf, "分析截止时间").valueOf();
-  const cashflowsBeforeAsOf = input.cashflows.filter(
-    (cashflow) => new Date(cashflow.occurredAt).valueOf() <= asOf,
-  );
-  const hasInitialInvestment = cashflowsBeforeAsOf.some(
-    (cashflow) => cashflow.kind === "initial-investment",
-  );
-  const cumulativeNetInvestment = hasInitialInvestment
-    ? sumCashflows(cashflowsBeforeAsOf, input.currency)
+  const { currentTotal, interval, cashflows, currency } = input;
+  const cumulativeNetInvestment = cumulativeInvestment(cashflows, currency, asOf);
+  const investmentProfit = currentTotal?.complete && Date.parse(currentTotal.observedAt) <= asOf &&
+    cumulativeNetInvestment !== null
+    ? decimalSubtract(currentTotal.amount, cumulativeNetInvestment)
     : null;
-
-  const current = input.currentTotal;
-  const currentCanCalculate =
-    current !== null &&
-    completeObservation(current) &&
-    new Date(current.observedAt).valueOf() <= asOf &&
-    cumulativeNetInvestment !== null;
-  const currentProfit = currentCanCalculate
-    ? decimalSubtract(current.amount, cumulativeNetInvestment)
-    : null;
-
-  if (
-    input.interval === null ||
-    !completeObservation(input.interval.start) ||
-    !completeObservation(input.interval.end)
-  ) {
-    return {
-      current: {
-        cumulativeNetInvestment,
-        investmentProfit: currentProfit,
-      },
-      interval: {
-        assetChange: null,
-        netExternalCashflow: null,
-        investmentProfit: null,
-        investmentProfitRatio: null,
-      },
-    };
-  }
-
-  const startAt = new Date(input.interval.start.observedAt).valueOf();
-  const endAt = new Date(input.interval.end.observedAt).valueOf();
-  if (endAt <= startAt) {
-    return {
-      current: {
-        cumulativeNetInvestment,
-        investmentProfit: currentProfit,
-      },
-      interval: {
-        assetChange: null,
-        netExternalCashflow: null,
-        investmentProfit: null,
-        investmentProfitRatio: null,
-      },
-    };
-  }
-
-  const assetChange = decimalSubtract(
-    input.interval.end.amount,
-    input.interval.start.amount,
-  );
-  const intervalCashflows = cashflowsWithin(
-    input.cashflows,
-    input.interval.start.observedAt,
-    input.interval.end.observedAt,
-  );
-  const netExternalCashflow = sumCashflows(intervalCashflows, input.currency);
-  if (netExternalCashflow === null) {
-    return {
-      current: {
-        cumulativeNetInvestment,
-        investmentProfit: currentProfit,
-      },
-      interval: {
-        assetChange,
-        netExternalCashflow: null,
-        investmentProfit: null,
-        investmentProfitRatio: null,
-      },
-    };
-  }
-
-  const investmentProfit = decimalSubtract(assetChange, netExternalCashflow);
-  const weightedCashflow = intervalCashflows.reduce((sum, cashflow) => {
-    const amount = signedCashflowAmount(cashflow, input.currency);
-    if (amount === null) return null;
-    if (sum === null) return null;
-    const weight = decimalDivide(
-      String(endAt - new Date(cashflow.occurredAt).valueOf()),
-      String(endAt - startAt),
-    );
-    return decimalAdd(sum, decimalMultiply(amount, weight));
-  }, "0" as string | null);
-  const denominator = weightedCashflow === null
-    ? null
-    : decimalAdd(input.interval.start.amount, weightedCashflow);
-  const investmentProfitRatio =
-    denominator === null || decimalCompare(denominator, "0") <= 0
-      ? null
-      : decimalDivide(investmentProfit, denominator);
-
   return {
-    current: {
-      cumulativeNetInvestment,
-      investmentProfit: currentProfit,
-    },
-    interval: {
-      assetChange,
-      netExternalCashflow,
-      investmentProfit,
-      investmentProfitRatio,
-    },
+    current: { cumulativeNetInvestment, investmentProfit },
+    interval: intervalPerformance(interval, cashflows, currency),
+  };
+}
+
+function intervalPerformance(
+  interval: { start: PortfolioObservation; end: PortfolioObservation } | null,
+  cashflows: InvestmentCashflow[],
+  currency: InvestmentCashflowCurrency,
+): InvestmentPerformanceAnalysis["interval"] {
+  const unavailable = {
+    assetChange: null,
+    netExternalCashflow: null,
+    investmentProfit: null,
+    investmentProfitRatio: null,
+  };
+  if (!interval?.start.complete || !interval.end.complete) return unavailable;
+  const start = Date.parse(interval.start.observedAt);
+  const end = Date.parse(interval.end.observedAt);
+  if (!(end > start)) return unavailable;
+
+  const assetChange = decimalSubtract(interval.end.amount, interval.start.amount);
+  const amounts: string[] = [];
+  let weightedCashflow = "0";
+  for (const flow of cashflows) {
+    const at = Date.parse(flow.occurredAt);
+    if (!(at > start && at <= end)) continue;
+    const amount = signedCashflowAmount(flow, currency);
+    if (amount === null) return { ...unavailable, assetChange };
+    amounts.push(amount);
+    const weight = decimalDivide(String(end - at), String(end - start));
+    weightedCashflow = decimalAdd(weightedCashflow, decimalMultiply(amount, weight));
+  }
+  const netExternalCashflow = decimalAdd(...amounts);
+  const investmentProfit = decimalSubtract(assetChange, netExternalCashflow);
+  const denominator = decimalAdd(interval.start.amount, weightedCashflow);
+  return {
+    assetChange,
+    netExternalCashflow,
+    investmentProfit,
+    investmentProfitRatio: decimalCompare(denominator, "0") > 0
+      ? decimalDivide(investmentProfit, denominator) : null,
   };
 }
