@@ -91,6 +91,9 @@ export function DataHealthDiagnostics({
   useEffect(() => {
     function followHistoryLink() {
       if (window.location.hash !== "#history-coverage") return;
+      if (window.history.state === null) {
+        window.history.replaceState(null, "", window.location.href);
+      }
       setOpen(true);
       trigger.current?.focus({ preventScroll: true });
     }
