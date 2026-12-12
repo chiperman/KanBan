@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { assertManualAssetRecordNotFuture } from "@/domain/manual-asset-records";
 import { applyLatestManualAssetRecord } from "./observations";
@@ -13,7 +12,6 @@ import type { SqliteAssetSourceDataStore } from "./sqlite-asset-source-data-stor
 /** 手工来源与记录派生写入模块；跨表事务由调用方统一控制。 */
 export class SqliteManualAssetSourceStore {
   constructor(
-    private readonly database: DatabaseSync,
     private readonly readModel: SqliteDashboardReadModel,
     private readonly observations: SqliteObservationStore,
     private readonly cards: SqliteAssetCardStore,
@@ -58,7 +56,8 @@ export class SqliteManualAssetSourceStore {
   }
 
   recordManual(sourceId: string, input: ManualAssetRecordInput, capturedAt: string): void {
-    assertManualAssetRecordNotFuture(input.day, shanghaiDay(capturedAt));
+    const today = shanghaiDay(capturedAt);
+    assertManualAssetRecordNotFuture(input.day, today);
     const source = this.readModel.sourceById(sourceId);
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") {
@@ -70,6 +69,9 @@ export class SqliteManualAssetSourceStore {
     const updated = applyLatestManualAssetRecord(source, latest, capturedAt);
     this.data.writeManualDetails(updated);
     this.observations.recordManual(updated, record, capturedAt);
+    if (record.day < today && latest?.day === record.day) {
+      this.observations.updateExistingManualTrend(updated, today, latest);
+    }
   }
 
   deleteManualRecord(sourceId: string, day: string, capturedAt: string): void {
@@ -82,12 +84,10 @@ export class SqliteManualAssetSourceStore {
       throw new Error("指定日期没有手工资产记录");
     }
     const latest = this.readModel.latestManualRecord(sourceId);
-    this.data.writeManualDetails(
-      applyLatestManualAssetRecord(source, latest, capturedAt),
-    );
-    this.database
-      .prepare("DELETE FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?")
-      .run(day, sourceId);
-    this.observations.recalculateTrend(day);
+    const updated = applyLatestManualAssetRecord(source, latest, capturedAt);
+    this.data.writeManualDetails(updated);
+    const today = shanghaiDay(capturedAt);
+    if (day !== today) this.observations.updateExistingManualTrend(updated, day, null);
+    if (!latest || latest.day < day) this.observations.updateExistingManualTrend(updated, today, latest);
   }
 }

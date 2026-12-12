@@ -187,6 +187,25 @@ export class SqliteObservationStore {
     if (existing) this.recalculateTrend(record.day);
   }
 
+  updateExistingManualTrend(source: AssetSourceSummary, day: string, record: ManualAssetRecord | null) {
+    if (record) {
+      const row = this.database.prepare(`
+        SELECT exchange_rates_json FROM daily_asset_trend_observations
+        JOIN daily_asset_source_trend_observations USING (day)
+        WHERE day = ? AND source_id = ?
+      `).get(day, source.id);
+      if (!row) return;
+      const rates = JSON.parse(row.exchange_rates_json as string);
+      this.writeSources("trend", day, [manualDailySource(source, record, rates)]);
+    } else {
+      const removed = this.database.prepare(
+        "DELETE FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?",
+      ).run(day, source.id);
+      if (!removed.changes) return;
+    }
+    this.recalculateTrend(day);
+  }
+
   recalculate(
     day: string,
     tables: {

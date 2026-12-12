@@ -44,7 +44,7 @@ export function openSqliteDashboard(
     const observations = new SqliteObservationStore(database, readModel);
     const sourceInvestments = new SqliteSourceInvestmentStore(database, readModel);
     const manualSources = new SqliteManualAssetSourceStore(
-      database, readModel, observations, cards, manualRecords, sourceData,
+      readModel, observations, cards, manualRecords, sourceData,
     );
     const sourceConnections = new SqliteAssetSourceConnectionStore(
       database, sourceData, readModel, observations, cards, metadata,
