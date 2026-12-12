@@ -39,7 +39,7 @@ import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { VibeButton, VibeLink, VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 import {
-  VibeField,
+  VibeSearchField,
   VibeSelect,
   type VibeSelectOption,
 } from "@/ui/vibe/vibe-field";
@@ -324,11 +324,10 @@ export function AssetsHoldingsWorkspace({
         </header>
 
         <div className="assets-holdings__filters" aria-label="持仓筛选">
-          <VibeField
+          <VibeSearchField
             fieldId="assets-holdings-search"
             label="搜索全部持仓"
-            onChange={(event) => setSearchQuery(event.target.value)}
-            type="search"
+            onValueChange={setSearchQuery}
             value={searchQuery}
           />
           <VibeSelect

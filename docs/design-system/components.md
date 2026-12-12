@@ -70,7 +70,7 @@ React 页面使用 [VibeButton / VibeLink](../../src/ui/vibe/vibe-button.tsx)，
 
 ## 输入字段与下拉选择
 
-接口为 [VibeField / VibeTextareaField / VibeSelectField](../../src/ui/vibe/vibe-field.tsx)。字段标签必须关联真实输入，不能只靠 placeholder 命名；错误用文字说明并按需关联 `aria-describedby` / `aria-invalid`。
+接口为 [VibeField / VibeSearchField / VibeTextAreaField / VibeSelectField](../../src/ui/vibe/vibe-field.tsx)。字段标签必须关联真实输入，不能只靠 placeholder 命名；错误用文字说明并按需关联 `aria-describedby` / `aria-invalid`。
 
 ```
 <div class="vibe-field">
@@ -82,6 +82,7 @@ React 页面使用 [VibeButton / VibeLink](../../src/ui/vibe/vibe-button.tsx)，
 - 标签：`--f-mono`、`--vibe-type-micro`（12px）、西文大写、正常字距、色 `--secondary`。
 - 输入框：0.5px `--line-2` 边框、`--r-sm` 圆角、透明底、`--primary` 文字、`--f-mono`。
 - 当前输入配方至少 48px 高，字号 `--vibe-type-body`（16px）。
+- 列表搜索统一使用 `VibeSearchField`，由 SDK 的 `InputGroup` 和 `InputClear` 处理清空与焦点。输入内容后可点按清空按钮或按 Esc 清除关键词，其他筛选保持不变。紧凑工具条可用 `hideLabel` 将标签作为无障碍名称。
 - `VibeField density="compact"` 用于工具条的短数字输入：44px 高、字号 `--vibe-type-body`（16px），隐藏数字步进按钮；其他字段保持默认配方。
 - **聚焦只把边框色改为 `--primary`**：没有发光、没有强调色、没有阴影。
 - 手工资产与投资记账金额使用 [VibeAmountField](../../src/ui/vibe/vibe-amount-field.tsx)，通过 UI SDK Field 关联标签与错误，保留原始十进制字符串并复用写入端校验规则。资产余额最多两位小数，投资记录最多八位，入金与出金必须大于零。失焦或提交后在字段旁显示错误并关联读屏说明，修正输入时更新提示；不以禁用保存按钮代替校验。

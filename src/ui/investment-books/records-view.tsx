@@ -9,7 +9,7 @@ import { ManualAssetRecordCheck } from "@/ui/manual-asset-record-dialog";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { VibeField } from "@/ui/vibe/vibe-field";
+import { VibeSearchField } from "@/ui/vibe/vibe-field";
 import { VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
 
 import { buildBookDepositTotals, type BookLedger } from "./model";
@@ -101,15 +101,13 @@ export function BookRecordsView({
             <VibeRadio key={value} value={value} variant="outline" checkedVariant="primary">{label}</VibeRadio>
           ))}
         </VibeRadioGroup>
-        <VibeField
-          density="compact"
+        <VibeSearchField
+          hideLabel
           fieldId="book-record-search"
           label="搜索记账记录"
-          type="search"
-          autoComplete="off"
           placeholder={showSensitiveInfo ? "搜索日期、类型、来源或备注" : "搜索日期、类型或来源"}
           value={text}
-          onChange={event => setText(event.target.value)}
+          onValueChange={setText}
         />
       </div>
       {recordPagination.controls.total === 0 ? (

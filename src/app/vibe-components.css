@@ -77,6 +77,43 @@
   letter-spacing: normal;
 }
 
+.vibe-search {
+  position: relative;
+  display: flex;
+  height: auto;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+}
+
+.vibe-search > .vibe-icon {
+  position: absolute;
+  inset-inline-start: var(--vibe-space-3);
+  color: var(--secondary);
+  pointer-events: none;
+}
+
+.vibe-search .vibe-field__input {
+  min-width: 0;
+  padding-inline-start: var(--vibe-control-height);
+  font-family: var(--f-ui);
+}
+
+.vibe-search[data-filled] .vibe-field__input {
+  padding-inline-end: var(--vibe-control-height);
+}
+
+.vibe-search .vibe-field__input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.vibe-search .vibe-button {
+  position: absolute;
+  inset-inline-end: 0;
+}
+
 .vibe-field--compact input[type="number"] {
   appearance: textfield;
 }
@@ -1902,7 +1939,6 @@ body:has(.page-locked)::before {
   min-width: var(--vibe-control-height);
 }
 
-.investment-books__record-toolbar .vibe-field__label,
 .vibe-table-pagination__jump .vibe-field__label {
   position: absolute;
   width: 1px;
