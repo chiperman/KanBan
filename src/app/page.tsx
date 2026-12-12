@@ -16,9 +16,7 @@ import { AssetRefreshReset } from "@/ui/asset-refresh-provider"
 import { LocalClock } from "@/ui/local-clock"
 import { OwnerLogin } from "@/ui/owner-login"
 import { DEFAULT_PROFIT_COLOR_SCHEME } from "@/ui/profit-color-scheme"
-import { SessionGuard } from "@/ui/session-guard"
 import { ThemeSwitcher } from "@/ui/theme-switcher"
-import { WorkbenchShell } from "@/ui/workbench-shell"
 import { WorkbenchPage } from "@/ui/workbench-page"
 import {
   WorkbenchDisplayPreferencesProvider,
@@ -158,23 +156,20 @@ export default async function AssetDashboardPage({
   const history = prepareOverviewTrend(projectTotalAssetTrendObservations(scoped, importedSourceHistory), currentDay)
 
   return (
-    <SessionGuard>
-      <WorkbenchShell
-        refreshEnabled
-        refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
-      >
-        <WorkbenchPage className="page-dashboard">
-          <DailyOverviewWorkspace
-              investmentBooks={summaries}
-              history={history}
-              cashflows={cashflows}
-              currentObservedAt={now.toISOString()}
-              currentDay={currentDay}
-              profitColorScheme={profitColorScheme}
-              sources={assetSources}
-            />
-        </WorkbenchPage>
-      </WorkbenchShell>
-    </SessionGuard>
+    <WorkbenchPage
+      className="page-dashboard"
+      refreshEnabled
+      refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
+    >
+      <DailyOverviewWorkspace
+          investmentBooks={summaries}
+          history={history}
+          cashflows={cashflows}
+          currentObservedAt={now.toISOString()}
+          currentDay={currentDay}
+          profitColorScheme={profitColorScheme}
+          sources={assetSources}
+        />
+    </WorkbenchPage>
   )
 }

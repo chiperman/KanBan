@@ -7,8 +7,6 @@ import { getServices } from "@/server/composition";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import { AssetsHoldingsWorkspace } from "@/ui/assets-holdings-workspace";
 import { assetRefreshRegistration, readProfitColorScheme, workbenchSource } from "@/server/workbench-pages";
-import { SessionGuard } from "@/ui/session-guard";
-import { WorkbenchShell } from "@/ui/workbench-shell";
 import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
@@ -31,15 +29,11 @@ export default async function AssetsPage({
   ]);
 
   return (
-    <SessionGuard>
-      <WorkbenchShell
-        refreshEnabled
-        refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
-      >
-        <WorkbenchPage className="page-workbench-destination">
-          <AssetsHoldingsWorkspace sources={storedSources.map(workbenchSource)} profitColorScheme={profitColorScheme} />
-        </WorkbenchPage>
-      </WorkbenchShell>
-    </SessionGuard>
+    <WorkbenchPage
+      refreshEnabled
+      refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
+    >
+      <AssetsHoldingsWorkspace sources={storedSources.map(workbenchSource)} profitColorScheme={profitColorScheme} />
+    </WorkbenchPage>
   );
 }

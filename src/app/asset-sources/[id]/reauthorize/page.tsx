@@ -8,8 +8,7 @@ import {
 } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
 import { AssetSourceFlow } from "@/ui/asset-source-flow";
-import { SessionGuard } from "@/ui/session-guard";
-import { WorkbenchShell } from "@/ui/workbench-shell";
+import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
 
@@ -32,23 +31,14 @@ export default async function ReauthorizeAssetSourcePage({
   if (source === undefined || provider === null) notFound();
 
   return (
-    <SessionGuard>
-      <WorkbenchShell refreshEnabled={false}>
-        <div className="page page-workbench-destination page-asset-source-flow">
-          <a className="skip-link" href="#main-content">
-            跳到主要内容
-          </a>
-          <main id="main-content">
-            <AssetSourceFlow
-              reauthorization={{
-                sourceId: source.id,
-                sourceLabel: assetSourceDisplayName(source),
-                provider,
-              }}
-            />
-          </main>
-        </div>
-      </WorkbenchShell>
-    </SessionGuard>
+    <WorkbenchPage className="page-workbench-destination page-asset-source-flow">
+      <AssetSourceFlow
+        reauthorization={{
+          sourceId: source.id,
+          sourceLabel: assetSourceDisplayName(source),
+          provider,
+        }}
+      />
+    </WorkbenchPage>
   );
 }

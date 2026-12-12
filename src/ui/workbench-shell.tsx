@@ -4,7 +4,6 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   type ReactNode,
-  useCallback,
   useEffect,
   useState,
 } from "react";
@@ -46,7 +45,7 @@ function WorkbenchDestinationLinks({
   mobile?: boolean;
   compact?: boolean;
   pendingHref?: string | null;
-  onNavigate?: (href: string, pending: boolean) => void;
+  onNavigate: (href: string) => void;
 }) {
   const pathname = usePathname();
 
@@ -65,7 +64,7 @@ function WorkbenchDestinationLinks({
           key={href}
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-            onNavigate?.(href, true);
+            onNavigate(href);
           }}
           variant="text"
         >
@@ -99,23 +98,15 @@ function WorkbenchPrivacyToggle() {
   );
 }
 
-function WorkbenchUtilities({
-  commandMenu,
-  refreshEnabled,
-}: {
-  commandMenu: boolean;
-  refreshEnabled: boolean;
-}) {
+function WorkbenchUtilities({ refreshEnabled }: { refreshEnabled: boolean }) {
   return (
     <div className="workbench-utilities" data-testid="workbench-utilities">
       <div className="workbench-utility-group">
         <div className="workbench-utility-group__controls workbench-utility-primary">
           <WorkbenchPrivacyToggle />
-          {commandMenu ? (
-            <div className="workbench-command">
-              <CommandMenu refreshEnabled={refreshEnabled} />
-            </div>
-          ) : null}
+          <div className="workbench-command">
+            <CommandMenu refreshEnabled={refreshEnabled} />
+          </div>
         </div>
       </div>
       <div className="workbench-utility-group">
@@ -130,12 +121,10 @@ function WorkbenchUtilities({
 
 export function WorkbenchShell({
   children,
-  commandMenu = true,
   refreshRegistration,
   refreshEnabled,
 }: {
   children: ReactNode;
-  commandMenu?: boolean;
   refreshRegistration?: AssetRefreshRegistration;
   refreshEnabled: boolean;
 }) {
@@ -145,19 +134,15 @@ export function WorkbenchShell({
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   // App Router 无加载反馈；点击侧栏后保持该反馈，直到 pathname 真正变化或超时兜底。
-  const setNavigationPending = useCallback((href: string, pending: boolean) => {
-    setPendingHref(pending ? href : null);
-  }, []);
-
   useEffect(() => {
     if (pendingHref === null) return;
     if (pathname === pendingHref) {
-      setNavigationPending(pendingHref, false);
+      setPendingHref(null);
       return;
     }
-    const timer = window.setTimeout(() => setNavigationPending(pendingHref, false), 8000);
+    const timer = window.setTimeout(() => setPendingHref(null), 8000);
     return () => window.clearTimeout(timer);
-  }, [pendingHref, pathname, setNavigationPending]);
+  }, [pendingHref, pathname]);
 
   useEffect(() => {
     if (refreshRegistration !== undefined) register(refreshRegistration);
@@ -229,7 +214,7 @@ export function WorkbenchShell({
               destinations={PRIMARY_DESTINATIONS.slice(0, 3)}
               compact={sidebarCollapsed}
               pendingHref={pendingHref}
-              onNavigate={setNavigationPending}
+              onNavigate={setPendingHref}
             />
           </div>
         </nav>
@@ -238,13 +223,10 @@ export function WorkbenchShell({
             destinations={[PRIMARY_DESTINATIONS[3]]}
             compact={sidebarCollapsed}
             pendingHref={pendingHref}
-            onNavigate={setNavigationPending}
+            onNavigate={setPendingHref}
           />
         </nav>
-        <WorkbenchUtilities
-          commandMenu={commandMenu}
-          refreshEnabled={refreshEnabled}
-        />
+        <WorkbenchUtilities refreshEnabled={refreshEnabled} />
       </aside>
       <div className="workbench-shell-content">
         <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
@@ -259,7 +241,7 @@ export function WorkbenchShell({
         <WorkbenchDestinationLinks
           mobile
           pendingHref={pendingHref}
-          onNavigate={setNavigationPending}
+          onNavigate={setPendingHref}
         />
       </nav>
     </div>

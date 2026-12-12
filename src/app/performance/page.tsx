@@ -11,8 +11,6 @@ import { parseManualAssetRecordDay } from "@/domain/manual-asset-records";
 import { InvestmentBooksWorkspace } from "@/ui/investment-books-workspace";
 import { scopeAssetObservations } from "@/domain/total-asset-trend";
 import { automaticBookValues, INVESTMENT_BOOKS } from "@/domain/investment-books";
-import { SessionGuard } from "@/ui/session-guard";
-import { WorkbenchShell } from "@/ui/workbench-shell";
 import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
@@ -57,27 +55,23 @@ export default async function PerformancePage({
   } catch { /* 无效核对日期沿用全部历史，不据此判断记录缺失。 */ }
 
   return (
-    <SessionGuard>
-      <WorkbenchShell
-        refreshEnabled
-        refreshRegistration={assetRefreshRegistration(fullRefreshState, sources)}
-      >
-        <WorkbenchPage className="page-workbench-destination">
-          <InvestmentBooksWorkspace
-              state={{ members, records, historyThroughDay, unassignedLegacyIds }}
-              key={book.id}
-              bookId={book.id}
-              initialRecordDay={initialRecordDay}
-              checkSourceId={typeof query?.recordSource === "string" ? query.recordSource : undefined}
-              view={query?.view === "records" || query?.view === "manage" ? "records" : "performance"}
-              sources={sources.map(workbenchSource)}
-              automaticValues={automaticValues}
-              manualRecords={book.automatic ? manualRecords.filter(row => row.sourceId === query?.recordSource) : manualRecords}
-              unassignedCashflows={unassignedCashflows}
-              currentDay={shanghaiDay(now)}
-            />
-        </WorkbenchPage>
-      </WorkbenchShell>
-    </SessionGuard>
+    <WorkbenchPage
+      refreshEnabled
+      refreshRegistration={assetRefreshRegistration(fullRefreshState, sources)}
+    >
+      <InvestmentBooksWorkspace
+          state={{ members, records, historyThroughDay, unassignedLegacyIds }}
+          key={book.id}
+          bookId={book.id}
+          initialRecordDay={initialRecordDay}
+          checkSourceId={typeof query?.recordSource === "string" ? query.recordSource : undefined}
+          view={query?.view === "records" || query?.view === "manage" ? "records" : "performance"}
+          sources={sources.map(workbenchSource)}
+          automaticValues={automaticValues}
+          manualRecords={book.automatic ? manualRecords.filter(row => row.sourceId === query?.recordSource) : manualRecords}
+          unassignedCashflows={unassignedCashflows}
+          currentDay={shanghaiDay(now)}
+        />
+    </WorkbenchPage>
   );
 }

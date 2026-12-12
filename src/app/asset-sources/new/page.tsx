@@ -6,8 +6,7 @@ import {
 } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
 import { AssetSourceFlow } from "@/ui/asset-source-flow";
-import { SessionGuard } from "@/ui/session-guard";
-import { WorkbenchShell } from "@/ui/workbench-shell";
+import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
 
@@ -21,17 +20,8 @@ export default async function NewAssetSourcePage({
   if ((await services.auth.currentSession()) === null) redirect("/");
 
   return (
-    <SessionGuard>
-      <WorkbenchShell refreshEnabled={false}>
-        <div className="page page-workbench-destination page-asset-source-flow">
-          <a className="skip-link" href="#main-content">
-            跳到主要内容
-          </a>
-          <main id="main-content">
-            <AssetSourceFlow />
-          </main>
-        </div>
-      </WorkbenchShell>
-    </SessionGuard>
+    <WorkbenchPage className="page-workbench-destination page-asset-source-flow">
+      <AssetSourceFlow />
+    </WorkbenchPage>
   );
 }

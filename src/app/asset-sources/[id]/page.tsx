@@ -12,8 +12,6 @@ import { getServices } from "@/server/composition";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import { assetRefreshRegistration, readProfitColorScheme } from "@/server/workbench-pages";
 import { AssetSourceDetail } from "@/ui/asset-source-detail";
-import { SessionGuard } from "@/ui/session-guard";
-import { WorkbenchShell } from "@/ui/workbench-shell";
 import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
@@ -64,31 +62,27 @@ export default async function AssetSourceDetailPage({
   const profitColorScheme = await readProfitColorScheme();
 
   return (
-    <SessionGuard>
-      <WorkbenchShell
-        refreshEnabled={false}
-        refreshRegistration={assetRefreshRegistration(fullRefreshState, sources)}
-      >
-        <WorkbenchPage className="page-workbench-destination page-asset-source-detail">
-            <AssetSourceDetail
-              key={source.id}
-              view={query?.view === "manage" ? "manage" : "overview"}
-              initialUpdate={query?.action === "update"}
-              checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
-              bookId={books.members.find(member => member.sourceId === id)?.bookId}
-              showAssetTrend={source.kind !== "manual" || source.hasManualRecord !== false ||
-                detail.investmentRecords.length > 0 || detail.investmentHistory != null}
-              initialPreset={effectivePreset}
-              initialCustomRange={customRange}
-              firstDay={trendHistory?.records[0]?.day ?? detail.firstDay}
-              currentDay={currentDay}
-              history={history}
-              profitColorScheme={profitColorScheme}
-              reportingExchangeRates={reportingExchangeRates}
-              source={{ ...source, ...(source.kind === "manual" ? { manualRecords: records, trendHistory } : {}) }}
-            />
-        </WorkbenchPage>
-      </WorkbenchShell>
-    </SessionGuard>
+    <WorkbenchPage
+      className="page-workbench-destination page-asset-source-detail"
+      refreshRegistration={assetRefreshRegistration(fullRefreshState, sources)}
+    >
+      <AssetSourceDetail
+        key={source.id}
+        view={query?.view === "manage" ? "manage" : "overview"}
+        initialUpdate={query?.action === "update"}
+        checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
+        bookId={books.members.find(member => member.sourceId === id)?.bookId}
+        showAssetTrend={source.kind !== "manual" || source.hasManualRecord !== false ||
+          detail.investmentRecords.length > 0 || detail.investmentHistory != null}
+        initialPreset={effectivePreset}
+        initialCustomRange={customRange}
+        firstDay={trendHistory?.records[0]?.day ?? detail.firstDay}
+        currentDay={currentDay}
+        history={history}
+        profitColorScheme={profitColorScheme}
+        reportingExchangeRates={reportingExchangeRates}
+        source={{ ...source, ...(source.kind === "manual" ? { manualRecords: records, trendHistory } : {}) }}
+      />
+    </WorkbenchPage>
   );
 }
