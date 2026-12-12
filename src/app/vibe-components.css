@@ -1902,6 +1902,7 @@ body:has(.page-locked)::before {
   min-width: var(--vibe-control-height);
 }
 
+.investment-books__record-toolbar .vibe-field__label,
 .vibe-table-pagination__jump .vibe-field__label {
   position: absolute;
   width: 1px;

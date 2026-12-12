@@ -28,20 +28,18 @@ import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeMenu } from "@/ui/vibe/vibe-menu";
-import { useTablePagination } from "@/ui/vibe/vibe-table-pagination";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { WorkspaceViewNavigation } from "@/ui/workspace-view-navigation";
-import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { ActionDialog } from "./investment-books/action-dialog";
 import { AssetDialog } from "./investment-books/asset-dialog";
 import { FundDialog } from "./investment-books/fund-dialog";
 import { ImportDialog } from "./investment-books/import-dialog";
-import { buildBookTimeline } from "./investment-books/model";
 import { BookPerformanceView } from "./investment-books/performance-view";
-import { BookRecordsView, type BookRecordFilter } from "./investment-books/records-view";
+import { BookRecordsView } from "./investment-books/records-view";
+import { useBookRecords } from "./investment-books/use-book-records";
 import { MemberDialog, ResolveDialog } from "./investment-books/scope-dialogs";
 import { bookMoney, labels, type InvestmentBookSource } from "./investment-books/shared";
 
@@ -71,18 +69,6 @@ export function InvestmentBooksWorkspace({
   currentDay: string;
 }) {
   const bookId = initialBookId;
-  const searchParams = useSearchParams();
-  const checkRecordId = view === "records" ? searchParams.get("recordId") : null;
-  const filter = searchParams.get("recordFilter");
-  const recordFilter: BookRecordFilter =
-    filter === "all" || filter === "valuations" ? filter : "funds";
-  function setRecordFilter(value: BookRecordFilter) {
-    // 记录已随页面读取；只更新浏览状态，不为本地筛选重新请求账本。
-    const url = new URL(window.location.href);
-    url.searchParams.set("recordFilter", value);
-    url.searchParams.delete("recordId");
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  }
   const [curve, setCurve] = useState<"return" | "total">("total");
   const [enabledSymbols, setEnabledSymbols] = useState<MarketBenchmarkSymbol[]>([
     ...DEFAULT_MARKET_BENCHMARK_SYMBOLS,
@@ -109,37 +95,13 @@ export function InvestmentBooksWorkspace({
       ? { view, analysis: projectInvestmentBook(input) }
       : { view, analysis: analyzeInvestmentBook(input) };
   }, [view, state, bookId, liveSources, observations, manualRecords, currentDay]);
-  const timeline = useMemo(
-    () => content.view === "records" ? buildBookTimeline(content.analysis) : null,
-    [content],
-  );
-  const filteredTimeline = useMemo(() => {
-    if (!timeline || recordFilter === "all") return timeline;
-    return timeline.filter(row => recordFilter === "valuations" ? row.kind === "valuation" : row.kind !== "valuation");
-  }, [timeline, recordFilter]);
-  const checkedRecordIndex = checkRecordId === null || !filteredTimeline ? -1 :
-    filteredTimeline.findIndex((row) => row.record?.id === checkRecordId);
-  const storedCheckRecord = checkRecordId !== null && checkedRecordIndex < 0
-    ? state.records.find((row) => row.bookId === bookId && row.id === checkRecordId)
-    : undefined;
-  const recordCheckMessage = checkRecordId !== null && checkedRecordIndex < 0
-    ? storedCheckRecord?.voidedAt
-      ? "这笔记录已保存，后续已更正或作废。"
-      : storedCheckRecord
-        ? "这笔记录已保存，当前列表未显示。"
-        : "本次读取未找到这笔记录，请刷新页面后再核对。"
-    : undefined;
-  const recordPagination = useTablePagination(
-    filteredTimeline,
-    JSON.stringify([bookId, recordFilter, checkRecordId, checkedRecordIndex]),
-    checkedRecordIndex,
-  );
+  const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state.records, showSensitiveInfo);
   const pendingMembers = content.analysis.members.filter((row) => !row.confirmed);
   const unassignedCashflows = cashflows.filter((flow) =>
     state.unassignedLegacyIds.includes(flow.id),
   );
   const bookHref = (id: InvestmentBookId, section = view) =>
-    `/performance?book=${id}&view=${section}&recordFilter=${recordFilter}`;
+    `/performance?book=${id}&view=${section}&recordFilter=${recordList.recordFilter}`;
   return (
     <div className="investment-books">
       <WorkbenchPageHeader
@@ -270,7 +232,7 @@ export function InvestmentBooksWorkspace({
           setCurve={setCurve}
         />
       ) : null}
-      {content.view === "records" && filteredTimeline ? (
+      {content.view === "records" ? (
         <BookRecordsView
           analysis={content.analysis}
           showSensitiveInfo={showSensitiveInfo}
@@ -278,11 +240,7 @@ export function InvestmentBooksWorkspace({
           initialRecordDay={initialRecordDay}
           checkSource={checkSource}
           manualRecords={manualRecords}
-          recordFilter={recordFilter}
-          setRecordFilter={setRecordFilter}
-          recordPagination={recordPagination}
-          checkedRowKey={filteredTimeline[checkedRecordIndex]?.key}
-          recordCheckMessage={recordCheckMessage}
+          list={recordList}
           unassignedLegacyCount={state.unassignedLegacyIds.length}
           setDialog={setDialog}
           setEditing={setEditing}

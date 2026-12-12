@@ -396,22 +396,16 @@
   flex: 1;
 }
 
-.investment-books__record-range {
-  display: grid;
-  flex: 1 1 360px;
+.investment-books__record-toolbar > .vibe-field {
+  flex: 1 1 17rem;
   min-width: 0;
-  gap: var(--vibe-space-2);
+  margin: 0 0 0 auto;
 }
 
-.investment-books__record-range .asset-trend-panel__range {
-  max-width: none;
-  margin: 0;
-}
-
-.investment-books__record-range .investment-performance__custom-range-label {
-  order: 1;
-  margin: 0;
-  text-align: end;
+@media (min-width: 640px) {
+  .investment-books__record-toolbar > .vibe-field {
+    max-width: 24rem;
+  }
 }
 
 .investment-books__metrics {

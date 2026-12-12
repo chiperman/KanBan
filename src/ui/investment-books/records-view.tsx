@@ -9,14 +9,12 @@ import { ManualAssetRecordCheck } from "@/ui/manual-asset-record-dialog";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
+import { VibeField } from "@/ui/vibe/vibe-field";
+import { VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
 
+import { buildBookDepositTotals, type BookLedger } from "./model";
 import { bookMoney, type InvestmentBookSource } from "./shared";
-
-import { buildBookDepositTotals, type BookLedger, type buildBookTimeline } from "./model";
-
-export type BookRecordFilter = "all" | "funds" | "valuations";
-type TimelineRow = ReturnType<typeof buildBookTimeline>[number];
+import type { useBookRecords } from "./use-book-records";
 
 export function BookRecordsView({
   analysis,
@@ -25,11 +23,7 @@ export function BookRecordsView({
   initialRecordDay,
   checkSource,
   manualRecords,
-  recordFilter,
-  setRecordFilter,
-  recordPagination,
-  checkedRowKey,
-  recordCheckMessage,
+  list,
   unassignedLegacyCount,
   setDialog,
   setEditing,
@@ -42,17 +36,15 @@ export function BookRecordsView({
   initialRecordDay?: string;
   checkSource?: InvestmentBookSource;
   manualRecords: ManualAssetRecord[];
-  recordFilter: BookRecordFilter;
-  setRecordFilter(value: BookRecordFilter): void;
-  recordPagination: ReturnType<typeof useTablePagination<TimelineRow>>;
-  checkedRowKey?: string;
-  recordCheckMessage?: string;
+  list: ReturnType<typeof useBookRecords>;
   unassignedLegacyCount: number;
   setDialog(value: "import" | "asset"): void;
   setEditing(record: BookRecord): void;
   setVoiding(record: BookRecord): void;
   setAssetDay(day: string): void;
 }) {
+  const { recordFilter, setRecordFilter, text, setText, recordPagination, checkedRowKey, check } = list;
+  const searching = text.trim() !== "";
   const depositTotals = useMemo(
     () => buildBookDepositTotals(analysis, unassignedLegacyCount),
     [analysis, unassignedLegacyCount],
@@ -63,12 +55,12 @@ export function BookRecordsView({
 
   useEffect(() => {
     if (checkedRowKey === undefined) {
-      focusedRowKey.current = undefined;
+      if (!searching) focusedRowKey.current = undefined;
     } else if (checkedRow.current && focusedRowKey.current !== checkedRowKey) {
       focusedRowKey.current = checkedRowKey;
       checkedRow.current.focus();
     }
-  }, [checkedRowKey, currentPage]);
+  }, [checkedRowKey, currentPage, searching]);
 
   return (
     <section className="source-performance" aria-label="统一记账记录">
@@ -78,7 +70,13 @@ export function BookRecordsView({
           导入历史记账
         </VibeButton>
       </header>
-      {recordCheckMessage ? <VibeNotice tone="info" role="status">{recordCheckMessage}</VibeNotice> : null}
+      {check ? (
+        <VibeNotice tone="info" role="status" actions={check.reveal && (
+          <VibeButton type="button" variant="outline" onClick={check.reveal}>定位记录</VibeButton>
+        )}>
+          {check.message}
+        </VibeNotice>
+      ) : null}
       {checkSourceId && initialRecordDay ? (
         checkSource ? (
           <ManualAssetRecordCheck
@@ -103,17 +101,22 @@ export function BookRecordsView({
             <VibeRadio key={value} value={value} variant="outline" checkedVariant="primary">{label}</VibeRadio>
           ))}
         </VibeRadioGroup>
+        <VibeField
+          density="compact"
+          fieldId="book-record-search"
+          label="搜索记账记录"
+          type="search"
+          autoComplete="off"
+          placeholder={showSensitiveInfo ? "搜索日期、类型、来源或备注" : "搜索日期、类型或来源"}
+          value={text}
+          onChange={event => setText(event.target.value)}
+        />
       </div>
       {recordPagination.controls.total === 0 ? (
         <div className="investment-books__empty">
-          <p className="trend-note">
-            暂无
-            {recordFilter === "funds"
-              ? "出入金"
-              : recordFilter === "valuations"
-                ? "资产估值"
-                : "记账"}
-            记录。
+          <p className="trend-note" role="status">
+            {searching ? "没有匹配的记录。" : recordFilter === "funds" ? "暂无出入金记录。"
+              : recordFilter === "valuations" ? "暂无资产估值记录。" : "暂无记账记录。"}
           </p>
         </div>
       ) : null}
