@@ -242,8 +242,8 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
     const rows = activeBookRecords(state, book.id);
     const openings = rows.filter(row => row.kind === "opening");
     if (openings.length > 1 || (openings[0] && rows.some(row => isFundingBeforeOpening(row, openings[0].day)))) throw new InvalidInvestmentBookError("每本账期初本金必须唯一且不晚于其他资金记录");
-    const days = rows.filter(row => row.kind === "valuation").map(row => row.origin === "provider" ? "provider:" + row.day : row.day);
-    if (new Set(days).size !== days.length) throw new InvalidInvestmentBookError("同本账同日每种来源只能有一条有效资产金额");
+    const days = rows.filter(row => row.kind === "valuation" && row.origin !== "provider").map(row => row.day);
+    if (new Set(days).size !== days.length) throw new InvalidInvestmentBookError("同本账同日只能有一条有效账本总额");
   }
   validateCorrections(recordsById);
   const importedIds = new Set<string>();
@@ -278,6 +278,13 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
       if (member.fromDay !== null && member.toDay < member.fromDay) throw new InvalidInvestmentBookError("来源退出日期早于加入日期");
     }
     members.add(member.sourceId);
+  }
+  for (const row of state.records) {
+    if (row.origin !== "provider") continue;
+    if (row.id !== row.originKey || !state.members.some(member =>
+      member.bookId === row.bookId && row.id === dailyAssetRecordId(member.sourceId, row.day))) {
+      throw new InvalidInvestmentBookError("长桥每日资产与来源或日期不匹配");
+    }
   }
   for (const link of state.legacyLinks) {
     text(link.cashflowId);
