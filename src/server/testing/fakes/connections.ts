@@ -122,12 +122,12 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
         source.lifecycle !== "disconnected" &&
         source.credentialReference !== null,
     );
-    const observation = buildDailyAssetSnapshot(
-      updatedSources,
-      this.clock.now().toISOString(),
-    );
-    if (isFirstAutomaticSource && observation.complete) {
-      await this.dailySnapshots.record(observation, true);
+    if (!existing) {
+      await this.dailySnapshots.record(buildDailyAssetSnapshot(
+        updatedSources,
+        this.clock.now().toISOString(),
+        new Set([sourceId]),
+      ), true);
     }
     if (isFirstAutomaticSource) {
       await this.fullRefreshState.initialize(this.clock.now().toISOString());

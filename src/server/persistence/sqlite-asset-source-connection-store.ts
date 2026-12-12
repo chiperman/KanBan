@@ -60,9 +60,6 @@ export class SqliteAssetSourceConnectionStore {
     credentialReference: string,
     capturedAt: string,
   ): void {
-    const isFirstAutomaticSource = this.database
-      .prepare("SELECT 1 FROM asset_sources WHERE kind <> 'manual' LIMIT 1")
-      .get() === undefined;
     const connected = buildConnectedSource(
       sourceKind,
       result,
@@ -73,17 +70,11 @@ export class SqliteAssetSourceConnectionStore {
     ).count as number;
     this.data.insert(connected.source, sourcePosition);
     this.cards.append(connected.card);
-    const observation = buildDailyAssetSnapshot(
+    this.observations.record(buildDailyAssetSnapshot(
       this.readModel.listSourcesSync(),
       capturedAt,
-    );
-    if (isFirstAutomaticSource && observation.complete) {
-      const hasBaseline = this.database
-        .prepare("SELECT day FROM daily_asset_snapshots WHERE day = ?")
-        .get(observation.day) !== undefined;
-      if (!hasBaseline) this.observations.insertBaseline(observation);
-      this.observations.upsertTrend(observation);
-    }
+      new Set([connected.source.id]),
+    ), true);
   }
 
   reconnect(
