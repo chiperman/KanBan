@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -32,6 +32,7 @@ export interface LongbridgeDailyAsset {
   response: unknown;
 }
 export interface LongbridgeDailyAssetsStore {
+  detachLongbridgeArchive(cleanupId: string, account: LongbridgeAccountIdentity, detach: () => undefined): void;
   listLongbridgeDailyAssets(now: string): Promise<Array<{ config: LongbridgeDailyAssetsConfig; source: AssetSourceSummary; days: string[] }>>;
   claimLongbridgeDailyAssets(token: string, now: string): Promise<boolean>;
   releaseLongbridgeDailyAssets(token: string): Promise<void>;
@@ -80,8 +81,21 @@ export function archiveDailyAsset(dataDir: string, row: LongbridgeDailyAsset): u
   }
 }
 
-export async function removeArchivedDailyAssets(dataDir: string, account: LongbridgeAccountIdentity): Promise<void> {
-  await rm(archiveDirectory(dataDir, account), { recursive: true, force: true });
+export async function removeArchivedDailyAssets(
+  store: Pick<LongbridgeDailyAssetsStore, "detachLongbridgeArchive">, dataDir: string,
+  account: LongbridgeAccountIdentity, cleanupId: string,
+): Promise<void> {
+  if (!/^[\w-]+$/.test(cleanupId)) throw new Error("长桥归档清理标识无效");
+  const directory = archiveDirectory(dataDir, account);
+  const pending = `${directory}.deleting-${cleanupId}`;
+  store.detachLongbridgeArchive(cleanupId, account, () => {
+    if (existsSync(pending)) return;
+    try { renameSync(directory, pending); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  });
+  await rm(pending, { recursive: true, force: true });
 }
 
 /** 仅处理显式启用的来源；共用网页刷新和后台入口，每轮最多补七个已结束自然日。 */
@@ -90,8 +104,8 @@ export class LongbridgeDailyAssets {
   constructor(private readonly store: LongbridgeDailyAssetsStore, private readonly dataDir: string, private readonly clock: Clock,
     private readonly readDailyAsset: (source: AssetSourceSummary, account: LongbridgeAccountIdentity, day: string, signal: AbortSignal) => Promise<unknown>) {}
 
-  removeArchive(account: LongbridgeAccountIdentity): Promise<void> {
-    return removeArchivedDailyAssets(this.dataDir, account);
+  removeArchive(account: LongbridgeAccountIdentity, cleanupId: string): Promise<void> {
+    return removeArchivedDailyAssets(this.store, this.dataDir, account, cleanupId);
   }
 
   run(): Promise<void> {

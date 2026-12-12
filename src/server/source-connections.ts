@@ -20,10 +20,7 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
   constructor(
     private readonly database: AssetCardDatabase & AssetSourceDatabase & AssetSourceExternalCleanupDatabase,
     private readonly secrets: SecretStore,
-    private readonly longbridgeArchive?: {
-      account(sourceId: string): LongbridgeAccountIdentity | null;
-      remove(account: LongbridgeAccountIdentity): Promise<void>;
-    },
+    private readonly removeLongbridgeArchive?: (account: LongbridgeAccountIdentity, cleanupId: string) => Promise<void>,
   ) {}
 
   setHidden(sourceId: string, hidden: boolean): Promise<void> {
@@ -98,35 +95,15 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
     await this.database.restoreAssetSource(sourceId, source.credentialReference);
   }
 
-  private sameLongbridgeAccount(
-    left: LongbridgeAccountIdentity,
-    right: LongbridgeAccountIdentity,
-  ): boolean {
-    return left.memberId === right.memberId && left.accountChannel === right.accountChannel;
-  }
-
   private async cleanExternalResources(cleanup: AssetSourceExternalCleanup): Promise<void> {
-    const currentSources = await this.database.listSources();
-    const current = currentSources.find(
-      (source) => source.id === cleanup.sourceId,
-    );
-    if (
-      cleanup.credentialReference !== null &&
-      current?.credentialReference !== cleanup.credentialReference
-    ) {
+    if (cleanup.credentialReference !== null && !(await this.database.listSources()).some(
+      source => source.credentialReference === cleanup.credentialReference,
+    )) {
       await this.secrets.remove(cleanup.credentialReference);
     }
-    if (cleanup.longbridgeAccount !== null && this.longbridgeArchive) {
-      const cleanupAccount = cleanup.longbridgeAccount;
-      const sourceWasReconnectedToSameAccount = currentSources.some((source) => {
-        if (source.kind !== "longbridge") return false;
-        const currentAccount = this.longbridgeArchive?.account(source.id);
-        return currentAccount !== null && currentAccount !== undefined &&
-          this.sameLongbridgeAccount(currentAccount, cleanupAccount);
-      });
-      if (!sourceWasReconnectedToSameAccount) {
-        await this.longbridgeArchive.remove(cleanup.longbridgeAccount);
-      }
+    if (cleanup.longbridgeAccount !== null) {
+      if (!this.removeLongbridgeArchive) throw new Error("长桥归档清理服务不可用");
+      await this.removeLongbridgeArchive(cleanup.longbridgeAccount, cleanup.id);
     }
     await this.database.completeAssetSourceCleanup(cleanup.id);
   }

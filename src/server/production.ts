@@ -108,10 +108,7 @@ export function createProductionServices(
   const assetSourceLifecycle = new DatabaseAssetSourceLifecycle(
     database,
     readySecrets,
-    {
-      account: database.longbridgeAccount.bind(database),
-      remove: longbridgeDailyAssets.removeArchive.bind(longbridgeDailyAssets),
-    },
+    longbridgeDailyAssets.removeArchive.bind(longbridgeDailyAssets),
   );
   void assetSourceLifecycle.retryPendingExternalCleanups().then((pending) => {
     if (pending) console.warn("来源外部资源仍有待清理记录，将在后续启动时重试。");

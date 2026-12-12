@@ -113,10 +113,7 @@ test("断开保留凭证、卡片和历史，直接恢复沿用身份，永久�
   const lifecycle = new DatabaseAssetSourceLifecycle(database, {
     get: async (reference) => values.get(reference) ?? null,
     remove: async (reference) => { values.delete(reference); },
-  } as SecretStore, {
-    account: (sourceId) => database.longbridgeAccount(sourceId),
-    remove: (account) => removeArchivedDailyAssets(archiveRoot, account),
-  });
+  } as SecretStore, (account, id) => removeArchivedDailyAssets(database, archiveRoot, account, id));
   try {
     const original = source();
     const at = original.snapshot.syncedAt;
@@ -440,17 +437,14 @@ test("来源删除的外部清理失败时保留可恢复记录，并保护同�
       values.delete(reference);
     },
   } as SecretStore;
-  const removeArchive = async (account: { memberId: string; accountChannel: string }) => {
+  const removeArchive = async (account: { memberId: string; accountChannel: string }, id: string) => {
     if (failArchiveRemoval) {
       failArchiveRemoval = false;
       throw new Error("fixture archive cleanup failure");
     }
-    await removeArchivedDailyAssets(archiveRoot, account);
+    await removeArchivedDailyAssets(database, archiveRoot, account, id);
   };
-  const lifecycle = new DatabaseAssetSourceLifecycle(database, secrets, {
-    account: (sourceId) => database.longbridgeAccount(sourceId),
-    remove: removeArchive,
-  });
+  const lifecycle = new DatabaseAssetSourceLifecycle(database, secrets, removeArchive);
   try {
     const original = source();
     await database.connectLongbridge({
@@ -488,10 +482,7 @@ test("来源删除的外部清理失败时保留可恢复记录，并保护同�
     assert.equal(values.get("secret-reference"), "read-only-credentials");
     assert.equal((await database.listPendingAssetSourceCleanups()).length, 1);
 
-    const restarted = new DatabaseAssetSourceLifecycle(database, secrets, {
-      account: (sourceId) => database.longbridgeAccount(sourceId),
-      remove: removeArchive,
-    });
+    const restarted = new DatabaseAssetSourceLifecycle(database, secrets, removeArchive);
     assert.equal(await restarted.retryPendingExternalCleanups(), true);
     assert.equal(values.has("secret-reference"), false);
     assert.equal((await database.listPendingAssetSourceCleanups()).length, 1);

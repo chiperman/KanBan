@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
-import { isLongbridgeExternalReference, parseConnection, type LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
+import { isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "./source-record";
@@ -240,6 +240,22 @@ export class SqliteAssetSourceConnectionStore {
       `${EXTERNAL_CLEANUP_PREFIX}${cleanup.id}`,
       JSON.stringify(cleanup),
     );
+  }
+
+  detachLongbridgeArchive(cleanupId: string, account: LongbridgeAccountIdentity, detach: () => undefined): void {
+    const key = EXTERNAL_CLEANUP_PREFIX + cleanupId;
+    const value = this.metadata.get(key);
+    if (value === null) return;
+    const pending = parseExternalCleanup(value, key);
+    if (!pending.longbridgeAccount) throw new Error("清理任务未关联长桥账户");
+    sameAccount(pending.longbridgeAccount, account);
+    const sources = this.database.prepare("SELECT id, credential_reference FROM asset_sources WHERE kind = 'longbridge'")
+      .all() as { id: string; credential_reference: string | null }[];
+    for (const source of sources) {
+      const current = this.boundAccount(source.id, source.credential_reference);
+      if (current?.memberId === account.memberId && current.accountChannel === account.accountChannel) return;
+    }
+    detach();
   }
 
   listPendingExternalCleanups(): AssetSourceExternalCleanup[] {
