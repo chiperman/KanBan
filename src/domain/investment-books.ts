@@ -97,6 +97,10 @@ export const sourceBookId = sourceInvestmentBookId;
 
 export const dailyAssetRecordId = (sourceId: string, day: string) => `longbridge-daily:${sourceId}:${day}`;
 
+function dailyAssetMember(row: BookRecord, members: readonly BookMember[]) {
+  return members.find(member => member.bookId === row.bookId && row.id === dailyAssetRecordId(member.sourceId, row.day));
+}
+
 /** 长桥单个账户的每日资产仅在它是当天唯一已确认的美股来源时代表整账。 */
 export function dailyAssetSourceId(members: readonly BookMember[], day: string) {
   let sourceId: string | null = null;
@@ -281,8 +285,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   }
   for (const row of state.records) {
     if (row.origin !== "provider") continue;
-    if (row.id !== row.originKey || !state.members.some(member =>
-      member.bookId === row.bookId && row.id === dailyAssetRecordId(member.sourceId, row.day))) {
+    if (row.id !== row.originKey || !dailyAssetMember(row, state.members)) {
       throw new InvalidInvestmentBookError("长桥每日资产与来源或日期不匹配");
     }
   }
@@ -455,14 +458,21 @@ export function automaticBookValues(
   const book = investmentBook(bookId);
   if (!book.automatic) return [];
   const roster = members.filter(member => member.bookId === bookId);
+  const daily = new Map<string, Map<string, BookRecord>>();
   let firstValuation: string | undefined;
-  if (throughDay) {
-    for (const row of records) {
-      if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt &&
-          (!firstValuation || row.day < firstValuation) && isBookRecordInScope(row, roster)) firstValuation = row.day;
+  const relevant = throughDay || bookId === "us-stocks" ? records : [];
+  for (const row of relevant) {
+    if (row.bookId !== bookId || row.kind !== "valuation" || row.voidedAt) continue;
+    if (row.origin === "provider") {
+      const member = dailyAssetMember(row, roster);
+      if (!member?.confirmed || !isBookMemberOnDay(member, row.day)) continue;
+      const sources = daily.get(row.day) ?? new Map<string, BookRecord>();
+      sources.set(member.sourceId, row);
+      daily.set(row.day, sources);
     }
+    if (throughDay && (!firstValuation || row.day < firstValuation)) firstValuation = row.day;
   }
-  if (!firstValuation && (!roster.length || !observations.length)) return [];
+  if (!firstValuation && !daily.size && (!roster.length || !observations.length)) return [];
   const values: AutomaticValue[] = [];
   const previous = new Map<string, string>();
   function collect(day: string, byId?: ScopedObservations[number]["byId"]) {
@@ -470,15 +480,19 @@ export function automaticBookValues(
     let missing = 0;
     let fresh = 0;
     let syncedAt: string | undefined;
+    const settlements = daily.get(day);
     for (const member of roster) {
       if (!isBookMemberOnDay(member, day)) continue;
       const row = byId?.get(member.sourceId);
-      const amount = row?.total[book.currency];
-      if (member.confirmed && row?.complete && (row.status ?? "complete") === "complete" && amount != null) {
+      const settlement = settlements?.get(member.sourceId);
+      const amount = settlement?.amount ?? (row?.complete && (row.status ?? "complete") === "complete"
+        ? row.total[book.currency] : null);
+      if (member.confirmed && amount != null) {
         amounts.push(amount);
         if (throughDay) {
           previous.set(member.sourceId, amount);
-          if (!syncedAt || compareObservationTimes(row.capturedAt, syncedAt) > 0) syncedAt = row.capturedAt;
+          const time = settlement?.recordedAt ?? row?.capturedAt;
+          if (time && (!syncedAt || compareObservationTimes(time, syncedAt) > 0)) syncedAt = time;
         }
         fresh++;
       } else {
@@ -499,7 +513,7 @@ export function automaticBookValues(
     else values.push({
       day, amount: null,
       ...(amounts.length === fresh + missing && { estimate: decimalAdd(...amounts) }),
-      ...(!byId && { unobserved: true }),
+      ...(!byId && !settlements && { unobserved: true }),
       ...(!fresh && { missingAll: true }),
     });
   }
@@ -509,7 +523,11 @@ export function automaticBookValues(
       firstValuation ?? observations[0].observation.day);
     for (const day of rangeDays("all", throughDay, firstDay)) collect(day, observed.get(day));
   } else {
-    for (const { observation, byId } of observations) collect(observation.day, byId);
+    for (const { observation, byId } of observations) {
+      collect(observation.day, byId);
+      daily.delete(observation.day);
+    }
+    for (const day of daily.keys()) collect(day);
   }
   return values;
 }

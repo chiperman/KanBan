@@ -149,7 +149,7 @@ export default async function AssetDashboardPage({
   })
   const summaries = INVESTMENT_BOOKS.map(({ id }) => prepareBookSummary({
     state: investmentBooks, bookId: id, sources: assetSources, manualRecords, currentDay,
-    automaticValues: automaticBookValues(id, investmentBooks.members, scoped),
+    automaticValues: automaticBookValues(id, investmentBooks.members, scoped, undefined, investmentBooks.records),
   }))
   const history = prepareOverviewTrend(
     projectTotalAssetTrendObservations(scoped, importedSourceHistory), currentDay, investmentBooks.members,

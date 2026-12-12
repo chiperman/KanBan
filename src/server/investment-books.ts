@@ -162,9 +162,12 @@ export class InvestmentBookLedger {
     const manualRecords = this.readModel.listManualAssetRecordsSync();
     const observations = this.readModel.listDailyAssetTrendObservationsSync(days.length === 1 ? days[0] : days);
     const scoped = scopeAssetObservations({ observations, members: state.members, sources, manualRecords });
+    const requested = new Set(days);
+    const settlements = bookId === "us-stocks"
+      ? state.records.filter(row => row.origin === "provider" && requested.has(row.day)) : [];
     const ledger = projectInvestmentBook({
       state, bookId, sources, manualRecords, currentDay: shanghaiDay(capturedAt),
-      automaticValues: automaticBookValues(bookId, state.members, scoped),
+      automaticValues: automaticBookValues(bookId, state.members, scoped, undefined, settlements),
     });
     const amounts = new Map<string, string>();
     for (const row of ledger.valuations) if (row.automatic) amounts.set(row.day, row.automatic.amount);
