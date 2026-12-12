@@ -1,5 +1,5 @@
 import { sourceTrendClassTotals } from "@/domain/daily-asset-snapshots";
-import { convertCurrencyAmount } from "@/domain/valuation";
+import { manualRecordTotals } from "@/domain/valuation";
 import type { AssetExchangeRate, AssetSourceSummary, DailyAssetSourceSnapshot, ManualAssetRecord } from "@/server/ports";
 
 export function manualDailySource(
@@ -10,11 +10,6 @@ export function manualDailySource(
   record: ManualAssetRecord,
   exchangeRates: AssetExchangeRate[] = [],
 ): DailyAssetSourceSnapshot {
-  const total = {
-    USD: convertCurrencyAmount(record.amount, record.currency, "USD", exchangeRates),
-    CNY: convertCurrencyAmount(record.amount, record.currency, "CNY", exchangeRates),
-    HKD: convertCurrencyAmount(record.amount, record.currency, "HKD", exchangeRates),
-  };
   const observation = {
     sourceId: source.id,
     label: source.label,
@@ -22,7 +17,7 @@ export function manualDailySource(
     capturedAt: record.recordedAt,
     complete: true,
     status: "complete",
-    total,
+    total: manualRecordTotals(record, exchangeRates),
   } satisfies DailyAssetSourceSnapshot;
   return {
     ...observation,

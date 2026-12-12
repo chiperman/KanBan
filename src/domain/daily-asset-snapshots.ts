@@ -5,6 +5,7 @@ import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
   longbridgeReferenceRates,
   matchingManualTotals,
+  sourceReportingConversionRates,
   sumAvailableSourceTotals,
   valueSourceSnapshot,
   holdingMakesTotalIncomplete,
@@ -145,7 +146,7 @@ export function buildDailyAssetSnapshot(
     source.lifecycle !== "disconnected" && hasManualAssetRecord(source),
   );
   const exchangeRates = recordedSources.flatMap(
-    (source) => source.snapshot.exchangeRates,
+    source => source.kind === "longbridge" ? source.snapshot.exchangeRates : sourceReportingConversionRates(source, []),
   );
   const reportingRates = longbridgeReferenceRates(recordedSources);
   const sourceSnapshots = recordedSources.map((source) =>

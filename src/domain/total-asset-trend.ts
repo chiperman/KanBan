@@ -1,7 +1,7 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { bookScopeChangeDays, isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
-import { convertCurrencyAmount, matchingManualTotals, type ReportingCurrency } from "@/domain/valuation";
+import { convertCurrencyAmount, latestReportingRates, manualRecordTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 
@@ -54,13 +54,7 @@ export function scopeAssetObservations(input: {
         continue;
       }
       const previous = byId.get(source.id);
-      // 原币更正后按观测日已存汇率重算，避免沿用旧余额的折算金额。
-      const recordedTotal = matchingManualTotals(record, previous?.total);
-      const total = {
-        USD: recordedTotal?.USD ?? convertCurrencyAmount(record.amount, record.currency, "USD", observation.exchangeRates ?? []),
-        CNY: recordedTotal?.CNY ?? convertCurrencyAmount(record.amount, record.currency, "CNY", observation.exchangeRates ?? []),
-        HKD: recordedTotal?.HKD ?? convertCurrencyAmount(record.amount, record.currency, "HKD", observation.exchangeRates ?? []),
-      };
+      const total = manualRecordTotals(record, observation.exchangeRates, previous?.total);
       byId.set(source.id, {
         ...previous,
         sourceId: source.id,
@@ -94,15 +88,15 @@ export function projectTotalAssetTrendObservations(
       if (row.kind === "longbridge" && official &&
           row.capturedAt === official.capturedAt && row.total.USD != null &&
           official.total.USD != null && decimalCompare(row.total.USD, official.total.USD) === 0) {
-        // 校准仅保留美元金额；其他币种只用该组合观测已存的汇率恢复。
+        const rates = latestReportingRates(observation.exchangeRates);
         return {
           ...row,
           complete: true,
           status: "complete" as const,
           total: {
             ...row.total,
-            CNY: row.total.CNY ?? convertCurrencyAmount(row.total.USD, "USD", "CNY", observation.exchangeRates ?? []),
-            HKD: row.total.HKD ?? convertCurrencyAmount(row.total.USD, "USD", "HKD", observation.exchangeRates ?? []),
+            CNY: row.total.CNY ?? convertCurrencyAmount(row.total.USD, "USD", "CNY", rates),
+            HKD: row.total.HKD ?? convertCurrencyAmount(row.total.USD, "USD", "HKD", rates),
           },
         };
       }

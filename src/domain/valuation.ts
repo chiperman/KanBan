@@ -111,23 +111,25 @@ function reportingQuote(rate: AssetExchangeRate) {
     (rate.quoteCurrency === "USD" && rate.baseCurrency === currency));
 }
 
-/** 同一货币对的正反向报价按观测时间共同择新，保留原始方向用于换算。 */
 export function longbridgeReferenceRates(
   sources: readonly { kind: string; snapshot: Pick<AssetSnapshot, "exchangeRates"> }[],
 ): AssetExchangeRate[] {
+  return latestReportingRates(sources.flatMap(source =>
+    source.kind === "longbridge" ? source.snapshot.exchangeRates : []));
+}
+
+/** 同一货币对的正反向报价按观测时间共同择新，保留原始方向用于换算。 */
+export function latestReportingRates(rates: readonly AssetExchangeRate[] = []): AssetExchangeRate[] {
   const latest = new Map<string, AssetExchangeRate>();
-  for (const source of sources) {
-    if (source.kind !== "longbridge") continue;
-    for (const rate of source.snapshot.exchangeRates) {
-      const currency = reportingQuote(rate);
-      if (!currency || typeof rate.source !== "string" || !rate.source.trim() ||
-          typeof rate.observedAt !== "string" || typeof rate.rate !== "string" ||
-          !/^\d+(?:\.\d+)?$/.test(rate.rate) || decimalCompare(rate.rate, "0") <= 0) continue;
-      const time = Date.parse(rate.observedAt);
-      const previous = latest.get(currency);
-      if (Number.isFinite(time) && (!previous || time > Date.parse(previous.observedAt))) {
-        latest.set(currency, rate);
-      }
+  for (const rate of rates) {
+    const currency = reportingQuote(rate);
+    if (!currency || typeof rate.source !== "string" || !rate.source.trim() ||
+        typeof rate.observedAt !== "string" || typeof rate.rate !== "string" ||
+        !/^\d+(?:\.\d+)?$/.test(rate.rate) || decimalCompare(rate.rate, "0") <= 0) continue;
+    const time = Date.parse(rate.observedAt);
+    const previous = latest.get(currency);
+    if (Number.isFinite(time) && (!previous || time > Date.parse(previous.observedAt))) {
+      latest.set(currency, rate);
     }
   }
   return REPORTING_QUOTES.flatMap(currency => latest.get(currency) ?? []);
@@ -374,6 +376,22 @@ export function matchingManualTotals(
   const native = total?.[record.currency];
   return native != null && record.amount != null && decimalCompare(native, record.amount) === 0
     ? total : undefined;
+}
+
+export function manualRecordTotals(
+  record: { currency: ReportingCurrency; amount: string | null },
+  rates: AssetExchangeRate[] | undefined,
+  previous?: DailyAssetSourceSnapshot["total"],
+) {
+  const matched = matchingManualTotals(record, previous);
+  let selected: AssetExchangeRate[] | undefined;
+  function amount(currency: ReportingCurrency) {
+    if (matched?.[currency] != null) return matched[currency];
+    if (record.amount === null || record.currency === currency) return record.amount;
+    selected ??= latestReportingRates(rates);
+    return convertCurrencyAmount(record.amount, record.currency, currency, selected);
+  }
+  return { USD: amount("USD"), CNY: amount("CNY"), HKD: amount("HKD") };
 }
 
 export function sumAvailableSourceTotals(sources: { total: Partial<Record<ReportingCurrency, string | null>> }[]) {

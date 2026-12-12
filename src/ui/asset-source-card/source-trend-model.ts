@@ -1,6 +1,6 @@
 import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
 import { createManualRecordLookup } from "@/domain/manual-asset-records";
-import { convertCurrencyAmount, matchingManualTotals, type ReportingCurrency } from "@/domain/valuation";
+import { manualRecordTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/server/ports";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend-chart";
 import type { AssetSourceView } from "./types";
@@ -30,6 +30,8 @@ export function assetSourceTrendModel({
     ratesByDay?.set(snapshot.day, snapshot.exchangeRates);
   }
   const recordOn = isManual ? createManualRecordLookup(manualRecords) : null;
+  let lastRecord: ManualTrendRecord | undefined;
+  let lastAmount: string | null = null;
   const points = trendDays.map((day): AssetTrendChartPoint => {
     if (recordOn) {
       const record = recordOn(day);
@@ -41,20 +43,18 @@ export function assetSourceTrendModel({
           status: "incomplete",
         };
       }
-      const amount = record.amount === null ? null : record.currency === reportingCurrency
-        ? record.amount
-        : matchingManualTotals(record, sourceByDay.get(record.day)?.total)?.[reportingCurrency] ?? convertCurrencyAmount(
-          record.amount,
-          record.currency,
-          reportingCurrency,
-          ratesByDay?.get(record.day) ?? [],
-        );
+      if (record !== lastRecord) {
+        lastRecord = record;
+        lastAmount = record.currency === reportingCurrency
+          ? record.amount
+          : manualRecordTotals(record, ratesByDay?.get(record.day), sourceByDay.get(record.day)?.total)[reportingCurrency];
+      }
       return {
         day,
-        amount,
+        amount: lastAmount,
         manualRecordDay: record.day,
         observed: record.day === day,
-        status: amount === null ? "incomplete" : "complete",
+        status: lastAmount === null ? "incomplete" : "complete",
       };
     }
     const observation = sourceByDay.get(day);
