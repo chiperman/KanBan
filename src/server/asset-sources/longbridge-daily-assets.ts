@@ -6,7 +6,7 @@ import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { AssetSourceSummary, Clock } from "@/server/ports";
 import { type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
 
-import { LONG_BRIDGE_DAILY_PATH, dailyAssetQuery } from "../../../plugins/sdk/longbridge-daily-query";
+import { LONG_BRIDGE_DAILY_PATH, dailyAssetQuery, isDailyAssetDay } from "../../../plugins/sdk/longbridge-daily-query";
 export { LONG_BRIDGE_DAILY_PATH, dailyAssetQuery } from "../../../plugins/sdk/longbridge-daily-query";
 
 export interface LongbridgeDailyAssetsConfig {
@@ -46,10 +46,14 @@ function archiveDirectory(dataDir: string, account: LongbridgeAccountIdentity): 
 export function dailyAssetAmount(row: LongbridgeDailyAsset, now: string): string {
   const query = dailyAssetQuery(row.day);
   const data = row.response as Record<string, unknown> | null;
-  if (row.day >= shanghaiDay(now) || row.timeZone !== "Asia/Shanghai" || row.path !== LONG_BRIDGE_DAILY_PATH ||
-      row.query.start !== query.start || row.query.end !== query.end || !Number.isFinite(Date.parse(row.fetchedAt)) ||
+  if (typeof row.fetchedAt !== "string" || !(Date.parse(row.fetchedAt) <= Date.parse(now))) {
+    throw new Error("长桥每日资产采集时间无效");
+  }
+  const fetchedDay = shanghaiDay(row.fetchedAt);
+  if (row.day >= fetchedDay || row.timeZone !== "Asia/Shanghai" || row.path !== LONG_BRIDGE_DAILY_PATH ||
+      row.query.start !== query.start || row.query.end !== query.end ||
       !data || data.currency !== "USD" || data.end_date !== row.day || data.end_time !== query.end ||
-      typeof data.trade_update_date !== "string" || data.trade_update_date < row.day ||
+      !isDailyAssetDay(data.trade_update_date) || data.trade_update_date < row.day || data.trade_update_date > fetchedDay ||
       typeof data.ending_asset_value !== "string" || !/^-?\d+(\.\d+)?$/.test(data.ending_asset_value)) {
     throw new Error("长桥每日资产尚未更新或响应不匹配");
   }
