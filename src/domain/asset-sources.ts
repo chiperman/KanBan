@@ -29,3 +29,5 @@ export interface AssetSourceSummary {
   /** 旧数据缺省为 connected；断开后仅保留历史身份与快照。 */
   lifecycle?: "connected" | "disconnected";
 }
+
+export type WorkbenchSource = Omit<AssetSourceSummary, "credentialReference" | "permissions">;

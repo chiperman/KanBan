@@ -6,7 +6,7 @@ import {
 import { getServices } from "@/server/composition";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import { AssetsHoldingsWorkspace } from "@/ui/assets-holdings-workspace";
-import { assetRefreshRegistration, readProfitColorScheme } from "@/server/workbench-pages";
+import { assetRefreshRegistration, readProfitColorScheme, workbenchSource } from "@/server/workbench-pages";
 import { SessionGuard } from "@/ui/session-guard";
 import { WorkbenchShell } from "@/ui/workbench-shell";
 import { WorkbenchPage } from "@/ui/workbench-page";
@@ -24,30 +24,11 @@ export default async function AssetsPage({
   if ((await searchParams)?.view === "sources") {
     redirect("/settings?view=data#asset-sources");
   }
-  const [storedSources, manualRecords, cards, fullRefreshState] = await Promise.all([
+  const [storedSources, fullRefreshState, profitColorScheme] = await Promise.all([
     services.assetSources.list(),
-    services.manualAssetRecords.list(),
-    services.assetCards.list(),
     readAssetRefreshState(services),
+    readProfitColorScheme(),
   ]);
-  const hiddenSourceIds = new Set(cards.filter((card) => card.hidden).map((card) => card.sourceId));
-  const manualRecordsBySource = new Map<string, typeof manualRecords>();
-  for (const record of manualRecords) {
-    manualRecordsBySource.set(record.sourceId, [
-      ...(manualRecordsBySource.get(record.sourceId) ?? []),
-      record,
-    ]);
-  }
-  const sources = storedSources.map(
-    ({ credentialReference: _credentialReference, permissions: _permissions, ...source }) => ({
-      ...source,
-      hidden: hiddenSourceIds.has(source.id),
-      manualRecords: source.kind === "manual"
-        ? manualRecordsBySource.get(source.id) ?? []
-        : [],
-    }),
-  );
-  const profitColorScheme = await readProfitColorScheme();
 
   return (
     <SessionGuard>
@@ -56,7 +37,7 @@ export default async function AssetsPage({
         refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
       >
         <WorkbenchPage className="page-workbench-destination">
-          <AssetsHoldingsWorkspace sources={sources} profitColorScheme={profitColorScheme} />
+          <AssetsHoldingsWorkspace sources={storedSources.map(workbenchSource)} profitColorScheme={profitColorScheme} />
         </WorkbenchPage>
       </WorkbenchShell>
     </SessionGuard>

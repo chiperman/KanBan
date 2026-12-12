@@ -18,6 +18,10 @@ export async function readProfitColorScheme() {
   return (await readSavedProfitColorScheme()) ?? DEFAULT_PROFIT_COLOR_SCHEME;
 }
 
+export function workbenchSource({ credentialReference, permissions, ...source }: AssetSourceSummary) {
+  return source;
+}
+
 export function assetRefreshSource(source: Omit<AssetSourceSummary, "credentialReference">) {
   return {
     id: source.id,

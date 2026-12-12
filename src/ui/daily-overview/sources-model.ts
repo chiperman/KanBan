@@ -1,3 +1,4 @@
+import type { WorkbenchSource } from "@/domain/asset-sources";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalCompare, decimalSubtract } from "@/domain/decimal";
 import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
@@ -9,13 +10,12 @@ import {
   type ReportingCurrency,
 } from "@/domain/valuation";
 import type {
-  AssetSourceSummary,
   DailyAssetSourceSnapshot,
   DailyAssetTrendObservation,
 } from "@/server/ports";
 import { sourceSyncStatus } from "@/ui/asset-source-status";
 
-export type OverviewSource = Omit<AssetSourceSummary, "credentialReference" | "permissions">;
+export type OverviewSource = WorkbenchSource;
 
 type SourceComparison =
   | { state: "changed"; change: string; previousAmount: string }

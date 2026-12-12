@@ -1,19 +1,17 @@
+import type { WorkbenchSource } from "@/domain/asset-sources";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { AssetExchangeRate, AssetHolding, AssetSnapshotCoverage } from "@/domain/assets";
 import type { Card } from "@/domain/asset-cards";
 import type { DailyAssetSourceSnapshot, DailyAssetTrendObservation } from "@/domain/asset-history";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
-import type { AssetSourceSummary } from "@/domain/asset-sources";
 
 const HISTORY_DAY_COUNT = 35;
 const USD_TO_CNY = 7.18;
 const USD_TO_HKD = 7.81;
 
-type DemoSource = Omit<AssetSourceSummary, "credentialReference" | "permissions">;
-
 export interface DemoDashboardData {
   cards: Card[];
-  assetSources: DemoSource[];
+  assetSources: WorkbenchSource[];
   manualRecords: ManualAssetRecord[];
   dailyAssetTrendObservations: DailyAssetTrendObservation[];
   currentDay: string;
@@ -179,7 +177,7 @@ function unvaluedEvmHolding(): AssetHolding {
 
 function source(input: {
   id: string;
-  kind: DemoSource["kind"];
+  kind: WorkbenchSource["kind"];
   label: string;
   displayName: string;
   accountId: string;
@@ -189,8 +187,8 @@ function source(input: {
   coverage: AssetSnapshotCoverage;
   status?: "current" | "expired";
   hasManualRecord?: boolean;
-  manualAssetClass?: DemoSource["manualAssetClass"];
-}): DemoSource {
+  manualAssetClass?: WorkbenchSource["manualAssetClass"];
+}): WorkbenchSource {
   const status = input.status ?? "current";
   const holdings = input.holdings.map((holding) =>
     holding.valuation.status === "valued"
@@ -248,7 +246,7 @@ function historyFor({
   currentObservedAt,
   manualRecords,
 }: {
-  sources: DemoSource[];
+  sources: WorkbenchSource[];
   currentDay: string;
   currentObservedAt: string;
   manualRecords: ManualAssetRecord[];
@@ -468,7 +466,7 @@ export function createDemoDashboardData(now: Date): DemoDashboardData {
       manualAssetClass: "other",
       holdings: [],
     }),
-  ] satisfies DemoSource[];
+  ] satisfies WorkbenchSource[];
 
   const cards: Card[] = [
     { id: "demo-longbridge-card", kind: "asset", title: "长桥", body: "演示数据", sourceId: "demo-longbridge", span: 1 },

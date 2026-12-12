@@ -24,7 +24,7 @@ import {
   WorkbenchDisplayPreferencesProvider,
 } from "@/ui/workbench-display-preferences"
 import { VibeLink } from "@/ui/vibe/vibe-button"
-import { assetRefreshRegistration, readProfitColorScheme } from "@/server/workbench-pages"
+import { assetRefreshRegistration, readProfitColorScheme, workbenchSource } from "@/server/workbench-pages"
 
 export const dynamic = "force-dynamic"
 
@@ -101,11 +101,11 @@ export default async function AssetDashboardPage({
   }
 
   const services = getServices()
-  const session = await services.auth.currentSession()
-  const ownerProvisioned = (await services.ownerCredentials.get()) !== null
-  const recoveryConfigured = (await services.ownerRecoveryCredentials.get()) !== null
-
-  if (session === null) {
+  if (await services.auth.currentSession() === null) {
+    const [owner, recovery] = await Promise.all([
+      services.ownerCredentials.get(),
+      services.ownerRecoveryCredentials.get(),
+    ])
     return (
       <div className="page page-locked">
         <AssetRefreshReset />
@@ -117,7 +117,7 @@ export default async function AssetDashboardPage({
           <ThemeSwitcher />
         </header>
         <main id="main-content" className="login-main">
-          <OwnerLogin ownerProvisioned={ownerProvisioned} recoveryConfigured={recoveryConfigured} />
+          <OwnerLogin ownerProvisioned={owner !== null} recoveryConfigured={recovery !== null} />
         </main>
         <footer className="locked-footer">
           <LocalClock initialTime={new Date().toISOString()} compact />
@@ -135,6 +135,7 @@ export default async function AssetDashboardPage({
     manualRecords,
     importedSourceHistory,
     fullRefreshState,
+    profitColorScheme,
   ] = await Promise.all([
     services.assetSources.list(),
     services.investmentCashflows.list(),
@@ -143,10 +144,9 @@ export default async function AssetDashboardPage({
     services.manualAssetRecords.list(),
     services.dailyAssetSnapshots.listImportedSourceHistoryObservations(),
     readAssetRefreshState(services),
+    readProfitColorScheme(),
   ])
-  const assetSources = storedSources.map(
-    ({ credentialReference: _credentialReference, permissions: _permissions, ...source }) => source,
-  )
+  const assetSources = storedSources.map(workbenchSource)
   const currentDay = shanghaiDay(now)
   const scoped = scopeAssetObservations({
     observations: dailyAssetTrendObservations, sources: assetSources, manualRecords, members: investmentBooks.members,
@@ -156,7 +156,6 @@ export default async function AssetDashboardPage({
     automaticValues: automaticBookValues(id, investmentBooks.members, scoped),
   }))
   const history = prepareOverviewTrend(projectTotalAssetTrendObservations(scoped, importedSourceHistory), currentDay)
-  const profitColorScheme = await readProfitColorScheme()
 
   return (
     <SessionGuard>

@@ -17,11 +17,8 @@ import {
   sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
-import type {
-  AssetHolding,
-  AssetSourceSummary,
-  ManualAssetRecord,
-} from "@/server/ports";
+import type { AssetHolding } from "@/server/ports";
+import type { WorkbenchSource } from "@/domain/asset-sources";
 import {
   assetHoldingDisplayName,
   assetHoldingKey,
@@ -56,20 +53,12 @@ import { useAssetSourceFilter } from "@/ui/use-asset-source-filter";
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { CURRENCY_OPTIONS } from "@/ui/reporting-currency-options";
 
-type WorkspaceSource = Omit<
-  AssetSourceSummary,
-  "credentialReference" | "permissions"
-> & {
-  hidden?: boolean;
-  manualRecords: ManualAssetRecord[];
-};
-
 type AssetClassFilter = "all" | "securities" | "crypto" | "cash" | "other";
 type ValuationFilter = "all" | "valued" | "attention";
 
 type HoldingObservation = {
   holding: AssetHolding;
-  source: WorkspaceSource;
+  source: WorkbenchSource;
   sourceRates: ReturnType<typeof sourceReportingConversionRates>;
   marketValue: string | null;
 };
@@ -124,7 +113,7 @@ function displayPrice(
   value: string,
   fromCurrency: string,
   reportingCurrency: ReportingCurrency,
-  rates: WorkspaceSource["snapshot"]["exchangeRates"],
+  rates: WorkbenchSource["snapshot"]["exchangeRates"],
   assetClass: AssetHolding["assetClass"],
 ): ReactNode {
   const converted = convertCurrencyAmount(
@@ -141,7 +130,7 @@ function displayPrice(
 function holdingMarketValue(
   holding: AssetHolding,
   reportingCurrency: ReportingCurrency,
-  rates: WorkspaceSource["snapshot"]["exchangeRates"],
+  rates: WorkbenchSource["snapshot"]["exchangeRates"],
 ): string | null {
   const value = holding.sourceMarketValue ??
     (holding.marketValue === null
@@ -206,7 +195,7 @@ export function AssetsHoldingsWorkspace({
   sources,
   profitColorScheme,
 }: {
-  sources: WorkspaceSource[];
+  sources: WorkbenchSource[];
   profitColorScheme: ProfitColorScheme;
 }) {
   const {
