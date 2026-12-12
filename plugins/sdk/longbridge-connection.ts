@@ -1,3 +1,5 @@
+import type { AssetSourceSummary } from "@/domain/asset-sources";
+
 export interface LongbridgeAccountIdentity {
   memberId: string;
   accountChannel: string;
@@ -12,6 +14,13 @@ export function isLongbridgeAccountIdentity(value: unknown): value is Longbridge
 
 export type LongbridgeConnectionMode = "cli" | "sdk" | "both";
 export interface LongbridgeTransportStatus { transport: "cli" | "sdk"; fallback: boolean; at: string }
+export type LongbridgeConnectionSource = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
+export interface LongbridgeConnectionState {
+  sources: LongbridgeConnectionSource[];
+  accounts: Record<string, LongbridgeAccountIdentity>;
+  transports: Record<string, LongbridgeTransportStatus>;
+}
+
 export interface LongbridgeConnection {
   version: 1;
   mode: LongbridgeConnectionMode;

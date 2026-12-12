@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
+import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity, type LongbridgeConnectionState, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "./source-record";
@@ -155,6 +155,43 @@ export class SqliteAssetSourceConnectionStore {
     const source = this.database.prepare("SELECT credential_reference FROM asset_sources WHERE id = ? AND kind = 'longbridge'")
       .get(sourceId) as { credential_reference: string | null } | undefined;
     return source?.credential_reference;
+  }
+
+  longbridgeConnectionState(): LongbridgeConnectionState {
+    const rows = this.database.prepare(`
+      SELECT id, account_id, credential_reference, lifecycle
+      FROM asset_sources WHERE kind = 'longbridge' ORDER BY position
+    `).all() as { id: string; account_id: string; credential_reference: string | null; lifecycle: "connected" | "disconnected" | null }[];
+    const state: LongbridgeConnectionState = { sources: [], accounts: Object.create(null), transports: Object.create(null) };
+    for (const { id, account_id: accountId, credential_reference: credentialReference, lifecycle } of rows) {
+      state.sources.push({ id, kind: "longbridge", accountId, credentialReference, ...(lifecycle && { lifecycle }) });
+      const account = this.boundAccount(id, credentialReference);
+      if (account) state.accounts[id] = account;
+      const transport = this.longbridgeTransport(id, credentialReference);
+      if (transport) state.transports[id] = transport;
+    }
+    return state;
+  }
+
+  longbridgeTransport(sourceId: string, reference = this.longbridgeReference(sourceId)): LongbridgeTransportStatus | null {
+    const value = this.metadata.get(`longbridge_transport:${sourceId}`);
+    if (!value) return null;
+    const saved = JSON.parse(value);
+    return saved.reference === reference ? saved.status : null;
+  }
+
+  recordLongbridgeTransport(reference: string, status: LongbridgeTransportStatus): void {
+    const source = this.database.prepare(`
+      SELECT id FROM asset_sources
+      WHERE kind = 'longbridge' AND credential_reference = ? AND lifecycle IS NOT 'disconnected'
+      ORDER BY position LIMIT 1
+    `).get(reference);
+    if (!source) return;
+    const id = source.id as string;
+    const previous = this.longbridgeTransport(id, reference);
+    // 同一通道最多每分钟更新一次；切换通道立即记录，不对每个报价写库。
+    if (previous?.transport === status.transport && previous.fallback === status.fallback && Date.parse(status.at) - Date.parse(previous.at) < 60_000) return;
+    this.metadata.set(`longbridge_transport:${id}`, JSON.stringify({ reference, status }));
   }
 
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {

@@ -65,23 +65,16 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.sourceConnections.pinLongbridgeAccount(sourceId, account));
   }
 
+  longbridgeConnectionState() {
+    return this.stores.transactions.read(() => this.stores.sourceConnections.longbridgeConnectionState());
+  }
+
   longbridgeTransport(sourceId: string): LongbridgeTransportStatus | null {
-    const source = this.stores.readModel.sourceById(sourceId);
-    const value = this.stores.metadata.get(`longbridge_transport:${sourceId}`);
-    if (!value) return null;
-    const saved = JSON.parse(value);
-    return saved.reference === source?.credentialReference ? saved.status : null;
+    return this.stores.sourceConnections.longbridgeTransport(sourceId);
   }
 
   recordLongbridgeTransport(reference: string, status: LongbridgeTransportStatus): void {
-    this.transaction(() => {
-      const source = this.stores.readModel.listSourcesSync().find(item => item.kind === "longbridge" && item.credentialReference === reference && item.lifecycle !== "disconnected");
-      if (!source) return;
-      const previous = this.longbridgeTransport(source.id);
-      // 同一通道最多每分钟更新一次；切换通道立即记录，不对每个报价写库。
-      if (previous?.transport === status.transport && previous.fallback === status.fallback && Date.parse(status.at) - Date.parse(previous.at) < 60_000) return;
-      this.stores.metadata.set(`longbridge_transport:${source.id}`, JSON.stringify({ reference, status }));
-    });
+    this.transaction(() => this.stores.sourceConnections.recordLongbridgeTransport(reference, status));
   }
 
   readonly refreshGuard: AssetSourceRefreshGuard = {

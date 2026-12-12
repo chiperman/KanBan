@@ -6,7 +6,7 @@ import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
 import type { AssetSourceRefresher, AssetSourceSummary, LongbridgeAuthorizationResult, LongbridgeOAuth, LongbridgeHoldingCandlestickReader, LongbridgeBenchmarkCandlestickReader, FormalSettlementCandleReader, FormalSettlementTradingCalendar } from "@/server/ports";
 import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
 import { cliIdentity, sameAccount } from "./longbridge-cli-identity";
-import { connectionReference, parseConnection, type LongbridgeConnection, type LongbridgeConnectionMode, type LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
+import { connectionReference, parseConnection, type LongbridgeConnection, type LongbridgeConnectionMode, type LongbridgeConnectionSource, type LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
 import { KeychainLongbridgeOAuth, KeychainLongbridgeSourceRefresher, ServeLongbridgeHoldingCandlestickReader, ServeLongbridgeBenchmarkCandlestickReader, ServeLongbridgeFormalSettlementCandleReader, selectLongbridgeQuote } from "./longbridge";
 import { ServeLongbridgeSourceRefresher } from "./longbridge-serve-assets";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
@@ -16,7 +16,7 @@ import { dailyAssetQuery, LONG_BRIDGE_DAILY_PATH } from "../../sdk/longbridge-da
 
 const runFile = promisify(execFile);
 interface ConnectionStore {
-  listSources(): Promise<AssetSourceSummary[]>;
+  listSources(): Promise<LongbridgeConnectionSource[]>;
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null;
   pinLongbridgeAccount(sourceId: string, account: LongbridgeAccountIdentity): void;
   longbridgeTransport(sourceId: string): LongbridgeTransportStatus | null;
@@ -41,7 +41,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   private cliMarket: { reference: string; reader: LongbridgeServeMarketData } | null = null;
   constructor(private readonly store: ConnectionStore) {}
 
-  private binding(source: AssetSourceSummary): LongbridgeConnection {
+  private binding(source: LongbridgeConnectionSource): LongbridgeConnection {
     if (source.kind !== "longbridge" || !source.credentialReference?.trim()) throw new Error("长桥来源不存在或未连接");
     const current = parseConnection(source.credentialReference);
     if (current) {
@@ -199,7 +199,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
     if (current) void current.reader.close();
   }
 
-  private async market<T>(source: AssetSourceSummary, operation: (reader: LongbridgeServeMarketData | LongbridgeKeychainSdk) => Promise<T>) {
+  private async market<T>(source: LongbridgeConnectionSource, operation: (reader: LongbridgeServeMarketData | LongbridgeKeychainSdk) => Promise<T>) {
     const reference = source.credentialReference!;
     if (this.cliMarket?.reference !== reference) this.closeCliMarket();
     return this.read(reference, this.binding(source), async signal => {

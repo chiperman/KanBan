@@ -1,15 +1,13 @@
 import type { LongbridgeConnections } from "@/server/asset-sources/longbridge-connections";
-import type { AssetSourceSummary, AssetSourceRefresher, LongbridgeOAuth } from "@/server/ports";
+import type { AssetSourceRefresher, LongbridgeOAuth } from "@/server/ports";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
-import type { LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
+import type { LongbridgeConnectionState, LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import type { AssetSourcePlugin, AssetSourcePluginAuthorization } from "./protocol";
 import { PluginSession, type PluginPackage } from "./stdio-host";
 import { AssetSourcePluginUnavailableError } from "@/server/asset-sync-diagnostics";
 
 interface ConnectionStore {
- listSources(): Promise<AssetSourceSummary[]>;
- longbridgeAccount(id: string): LongbridgeAccountIdentity | null;
- longbridgeTransport(id: string): LongbridgeTransportStatus | null;
+ longbridgeConnectionState(): LongbridgeConnectionState;
  pinLongbridgeAccount(id: string, account: LongbridgeAccountIdentity): void;
  recordLongbridgeTransport(reference: string, status: LongbridgeTransportStatus): void;
 }
@@ -23,13 +21,7 @@ export function longbridgePluginClient(packageInput: PluginPackage | undefined |
    return pkg;
  };
  const createWorker = (pkg: PluginPackage) => new PluginSession(pkg, undefined, undefined, async (method, raw) => {
-   if (method === "connection.state") {
-     const sources = (await store.listSources()).filter(s => s.kind === "longbridge");
-     return { sources,
-       accounts: Object.fromEntries(sources.flatMap(s => { const a = store.longbridgeAccount(s.id); return a ? [[s.id, a]] : []; })),
-       transports: Object.fromEntries(sources.flatMap(s => { const t = store.longbridgeTransport(s.id); return t ? [[s.id, t]] : []; })),
-     };
-   }
+   if (method === "connection.state") return store.longbridgeConnectionState();
    const p = raw as { id?: string; account?: LongbridgeAccountIdentity; reference?: string; status?: LongbridgeTransportStatus };
    if (method === "connection.pin" && typeof p.id === "string" && p.account) {
      store.pinLongbridgeAccount(p.id, p.account); return null;

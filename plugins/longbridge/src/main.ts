@@ -5,7 +5,7 @@ import { serveAssetSourcePlugin } from "../../sdk/stdio-server";
 import type { AssetSourcePluginManifest } from "../../sdk/protocol";
 import type { AssetSourceSummary } from "@/server/ports";
 import type { LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
-import type { LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
+import type { LongbridgeConnectionState, LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
 
 serveAssetSourcePlugin((_prices, runtime) => {
   let accounts: Record<string, LongbridgeAccountIdentity> = {}, transports: Record<string, LongbridgeTransportStatus> = {};
@@ -20,7 +20,7 @@ serveAssetSourcePlugin((_prices, runtime) => {
     (...args: A): Promise<R> => operation.run([], () => run(...args));
   const store = {
     async listSources() {
-      const state = await runtime.host("connection.state", {}) as { sources: AssetSourceSummary[]; accounts: typeof accounts; transports: typeof transports };
+      const state = await runtime.host("connection.state", {}) as LongbridgeConnectionState;
       accounts = state.accounts; transports = state.transports;
       return state.sources;
     },
