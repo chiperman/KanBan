@@ -1,4 +1,4 @@
-import { decimalAdd, decimalCompare } from "@/domain/decimal";
+import { decimalCompare } from "@/domain/decimal";
 import type { AssetExchangeRate } from "@/domain/assets";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
@@ -157,36 +157,6 @@ export function buildDailyAssetSnapshot(
     sourceScope: recordedSources.map(source => source.id),
     ...dailyTotals(sourceSnapshots),
     sources: sourceSnapshots,
-  };
-}
-
-export function assetClassTrendObservation(
-  observation: DailyAssetTrendObservation,
-  assetClass: AssetTrendClass,
-): DailyAssetClassTotal | null {
-  if (observation.sources.length === 0) return null;
-  const classTotals = observation.sources.map(
-    (source) => source.assetClassTotals?.[assetClass],
-  );
-  if (classTotals.some((total) => total === undefined)) return null;
-  const totals = classTotals as DailyAssetClassTotal[];
-  const sum = (currency: "USD" | "CNY" | "HKD") => {
-    if (totals.some((total) => total.total[currency] === null)) return null;
-    return decimalAdd(...totals.map((total) => total.total[currency]!));
-  };
-  const complete = totals.every((total) => total.complete);
-  return {
-    complete,
-    status: totals.some((total) => total.status === "expired")
-      ? "expired"
-      : complete
-        ? "complete"
-        : "incomplete",
-    total: {
-      USD: sum("USD"),
-      CNY: sum("CNY"),
-      HKD: sum("HKD"),
-    },
   };
 }
 

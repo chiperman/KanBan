@@ -1,10 +1,4 @@
-import {
-  decimalAdd,
-  decimalCompare,
-  decimalDivide,
-  decimalMultiply,
-  decimalSubtract,
-} from "@/domain/decimal";
+import { decimalCompare } from "@/domain/decimal";
 import { convertCurrencyAmount } from "@/domain/valuation";
 import type { AssetExchangeRate, AssetSnapshot } from "@/domain/assets";
 import type { InvestmentCashflow, InvestmentCashflowCurrency, InvestmentCashflowInput } from "@/domain/investment-cashflows";
@@ -23,19 +17,6 @@ export interface PortfolioObservation {
   amount: string;
   complete: boolean;
   observedAt: string;
-}
-
-export interface InvestmentPerformanceAnalysis {
-  current: {
-    cumulativeNetInvestment: string | null;
-    investmentProfit: string | null;
-  };
-  interval: {
-    assetChange: string | null;
-    netExternalCashflow: string | null;
-    investmentProfit: string | null;
-    investmentProfitRatio: string | null;
-  };
 }
 
 const SUPPORTED_CURRENCIES = new Set<InvestmentCashflowCurrency>([
@@ -159,15 +140,6 @@ export function valueInvestmentCashflow(
   return { amounts, exchangeRates };
 }
 
-function signedCashflowAmount(
-  cashflow: InvestmentCashflow,
-  currency: InvestmentCashflowCurrency,
-): string | null {
-  const amount = cashflow.amounts[currency];
-  if (amount === null) return null;
-  return cashflow.kind === "external-withdrawal" ? `-${amount}` : amount;
-}
-
 export function assertInvestmentCashflowSequence(
   cashflows: InvestmentCashflow[],
 ): void {
@@ -187,105 +159,4 @@ export function assertInvestmentCashflowSequence(
   ) {
     throw new Error("初始投入必须是最早的资金记录");
   }
-}
-
-/** 当前摘要以 USD 为计算基准，展示时折算；不修改历史账本与区间收益。 */
-export function analyzeCurrentInvestmentPerformance(input: {
-  currency: InvestmentCashflowCurrency;
-  asOf: string;
-  currentUsdTotal: PortfolioObservation | null;
-  cashflows: InvestmentCashflow[];
-  exchangeRates: AssetExchangeRate[];
-}): InvestmentPerformanceAnalysis["current"] {
-  const { current } = analyzeInvestmentPerformance({
-    currency: "USD",
-    asOf: input.asOf,
-    currentTotal: input.currentUsdTotal,
-    cashflows: input.cashflows,
-    interval: null,
-  });
-  const convert = (amount: string | null) => amount === null
-    ? null
-    : convertCurrencyAmount(amount, "USD", input.currency, input.exchangeRates);
-  return {
-    cumulativeNetInvestment: convert(current.cumulativeNetInvestment),
-    investmentProfit: convert(current.investmentProfit),
-  };
-}
-
-function cumulativeInvestment(
-  cashflows: InvestmentCashflow[],
-  currency: InvestmentCashflowCurrency,
-  asOf: number,
-) {
-  let hasInitial = false;
-  const amounts: string[] = [];
-  for (const flow of cashflows) {
-    if (!(Date.parse(flow.occurredAt) <= asOf)) continue;
-    const amount = signedCashflowAmount(flow, currency);
-    if (amount === null) return null;
-    if (flow.kind === "initial-investment") hasInitial = true;
-    amounts.push(amount);
-  }
-  return hasInitial ? decimalAdd(...amounts) : null;
-}
-
-export function analyzeInvestmentPerformance(input: {
-  currency: InvestmentCashflowCurrency;
-  asOf: string;
-  currentTotal: PortfolioObservation | null;
-  cashflows: InvestmentCashflow[];
-  interval: { start: PortfolioObservation; end: PortfolioObservation } | null;
-}): InvestmentPerformanceAnalysis {
-  const asOf = asDate(input.asOf, "分析截止时间").valueOf();
-  const { currentTotal, interval, cashflows, currency } = input;
-  const cumulativeNetInvestment = cumulativeInvestment(cashflows, currency, asOf);
-  const investmentProfit = currentTotal?.complete && Date.parse(currentTotal.observedAt) <= asOf &&
-    cumulativeNetInvestment !== null
-    ? decimalSubtract(currentTotal.amount, cumulativeNetInvestment)
-    : null;
-  return {
-    current: { cumulativeNetInvestment, investmentProfit },
-    interval: intervalPerformance(interval, cashflows, currency),
-  };
-}
-
-function intervalPerformance(
-  interval: { start: PortfolioObservation; end: PortfolioObservation } | null,
-  cashflows: InvestmentCashflow[],
-  currency: InvestmentCashflowCurrency,
-): InvestmentPerformanceAnalysis["interval"] {
-  const unavailable = {
-    assetChange: null,
-    netExternalCashflow: null,
-    investmentProfit: null,
-    investmentProfitRatio: null,
-  };
-  if (!interval?.start.complete || !interval.end.complete) return unavailable;
-  const start = Date.parse(interval.start.observedAt);
-  const end = Date.parse(interval.end.observedAt);
-  if (!(end > start)) return unavailable;
-
-  const assetChange = decimalSubtract(interval.end.amount, interval.start.amount);
-  const amounts: string[] = [];
-  let weightedCashflow = "0";
-  for (const flow of cashflows) {
-    const at = Date.parse(flow.occurredAt);
-    if (!(at > start && at <= end)) continue;
-    const amount = signedCashflowAmount(flow, currency);
-    if (amount === null) return { ...unavailable, assetChange };
-    amounts.push(amount);
-    const weight = decimalDivide(String(end - at), String(end - start));
-    weightedCashflow = decimalAdd(weightedCashflow, decimalMultiply(amount, weight));
-  }
-  const netExternalCashflow = decimalAdd(...amounts);
-  const investmentProfit = decimalSubtract(assetChange, netExternalCashflow);
-  const denominator = decimalAdd(interval.start.amount, weightedCashflow);
-  return {
-    assetChange,
-    netExternalCashflow,
-    investmentProfit,
-    investmentProfitRatio: decimalCompare(denominator, "0") > 0
-      ? decimalDivide(investmentProfit, denominator) : null,
-  };
 }

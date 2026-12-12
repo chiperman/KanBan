@@ -1,9 +1,3 @@
-import { decimalSubtract } from "@/domain/decimal";
-import { assetClassTrendObservation } from "@/domain/daily-asset-snapshots";
-import type { PortfolioObservation } from "@/domain/investment-performance";
-import type { ReportingCurrency } from "@/domain/valuation";
-import type { AssetTrendClass, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
-
 export type InvestmentPerformanceIntervalPreset =
   | "7d"
   | "month-to-date"
@@ -18,36 +12,6 @@ export type InvestmentPerformanceCustomRange = {
   endDay: string;
   startDay: string;
 };
-
-export type InvestmentPerformanceAssetScope = "portfolio" | AssetTrendClass;
-export type InvestmentPerformanceTrendStatus =
-  | "complete"
-  | "incomplete"
-  | "expired";
-
-export interface InvestmentPerformanceTrendProjection {
-  days: string[];
-  end: PortfolioObservation | null;
-  endDay: string | null;
-  incompleteCount: number;
-  intervalAssetChange: string | null;
-  missingCount: number;
-  points: Array<{
-    amount: string | null;
-    day: string;
-    observed: boolean;
-    observedAt: string | null;
-    status: InvestmentPerformanceTrendStatus;
-  }>;
-  start: PortfolioObservation | null;
-  startDay: string | null;
-  unavailableCount: number;
-}
-
-type TrendValueObservation = Pick<
-  DailyAssetTrendObservation,
-  "capturedAt" | "complete" | "status" | "total"
->;
 
 const DAY_MS = 86_400_000;
 
@@ -112,104 +76,4 @@ export function rangeDays(
     days.push(new Date(time).toISOString().slice(0, 10));
   }
   return days;
-}
-
-type TrendInput = {
-  currency: ReportingCurrency;
-  customRange?: InvestmentPerformanceCustomRange | null;
-  currentDay: string;
-  preset: InvestmentPerformanceIntervalPreset;
-  trendObservations: DailyAssetTrendObservation[];
-};
-
-function projectTrend(
-  input: TrendInput,
-  observationDays: Iterable<string>,
-  observationOn: (day: string) => TrendValueObservation | null | undefined,
-): InvestmentPerformanceTrendProjection {
-  let firstDay: string | undefined;
-  for (const day of observationDays) {
-    if (!firstDay || day < firstDay) firstDay = day;
-  }
-  const days = rangeDays(input.preset, input.currentDay, firstDay, input.customRange);
-  let start: PortfolioObservation | null = null;
-  let end: PortfolioObservation | null = null;
-  let startDay: string | null = null;
-  let endDay: string | null = null;
-  let missingCount = 0;
-  let incompleteCount = 0;
-  let unavailableCount = 0;
-  const points: InvestmentPerformanceTrendProjection["points"] = [];
-  for (const day of days) {
-    const row = observationOn(day);
-    if (!row) {
-      missingCount++;
-      points.push({ day, observed: false, status: "incomplete", observedAt: null, amount: null });
-      continue;
-    }
-    const status = row.status ?? (row.complete ? "complete" : "incomplete");
-    const amount = row.total[input.currency] ?? null;
-    points.push({ day, observed: true, status, observedAt: row.capturedAt, amount });
-    if (status !== "complete") incompleteCount++;
-    if (amount === null) unavailableCount++;
-    if (status === "complete" && amount !== null) {
-      end = { amount, complete: true, observedAt: row.capturedAt };
-      endDay = day;
-      start ??= end;
-      startDay ??= day;
-    }
-  }
-  return {
-    days, points, start, startDay, end, endDay, missingCount, incompleteCount, unavailableCount,
-    intervalAssetChange: start && end ? decimalSubtract(end.amount, start.amount) : null,
-  };
-}
-
-function scopedObservation(
-  observation: DailyAssetTrendObservation,
-  assetScope: InvestmentPerformanceAssetScope,
-): TrendValueObservation | null {
-  if (assetScope === "portfolio") return observation;
-  const assetClassObservation = assetClassTrendObservation(observation, assetScope);
-  return assetClassObservation === null
-    ? null
-    : {
-        ...assetClassObservation,
-        capturedAt: observation.capturedAt,
-      };
-}
-
-export function projectInvestmentPerformanceTrend(input: TrendInput & {
-  assetScope: InvestmentPerformanceAssetScope;
-}) {
-  const byDay = new Map(input.trendObservations.map(row => [row.day, row]));
-  return projectTrend(input, byDay.keys(), day => {
-    const row = byDay.get(day);
-    return row && scopedObservation(row, input.assetScope);
-  });
-}
-
-/**
- * 投影单一来源的实际历史。长桥已结束日采用官方逐日资产，其余系统观测覆盖同日外部补录值；
- * 补录数据始终局限在该来源历史，绝不进入组合或分类投影。
- */
-export function projectAssetSourceHistoryTrend(input: TrendInput & {
-  importedSourceHistoryObservations: ImportedAssetSourceHistoryObservation[];
-  sourceId: string;
-}) {
-  const byDay = new Map<string, TrendValueObservation>(
-    input.importedSourceHistoryObservations
-      .filter((observation) => observation.sourceId === input.sourceId)
-      .map((observation) => [observation.day, observation]),
-  );
-  for (const observation of input.trendObservations) {
-    const source = observation.sources.find(row => row.sourceId === input.sourceId);
-    if (source) byDay.set(observation.day, source);
-  }
-  for (const observation of input.importedSourceHistoryObservations) {
-    if (observation.sourceId === input.sourceId && observation.kind === "longbridge" && observation.day < input.currentDay) {
-      byDay.set(observation.day, observation);
-    }
-  }
-  return projectTrend(input, byDay.keys(), day => byDay.get(day));
 }
