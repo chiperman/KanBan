@@ -60,6 +60,7 @@ export interface TotalValuation {
   amount: string | null;
   currency: ReportingCurrency;
   incomplete: boolean;
+  missingConversion: boolean;
   unvaluedCount: number;
   expiredCount: number;
   conversion: AssetExchangeRate | null;
@@ -466,6 +467,7 @@ export function buildTotalValuation(
   return {
     amount: totalInReportingCurrency,
     currency,
+    missingConversion,
     incomplete: missingConversion || coverageIssues.length > 0 || unvaluedCount > 0,
     unvaluedCount,
     expiredCount,

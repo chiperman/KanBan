@@ -3,12 +3,7 @@ import type { PortfolioObservation } from "@/domain/investment-performance";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import type { BookMember } from "@/domain/source-investment-book";
 import { totalAssetTrendPoints, totalAssetTrendStatus } from "@/domain/total-asset-trend";
-import {
-  buildTotalValuation,
-  convertCurrencyAmount,
-  longbridgeReferenceRates,
-  type ReportingCurrency,
-} from "@/domain/valuation";
+import type { ReportingCurrency, TotalValuation } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/server/ports";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
@@ -48,32 +43,18 @@ function daysBetweenShanghaiDays(startDay: string, endDay: string): number {
 }
 
 export function buildOverviewTotal({
-  currency,
   currentObservedAt,
-  longbridgeRates,
   recordedSources,
-  usdValuation,
-  usdValuationComplete,
+  valuation,
 }: {
-  currency: ReportingCurrency;
   currentObservedAt: string;
-  longbridgeRates: ReturnType<typeof longbridgeReferenceRates>;
   recordedSources: OverviewSource[];
-  usdValuation: ReturnType<typeof buildTotalValuation>;
-  usdValuationComplete: boolean;
-}) {
-  // 比较与收益仍要求新鲜数据，不与总额估值完整性共用展示判断。
-  const complete =
-    usdValuationComplete &&
-    usdValuation.expiredCount === 0 &&
-    recordedSources.every(
-      (source) => source.lifecycle !== "disconnected" && source.sync.status === "current",
-    );
-  if (usdValuation.amount === null) return null;
-  const amount = currency === "USD"
-    ? usdValuation.amount
-    : convertCurrencyAmount(usdValuation.amount, "USD", currency, longbridgeRates);
-  return amount === null ? null : { amount, complete, observedAt: currentObservedAt };
+  valuation: TotalValuation;
+}): PortfolioObservation | null {
+  if (valuation.amount === null || valuation.missingConversion) return null;
+  const complete = !valuation.incomplete && valuation.expiredCount === 0 &&
+    recordedSources.every(source => source.lifecycle !== "disconnected" && source.sync.status === "current");
+  return { amount: valuation.amount, complete, observedAt: currentObservedAt };
 }
 
 export function compareOverviewObservations({

@@ -98,15 +98,15 @@ export function buildOverviewSources({
       const health = sourceHealth(source);
       const { amountIn, hasValueGap } = sourceValuationInputs(source, longbridgeRates);
       const sourceAmount = amountIn(currency);
-      const usdIncomplete = hasValueGap || amountIn("USD") === null;
+      const incomplete = hasValueGap || sourceAmount === null;
       const currentComparable =
         source.lifecycle !== "disconnected" &&
         sourceSyncStatus(source) === null &&
-        (currency === "USD" ? !usdIncomplete : !hasValueGap && amountIn(currency) !== null);
+        !incomplete;
       return {
         source,
         amount: sourceAmount,
-        usdIncomplete,
+        incomplete,
         health,
         comparison: sourceComparison(
           sourceAmount,
@@ -118,19 +118,19 @@ export function buildOverviewSources({
       };
     })
     .sort((left, right) => compareNullableDecimalDescending(left.amount, right.amount));
-  const issues = sourceSummaries.flatMap(({ amount: sourceAmount, health, source, usdIncomplete }) => {
-    const hasIssue = health.tone !== "success" || sourceAmount === null || usdIncomplete;
+  const issues = sourceSummaries.flatMap(({ amount: sourceAmount, health, source, incomplete }) => {
+    const hasIssue = health.tone !== "success" || incomplete;
     if (!hasIssue) return [];
     return [
       {
         id: source.id,
-        syncOnly: source.sync.error !== null && sourceAmount !== null && !usdIncomplete,
+        syncOnly: source.sync.error !== null && !incomplete,
         amount: sourceAmount,
         label: assetSourceDisplayName(source),
         status:
           sourceAmount === null
             ? `无法折算为 ${currency}`
-            : usdIncomplete && health.tone === "success"
+            : incomplete && health.tone === "success"
               ? "估值不完整"
               : health.label,
         tone: source.sync.error !== null ? "error" : health.tone,

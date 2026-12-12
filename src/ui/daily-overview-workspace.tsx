@@ -55,30 +55,19 @@ export function DailyOverviewWorkspace({
   const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources, !demoMode);
   const { failedSources } = useAssetRefresh();
   const recordedSources = useMemo(() => liveSources.filter(hasManualAssetRecord), [liveSources]);
-  const usdValuation = useMemo(
-    () => buildTotalValuation(recordedSources, "USD", "source"),
-    [recordedSources],
+  const valuation = useMemo(
+    () => buildTotalValuation(recordedSources, currency, "source"),
+    [currency, recordedSources],
   );
   const longbridgeRates = useMemo(
     () => longbridgeReferenceRates(recordedSources),
     [recordedSources],
   );
-  const usdValuationComplete =
-    usdValuation.amount !== null && !usdValuation.incomplete && recordedSources.length > 0;
-
   const current = useMemo(
-    () =>
-      buildOverviewTotal({
-        currency,
-        currentObservedAt,
-        longbridgeRates,
-        recordedSources,
-        usdValuation,
-        usdValuationComplete,
-      }),
-    [currency, currentObservedAt, longbridgeRates, recordedSources, usdValuation, usdValuationComplete],
+    () => buildOverviewTotal({ currentObservedAt, recordedSources, valuation }),
+    [currentObservedAt, recordedSources, valuation],
   );
-  const currentValuationComplete = current !== null && usdValuationComplete;
+  const currentValuationComplete = current !== null && !valuation.incomplete;
   const comparison = useMemo(
     () =>
       compareOverviewObservations({
@@ -169,7 +158,7 @@ export function DailyOverviewWorkspace({
                 sources={sources}
                 current={current}
                 currentValuationComplete={currentValuationComplete}
-                usdValuation={usdValuation}
+                valuation={valuation}
                 comparison={comparison}
                 remainingChangeIssueSources={remainingChangeIssueSources}
                 demoMode={demoMode}
