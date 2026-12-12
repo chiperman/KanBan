@@ -6,9 +6,9 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 
-import { LockedComputer } from "@/ui/locked-computer/locked-computer";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeDotIcon } from "@/ui/vibe/vibe-dot-icon";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
@@ -33,92 +33,23 @@ function recoveryRetryAt(response: Response): number {
   return Number.isFinite(date) ? date : Date.now() + 300_000;
 }
 
-const LOCKED_FLOW_SOURCES = [
-  { label: "Longbridge", y: 72, route: "M148 88H160C184 88 184 212 212 212" },
-  { label: "Binance", y: 134, route: "M148 150H170C190 150 190 212 212 212" },
-  { label: "OKX", y: 196, route: "M148 212H212" },
-  { label: "Bitget", y: 258, route: "M148 274H170C190 274 190 212 212 212" },
-  { label: "Web3", y: 320, route: "M148 336H160C184 336 184 212 212 212" },
-];
+function LoginVisual() {
+  const stage = useRef<HTMLDivElement>(null);
+  const [computer, setComputer] = useState<ReactNode>(null);
 
-const LOCKED_FLOW_ROUTES = [
-  ...LOCKED_FLOW_SOURCES.map(({ route }) => route),
-  "M276 212H328",
-  "M392 212H436",
-];
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry.contentRect.width) return;
+      observer.disconnect();
+      void import("./locked-computer/locked-computer")
+        .then(({ LockedComputer }) => setComputer(<LockedComputer />))
+        .catch(error => console.error("登录插图加载失败", error));
+    });
+    observer.observe(stage.current!);
+    return () => observer.disconnect();
+  }, []);
 
-function LockedProductFlow() {
-  return (
-    <LockedComputer>
-      <g className="locked-flow-screen">
-        {LOCKED_FLOW_SOURCES.map(({ label, y }, index) => (
-          <g className={`locked-flow-source locked-flow-source--${index + 1}`} key={label}>
-            <rect height="32" rx="3" width="96" x="52" y={y} />
-            <text dominantBaseline="middle" textAnchor="middle" x="100" y={y + 16}>
-              {label}
-            </text>
-          </g>
-        ))}
-        {LOCKED_FLOW_ROUTES.map((route) => (
-          <g className="locked-flow-route locked-flow-route--signal" key={route}>
-            <path className="locked-flow-route-base" d={route} />
-          </g>
-        ))}
-
-        <g className="locked-flow-stage locked-flow-stage--sync">
-          <rect height="76" rx="4" width="64" x="212" y="174" />
-          <text dominantBaseline="middle" textAnchor="middle" x="244" y="212">
-            SYNC
-          </text>
-        </g>
-
-        <g className="locked-flow-stage locked-flow-stage--value">
-          <rect height="76" rx="4" width="64" x="328" y="174" />
-          <text dominantBaseline="middle" textAnchor="middle" x="360" y="212">
-            VALUE
-          </text>
-        </g>
-
-        <g className="locked-flow-stage locked-flow-stage--dashboard">
-          <text className="locked-flow-dashboard-label" x="436" y="142">
-            READ ONLY
-          </text>
-          <rect height="134" rx="4" width="184" x="436" y="154" />
-          <circle cx="458" cy="182" r="10" />
-          <path d="M476 176H526M476 186H518" />
-          <path d="M448 212H608" />
-          <path d="M448 226H520M448 238H510" />
-          <rect height="5" width="8" x="450" y="252" />
-          <rect height="5" width="8" x="468" y="252" />
-          <rect height="5" width="8" x="486" y="252" />
-          <rect height="5" width="8" x="450" y="266" />
-          <rect height="5" width="8" x="468" y="266" />
-          <rect height="5" width="8" x="486" y="266" />
-          <circle cx="550" cy="232" r="3" />
-          <circle cx="568" cy="232" r="3" />
-          <circle cx="586" cy="232" r="3" />
-          <circle
-            className="locked-flow-dashboard-point-base"
-            cx="606"
-            cy="232"
-            r="3"
-          />
-          <circle className="locked-flow-dashboard-point" cx="606" cy="232" r="3" />
-          <rect height="12" width="12" x="544" y="252" />
-          <rect height="12" width="12" x="568" y="252" />
-          <rect height="12" width="12" x="592" y="252" />
-          <path className="locked-flow-dashboard-chart" d="M546 196L560 182L574 192L594 170" />
-          <circle
-            className="locked-flow-dashboard-point-base"
-            cx="594"
-            cy="170"
-            r="3"
-          />
-          <circle className="locked-flow-dashboard-point" cx="594" cy="170" r="3" />
-        </g>
-      </g>
-    </LockedComputer>
-  );
+  return <div className="login-visual-stage" ref={stage}>{computer}</div>;
 }
 
 export function OwnerLogin({
@@ -389,9 +320,7 @@ export function OwnerLogin({
           </VibeLink>
         </div>
       </div>
-      <div className="login-visual-stage">
-        <LockedProductFlow />
-      </div>
+      <LoginVisual />
     </section>
   );
 }
