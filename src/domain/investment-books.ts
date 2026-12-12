@@ -785,8 +785,8 @@ function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
   const firstValuationDay = points.find(point => point.total !== null)?.day;
   const until = funding.firstPendingFXDay && (!firstValuationDay || funding.firstPendingFXDay < firstValuationDay)
     ? funding.firstPendingFXDay : firstValuationDay;
-  const fundingProjection = !state.unassignedLegacyIds.length && firstRecordDay && (!until || firstRecordDay < until)
-    ? { from: firstRecordDay, until } : null;
+  const fundingProjection = opening && !state.unassignedLegacyIds.length && (!until || opening.day < until)
+    ? { from: opening.day, until } : null;
   // A summary keeps one actual valuation date; daily points and interval endpoints stay strict.
   const summary = points.findLast(point => point.total !== null) ?? current;
   return {

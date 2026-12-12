@@ -229,6 +229,7 @@ export function BookPerformanceView({
           formatDay={formatShanghaiDayLabel}
           dateAxisPresentation="compact"
           chartHeight={320}
+          emptyMessage={curve === "total" ? "所选区间暂无资产估值" : "所选区间暂无可计算的收益率"}
           points={points}
           isSensitiveHidden={!showSensitiveInfo}
           showLineGlow={false}
@@ -264,7 +265,7 @@ export function BookPerformanceView({
       <VibeDisclosure className="daily-trend-details" summary="计算口径">
         <div className="daily-trend-details-content">
           <p>
-            累计指标截至最近完整估值日。总资产图在首次估值前按累计资金推算。{analysis.book.automatic
+            累计指标截至最近完整估值日。首次估值前，总资产按期初本金和累计出入金推算。{analysis.book.automatic
               ? "数据不完整时，图中沿用此前的金额。可在记账记录中补录当天总额。"
               : "两次记录之间沿用上次的资产金额。"}
             推算和沿用的金额只供查看。区间收益需要起止日都有完整估值。

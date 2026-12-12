@@ -84,16 +84,15 @@ function buildBookInferredTotals(analysis: BookAnalysis, days: readonly string[]
   if (!range || (range.until && days[0] >= range.until)) return totals;
   let total = "0";
   let rowIndex = 0;
-  let hasFunding = false;
 
   for (const day of days) {
+    if (day < range.from) continue;
     if (range.until && day >= range.until) break;
     while (rowIndex < rows.length && rows[rowIndex].day <= day) {
       total = decimalAdd(total, signedFundingAmount(rows[rowIndex]));
-      hasFunding = true;
       rowIndex += 1;
     }
-    if (hasFunding) totals.set(day, total);
+    totals.set(day, total);
   }
   return totals;
 }
