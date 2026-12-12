@@ -460,19 +460,12 @@ body {
 }
 
 .daily-trend-details > .vibe-disclosure__trigger::after {
-  width: 7px;
-  height: 7px;
-  border-right: 0.5px solid currentcolor;
-  border-bottom: 0.5px solid currentcolor;
   content: "";
   color: var(--secondary);
-  transform: rotate(-45deg);
-  transition: none;
 }
 
 .daily-trend-details > .vibe-disclosure__trigger[data-open]::after {
   color: var(--display);
-  transform: rotate(45deg);
 }
 
 .daily-trend-details > .vibe-disclosure__trigger:focus-visible {
