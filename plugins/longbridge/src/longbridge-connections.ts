@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { hasSourceCredential, isRefreshableAssetSource } from "@/domain/asset-sources";
 import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
 import type { AssetSourceRefresher, AssetSourceSummary, LongbridgeAuthorizationResult, LongbridgeOAuth, LongbridgeHoldingCandlestickReader, LongbridgeBenchmarkCandlestickReader, FormalSettlementCandleReader, FormalSettlementTradingCalendar } from "@/server/ports";
 import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
@@ -41,7 +42,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   constructor(private readonly store: ConnectionStore) {}
 
   private binding(source: AssetSourceSummary): LongbridgeConnection {
-    if (source.kind !== "longbridge" || !source.credentialReference) throw new Error("长桥来源不存在或未连接");
+    if (source.kind !== "longbridge" || !source.credentialReference?.trim()) throw new Error("长桥来源不存在或未连接");
     const current = parseConnection(source.credentialReference);
     if (current) {
       if (current.accountId !== source.accountId) throw new Error("长桥账户绑定已改变");
@@ -59,7 +60,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   async prepareSdkAuthorization(): Promise<void> {
     // 必须在 OAuth 覆盖 Keychain 前固定旧来源身份。
     for (const source of await this.store.listSources()) {
-      if (source.kind === "longbridge" && source.credentialReference && !parseConnection(source.credentialReference)) this.binding(source);
+      if (source.kind === "longbridge" && hasSourceCredential(source) && !parseConnection(source.credentialReference)) this.binding(source);
     }
   }
 
@@ -136,7 +137,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
 
   async sdkAuthorizationExpiry(): Promise<number | null> {
     const sources = (await this.store.listSources()).filter(source => source.kind === "longbridge" &&
-      source.lifecycle !== "disconnected" && source.credentialReference &&
+      isRefreshableAssetSource(source) &&
       (parseConnection(source.credentialReference)?.mode ?? "both") !== "cli");
     if (!sources.length) return null;
     for (const source of sources) await this.check(this.binding(source), "sdk", new AbortController().signal);
@@ -187,7 +188,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   }
 
   private async firstSource() {
-    const source = (await this.store.listSources()).find(source => source.kind === "longbridge" && source.lifecycle !== "disconnected" && source.credentialReference);
+    const source = (await this.store.listSources()).find(source => source.kind === "longbridge" && isRefreshableAssetSource(source));
     if (!source) throw new Error("请先连接长桥");
     return source;
   }
