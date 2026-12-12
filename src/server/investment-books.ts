@@ -5,7 +5,7 @@ import {
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { isIsoInstant } from "@/shared/guards";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { assertManualAssetRecordNotFuture, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
@@ -37,7 +37,7 @@ function valuationConflict(
   existingLabel: string, incomingLabel: string, evidence: unknown,
 ): BookValuationConflict {
   return {
-    key: JSON.stringify([bookId, day, existingAmount, incomingAmount, evidence]),
+    key: createHash("sha256").update(JSON.stringify([bookId, day, existingAmount, incomingAmount, evidence])).digest("hex"),
     day, currency: investmentBook(bookId).currency,
     existingAmount, incomingAmount, existingLabel, incomingLabel,
   };
@@ -229,22 +229,19 @@ export class InvestmentBookLedger {
       throw new InvestmentBookCommandError("所选来源不在当天账本范围内");
     }
     if (input.currency !== "CNY") throw new InvestmentBookCommandError("A股账本使用 CNY 记账");
-    const records = this.readModel.listManualAssetRecordsSync();
-    const proposed = [
-      ...records.filter(row => row.sourceId !== sourceId || row.day !== input.day),
-      { sourceId, ...input, recordedAt: capturedAt },
-    ];
-    const total = createManualBookBalance(members, input.currency, proposed)(input.day);
+    const balanceOn = createManualBookBalance(members, input.currency, this.readModel.listManualAssetRecordsSync());
+    const balance = balanceOn(input.day, { sourceId, ...input });
     const existing = activeBookRecords(state, "a-shares").find(row => row.kind === "valuation" && row.day === input.day);
-    const conflict = existing && total !== null && decimalCompare(existing.amount, total) !== 0
-      ? valuationConflict("a-shares", input.day, existing.amount, total, "账本已有总额", "本次更新后的账本总额", [existing.id, sourceId, input])
+    const conflict = existing && balance && decimalCompare(existing.amount, balance.amount) !== 0
+      ? valuationConflict("a-shares", input.day, existing.amount, balance.amount, "账本已有总额", "本次更新后的账本总额",
+        [existing, sourceId, input, balance.previous])
       : null;
     const resolved = requireValuationChoices(conflict ? [conflict] : [], choices);
     if (conflict && existing) {
       if (resolved.get(conflict.key) === "existing") return null;
       this.saveRecord(state, "a-shares", {
         id: randomUUID(), replacesId: existing.id, day: input.day, kind: "valuation",
-        amount: total, currency: "CNY", note: "按手工来源资产更正",
+        amount: conflict.incomingAmount, currency: "CNY", note: "按手工来源资产更正",
       }, capturedAt);
     }
     return input;
@@ -286,19 +283,19 @@ export class InvestmentBookLedger {
     const additions = [...incoming.values()];
     const manualRecords = bookId === "a-shares" ? this.readModel.listManualAssetRecordsSync() : [];
     const members = state.members.filter(member => member.bookId === bookId);
-    const manualByDay = Map.groupBy(manualRecordsForBook(members, manualRecords), record => record.day);
+    const manualDays = new Set(manualRecordsForBook(members, manualRecords).map(record => record.day));
     const balanceOn = createManualBookBalance(members, book.currency, manualRecords);
     const incomingValues = additions.filter(row => row.kind === "valuation");
     const autoDays = incomingValues.filter(row => valuations.get(row.day)?.valuationSource === "automatic").map(row => row.day);
     const automatic = autoDays.length ? this.automaticAmounts(state, bookId, autoDays, capturedAt) : null;
     const overlaps = incomingValues.map(row => {
       const current = valuations.get(row.day);
-      const sameDayManual = manualByDay.get(row.day);
+      const balance = !current && manualDays.has(row.day) ? balanceOn(row.day) : null;
       const selected = current?.valuationSource === "automatic" ? automatic?.get(row.day) : undefined;
-      const amount = selected ?? current?.amount ?? (sameDayManual ? balanceOn(row.day) : null);
+      const amount = selected ?? current?.amount ?? balance?.amount ?? null;
       const conflict = amount !== null && decimalCompare(amount, row.amount) !== 0
         ? valuationConflict(bookId, row.day, amount, row.amount, current ? "账本已有总额" : "已记录的手工资产总额",
-          "本次导入总额", [current?.id ?? sameDayManual, row.id])
+          "本次导入总额", [current ?? balance?.previous, history.sourceId, row.id])
         : null;
       return { row, current, conflict };
     });

@@ -129,15 +129,18 @@ export function createManualBookBalance(
   records: readonly ManualAssetRecord[],
 ) {
   const recordOn = indexManualRecords(records);
-  return (day: string): string | null => {
+  return (day: string, update?: Pick<ManualAssetRecord, "sourceId" | "currency" | "amount">) => {
     const amounts: string[] = [];
+    const previous: ManualAssetRecord[] = [];
     for (const member of members) {
       if (!isBookMemberOnDay(member, day)) continue;
       const record = recordOn(member.sourceId, day);
-      if (!member.confirmed || record?.currency !== currency) return null;
-      amounts.push(record.amount);
+      const selected = member.sourceId === update?.sourceId ? update : record;
+      if (!member.confirmed || selected?.currency !== currency) return null;
+      if (record) previous.push(record);
+      amounts.push(selected.amount);
     }
-    return amounts.length ? decimalAdd(...amounts) : null;
+    return amounts.length ? { amount: decimalAdd(...amounts), previous } : null;
   };
 }
 
@@ -609,7 +612,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
       }
       const balanceOn = createManualBookBalance(members, book.currency, input.manualRecords);
       for (const day of days) {
-        const balance = balanceOn(day);
+        const balance = balanceOn(day)?.amount ?? null;
         totals.set(day, { day, amount: balance, basis: balance === null ? "数据不完整" : "手动资产金额",
           assetAction: balance === null ? "补录" : "更新资产" });
       }
