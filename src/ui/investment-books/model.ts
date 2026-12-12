@@ -1,6 +1,7 @@
+import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { decimalAdd, decimalCompare, decimalMultiply } from "@/domain/decimal";
 import type {
-  analyzeInvestmentBook,
+  analyzeInvestmentBook, BookRecord,
   projectInvestmentBook,
   createInvestmentBookIntervalAnalyzer,
 } from "@/domain/investment-books";
@@ -64,29 +65,25 @@ export function buildBookFundingEvents(analysis: BookAnalysis) {
  * visual capital line. It is deliberately kept out of BookAnalysis so it
  * cannot affect profit, return, summaries, or benchmark comparisons.
  */
+function orderedFunding(records: BookRecord[]) {
+  return records.filter(row => row.kind !== "valuation").sort((a, b) =>
+    a.day.localeCompare(b.day) || a.recordedAt.localeCompare(b.recordedAt) || a.id.localeCompare(b.id));
+}
+
 function buildBookInferredTotals(analysis: BookAnalysis, days: readonly string[]) {
   const firstValuationDay = analysis.points.find((point) => point.total !== null)?.day;
-  const rows = analysis.records
-    .filter((row) => row.kind === "opening" || row.kind === "deposit" || row.kind === "withdrawal")
-    .toSorted(
-      (a, b) =>
-        a.day.localeCompare(b.day) ||
-        a.recordedAt.localeCompare(b.recordedAt) ||
-        a.id.localeCompare(b.id),
-    );
+  const rows = orderedFunding(analysis.records);
   if (!rows.length || !analysis.fundingProjectionAvailable) return new Map<string, string>();
 
   const totals = new Map<string, string>();
   let total = "0";
   let rowIndex = 0;
   let hasFunding = false;
-  const signedAmount = (row: (typeof rows)[number]) =>
-    row.kind === "withdrawal" ? `-${row.amount}` : row.amount;
 
   for (const day of days) {
     if (firstValuationDay && day >= firstValuationDay) break;
     while (rowIndex < rows.length && rows[rowIndex].day <= day) {
-      total = decimalAdd(total, signedAmount(rows[rowIndex]));
+      total = decimalAdd(total, signedFundingAmount(rows[rowIndex]));
       hasFunding = true;
       rowIndex += 1;
     }
@@ -143,18 +140,11 @@ export function buildBookChartPoints({
 export function buildBookDepositTotals(analysis: BookLedger, unassignedLegacyCount: number) {
   const totals = new Map<string, string | null>();
   let total = unassignedLegacyCount > 0 ? null : (analysis.opening?.amount ?? null);
-  const funds = analysis.records
-    .filter((row) => row.kind === "deposit" || row.kind === "withdrawal")
-    .toSorted(
-      (a, b) =>
-        a.day.localeCompare(b.day) ||
-        a.recordedAt.localeCompare(b.recordedAt) ||
-        a.id.localeCompare(b.id),
-    );
-  for (const row of funds) {
+  for (const row of orderedFunding(analysis.records)) {
+    if (row.kind === "opening") continue;
     if (row.currency !== analysis.book.currency) total = null;
     else if (total !== null)
-      total = decimalAdd(total, row.kind === "withdrawal" ? `-${row.amount}` : row.amount);
+      total = decimalAdd(total, signedFundingAmount(row));
     if (row.kind === "deposit")
       totals.set(row.id, analysis.opening && row.day >= analysis.opening.day ? total : null);
   }

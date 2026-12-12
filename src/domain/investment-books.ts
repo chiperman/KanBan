@@ -4,7 +4,7 @@ import { isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type Invest
 import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/domain/asset-history";
-import { createDailyCashflowTotals, type InvestmentCashflow } from "@/domain/investment-cashflows";
+import { createDailyCashflowTotals, createInvestmentPointCalculator, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { projectTotalAssetTrendObservations } from "@/domain/total-asset-trend";
@@ -445,17 +445,14 @@ export function analyzeInvestmentBook(input: Parameters<typeof projectInvestment
   const firstTrendDay = firstRecordDay && firstAssetPointDay
     ? (firstRecordDay < firstAssetPointDay ? firstRecordDay : firstAssetPointDay)
     : firstRecordDay ?? firstAssetPointDay;
-  const totals = opening ? createDailyCashflowTotals(records, opening.day, "opening") : null;
+  const pointAt = opening ? createInvestmentPointCalculator({ day: opening.day, amount: decimalAdd(opening.amount) }, records) : null;
   const points: BookPoint[] = valuations.map(value => {
     const valid = opening && value.day >= opening.day && !unresolved &&
       (firstPendingFXDay === null || firstPendingFXDay > value.day);
-    const flows = valid && totals ? totals(value.day) : null;
-    const netInvestment = opening && flows ? decimalAdd(opening.amount, flows.net) : null;
-    const profit = value.amount === null || netInvestment === null ? null : decimalSubtract(value.amount, netInvestment);
-    const denominator = opening && flows?.weighted != null ? decimalAdd(opening.amount, flows.weighted) : null;
-    const returnRatio = profit === null ? null : value.day === opening?.day && decimalCompare(profit, "0") === 0 ? "0" :
-      denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
-    return { day: value.day, total: value.amount, netInvestment, profit, returnRatio, basis: value.basis };
+    const point = valid && pointAt
+      ? pointAt(value.day, value.amount)
+      : { day: value.day, total: value.amount, netInvestment: null, profit: null, returnRatio: null };
+    return { ...point, basis: value.basis };
   });
   const current = points.at(-1) ?? null;
   // A summary keeps one actual valuation date; daily points and interval endpoints stay strict.
@@ -482,12 +479,12 @@ export function manualSourceBookAssetHistory(input: Omit<Parameters<typeof analy
   if (source?.kind !== "manual" || sourceBookId(source) !== "a-shares" ||
       members.length !== 1 || members[0].sourceId !== input.sourceId || !members[0].confirmed ||
       !activeBookRecords(input.state, "a-shares").some(record => record.kind === "valuation")) return null;
-  const analysis = analyzeInvestmentBook({ ...input, bookId: "a-shares" });
+  const analysis = projectInvestmentBook({ ...input, bookId: "a-shares" });
   return {
     currency: analysis.book.currency,
-    records: analysis.points.map(point => ({
+    records: analysis.valuations.sort((a, b) => a.day.localeCompare(b.day)).map(point => ({
       day: point.day,
-      amount: point.total,
+      amount: point.amount,
       currency: analysis.book.currency,
     })),
   };

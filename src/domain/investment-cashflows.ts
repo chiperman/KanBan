@@ -1,4 +1,4 @@
-import { createTimeWeightedSum } from "@/domain/decimal";
+import { createTimeWeightedSum, decimalAdd, decimalCompare, decimalDivide, decimalSubtract } from "@/domain/decimal";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { AssetExchangeRate } from "@/domain/assets";
 
@@ -32,6 +32,10 @@ export interface InvestmentCashflow extends InvestmentCashflowInput {
 
 export type InvestmentCashflowUpdate = Partial<InvestmentCashflowInput>;
 
+export function signedFundingAmount(row: Pick<SourceInvestmentRecord, "kind" | "amount">) {
+  return row.kind === "withdrawal" ? `-${row.amount}` : row.amount;
+}
+
 export function createDailyCashflowTotals(
   records: readonly Pick<SourceInvestmentRecord, "day" | "kind" | "amount">[],
   startDay: string,
@@ -42,8 +46,24 @@ export function createDailyCashflowTotals(
       (basis === "opening" || row.day > startDay))
     .map(row => ({
       time: Date.parse(row.day),
-      amount: row.kind === "withdrawal" ? `-${row.amount}` : row.amount,
+      amount: signedFundingAmount(row),
     }));
   const totals = createTimeWeightedSum(Date.parse(startDay), flows);
   return (day: string) => totals(Date.parse(day));
+}
+
+export function createInvestmentPointCalculator(
+  opening: { day: string; amount: string },
+  records: readonly Pick<SourceInvestmentRecord, "day" | "kind" | "amount">[],
+) {
+  const totals = createDailyCashflowTotals(records, opening.day, "opening");
+  return (day: string, total: string | null) => {
+    const flows = totals(day);
+    const netInvestment = flows.hasFlows ? decimalAdd(opening.amount, flows.net) : opening.amount;
+    const profit = total === null ? null : decimalSubtract(total, netInvestment);
+    const denominator = flows.weighted === null ? null : decimalAdd(opening.amount, flows.weighted);
+    const returnRatio = profit === null ? null : day === opening.day && decimalCompare(profit, "0") === 0 ? "0" :
+      denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
+    return { day, total, netInvestment, profit, returnRatio };
+  };
 }

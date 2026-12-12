@@ -1,9 +1,9 @@
-import { decimalAdd, decimalCompare, decimalDivide, decimalSubtract } from "@/domain/decimal";
+import { decimalAdd, decimalCompare, decimalSubtract } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { DailyAssetTrendObservation } from "@/domain/asset-history";
-import { createDailyCashflowTotals, type InvestmentCashflowCurrency } from "@/domain/investment-cashflows";
+import { createInvestmentPointCalculator, signedFundingAmount, type InvestmentCashflowCurrency } from "@/domain/investment-cashflows";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 
 export interface SourceInvestmentHistory {
@@ -82,11 +82,17 @@ export function parseSourceInvestmentHistory(value: unknown): SourceInvestmentHi
     records, importedAt,
     reconciliation: { asOf: reconciliation.asOf, netInvestment: reconciliation.netInvestment, total: reconciliation.total, profit: reconciliation.profit },
   };
-  const last = analyzeSourceInvestmentHistory(result, [], reconciliation.asOf).current;
-  if (!last || last.day !== reconciliation.asOf || last.total === null || last.profit === null ||
-      decimalCompare(last.netInvestment, reconciliation.netInvestment) !== 0 ||
-      decimalCompare(last.total, reconciliation.total) !== 0 || decimalCompare(last.profit, reconciliation.profit) !== 0 ||
-      records.some(row => row.day > result.reconciliation.asOf)) throw new InvalidSourceInvestmentHistoryError("来源历史对账不一致");
+  const { asOf, netInvestment, total, profit } = result.reconciliation;
+  const closing = records.find(row => row.day === asOf && row.kind === "valuation");
+  let net = result.openingInvestment.amount;
+  for (const row of records) {
+    if (row.kind === "deposit" || row.kind === "withdrawal") net = decimalAdd(net, signedFundingAmount(row));
+  }
+  if (!closing || records.at(-1)!.day > asOf ||
+      decimalCompare(net, netInvestment) !== 0 || decimalCompare(closing.amount, total) !== 0 ||
+      decimalCompare(decimalSubtract(closing.amount, net), profit) !== 0) {
+    throw new InvalidSourceInvestmentHistoryError("来源历史对账不一致");
+  }
   return result;
 }
 
@@ -130,18 +136,10 @@ export function analyzeSourceInvestmentAccount(input: {
   }
   for (const record of records) if (record.kind === "valuation") values.set(record.day, record.amount);
   for (const record of history?.records ?? []) if (record.kind === "valuation") values.set(record.day, record.amount);
-  const totals = createDailyCashflowTotals([...(history?.records ?? []), ...records], opening.day, "opening");
+  const pointAt = createInvestmentPointCalculator(opening, [...(history?.records ?? []), ...records]);
   const points: SourceInvestmentPoint[] = [...values.entries()]
     .filter(([day]) => day >= opening.day && day <= input.currentDay)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([day, total]) => {
-      const flows = totals(day);
-      const netInvestment = flows.hasFlows ? decimalAdd(opening.amount, flows.net) : opening.amount;
-      const profit = total === null ? null : decimalSubtract(total, netInvestment);
-      const denominator = flows.weighted === null ? null : decimalAdd(opening.amount, flows.weighted);
-      const returnRatio = profit === null ? null : day === opening.day && decimalCompare(profit, "0") === 0 ? "0" :
-        denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
-      return { day, total, netInvestment, profit, returnRatio };
-    });
+    .map(([day, total]) => pointAt(day, total));
   return { points, current: points.at(-1) ?? null, currency, opening, missingReason: points.length ? null : "已有本金记录，等待本账户的资产金额记录或刷新。" };
 }
