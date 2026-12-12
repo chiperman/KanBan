@@ -1,7 +1,7 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
-import { convertCurrencyAmount } from "@/domain/valuation";
+import { convertCurrencyAmount, type ReportingCurrency } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 
@@ -139,4 +139,45 @@ export function totalAssetTrendStatus(
 ): "complete" | "incomplete" | "expired" {
   if (observation.status === "expired") return "expired";
   return observation.total[currency] == null ? "incomplete" : "complete";
+}
+
+/** 只给走势图提供沿用金额，比较端点仍取原始观测。 */
+export function totalAssetTrendPoints(observations: DailyAssetTrendObservation[], members: BookMember[]) {
+  const pending = new Set(members.filter(member => !member.confirmed).map(member => member.sourceId));
+  const changes = members.filter(member => member.confirmed)
+    .flatMap(member => [member.fromDay, member.toDay]).filter(day => day !== null).sort();
+  const latest = new Map<string, Partial<Record<ReportingCurrency, string>>>();
+  const ordered = observations.toSorted((a, b) =>
+    a.day.localeCompare(b.day) || a.capturedAt.localeCompare(b.capturedAt));
+  return ordered.map(({ day, status, total, sources, sourceScope }, index) => {
+    const scope = new Set(sourceScope);
+    for (const id of latest.keys()) if (!scope.has(id)) latest.delete(id);
+    for (const row of sources) {
+      if (!row.complete || (row.status ?? "complete") !== "complete" || pending.has(row.sourceId)) continue;
+      const amounts = latest.get(row.sourceId) ?? {};
+      for (const currency of ["USD", "CNY", "HKD"] as const) {
+        const amount = row.total[currency];
+        if (amount != null) amounts[currency] = amount;
+      }
+      latest.set(row.sourceId, amounts);
+    }
+    function sum(currency: ReportingCurrency) {
+      const amounts: string[] = [];
+      for (const id of scope) {
+        const amount = latest.get(id)?.[currency];
+        if (amount === undefined) return null;
+        amounts.push(amount);
+      }
+      return amounts.length ? decimalAdd(...amounts) : null;
+    }
+    const until = changes.find(change => change > day);
+    const next = ordered[index + 1];
+    const carry = status === "complete" && latest.size === scope.size
+      ? total : { USD: sum("USD"), CNY: sum("CNY"), HKD: sum("HKD") };
+    return {
+      day, status, total,
+      ...(until && (!next || until < next.day) && { until }),
+      ...((carry.USD !== total.USD || carry.CNY !== total.CNY || carry.HKD !== total.HKD) && { carry }),
+    };
+  });
 }

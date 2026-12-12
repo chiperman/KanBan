@@ -151,7 +151,9 @@ export default async function AssetDashboardPage({
     state: investmentBooks, bookId: id, sources: assetSources, manualRecords, currentDay,
     automaticValues: automaticBookValues(id, investmentBooks.members, scoped),
   }))
-  const history = prepareOverviewTrend(projectTotalAssetTrendObservations(scoped, importedSourceHistory), currentDay)
+  const history = prepareOverviewTrend(
+    projectTotalAssetTrendObservations(scoped, importedSourceHistory), currentDay, investmentBooks.members,
+  )
 
   return (
     <WorkbenchPage
