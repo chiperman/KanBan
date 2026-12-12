@@ -4,6 +4,7 @@ import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
   historicalRecordTotals,
+  latestReportingRates,
   longbridgeReferenceRates,
   matchingRecordTotals,
   sourceReportingConversionRates,
@@ -203,13 +204,18 @@ export function mergeDailyTrendObservation(
   next: DailyAssetTrendObservation,
 ): DailyAssetTrendObservation {
   if (!previous || previous.day !== next.day) return next;
+  const rates = next.exchangeRates ?? [];
+  const retained = previous.exchangeRates?.length
+    ? latestReportingRates([...rates, ...previous.exchangeRates]).filter(rate => !rates.includes(rate))
+    : [];
+  const observation = retained.length ? { ...next, exchangeRates: [...rates, ...retained] } : next;
   const previousBySourceId = new Map(
     previous.sources.map((source) => [source.sourceId, source]),
   );
   // 新观测声明当前参与的来源集合；仅沿用同日有效的来源值。
   const sources = next.sources.map((source) => {
     const previousSource = previousBySourceId.get(source.sourceId);
-    if (!previousSource) return source;
+    if (!previousSource) return withDailyConversions(source, observation);
     const timeOrder = compareObservationTimes(source.capturedAt, previousSource.capturedAt);
     if (source.kind === "manual") {
       if (timeOrder < 0) return previousSource;
@@ -225,8 +231,8 @@ export function mergeDailyTrendObservation(
     const previousUsable = previousSource.complete &&
       (previousSource.status ?? "complete") === "complete" &&
       shanghaiDay(previousSource.capturedAt) === next.day;
-    return previousUsable && (!source.complete || timeOrder < 0)
-      ? withDailyConversions(previousSource, next) : source;
+    const selected = previousUsable && (!source.complete || timeOrder < 0) ? previousSource : source;
+    return withDailyConversions(selected, observation);
   });
   const capturedAt = sources.reduce(
     (latest, source) =>
@@ -234,7 +240,7 @@ export function mergeDailyTrendObservation(
     "",
   ) || next.capturedAt;
   return {
-    ...next,
+    ...observation,
     capturedAt,
     sources,
     ...dailyTotals(sources),
