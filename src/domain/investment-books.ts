@@ -384,14 +384,14 @@ export function automaticBookValues(
   const book = investmentBook(bookId);
   if (!book.automatic) return [];
   const roster = members.filter(member => member.bookId === bookId);
-  let manualStart: string | undefined;
+  let firstValuation: string | undefined;
   if (throughDay) {
     for (const row of records) {
-      if (row.bookId === bookId && row.kind === "valuation" && row.origin === "manual" && !row.voidedAt &&
-          (!manualStart || row.day < manualStart)) manualStart = row.day;
+      if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt &&
+          (!firstValuation || row.day < firstValuation)) firstValuation = row.day;
     }
   }
-  if (!manualStart && (!roster.length || !observations.length)) return [];
+  if (!firstValuation && (!roster.length || !observations.length)) return [];
   const values: AutomaticValue[] = [];
   const previous = new Map<string, string>();
   function collect(day: string, byId?: ScopedObservations[number]["byId"]) {
@@ -421,7 +421,7 @@ export function automaticBookValues(
       }
     }
     if (!missing && !fresh) {
-      if (manualStart && day >= manualStart) values.push({ day, amount: null, missingAll: true, unobserved: true });
+      if (firstValuation && day >= firstValuation) values.push({ day, amount: null, missingAll: true, unobserved: true });
       return;
     }
     if (!missing) values.push({ day, amount: decimalAdd(...amounts), ...(syncedAt && { syncedAt }) });
@@ -435,7 +435,7 @@ export function automaticBookValues(
   if (throughDay) {
     const observed = new Map(observations.map(row => [row.observation.day, row.byId]));
     const firstDay = observations.reduce((first, row) => row.observation.day < first ? row.observation.day : first,
-      manualStart ?? observations[0].observation.day);
+      firstValuation ?? observations[0].observation.day);
     for (const day of rangeDays("all", throughDay, firstDay)) collect(day, observed.get(day));
   } else {
     for (const { observation, byId } of observations) collect(observation.day, byId);
@@ -565,16 +565,18 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
       }
     }
     if (mode === "ledger" && (explicit.size || providers.length) && book.automatic) {
-      let correction: BookValuation | undefined;
+      let lastRecord: BookValuation | undefined;
       for (const { day, missingAll } of input.automaticValues) {
+        if (day > currentDay) continue;
         const row = totals.get(day);
-        const prior = correction;
-        if (prior?.amount != null && missingAll && row?.amount === null && members.every(member =>
-          member.confirmed && isBookMemberOnDay(member, prior.day) === isBookMemberOnDay(member, day))) {
-          row.estimate = prior.amount;
-          row.basis = "数据不完整，沿用上次金额";
+        const prior = lastRecord;
+        const partial = row && !missingAll;
+        if (prior?.amount != null && row?.amount == null && (!partial || row.estimate === undefined) &&
+            members.every(member => member.confirmed && isBookMemberOnDay(member, prior.day) === isBookMemberOnDay(member, day))) {
+          const basis = partial ? `数据不完整，沿用 ${prior.day} 整账金额` : "数据不完整，沿用上次金额";
+          totals.set(day, { day, amount: null, estimate: prior.amount, basis, assetAction: "补录" });
         } else {
-          correction = row?.record ? row : undefined;
+          lastRecord = row?.record ? row : undefined;
         }
       }
     }
