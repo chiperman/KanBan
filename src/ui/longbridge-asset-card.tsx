@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type {
   MarketBenchmarkComparison,
   MarketBenchmarkSymbol,
 } from "@/domain/market-benchmark";
+import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
 import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
 import {
   convertCurrencyAmount,
@@ -25,7 +26,6 @@ import { HoldingCandlestickChart } from "@/ui/holding-candlestick-chart";
 import type { LongbridgeRealtimeState, ReceivedQuote } from "@/ui/use-longbridge-realtime";
 import { formatAssetAmount, formatAssetUnitPrice } from "@/ui/asset-price-display";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
-import { assetSourceHoldingsModel } from "@/ui/asset-source-card/holdings-model";
 import { AssetSourceHeader } from "@/ui/asset-source-card/source-header";
 import { AssetSourceTotal } from "@/ui/asset-source-card/source-total";
 import { AssetSourceTrend } from "@/ui/asset-source-card/source-trend";
@@ -52,7 +52,6 @@ export function AssetSourceCard({
   trendBenchmark,
   trendRangeSelection,
   currentDay,
-  holdingsSearchQuery,
   onManualAssetRecord,
   onManualAssetRecordDelete,
   onReadOnlyAction,
@@ -83,7 +82,6 @@ export function AssetSourceCard({
   trendRange?: TrendRange;
   trendRangeSelection?: AssetTrendRange;
   currentDay: string;
-  holdingsSearchQuery: string;
   onManualAssetRecord?: (source: AssetSourceView, record?: ManualAssetRecord) => void;
   onManualAssetRecordDelete?: (source: AssetSourceView, record: ManualAssetRecord) => void;
   onReadOnlyAction?: () => void;
@@ -91,22 +89,12 @@ export function AssetSourceCard({
   profitColorScheme: ProfitColorScheme;
   showSensitiveInfo: boolean;
 }) {
-  const [hideSmallCryptoHoldings, setHideSmallCryptoHoldings] = useState(true);
-  const [holdingsDetailExpanded, setHoldingsDetailExpanded] = useState(true);
   const [candlestickHolding, setCandlestickHolding] = useState<AssetHolding | null>(null);
-  const chartHolding = source.snapshot.holdings.find((holding) => holding.symbol === candlestickHolding?.symbol);
+  const chartHolding = candlestickHolding && source.snapshot.holdings.find((holding) => holding.symbol === candlestickHolding.symbol);
   useEffect(() => {
     if (!showSensitiveInfo) setCandlestickHolding(null);
   }, [showSensitiveInfo]);
-  const holdings = useMemo(
-    () => assetSourceHoldingsModel({
-      hideSmallCryptoHoldings,
-      holdingsSearchQuery,
-      source,
-    }),
-    [hideSmallCryptoHoldings, holdingsSearchQuery, source],
-  );
-  const { hasHoldingsSearchQuery, isManual } = holdings;
+  const isManual = assetSourceKindMetadata(source.kind)?.isManual ?? source.kind === "manual";
   const displayExchangeRates = sourceReportingConversionRates(
     source,
     reportingExchangeRates,
@@ -144,7 +132,6 @@ export function AssetSourceCard({
     <>
       <div
         className="asset-source-card vibe-data-module"
-        data-holdings-search-active={hasHoldingsSearchQuery ? "true" : undefined}
         data-vibe-module="asset-source"
         data-testid={
           source.kind === "longbridge"
@@ -204,12 +191,8 @@ export function AssetSourceCard({
           />
         ) : (
           <AssetSourceHoldings
+            key={source.id}
             source={source}
-            model={holdings}
-            hideSmallCryptoHoldings={hideSmallCryptoHoldings}
-            holdingsDetailExpanded={holdingsDetailExpanded}
-            onSmallHoldingFilterChange={setHideSmallCryptoHoldings}
-            onHoldingsDetailOpenChange={setHoldingsDetailExpanded}
             onShowCandlesticks={setCandlestickHolding}
             assetScopeHref={assetScopeHref}
             profitColorScheme={profitColorScheme}

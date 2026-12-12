@@ -419,19 +419,6 @@ body {
   max-width: 960px;
 }
 
-.page-asset-source-detail .asset-source-card .asset-holdings-disclosure,
-.page-asset-source-detail
-  .asset-source-card
-  .asset-holdings-detail[data-open] {
-  display: block;
-}
-
-.page-asset-source-detail
-  .asset-source-card
-  [data-testid="holding-top-list"] {
-  display: none;
-}
-
 .evm-unreadable-assets {
   display: grid;
   gap: var(--vibe-space-4);

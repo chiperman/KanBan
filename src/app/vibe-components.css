@@ -1525,17 +1525,6 @@ body:has(.page-locked)::before {
   border-bottom: 0;
 }
 
-.holding-top-list .vibe-data-row.is-unvalued {
-  border-color: var(--red-7);
-  color: var(--error);
-}
-
-.holding-top-list .vibe-data-row.is-unvalued::before,
-.holding-top-list .vibe-data-row.is-unvalued > span,
-.holding-top-list .vibe-data-row.is-unvalued > strong {
-  color: var(--error);
-}
-
 .vibe-data-table {
   border-collapse: collapse;
 }

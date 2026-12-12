@@ -455,27 +455,7 @@ small {
   border-top: 0.5px solid var(--line);
 }
 
-.span-1 .asset-source-card .holding-top-list li:nth-child(n + 4),
-.span-2 .asset-source-card .holding-top-list li:nth-child(n + 6) {
-  display: none;
-}
-
-.asset-source-card[data-holdings-search-active="true"]
-  .holding-top-list
-  li:nth-child(n) {
-  display: grid;
-}
-
-.asset-holdings-search-empty {
-  margin: 12px 0 0;
-  color: var(--secondary);
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-micro);
-  letter-spacing: 0.06em;
-}
-
 .asset-holdings-disclosure {
-  display: none;
   margin-top: 18px;
   border-top: 0.5px solid var(--line);
 }
@@ -529,13 +509,8 @@ small {
   display: none;
 }
 
-.span-3 .asset-source-card .asset-holdings-disclosure,
-.span-3 .asset-source-card .asset-holdings-detail[data-open] {
+.asset-holdings-detail[data-open] {
   display: block;
-}
-
-.span-3 .asset-source-card [data-testid="holding-top-list"] {
-  display: none;
 }
 
 .asset-table-wrap {

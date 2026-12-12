@@ -464,7 +464,6 @@ export function AssetSourceDetail({
             : undefined}
           currentDay={currentDay}
           history={history}
-          holdingsSearchQuery=""
           onManualAssetRecord={(current, record) => {
             if (current.id === source.id) setEditingRecord(record ?? undefined);
           }}

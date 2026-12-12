@@ -1083,28 +1083,6 @@ body {
   color: var(--primary);
 }
 
-.holding-top-list__identity {
-  display: grid;
-  min-width: 0;
-  gap: var(--vibe-space-1);
-}
-
-.holding-top-list__identity > span:first-child {
-  overflow-wrap: anywhere;
-}
-
-.holding-top-list .asset-provider-position .vibe-status-tag--success {
-  color: var(--secondary);
-}
-
-.holding-top-list .asset-provider-position .vibe-status-tag--warning {
-  color: var(--warning);
-}
-
-.holding-top-list .asset-provider-position .vibe-status-tag--muted {
-  color: var(--muted);
-}
-
 .asset-updated,
 .asset-sync-status,
 .asset-sync-error,

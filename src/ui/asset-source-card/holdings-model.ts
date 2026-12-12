@@ -7,24 +7,18 @@ import {
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { compareNullableDecimalDescending } from "@/domain/valuation";
-import {
-  assetHoldingDisplayName,
-  assetHoldingKey,
-} from "@/ui/asset-product-coverage";
+import { assetHoldingKey } from "@/ui/asset-product-coverage";
 
 import type { AssetSourceView } from "./types";
 
 export function assetSourceHoldingsModel({
   hideSmallCryptoHoldings,
-  holdingsSearchQuery,
   source,
 }: {
   hideSmallCryptoHoldings: boolean;
-  holdingsSearchQuery: string;
   source: AssetSourceView;
 }) {
   const metadata = assetSourceKindMetadata(source.kind);
-  const isManual = metadata?.isManual ?? source.kind === "manual";
   const supportsSmallHoldingFilter = metadata?.supportsSmallHoldingFilter ?? false;
   const supportsEvmTokenPreferences = metadata?.supportsEvmTokenPreferences ?? false;
   const supportsProductCoverage = metadata?.supportsProductCoverage ?? false;
@@ -92,18 +86,6 @@ export function assetSourceHoldingsModel({
         decimalCompare(holding.marketValue, "1") >= 0,
     )
     : reviewedPositionHoldings;
-  const normalizedQuery = holdingsSearchQuery.trim().toLocaleLowerCase();
-  const searchedHoldings = visibleHoldings.filter((holding) =>
-    normalizedQuery.length === 0 || [
-      source.label,
-      source.displayName,
-      assetHoldingDisplayName(holding),
-      holding.symbol,
-      holding.sourceAsset,
-      holding.sourceAccount,
-      holding.sourceProduct,
-    ].some((value) => value?.toLocaleLowerCase().includes(normalizedQuery))
-  );
   const unvaluedCount = visibleHoldings.filter(
     ({ valuation }) => valuation.status === "unvalued",
   ).length;
@@ -116,13 +98,9 @@ export function assetSourceHoldingsModel({
   return {
     cashBalances,
     compactProfitColumns: source.kind === "longbridge",
-    hasHoldingsSearchQuery: !isManual && normalizedQuery.length > 0,
     hiddenSmallHoldingCount,
-    holdingsSearchQuery,
     includedAssetKeys,
-    isManual,
     quoteUnavailableCount,
-    searchedHoldings,
     showPlatformProfit: visibleHoldings.some(
       (holding) => holding.platformProfit !== null,
     ),
