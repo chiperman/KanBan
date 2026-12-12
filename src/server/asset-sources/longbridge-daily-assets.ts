@@ -3,6 +3,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { parseSourceInvestmentRecordAmount } from "@/domain/source-investment-records";
 import type { AssetSourceSummary, Clock } from "@/server/ports";
 import { type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
 
@@ -53,11 +54,10 @@ export function dailyAssetAmount(row: LongbridgeDailyAsset, now: string): string
   if (row.day >= fetchedDay || row.timeZone !== "Asia/Shanghai" || row.path !== LONG_BRIDGE_DAILY_PATH ||
       row.query.start !== query.start || row.query.end !== query.end ||
       !data || data.currency !== "USD" || data.end_date !== row.day || data.end_time !== query.end ||
-      !isDailyAssetDay(data.trade_update_date) || data.trade_update_date < row.day || data.trade_update_date > fetchedDay ||
-      typeof data.ending_asset_value !== "string" || !/^-?\d+(\.\d+)?$/.test(data.ending_asset_value)) {
+      !isDailyAssetDay(data.trade_update_date) || data.trade_update_date < row.day || data.trade_update_date > fetchedDay) {
     throw new Error("长桥每日资产尚未更新或响应不匹配");
   }
-  return data.ending_asset_value;
+  return parseSourceInvestmentRecordAmount(data.ending_asset_value, "valuation");
 }
 
 /** 原始新接口证据按账户保存；重试替换同日文件，不创建旧记录副本。 */

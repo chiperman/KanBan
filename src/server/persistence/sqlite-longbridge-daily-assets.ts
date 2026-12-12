@@ -53,24 +53,24 @@ export class SqliteLongbridgeDailyAssets {
       if (existing.fromDay !== config.fromDay || existing.credentialReference !== config.credentialReference || existing.accountId !== config.accountId) throw new Error("长桥历史配置已改变");
     }
     const state = investmentBooks.read();
-    const days = new Set(rows.map(row => row.day));
-    if (days.size !== rows.length) throw new Error("长桥每日资产日期重复");
+    const amounts = new Map<string, string>();
     for (const row of rows) {
+      if (amounts.has(row.day)) throw new Error("长桥每日资产日期重复");
       sameAccount(config.account, row.account);
-      dailyAssetAmount(row, now);
+      amounts.set(row.day, dailyAssetAmount(row, now));
       if (row.sourceId !== source.id || row.day < config.fromDay ||
           dailyAssetSourceId(state.members, row.day) !== source.id) throw new Error("长桥每日资产与账本来源范围不匹配");
     }
     const previousCount = state.records.length;
     const voided = new Set<string>();
     state.records = state.records.filter(row => {
-      if (row.origin !== "provider" || !days.has(row.day) || row.id !== dailyAssetRecordId(source.id, row.day)) return true;
+      if (row.origin !== "provider" || !amounts.has(row.day) || row.id !== dailyAssetRecordId(source.id, row.day)) return true;
       if (row.voidedAt) voided.add(row.day);
       return !!row.voidedAt;
     });
     const removed = previousCount - state.records.length;
     for (const row of rows) {
-      const amount = dailyAssetAmount(row, now);
+      const amount = amounts.get(row.day)!;
       const id = dailyAssetRecordId(source.id, row.day);
       if (!voided.has(row.day)) {
         state.records.push({ id, originKey: id, bookId: "us-stocks", kind: "valuation", day: row.day, amount,
