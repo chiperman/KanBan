@@ -476,29 +476,8 @@ small {
   color: var(--primary);
 }
 
-.asset-holdings-detail-toggle__action {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-  align-items: center;
-  justify-content: center;
+.asset-holdings-detail-toggle::after {
   color: var(--secondary);
-}
-
-.asset-holdings-detail-toggle__action::after {
-  display: block;
-  width: 7px;
-  height: 7px;
-  border-right: 0.5px solid currentcolor;
-  border-bottom: 0.5px solid currentcolor;
-  content: "";
-  transform: rotate(-45deg);
-  transition: none;
-}
-
-.asset-holdings-detail-toggle[aria-expanded="true"]
-  .asset-holdings-detail-toggle__action::after {
-  transform: rotate(45deg);
 }
 
 .asset-holdings-detail-toggle[aria-expanded="false"] {

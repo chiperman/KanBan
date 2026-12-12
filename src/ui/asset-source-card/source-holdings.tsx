@@ -126,7 +126,6 @@ export function AssetSourceHoldings({
             <span className="asset-holdings-detail-toggle__title">
               {source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"}
             </span>
-            <span aria-hidden="true" className="asset-holdings-detail-toggle__action" />
           </VibeButtonSurface>}
         />
         <CollapsiblePanel className="asset-holdings-detail" data-testid="asset-holdings-detail" keepMounted>
