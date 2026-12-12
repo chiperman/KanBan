@@ -56,19 +56,19 @@ function object(value: unknown): Record<string, unknown> {
 export function parseSourceInvestmentHistory(value: unknown): SourceInvestmentHistory {
   const raw = object(value);
   if (typeof raw.provider !== "string" || !raw.provider.trim() || raw.provider.length > 500) throw new InvalidSourceInvestmentHistoryError("来源历史平台无效");
-  if (!["CNY", "USD", "HKD"].includes(String(raw.currency))) throw new InvalidSourceInvestmentHistoryError("来源历史币种无效");
+  if (raw.currency !== "CNY" && raw.currency !== "USD" && raw.currency !== "HKD") throw new InvalidSourceInvestmentHistoryError("来源历史币种无效");
   const opening = object(raw.openingInvestment);
   assertDay(opening.day); assertAmount(opening.amount);
   if (!Array.isArray(raw.records) || raw.records.length === 0) throw new InvalidSourceInvestmentHistoryError("来源历史记录不能为空");
   const ids = new Set<string>(); const valuationDays = new Set<string>();
-  const records = raw.records.map(value => {
+  const records = raw.records.map<SourceInvestmentHistory["records"][number]>(value => {
     const row = object(value); const id = text(row.id);
     assertDay(row.day); assertAmount(row.amount);
-    if (!["valuation", "deposit", "withdrawal"].includes(String(row.kind))) throw new InvalidSourceInvestmentHistoryError("来源历史操作无效");
+    if (row.kind !== "valuation" && row.kind !== "deposit" && row.kind !== "withdrawal") throw new InvalidSourceInvestmentHistoryError("来源历史操作无效");
     if (ids.has(id) || (row.kind === "valuation" && valuationDays.has(row.day))) throw new InvalidSourceInvestmentHistoryError("来源历史记录重复");
     if (row.day < opening.day!) throw new InvalidSourceInvestmentHistoryError("来源历史早于期初本金日期");
     ids.add(id); if (row.kind === "valuation") valuationDays.add(row.day);
-    return { id, day: row.day, amount: row.amount, kind: row.kind as SourceInvestmentHistory["records"][number]["kind"] };
+    return { id, day: row.day, amount: row.amount, kind: row.kind };
   }).sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
   const reconciliation = object(raw.reconciliation);
   assertDay(reconciliation.asOf); assertAmount(reconciliation.netInvestment, true);
@@ -77,7 +77,7 @@ export function parseSourceInvestmentHistory(value: unknown): SourceInvestmentHi
   if (!Number.isFinite(Date.parse(importedAt))) throw new InvalidSourceInvestmentHistoryError("来源历史导入时间无效");
   const result: SourceInvestmentHistory = {
     sourceId: text(raw.sourceId), sourceLabel: text(raw.sourceLabel), provider: raw.provider,
-    accountId: text(raw.accountId), accountName: text(raw.accountName), currency: raw.currency as InvestmentCashflowCurrency,
+    accountId: text(raw.accountId), accountName: text(raw.accountName), currency: raw.currency,
     openingInvestment: { day: opening.day, amount: opening.amount }, openingBasis: text(raw.openingBasis),
     records, importedAt,
     reconciliation: { asOf: reconciliation.asOf, netInvestment: reconciliation.netInvestment, total: reconciliation.total, profit: reconciliation.profit },
