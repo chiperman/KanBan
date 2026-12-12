@@ -1,7 +1,7 @@
 import { createJsonDecoder } from "../../sdk/json";
 import type { AssetPermission, BitgetAccountMode } from "@/server/ports";
 
-const { record, list, text, identifier } = createJsonDecoder("Bitget");
+const { record, text, identifier } = createJsonDecoder("Bitget");
 const READ_ONLY_AUTHORITIES = new Set([
   "coor",
   "cpor",

@@ -102,7 +102,6 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
       : providerId === "manual"
         ? MANUAL_ASSET_SOURCE
         : null);
-  const preview = previews[0] ?? null;
   const isEvm = isEvmProvider(providerId);
   const previewUrl =
     reauthorization === undefined

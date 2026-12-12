@@ -18,20 +18,7 @@ import {
 
 export { BITGET_DEFAULT_RUNTIME, BitgetClient } from "./bitget-client";
 export type { BitgetFetch, BitgetRuntime, StoredBitgetCredentials } from "./bitget-client";
-import {
-  validateClassicAccountInfo,
-  validateUtaAccountInfo,
-} from "./bitget-identity";
-import {
-  extractClassicPositions,
-  extractUtaPositions,
-} from "./bitget-positions";
-import {
-  bitgetCoverage,
-  classicAccountCoverage,
-  nativeUsdtUsdQuote,
-  valuePositions,
-} from "./bitget-valuation";
+import { nativeUsdtUsdQuote, valuePositions } from "./bitget-valuation";
 import { readFullSnapshot } from "./bitget-snapshot";
 
 export {

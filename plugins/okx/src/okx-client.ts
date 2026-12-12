@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { createJsonDecoder } from "../../sdk/json";
 import { assetResponseError } from "../../sdk/asset-sync-diagnostics";
 import type { OkxRegion } from "@/server/ports";
-import { first, type JsonRecord } from "./okx-json";
+import { first } from "./okx-json";
 import { region } from "./okx-identity";
 
 const { record, credentialRecord, text } = createJsonDecoder("OKX");
