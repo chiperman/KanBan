@@ -11,6 +11,7 @@ import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, t
 import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDashboard, type SqliteDashboardComposition } from "./sqlite-database-composition";
 import { SqliteLongbridgeDailyAssets } from "./sqlite-longbridge-daily-assets";
+import { sourceRefreshLeaseKey } from "./sqlite-refresh-state-store";
 import type { LongbridgeDailyAsset, LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
 
 import { type BusinessDataState } from "@/server/backup/business-data-backup";
@@ -81,17 +82,22 @@ export class SqliteDashboardDatabase
   }
 
   readonly refreshGuard: AssetSourceRefreshGuard = {
-    claim: (input) => Promise.resolve(this.transaction(() => this.stores.refreshState.claimLease(
-      `asset_source_refresh:${input.sourceId}`, input.token, input.now, input.leaseMs,
-    ))),
+    claim: (input) => Promise.resolve(this.transaction(() => {
+      const connected = this.database.prepare(
+        "SELECT 1 FROM asset_sources WHERE id = ? AND kind <> 'manual' AND lifecycle IS NOT 'disconnected'",
+      ).get(input.sourceId);
+      return !!connected && this.stores.refreshState.claimLease(
+        sourceRefreshLeaseKey(input.sourceId), input.token, input.now, input.leaseMs,
+      );
+    })),
     owns: (input) => Promise.resolve(this.stores.refreshState.ownsLease(
-      `asset_source_refresh:${input.sourceId}`, input.token, input.now,
+      sourceRefreshLeaseKey(input.sourceId), input.token, input.now,
     )),
     commit: (input) => Promise.resolve(this.transaction(() => {
-      if (!this.stores.refreshState.ownsLease(`asset_source_refresh:${input.sourceId}`, input.token, input.now)) return false;
+      if (!this.stores.refreshState.ownsLease(sourceRefreshLeaseKey(input.sourceId), input.token, input.now)) return false;
       const current = this.stores.readModel.sourceById(input.sourceId);
       const next = input.source;
-      if (!current || current.lifecycle === "disconnected" || current.kind !== next.kind ||
+      if (!current || current.id !== next.id || current.lifecycle === "disconnected" || current.kind !== next.kind ||
           current.accountId !== next.accountId || current.credentialReference !== next.credentialReference) return false;
       const upToDate = compareObservationTimes(next.snapshot.syncedAt, current.snapshot.syncedAt) >= 0 &&
         compareObservationTimes(next.sync.lastAttemptAt, current.sync.lastAttemptAt) >= 0;
@@ -105,7 +111,7 @@ export class SqliteDashboardDatabase
       return true;
     })),
     release: (input) => Promise.resolve(this.transaction(() => this.stores.refreshState.releaseLease(
-      `asset_source_refresh:${input.sourceId}`, input.token,
+      sourceRefreshLeaseKey(input.sourceId), input.token,
     ))),
   };
 
@@ -443,6 +449,7 @@ export class SqliteDashboardDatabase
   async disconnectAssetSource(sourceId: string): Promise<string | null> {
     return this.transaction(() => {
       const reference = this.stores.sourceConnections.disconnect(sourceId);
+      this.stores.refreshState.revokeLease(sourceRefreshLeaseKey(sourceId));
       this.clearRefreshCycleWhenNoAutomaticSources();
       return reference;
     });
@@ -467,6 +474,7 @@ export class SqliteDashboardDatabase
   private deleteSourceData(sourceId: string) {
     const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
     const result = this.stores.sourceConnections.delete(sourceId);
+    this.stores.metadata.delete(sourceRefreshLeaseKey(sourceId));
     this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
     this.clearRefreshCycleWhenNoAutomaticSources();
     return result;
@@ -540,7 +548,8 @@ export class SqliteDashboardDatabase
           this.stores.metadata.set(key, JSON.stringify({ ...config, credentialReference }));
         }
       }
-      return this.stores.sourceConnections.reconnect(sourceId, sourceKind, result, credentialReference);
+      this.stores.sourceConnections.reconnect(sourceId, sourceKind, result, credentialReference);
+      this.stores.refreshState.revokeLease(sourceRefreshLeaseKey(sourceId));
     });
   }
 
