@@ -4,7 +4,6 @@ import test from "node:test";
 import {
   rangeDays,
   projectAssetSourceHistoryTrend,
-  projectAssetSourceTrend,
   projectInvestmentPerformanceTrend,
   type InvestmentPerformanceIntervalPreset,
 } from "@/domain/investment-performance-trend";
@@ -97,7 +96,8 @@ function project(
 }
 
 test("来源趋势投影只使用该来源的实际完整观测作为比较端点", () => {
-  const result = projectAssetSourceTrend({
+  const result = projectAssetSourceHistoryTrend({
+    importedSourceHistoryObservations: [],
     currency: "USD",
     currentDay: "2024-03-04",
     customRange: { startDay: "2024-03-01", endDay: "2024-03-04" },
