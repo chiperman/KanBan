@@ -1,9 +1,9 @@
-import { decimalAdd, decimalCompare, decimalDivide, decimalMultiply, decimalSubtract } from "@/domain/decimal";
+import { decimalAdd, decimalCompare, decimalDivide, decimalSubtract } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { DailyAssetTrendObservation } from "@/domain/asset-history";
-import type { InvestmentCashflowCurrency } from "@/domain/investment-cashflows";
+import { createDailyCashflowTotals, type InvestmentCashflowCurrency } from "@/domain/investment-cashflows";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 
 export interface SourceInvestmentHistory {
@@ -31,11 +31,6 @@ export interface SourceInvestmentPoint {
 export class InvalidSourceInvestmentHistoryError extends Error {}
 
 const dayTime = (day: string) => Date.parse(day + "T00:00:00.000Z");
-type SignedFlow = {
-  day: string;
-  time: number;
-  amount: string;
-};
 
 function assertDay(day: unknown): asserts day is string {
   if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
@@ -135,39 +130,16 @@ export function analyzeSourceInvestmentAccount(input: {
   }
   for (const record of records) if (record.kind === "valuation") values.set(record.day, record.amount);
   for (const record of history?.records ?? []) if (record.kind === "valuation") values.set(record.day, record.amount);
-  const flows: SignedFlow[] = [...(history?.records ?? []), ...records]
-    .filter((row) => row.kind === "deposit" || row.kind === "withdrawal")
-    .map((row) => ({
-      day: row.day,
-      time: dayTime(row.day),
-      amount: row.kind === "withdrawal" ? `-${row.amount}` : row.amount,
-    }))
-    .sort((left, right) => left.day.localeCompare(right.day));
-  const openingTime = dayTime(opening.day);
-  let flowIndex = 0;
-  let netInvestment = opening.amount;
-  const activeFlows: SignedFlow[] = [];
+  const totals = createDailyCashflowTotals([...(history?.records ?? []), ...records], opening.day, "opening");
   const points: SourceInvestmentPoint[] = [...values.entries()]
     .filter(([day]) => day >= opening.day && day <= input.currentDay)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([day, total]) => {
-      const time = dayTime(day);
-      while (flowIndex < flows.length && flows[flowIndex].day <= day) {
-        const flow = flows[flowIndex];
-        activeFlows.push(flow);
-        netInvestment = decimalAdd(netInvestment, flow.amount);
-        flowIndex += 1;
-      }
+      const flows = totals(day);
+      const netInvestment = flows.hasFlows ? decimalAdd(opening.amount, flows.net) : opening.amount;
       const profit = total === null ? null : decimalSubtract(total, netInvestment);
-      const span = time - openingTime;
-      const denominator = span <= 0 ? null : decimalAdd(
-        opening.amount,
-        ...activeFlows.map((flow) => decimalMultiply(
-          flow.amount,
-          decimalDivide(String(time - flow.time), String(span)),
-        )),
-      );
-      const returnRatio = profit === null ? null : span === 0 && decimalCompare(profit, "0") === 0 ? "0" :
+      const denominator = flows.weighted === null ? null : decimalAdd(opening.amount, flows.weighted);
+      const returnRatio = profit === null ? null : day === opening.day && decimalCompare(profit, "0") === 0 ? "0" :
         denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
       return { day, total, netInvestment, profit, returnRatio };
     });

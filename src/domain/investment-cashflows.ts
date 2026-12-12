@@ -1,3 +1,5 @@
+import { createTimeWeightedSum } from "@/domain/decimal";
+import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { AssetExchangeRate } from "@/domain/assets";
 
 export type InvestmentCashflowKind =
@@ -29,3 +31,19 @@ export interface InvestmentCashflow extends InvestmentCashflowInput {
 }
 
 export type InvestmentCashflowUpdate = Partial<InvestmentCashflowInput>;
+
+export function createDailyCashflowTotals(
+  records: readonly Pick<SourceInvestmentRecord, "day" | "kind" | "amount">[],
+  startDay: string,
+  basis: "opening" | "closing",
+) {
+  const flows = records
+    .filter(row => (row.kind === "deposit" || row.kind === "withdrawal") &&
+      (basis === "opening" || row.day > startDay))
+    .map(row => ({
+      time: Date.parse(row.day),
+      amount: row.kind === "withdrawal" ? `-${row.amount}` : row.amount,
+    }));
+  const totals = createTimeWeightedSum(Date.parse(startDay), flows);
+  return (day: string) => totals(Date.parse(day));
+}

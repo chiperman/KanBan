@@ -1,10 +1,10 @@
-import { decimalAdd, decimalCompare, decimalDivide, decimalMultiply, decimalSubtract, decimalToFixed } from "@/domain/decimal";
+import { decimalAdd, decimalCompare, decimalDivide, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { sourceInvestmentBookId, type InvestmentBookId } from "@/domain/source-investment-book";
 import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/domain/asset-history";
-import type { InvestmentCashflow } from "@/domain/investment-cashflows";
+import { createDailyCashflowTotals, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { projectTotalAssetTrendObservations } from "@/domain/total-asset-trend";
@@ -350,34 +350,25 @@ export function createInvestmentBookIntervalAnalyzer(input: {
 }) {
   const points = new Map(input.points.map(point => [point.day, point]));
   const start = points.get(input.startDay);
-  const startTime = Date.parse(input.startDay);
   const records = activeBookRecords(input.state, input.bookId);
   const opening = records.find(record => record.kind === "opening");
   const currency = investmentBook(input.bookId).currency;
   const fundingRecords = records.filter(record => record.kind === "deposit" || record.kind === "withdrawal");
   const firstPendingFXDay = fundingRecords.reduce<string | null>((day, record) =>
     record.currency !== currency && (day === null || record.day < day) ? record.day : day, null);
-  const flows = fundingRecords.filter(record => record.day > input.startDay).map(record => ({
-    day: record.day,
-    time: Date.parse(record.day),
-    amount: record.kind === "withdrawal" ? decimalSubtract("0", record.amount) : record.amount,
-  }));
+  const totals = createDailyCashflowTotals(fundingRecords, input.startDay, "closing");
   const fundingCompleteAtStart = opening !== undefined && opening.day <= input.startDay &&
     input.state.unassignedLegacyIds.length === 0;
 
   return (endDay: string) => {
     const end = points.get(endDay);
-    const endTime = Date.parse(endDay);
-    const span = endTime - startTime;
-    const periodFlows = flows.filter(flow => flow.day <= endDay);
     const fundingComplete = fundingCompleteAtStart && opening.day <= endDay &&
       (firstPendingFXDay === null || firstPendingFXDay > endDay);
-    const netCashflow = fundingComplete ? decimalAdd(...periodFlows.map(flow => flow.amount)) : null;
-    const profit = span <= 0 || start?.total == null || end?.total == null || netCashflow === null
-      ? null : decimalSubtract(decimalSubtract(end.total, start.total), netCashflow);
-    // 保留逐笔资金权重的十进制截断顺序，不能用汇总权重改变末位精度。
-    const denominator = profit === null || start?.total == null ? null : decimalAdd(start.total, ...periodFlows.map(flow =>
-      decimalMultiply(flow.amount, decimalDivide(String(endTime - flow.time), String(span)))));
+    const flows = fundingComplete ? totals(endDay) : null;
+    const netCashflow = flows?.net ?? null;
+    const profit = !flows || flows.weighted === null || start?.total == null || end?.total == null
+      ? null : decimalSubtract(decimalSubtract(end.total, start.total), flows.net);
+    const denominator = flows?.weighted == null || start?.total == null ? null : decimalAdd(start.total, flows.weighted);
     const returnRatio = profit === null || denominator === null || decimalCompare(denominator, "0") <= 0
       ? null : decimalDivide(profit, denominator);
     return { total: end?.total ?? null, netCashflow, profit, returnRatio };
@@ -470,32 +461,15 @@ export function analyzeInvestmentBook(input: {
   const firstTrendDay = [firstRecordDay, firstAssetPointDay]
     .filter((day): day is string => day !== null)
     .toSorted()[0] ?? null;
-  const fundingFlows = records
-    .filter(row => row.kind === "deposit" || row.kind === "withdrawal")
-    .map(row => ({
-      day: row.day,
-      time: Date.parse(row.day),
-      amount: row.kind === "withdrawal" ? `-${row.amount}` : row.amount,
-    }))
-    .toSorted((left, right) => left.day.localeCompare(right.day));
-  let fundingIndex = 0;
-  let netFunding = "0";
-  const activeFundingFlows: typeof fundingFlows = [];
+  const totals = opening ? createDailyCashflowTotals(records, opening.day, "opening") : null;
   const points: BookPoint[] = [...values.values()].filter(row => row.day <= input.currentDay).sort((a,b) => a.day.localeCompare(b.day)).map(value => {
-    while (fundingIndex < fundingFlows.length && fundingFlows[fundingIndex].day <= value.day) {
-      const flow = fundingFlows[fundingIndex];
-      activeFundingFlows.push(flow);
-      netFunding = decimalAdd(netFunding, flow.amount);
-      fundingIndex += 1;
-    }
     const valid = opening && value.day >= opening.day && !unresolved &&
       (firstPendingFXDay === null || firstPendingFXDay > value.day);
-    const netInvestment = valid ? decimalAdd(opening.amount, netFunding) : null;
+    const flows = valid && totals ? totals(value.day) : null;
+    const netInvestment = opening && flows ? decimalAdd(opening.amount, flows.net) : null;
     const profit = value.amount === null || netInvestment === null ? null : decimalSubtract(value.amount, netInvestment);
-    const span = opening ? Date.parse(value.day) - Date.parse(opening.day) : 0;
-    const denominator = valid && span > 0 ? decimalAdd(opening.amount, ...activeFundingFlows.map(flow =>
-      decimalMultiply(flow.amount, decimalDivide(String(Date.parse(value.day) - flow.time), String(span))))) : null;
-    const returnRatio = profit === null ? null : span === 0 && decimalCompare(profit, "0") === 0 ? "0" :
+    const denominator = opening && flows?.weighted != null ? decimalAdd(opening.amount, flows.weighted) : null;
+    const returnRatio = profit === null ? null : value.day === opening?.day && decimalCompare(profit, "0") === 0 ? "0" :
       denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
     return { day: value.day, total: value.amount, netInvestment, profit, returnRatio, basis: value.basis };
   });

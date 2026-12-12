@@ -59,10 +59,12 @@ export function decimalMultiply(left: string, right: string): string {
   return stringify({ digits: a.digits * b.digits, scale: a.scale + b.scale });
 }
 
+const DIVISION_PRECISION = 18;
+
 export function decimalDivide(
   left: string,
   right: string,
-  precision = 18,
+  precision = DIVISION_PRECISION,
 ): string {
   const a = parse(left);
   const b = parse(right);
@@ -73,6 +75,38 @@ export function decimalDivide(
       (b.digits * power(a.scale)),
     scale: precision,
   });
+}
+
+export function createTimeWeightedSum(
+  start: number,
+  values: readonly { time: number; amount: string }[],
+) {
+  const parsed = values.map(({ time, amount }) => ({ time, ...parse(amount) }));
+  const scale = parsed.reduce((max, value) => Math.max(max, value.scale), 0);
+  const flows = parsed.map(value => ({
+    time: value.time,
+    digits: value.digits * power(scale - value.scale),
+  })).sort((a, b) => a.time - b.time);
+  const unit = power(DIVISION_PRECISION);
+
+  return (end: number) => {
+    const span = BigInt(end - start);
+    let net = 0n;
+    let weighted = 0n;
+    for (const flow of flows) {
+      if (flow.time > end) break;
+      net += flow.digits;
+      if (span > 0n) {
+        const weight = BigInt(end - flow.time) * unit / span;
+        weighted += flow.digits * weight;
+      }
+    }
+    return {
+      hasFlows: flows.length > 0 && flows[0].time <= end,
+      net: stringify({ digits: net, scale }),
+      weighted: span > 0n ? stringify({ digits: weighted, scale: scale + DIVISION_PRECISION }) : null,
+    };
+  };
 }
 
 export function decimalCompare(left: string, right: string): number {
