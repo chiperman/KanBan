@@ -589,7 +589,6 @@ function validateReferences(state: BusinessDataState): void {
   const sourceIds = new Set(state.assetSources.map(({ id }) => id));
   assertUnique((state.sourceInvestmentHistories ?? []).map(({ sourceId }) => sourceId), "来源投资历史重复");
   for (const history of state.sourceInvestmentHistories ?? []) {
-    parseSourceInvestmentHistory(history);
     const source = state.assetSources.find(row => row.id === history.sourceId);
     if (!source || source.label !== history.sourceLabel) {
       throw new Error("来源投资历史引用了不存在或身份不匹配的来源");
@@ -598,7 +597,6 @@ function validateReferences(state: BusinessDataState): void {
   assertUnique((state.sourceInvestmentRecords ?? []).map(row => row.id), "来源投资记录 ID 重复");
   const bySource = new Map<string, SourceInvestmentRecord[]>();
   for (const record of state.sourceInvestmentRecords ?? []) {
-    parseSourceInvestmentRecordInput(record, record.recordedAt);
     if (!sourceIds.has(record.sourceId)) throw new Error("来源投资记录引用了不存在的来源");
     const group = bySource.get(record.sourceId) ?? [];
     group.push(record); bySource.set(record.sourceId, group);
@@ -677,10 +675,7 @@ function validateReferences(state: BusinessDataState): void {
     "资金记录 ID 重复",
   );
   assertInvestmentCashflowSequence(state.investmentCashflows);
-  if (state.investmentBooks) {
-    validateInvestmentBookState(state.investmentBooks);
-    validateBookLegacyCoverage(state.investmentBooks, state.investmentCashflows);
-  }
+  if (state.investmentBooks) validateBookLegacyCoverage(state.investmentBooks, state.investmentCashflows);
 }
 
 function parseDocument(contents: string) {

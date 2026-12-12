@@ -166,12 +166,13 @@ export function bookHistoryPrefix(history: Pick<SourceInvestmentHistory, "provid
 }
 export function bookHistoryRecords(history: SourceInvestmentHistory, bookId: InvestmentBookId): BookRecord[] {
   const prefix = bookHistoryPrefix(history);
-  return [{ id: "opening", kind: "opening" as const, ...history.openingInvestment }, ...history.records].map(row => {
+  const opening = { ...history.openingInvestment, id: "opening", kind: "opening" as const };
+  return [opening, ...history.records].map(row => {
     // 原始 ID 会编码冒号，独立前缀可避免外部 opening 与合成期初冲突。
     const suffix = row.kind !== "opening" && row.id === "opening" ? "record:opening" : encodeURIComponent(row.id);
     const id = `${prefix}:${suffix}`;
     return {
-      ...row, amount: decimalAdd("0", row.amount), id, bookId,
+      day: row.day, kind: row.kind, amount: decimalAdd("0", row.amount), id, bookId,
       currency: investmentBook(bookId).currency, origin: "import", originKey: id,
       recordedAt: history.importedAt, note: (row.kind === "opening" ? history.openingBasis : `${history.provider} · ${history.accountName} · 原始记录 ${row.id}`).slice(0, 1000),
     };
@@ -207,7 +208,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   if (state.version !== 1 || !Array.isArray(state.records) || !Array.isArray(state.members) ||
       !Array.isArray(state.legacyLinks) || !Array.isArray(state.unassignedLegacyIds) ||
       !Array.isArray(state.imports) || !state.historyThroughDay || typeof state.historyThroughDay !== "object" || Array.isArray(state.historyThroughDay)) throw new InvalidInvestmentBookError("账本版本或记录无效");
-  for (const history of state.imports) parseSourceInvestmentHistory(history);
+  const imports = state.imports.map(parseSourceInvestmentHistory);
   for (const [id, day] of Object.entries(state.historyThroughDay)) { investmentBook(id); assertDay(day); }
   const recordsById = new Map<string, BookRecord>();
   const origins = new Set<string>(), members = new Set<string>(), links = new Set<string>();
@@ -244,9 +245,9 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   validateCorrections(recordsById);
   const importedIds = new Set<string>();
   const cutoffs: InvestmentBookState["historyThroughDay"] = {};
-  for (const history of state.imports) {
+  for (const history of imports) {
     const prefix = bookHistoryPrefix(history);
-    const bookId = state.records.find(row => row.origin === "import" && row.originKey.startsWith(`${prefix}:`))?.bookId;
+    const bookId = recordsById.get(`${prefix}:opening`)?.bookId;
     if (!bookId || history.currency !== investmentBook(bookId).currency) throw new InvalidInvestmentBookError("导入原件缺少账本记录或币种不一致");
     for (const expected of bookHistoryRecords(history, bookId)) {
       const original = recordsById.get(expected.id);
@@ -281,7 +282,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
     if (links.has(id)) throw new InvalidInvestmentBookError("历史资金归属重复");
     links.add(id);
   }
-  return state;
+  return { ...state, imports };
 }
 
 export function createLegacyCashflowMatcher(flow: InvestmentCashflow) {
@@ -321,7 +322,7 @@ export function migrateInvestmentBooks(input: {
   sourceRecords: SourceInvestmentRecord[];
   cashflows: InvestmentCashflow[];
 }): InvestmentBookState {
-  const state: InvestmentBookState = { version: 1, records: [], members: [], legacyLinks: [], unassignedLegacyIds: [], historyThroughDay: {}, imports: structuredClone(input.histories) };
+  const state: InvestmentBookState = { version: 1, records: [], members: [], legacyLinks: [], unassignedLegacyIds: [], historyThroughDay: {}, imports: input.histories };
   for (const source of input.sources) {
     const bookId = sourceBookId(source);
     if (bookId) state.members.push({ sourceId: source.id, bookId, fromDay: null, toDay: null, confirmed: true });
@@ -362,9 +363,9 @@ export function migrateInvestmentBooks(input: {
     if (pairs.length === candidates.length) for (const pair of pairs) { state.legacyLinks.push(pair); linked.add(pair.cashflowId); }
   }
   state.unassignedLegacyIds = input.cashflows.filter(flow => !linked.has(flow.id)).map(flow => flow.id);
-  validateInvestmentBookState(state);
-  validateBookLegacyCoverage(state, input.cashflows);
-  return state;
+  const validated = validateInvestmentBookState(state);
+  validateBookLegacyCoverage(validated, input.cashflows);
+  return validated;
 }
 
 export type BookPoint = {

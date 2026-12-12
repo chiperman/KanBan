@@ -130,9 +130,9 @@ export class InvestmentBookLedger {
     state.unassignedLegacyIds = [...unassigned];
 
     const historyThroughDay: InvestmentBookState["historyThroughDay"] = {};
+    const recordsById = new Map(state.records.map(row => [row.id, row]));
     for (const history of state.imports) {
-      const prefix = `${bookHistoryPrefix(history)}:`;
-      const record = state.records.find(row => row.origin === "import" && row.originKey.startsWith(prefix));
+      const record = recordsById.get(`${bookHistoryPrefix(history)}:opening`);
       if (!record) continue;
       const current = historyThroughDay[record.bookId];
       if (current === undefined || history.reconciliation.asOf > current) {
@@ -142,18 +142,17 @@ export class InvestmentBookLedger {
     state.historyThroughDay = historyThroughDay;
     this.writeCommand(state);
   }
+  private validate(state: InvestmentBookState, cashflows: InvestmentCashflow[]) {
+    const validated = validateInvestmentBookState(state);
+    validateBookLegacyCoverage(validated, cashflows);
+    return validated;
+  }
   write(state: InvestmentBookState): void {
-    validateInvestmentBookState(state);
-    validateBookLegacyCoverage(state, this.readModel.listInvestmentCashflowsSync());
-    this.store.write(state);
+    this.store.write(this.validate(state, this.readModel.listInvestmentCashflowsSync()));
   }
   private writeCommand(state: InvestmentBookState): void {
     const cashflows = this.readModel.listInvestmentCashflowsSync();
-    parseInvestmentBookCommandInput(() => {
-      validateInvestmentBookState(state);
-      validateBookLegacyCoverage(state, cashflows);
-    });
-    this.store.write(state);
+    this.store.write(parseInvestmentBookCommandInput(() => this.validate(state, cashflows)));
   }
   save(bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
     this.saveRecord(this.read(), bookId, value, capturedAt);
