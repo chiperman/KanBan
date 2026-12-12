@@ -41,7 +41,10 @@ export function requireValuationChoices(
       choices.set(row.key, row.choice);
     }
   }
-  if (conflicts.some(conflict => !choices.has(conflict.key))) {
+  if (!conflicts.length && choices.size) {
+    throw new InvestmentBookCommandError("核对期间资产记录已变化，本次未保存。请返回修改，重新核对后再保存。");
+  }
+  if (choices.size !== conflicts.length || conflicts.some(conflict => !choices.has(conflict.key))) {
     throw new InvestmentBookValuationConflict(conflicts);
   }
   return choices;

@@ -10,7 +10,7 @@ import {
   parseManualAssetRecordInput,
 } from "@/domain/manual-asset-records";
 import { InvalidAssetSourceDisplayNameError } from "@/domain/asset-source-display-name";
-import { InvestmentBookCommandError } from "@/server/investment-book-errors";
+import { InvestmentBookCommandError, requireValuationChoices } from "@/server/investment-book-errors";
 
 export interface AssetSourceCommandBody {
   action?: unknown;
@@ -106,6 +106,7 @@ export async function executeAssetSourcePatch(
         }
       }
     }
+    requireValuationChoices([], body.valuationChoices);
     await context.services.manualAssetRecords.record(
       context.id,
       input,
