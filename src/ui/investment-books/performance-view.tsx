@@ -56,8 +56,6 @@ export function BookPerformanceView({
   const bookId = analysis.book.id;
   const current = analysis.summary;
   const { firstValuationDay, fundingProjection } = analysis;
-  const startPoint = analysis.points.find((point) => point.day === startDay);
-  const endPoint = analysis.points.find((point) => point.day === endDay);
   const analyzeInterval = useMemo(
     () => createInvestmentBookIntervalAnalyzer({ points: analysis.points, state, bookId, startDay }),
     [analysis.points, state, bookId, startDay],
@@ -110,6 +108,18 @@ export function BookPerformanceView({
     },
   ];
   const chartRange = { ...trendRange, currentDay, firstDay: analysis.firstTrendDay ?? undefined };
+  const fundingNotice = isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason;
+  let intervalNotice: string | null = null;
+  if (isInterval) {
+    const start = selectedPoints[0];
+    if (analysis.opening && startDay < analysis.opening.day) {
+      intervalNotice = `区间起点早于期初本金日 ${analysis.opening.day}。请从该日起选择两个有完整估值的日期。`;
+    } else if (start?.day !== startDay || start.total === null || interval.total === null) {
+      intervalNotice = "所选起止日期缺少完整资产估值，区间收益暂不可算。可调整日期，或在记账记录中补齐估值。";
+    } else if (startDay === endDay) {
+      intervalNotice = "计算区间收益需选择至少两个日期。";
+    }
+  }
 
   return (
     <section className="source-performance" aria-label={`${analysis.book.name}投资表现`}>
@@ -137,20 +147,8 @@ export function BookPerformanceView({
           </article>
         ))}
       </div>
-      {(isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason) ? (
-        <VibeNotice tone="info" role="status">
-          {isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason}
-        </VibeNotice>
-      ) : null}
-      {isInterval && (startPoint?.total == null || endPoint?.total == null) ? (
-        <VibeNotice tone="info" role="status">
-          所选起止日期缺少完整资产估值，区间收益暂不可算。可调整日期，或在记账记录中补齐估值。
-        </VibeNotice>
-      ) : isInterval && startDay === endDay ? (
-        <VibeNotice tone="info" role="status">
-          计算区间收益需选择至少两个日期。
-        </VibeNotice>
-      ) : null}
+      {fundingNotice ? <VibeNotice tone="info" role="status">{fundingNotice}</VibeNotice> : null}
+      {intervalNotice ? <VibeNotice tone="info" role="status">{intervalNotice}</VibeNotice> : null}
       {showSensitiveInfo && historyComparison ? (
         <VibeDisclosure className="daily-trend-details investment-books__reconciliation" summary={<>
             <span className="investment-books__reconciliation-label">

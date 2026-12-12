@@ -640,7 +640,13 @@ function bookFunding({ opening, records, book }: Ledger, unresolved: boolean) {
   return {
     firstPendingFXDay,
     fundingMissingReason,
-    missingReason: (total?: string | null) => fundingMissingReason ?? (total == null ? assetMissingReason : null),
+    missingReason(point: Pick<BookPoint, "day" | "total"> | null | undefined) {
+      if (fundingMissingReason) return fundingMissingReason;
+      if (point?.total == null) return assetMissingReason;
+      return opening && point.day < opening.day
+        ? `最近估值早于期初本金日 ${opening.day}。请补录该日或之后的资产金额以计算收益。`
+        : null;
+    },
     point(day: string, amount: string | null) {
       return pointAt && (!firstPendingFXDay || day < firstPendingFXDay)
         ? pointAt(day, amount)
@@ -667,7 +673,7 @@ export function prepareBookSummary(input: BookInput) {
     netInvestment: funding.point(input.currentDay, null).netInvestment,
     missingReason: funding.fundingMissingReason,
   } : null;
-  return { book: ledger.book, live, summary, summaryMissingReason: funding.missingReason(summary?.total) };
+  return { book: ledger.book, live, summary, summaryMissingReason: funding.missingReason(summary) };
 }
 
 export function resolveBookSummary(input: ReturnType<typeof prepareBookSummary>, sources: BookSource[]) {
@@ -709,8 +715,8 @@ function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
     firstRecordDay, firstAssetPointDay, firstTrendDay, historyComparison,
     fundingMissingReason: funding.fundingMissingReason,
     firstValuationDay, fundingProjection,
-    missingReason: funding.missingReason(current?.total),
-    summaryMissingReason: funding.missingReason(summary?.total),
+    missingReason: funding.missingReason(current),
+    summaryMissingReason: funding.missingReason(summary),
   };
 }
 
