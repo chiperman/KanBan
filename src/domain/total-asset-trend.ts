@@ -1,4 +1,5 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
+import { withDailyConversions } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { bookScopeChangeDays, isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
 import { historicalRecordTotals, type ReportingCurrency } from "@/domain/valuation";
@@ -88,14 +89,9 @@ export function projectTotalAssetTrendObservations(
       if (row.kind === "longbridge" && official &&
           compareObservationTimes(row.capturedAt, official.capturedAt) === 0 && row.total.USD != null &&
           official.total.USD != null && decimalCompare(row.total.USD, official.total.USD) === 0) {
-        return {
-          ...row,
-          complete: true,
-          status: "complete" as const,
-          total: historicalRecordTotals({ currency: "USD", amount: row.total.USD }, observation.exchangeRates, row.total),
-        };
+        return withDailyConversions({ ...row, complete: true, status: "complete" }, observation);
       }
-      return row;
+      return withDailyConversions(row, observation);
     });
     const covered = expected.size > 0 && byId.size === expected.size;
     const sum = (currency: "USD" | "CNY" | "HKD") => {

@@ -3,6 +3,7 @@ import type { AssetExchangeRate } from "@/domain/assets";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
+  historicalRecordTotals,
   longbridgeReferenceRates,
   matchingRecordTotals,
   sourceReportingConversionRates,
@@ -140,6 +141,27 @@ function sourceSnapshot(
   };
 }
 
+export function withDailyConversions(
+  source: DailyAssetSourceSnapshot,
+  observation: Pick<DailyAssetTrendObservation, "day" | "exchangeRates">,
+): DailyAssetSourceSnapshot {
+  const { exchangeRates, day } = observation;
+  if (!exchangeRates?.length || source.kind === "manual" || source.total.USD == null ||
+      (source.total.CNY != null && source.total.HKD != null) ||
+      !source.complete || (source.status ?? "complete") !== "complete" ||
+      !Number.isFinite(Date.parse(source.capturedAt)) || shanghaiDay(source.capturedAt) !== day) return source;
+  function convert<T extends DailyAssetClassTotal>(row: T): T {
+    const { USD, CNY, HKD } = row.total;
+    if (!row.complete || (row.status ?? "complete") !== "complete" || USD == null || (CNY != null && HKD != null)) return row;
+    const total = historicalRecordTotals({ currency: "USD", amount: USD }, exchangeRates, row.total);
+    return total.CNY === CNY && total.HKD === (HKD ?? null) ? row : { ...row, total };
+  }
+  const converted = convert(source);
+  const classes = source.assetClassTotals;
+  if (converted === source || !classes) return converted;
+  return { ...converted, assetClassTotals: { securities: convert(classes.securities), crypto: convert(classes.crypto) } };
+}
+
 export function dailyTotals(sources: DailyAssetSourceSnapshot[], total = sumAvailableSourceTotals(sources)) {
   const valued = (amounts: DailyAssetSourceSnapshot["total"]) =>
     amounts.USD != null && amounts.CNY != null && amounts.HKD != null;
@@ -204,7 +226,7 @@ export function mergeDailyTrendObservation(
       (previousSource.status ?? "complete") === "complete" &&
       shanghaiDay(previousSource.capturedAt) === next.day;
     return previousUsable && (!source.complete || timeOrder < 0)
-      ? previousSource : source;
+      ? withDailyConversions(previousSource, next) : source;
   });
   const capturedAt = sources.reduce(
     (latest, source) =>
