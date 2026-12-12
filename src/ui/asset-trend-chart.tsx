@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import { Area, CartesianGrid, ComposedChart, ReferenceDot, ResponsiveContainer, XAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, ReferenceDot, XAxis } from "recharts";
 
 import { marketBenchmarkLabel } from "@/domain/market-benchmark";
 
@@ -130,71 +130,68 @@ export function AssetTrendChart(props: AssetTrendChartProps) {
     />
   );
 
-  // Keep the Recharts tree mounted and preserve each mode's series order.
   return (
     <div className={className}>
       {benchmarkLegend}
       <TrendChartSurface>
-        <ResponsiveContainer
+        <ComposedChart<ChartDatum | BenchmarkChartDatum>
+          responsive
           width="100%"
           height={chartHeight ?? (variant === "source" ? 168 : 300)}
+          accessibilityLayer
+          aria-label={plot.ariaLabel}
+          data={data}
+          margin={{
+            top: minimalPlot ? 32 : 12,
+            right: minimalPlot ? 8 : variant === "source" ? 12 : 20,
+            bottom: minimalPlot ? 32 : 6,
+            left: minimalPlot ? 0 : axisInset,
+          }}
+          role="img"
         >
-          <ComposedChart<ChartDatum | BenchmarkChartDatum>
-            accessibilityLayer
-            aria-label={plot.ariaLabel}
-            data={data}
-            margin={{
-              top: minimalPlot ? 32 : 12,
-              right: minimalPlot ? 8 : variant === "source" ? 12 : 20,
-              bottom: minimalPlot ? 32 : 6,
-              left: minimalPlot ? 0 : axisInset,
-            }}
-            role="img"
-          >
-            <TrendEffects dotsId={dotFillId} glowId={glowId} />
-            {minimalPlot || animateCurrencyChange ? null : (
-              <CartesianGrid horizontal vertical={false} stroke="var(--line)" strokeDasharray="0" />
-            )}
-            {dateAxis}
-            <TrendValueAxis
-              animatedCurrency={animatedCurrency}
-              domain={domain}
-              formatValue={plot.formatValue}
-              hide={minimalPlot}
-              isSensitiveHidden={isSensitiveHidden}
+          <TrendEffects dotsId={dotFillId} glowId={glowId} />
+          {minimalPlot || animateCurrencyChange ? null : (
+            <CartesianGrid horizontal vertical={false} stroke="var(--line)" strokeDasharray="0" />
+          )}
+          {dateAxis}
+          <TrendValueAxis
+            animatedCurrency={animatedCurrency}
+            domain={domain}
+            formatValue={plot.formatValue}
+            hide={minimalPlot}
+            isSensitiveHidden={isSensitiveHidden}
+          />
+          {plot.tooltip}
+          {plot.referenceLine}
+          {benchmarkVisible ? (
+            <>
+              {area}
+              {line}
+              {plot.spxLine}
+              {plot.ndxLine}
+            </>
+          ) : (
+            <>
+              {plot.historicalLine}
+              {area}
+              {line}
+              {plot.extentLabels}
+            </>
+          )}
+          {showEndMarker && !markerFollowsCurve ? (
+            <ReferenceDot
+              fill="var(--surface)"
+              r={5}
+              stroke="var(--display)"
+              strokeWidth={2.4}
+              x={end.day}
+              y={end.value}
             />
-            {plot.tooltip}
-            {plot.referenceLine}
-            {benchmarkVisible ? (
-              <>
-                {area}
-                {line}
-                {plot.spxLine}
-                {plot.ndxLine}
-              </>
-            ) : (
-              <>
-                {plot.historicalLine}
-                {area}
-                {line}
-                {plot.extentLabels}
-              </>
-            )}
-            {showEndMarker && !markerFollowsCurve ? (
-              <ReferenceDot
-                fill="var(--surface)"
-                r={5}
-                stroke="var(--display)"
-                strokeWidth={2.4}
-                x={end.day}
-                y={end.value}
-              />
-            ) : null}
-            {!minimalPlot && data.some((point) => point.events?.length) ? (
-              <FundingEventOverlay points={data} dataKey={dataKey} type={lineType} />
-            ) : null}
-          </ComposedChart>
-        </ResponsiveContainer>
+          ) : null}
+          {!minimalPlot && data.some((point) => point.events?.length) ? (
+            <FundingEventOverlay points={data} dataKey={dataKey} type={lineType} />
+          ) : null}
+        </ComposedChart>
       </TrendChartSurface>
       {!minimalPlot ? <FundingEventLegend points={data} /> : null}
     </div>
