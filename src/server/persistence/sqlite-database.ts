@@ -119,8 +119,12 @@ export class SqliteDashboardDatabase
     const value = this.stores.metadata.get("background_collection_state");
     return value ? JSON.parse(value) as CollectionState : null;
   }
-  async saveCollectionState(state: CollectionState): Promise<void> {
-    this.transaction(() => this.stores.metadata.set("background_collection_state", JSON.stringify(state)));
+  async saveCollectionState(state: CollectionState, token: string, now: string): Promise<boolean> {
+    return this.transaction(() => {
+      if (!this.stores.refreshState.ownsLease("background_collection_lease", token, now)) return false;
+      this.stores.metadata.set("background_collection_state", JSON.stringify(state));
+      return true;
+    });
   }
   async claimCollection(token: string, now: string): Promise<boolean> {
     return this.transaction(() => this.stores.refreshState.claimLease("background_collection_lease", token, now, 5 * 60_000));
