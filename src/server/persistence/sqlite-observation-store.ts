@@ -110,9 +110,13 @@ export class SqliteObservationStore {
     this.writeSources("baseline", snapshot.day, snapshot.sources);
   }
 
-  upsertTrend(
-    snapshot: DailyAssetTrendObservation,
-  ): void {
+  upsertTrend(snapshot: DailyAssetTrendObservation): void {
+    if (!snapshot.sources.length) {
+      this.database.prepare("DELETE FROM daily_asset_trend_observations WHERE day = ?").run(snapshot.day);
+      return;
+    }
+    // 与分项的冲突更新一致，同一来源只按最后一笔汇总。
+    const byId = new Map(snapshot.sources.map(source => [source.sourceId, source]));
     this.database
       .prepare(`${insertTrend}
         ON CONFLICT(day) DO UPDATE SET
@@ -127,14 +131,13 @@ export class SqliteObservationStore {
       `)
       .run(
         snapshot.day,
-        ...snapshotValues(snapshot),
-        JSON.stringify(snapshot.sourceScope ?? this.knownSourceScope(snapshot.sources.map(source => source.sourceId))),
+        ...snapshotValues({ ...snapshot, ...dailyTotals([...byId.values()]) }),
+        JSON.stringify(snapshot.sourceScope ?? this.knownSourceScope([...byId.keys()])),
       );
     this.database
       .prepare("DELETE FROM daily_asset_source_trend_observations WHERE day = ?")
       .run(snapshot.day);
     this.writeSources("trend", snapshot.day, snapshot.sources);
-    this.recalculateTrend(snapshot.day);
   }
 
   insertImportedHistory(
