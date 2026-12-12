@@ -80,7 +80,8 @@ export function RecordDialog({
     let last = manual;
     while (last.replacesId) {
       const previous = history.get(last.replacesId);
-      if (!previous || previous.origin !== "manual" || previous.day !== day || decimalCompare(previous.amount, last.amount)) break;
+      if (!previous || (previous.origin !== "manual" && previous.origin !== "import") ||
+          previous.day !== day || decimalCompare(previous.amount, last.amount)) break;
       last = previous;
     }
     return last;

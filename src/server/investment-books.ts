@@ -291,7 +291,15 @@ export class InvestmentBookLedger {
     });
     const resolved = requireValuationChoices(overlaps.flatMap(row => row.conflict ? [row.conflict] : []), choices);
     for (const { row, current, conflict } of overlaps) {
-      if (conflict ? resolved.get(conflict.key) === "existing" : current !== undefined) row.voidedAt = capturedAt;
+      if (current?.origin === "provider") {
+        if (conflict && resolved.get(conflict.key) === "existing") {
+          // 使用与手动切回自动同步相同的更正链，保留可再次选用的导入金额。
+          const id = randomUUID();
+          state.records.push({ ...row, id, originKey: `manual:${id}`, origin: "manual", recordedAt: capturedAt,
+            replacesId: row.id, valuationSource: "automatic" });
+          row.voidedAt = capturedAt;
+        }
+      } else if (conflict ? resolved.get(conflict.key) === "existing" : current !== undefined) row.voidedAt = capturedAt;
       else if (current) current.voidedAt = capturedAt;
     }
     state.records.push(...additions);
