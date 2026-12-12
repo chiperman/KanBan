@@ -1,7 +1,7 @@
 import {
-  activeBookRecords, automaticBookValues, canBackfillBookDay, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
+  activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
   validateBookLegacyCoverage, validateInvestmentBookState,
-  type BookMemberSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
+  type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { randomUUID } from "node:crypto";
@@ -24,6 +24,7 @@ export interface InvestmentBookStateStore {
 
 export interface InvestmentBookFacts {
   listBookMemberSourcesSync(): BookMemberSource[];
+  listSourcesSync(): BookSource[];
   listSourceInvestmentHistories(): SourceInvestmentHistory[];
   listSourceInvestmentRecordsSync(): SourceInvestmentRecord[];
   listInvestmentCashflowsSync(): InvestmentCashflow[];
@@ -167,33 +168,47 @@ export class InvestmentBookLedger {
     const replacedId = raw.replacesId as string | undefined;
     const note = typeof raw.note === "string" ? raw.note.trim() : "";
     if (note.length > 1000) throw new InvestmentBookCommandError("备注过长");
+    const { valuationSource } = raw;
+    if (book.automatic && input.kind === "valuation") {
+      if (valuationSource !== "manual" && valuationSource !== "automatic")
+        throw new InvestmentBookCommandError("请选择当天资产金额的来源");
+    } else if (valuationSource !== undefined) throw new InvestmentBookCommandError("这条记录不能选择金额来源");
     const original = state.records.find(row => row.id === input.id);
     if (original) {
-      if (original.bookId === bookId && !original.voidedAt && ["day", "kind", "amount", "currency"].every(key => original[key as keyof BookRecord] === input[key as keyof typeof input]) && original.note === note && original.replacesId === replacedId) return;
+      if (original.bookId === bookId && !original.voidedAt && ["day", "kind", "amount", "currency"].every(key => original[key as keyof BookRecord] === input[key as keyof typeof input]) && original.note === note && original.replacesId === replacedId && original.valuationSource === valuationSource) return;
       throw new InvestmentBookCommandError("记录已保存，修改请创建更正记录");
+    }
+    if (valuationSource === "automatic") {
+      const sources = this.readModel.listSourcesSync();
+      const manualRecords = this.readModel.listManualAssetRecordsSync();
+      const scoped = scopeAssetObservations({
+        observations: this.readModel.listDailyAssetTrendObservationsSync(input.day), members: state.members, sources, manualRecords,
+      });
+      const ledger = projectInvestmentBook({
+        state, bookId, sources, manualRecords, currentDay: shanghaiDay(capturedAt),
+        automaticValues: automaticBookValues(bookId, state.members, scoped),
+      });
+      if (!ledger.valuations.some(row => row.day === input.day && row.automatic))
+        throw new InvestmentBookCommandError("当天没有完整的自动同步金额，请刷新后核对");
     }
     if (replacedId) {
       const replaced = state.records.find(row => row.id === replacedId && row.bookId === bookId && !row.voidedAt);
       if (!replaced) throw new InvestmentBookCommandError("待更正记录不存在或已更正");
+      if (replaced.origin === "provider") throw new InvestmentBookCommandError("不能覆盖自动同步的资产金额");
       if (replaced.kind !== input.kind) throw new InvestmentBookCommandError("更正不能改变记录类型");
       if (book.automatic && input.kind === "valuation" && replaced.day !== input.day)
         throw new InvestmentBookCommandError("更正自动账本的资产金额时不能更改日期");
       replaced.voidedAt = capturedAt;
     } else if (input.kind === "valuation") {
-      const { day } = input;
-      if (!canBackfillBookDay(bookId, state.members, day, shanghaiDay(capturedAt)) ||
-          (bookId === "us-stocks" && day <= (state.historyThroughDay[bookId] ?? "")))
-        throw new InvestmentBookCommandError("只能补录已确认来源范围的历史同步缺口");
-      const observations = this.readModel.listDailyAssetTrendObservationsSync(day);
-      const scoped = scopeAssetObservations({
-        observations, members: state.members, sources: this.readModel.listBookMemberSourcesSync(),
-        manualRecords: this.readModel.listManualAssetRecordsSync(),
-      });
-      if (automaticBookValues(bookId, state.members, scoped)[0]?.amount != null ||
-          activeBookRecords(state, bookId).some(row => row.kind === "valuation" && row.day === day))
-        throw new InvestmentBookCommandError("当天已有完整资产金额，请刷新后核对");
+      if (!book.automatic) throw new InvestmentBookCommandError("请按 A 股账户记录资产金额");
+      if (activeBookRecords(state, bookId).some(row => row.kind === "valuation" && row.day === input.day && row.origin !== "provider"))
+        throw new InvestmentBookCommandError("当天已有账本金额，请刷新后修改");
     }
-    state.records.push({ ...input, currency: book.currency, bookId, note, recordedAt: capturedAt, origin: "manual", originKey: `manual:${input.id}`, ...(replacedId ? { replacesId: replacedId } : {}) });
+    state.records.push({
+      ...input, currency: book.currency, bookId, note, recordedAt: capturedAt, origin: "manual",
+      originKey: `manual:${input.id}`, ...(replacedId && { replacesId: replacedId }),
+      ...(valuationSource !== undefined && { valuationSource }),
+    });
     this.writeCommand(state);
   }
   /** 返回核验后的来源余额；选择保留已有金额时，整次资产更新不写入。 */
@@ -250,7 +265,8 @@ export class InvestmentBookLedger {
     for (const row of state.records) {
       const next = incoming.get(row.id);
       incoming.delete(row.id);
-      if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt) valuations.set(row.day, row);
+      if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt &&
+          (row.origin !== "provider" || !valuations.has(row.day))) valuations.set(row.day, row);
       if (!row.originKey.startsWith(`${prefix}:`)) continue;
       if (row.bookId !== bookId || !next || next.day !== row.day || next.kind !== row.kind ||
           next.currency !== row.currency || decimalCompare(next.amount, row.amount) !== 0) {
