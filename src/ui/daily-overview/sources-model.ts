@@ -19,7 +19,7 @@ export type OverviewSource = WorkbenchSource;
 type SourceComparison =
   | { state: "changed"; change: string; previousAmount: string }
   | { state: "scope-change" }
-  | { state: "unavailable" };
+  | { state: "unavailable"; previousAmount?: string };
 
 function sourceHealth(source: OverviewSource, current: boolean): {
   label: string;
@@ -62,7 +62,7 @@ function sourceComparison(
   priorSource: DailyAssetSourceSnapshot | undefined,
   currency: ReportingCurrency,
 ): SourceComparison {
-  if (!currentComparable || currentAmount === null || priorObservation === null) {
+  if (priorObservation === null) {
     return { state: "unavailable" };
   }
   if (priorSource === undefined) {
@@ -73,6 +73,9 @@ function sourceComparison(
     priorSource.complete && (priorSource.status === undefined || priorSource.status === "complete");
   if (!previousComplete || previousAmount === null) {
     return { state: "unavailable" };
+  }
+  if (!currentComparable || currentAmount === null) {
+    return { state: "unavailable", previousAmount };
   }
   return {
     state: "changed",

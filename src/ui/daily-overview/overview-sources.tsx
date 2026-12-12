@@ -114,12 +114,12 @@ export function OverviewSources({
                           <span className="daily-overview__source-column-label">
                             {sourceComparisonLabel}金额
                           </span>{" "}
-                          {comparison.state === "changed" ? (
+                          {comparison.state === "scope-change" ? (
+                            "未纳入"
+                          ) : comparison.previousAmount !== undefined ? (
                             <AssetFinancialValue unit={currency}>
                               {showSensitiveInfo ? amount(comparison.previousAmount) : "••••••"}
                             </AssetFinancialValue>
-                          ) : comparison.state === "scope-change" ? (
-                            "未纳入"
                           ) : (
                             "—"
                           )}
