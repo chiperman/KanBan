@@ -110,11 +110,14 @@ export function createProductionServices(
     readySecrets,
     longbridgeDailyAssets.removeArchive.bind(longbridgeDailyAssets),
   );
-  void assetSourceLifecycle.retryPendingExternalCleanups().then((pending) => {
-    if (pending) console.warn("来源外部资源仍有待清理记录，将在后续启动时重试。");
-  }).catch(() => {
-    console.warn("来源外部清理状态暂不可读取，将在后续启动时重试。");
-  });
+  const retrySourceCleanups = () => {
+    void assetSourceLifecycle.retryPendingExternalCleanups().then((pending) => {
+      if (pending) console.warn("来源外部资源仍有待清理记录，将在后续启动时重试。");
+    }).catch(() => {
+      console.warn("来源外部清理状态暂不可读取，将在后续启动时重试。");
+    });
+  };
+  retrySourceCleanups();
   const formalDailySettlements = new DatabaseFormalDailySettlements(database);
   const formalSettlementExecutions = new DatabaseFormalSettlementExecutions(database);
   const assetSynchronization = new SourceIsolatedAssetSynchronization(
@@ -166,6 +169,7 @@ export function createProductionServices(
       database,
       path.join(dataDir, "backups"),
       clock,
+      retrySourceCleanups,
     ),
   };
 }

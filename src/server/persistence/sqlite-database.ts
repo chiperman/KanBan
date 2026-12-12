@@ -382,6 +382,7 @@ export class SqliteDashboardDatabase
   async replaceBusinessData<T>(state: BusinessDataState, review?: (current: BusinessDataState) => T): Promise<T | void> {
     return this.transaction(() => {
       const result = review?.(this.readBusinessDataSync());
+      this.stores.sourceConnections.queueReplacedCredentials(state.assetSources);
       this.stores.businessData.replace(state);
       this.resetCollectionAfterReplacement();
       this.stores.transactions.assertIntegrity();

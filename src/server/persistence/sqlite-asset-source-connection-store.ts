@@ -116,20 +116,26 @@ export class SqliteAssetSourceConnectionStore {
       },
     };
     this.data.update(updated);
-    if (
-      source.credentialReference !== null &&
-      source.credentialReference !== credentialReference &&
-      !isLongbridgeExternalReference(source.credentialReference)
-    ) {
-      const id = randomUUID();
-      const cleanup: AssetSourceExternalCleanup = {
-        id,
-        sourceId,
-        credentialReference: source.credentialReference,
-        longbridgeAccount: null,
-      };
-      this.metadata.set(`${EXTERNAL_CLEANUP_PREFIX}${id}`, JSON.stringify(cleanup));
+    if (source.credentialReference !== credentialReference) {
+      this.queueCredentialCleanup(sourceId, source.credentialReference);
     }
+  }
+
+  queueReplacedCredentials(next: readonly AssetSourceSummary[]): void {
+    const seen = new Set(next.map(source => source.credentialReference));
+    const current = this.database.prepare(
+      "SELECT id, credential_reference FROM asset_sources WHERE kind <> 'manual' AND credential_reference IS NOT NULL",
+    ).all() as { id: string; credential_reference: string }[];
+    for (const { id, credential_reference } of current) {
+      if (seen.has(credential_reference)) continue;
+      this.queueCredentialCleanup(id, credential_reference);
+      seen.add(credential_reference);
+    }
+  }
+
+  private queueCredentialCleanup(sourceId: string, credentialReference: string | null): void {
+    if (credentialReference === null || isLongbridgeExternalReference(credentialReference)) return;
+    this.recordExternalCleanup({ id: randomUUID(), sourceId, credentialReference, longbridgeAccount: null });
   }
 
   disconnect(sourceId: string): string | null {

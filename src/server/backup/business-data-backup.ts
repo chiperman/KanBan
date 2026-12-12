@@ -40,6 +40,7 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
     private readonly store: BusinessDataBackupStore,
     private readonly backupDirectory: string,
     private readonly clock: Clock,
+    private readonly onRestored?: () => void,
   ) {}
 
   private backupPath(fileName: string): string {
@@ -170,12 +171,14 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
 
   async restore(fileName: string, discardConfirmation?: string): Promise<BackupRestorePreview> {
     const decoded = await this.decode(fileName);
-    return this.store.replaceBusinessData(decoded.state, current => {
+    const result = await this.store.replaceBusinessData(decoded.state, current => {
       const preview = this.previewFor(decoded.state, current, decoded.formatVersion);
       if (preview.discardConfirmation && discardConfirmation !== preview.discardConfirmation) {
         throw new Error("旧备份将丢弃现有历史数据，请重新预演并明确确认丢弃范围");
       }
       return preview;
     });
+    this.onRestored?.();
+    return result;
   }
 }
