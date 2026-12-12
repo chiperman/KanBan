@@ -1,8 +1,7 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
-import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { buildTotalValuation } from "@/domain/valuation";
+import { longbridgeReportingExchangeRatesForSources, sourceValuationInputs } from "@/domain/valuation";
 import type { AssetSourceSummary, DailyAssetTrendObservation } from "@/server/ports";
 import { sourceSyncStatus, sourceSyncFailureReason } from "@/ui/asset-source-status";
 
@@ -14,18 +13,19 @@ type DiagnosticReason = {
   recovery?: boolean;
 };
 
-function valuationReasons(source: DataHealthSource, sources: DataHealthSource[]): DiagnosticReason[] {
+function valuationReasons(source: DataHealthSource, rates: DataHealthSource["snapshot"]["exchangeRates"]): DiagnosticReason[] {
   if (!hasManualAssetRecord(source)) return [{ label: "尚未添加首条手工记录", tone: "muted" }];
 
+  const { holdings, amountIn, hasValueGap } = sourceValuationInputs(source, rates);
   const coverage = source.snapshot.coverage;
   if (!coverage?.totalIsAuthoritative) {
-    const reasons = new Set(activeSourceHoldings(source).flatMap(({ valuation }) =>
+    const reasons = new Set(holdings.flatMap(({ valuation }) =>
       valuation.status === "unvalued" ? [valuation.reason] : []
     ));
     if (reasons.size) return Array.from(reasons, label => ({ label, tone: "error" }));
   }
 
-  const incomplete = buildTotalValuation([source], "USD", "source", sources).incomplete;
+  const incomplete = hasValueGap || amountIn("USD") === null;
   const expired = source.sync.status === "expired";
   const partial = coverage?.status === "partial";
   const unknown = coverage?.status === "unknown";
@@ -41,8 +41,9 @@ function valuationReasons(source: DataHealthSource, sources: DataHealthSource[])
 }
 
 export function diagnoseSources(sources: DataHealthSource[]) {
+  const rates = longbridgeReportingExchangeRatesForSources(sources);
   return sources.flatMap(source => {
-    const reasons = valuationReasons(source, sources);
+    const reasons = valuationReasons(source, rates);
     if (source.sync.error !== null) {
       const sync = sourceSyncStatus(source);
       if (sync) reasons.unshift({

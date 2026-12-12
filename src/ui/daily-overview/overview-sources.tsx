@@ -23,7 +23,7 @@ export function OverviewSources({
 }: {
   currency: ReportingCurrency;
   demoMode: boolean;
-  sourceSummaries: ReturnType<typeof buildOverviewSources>;
+  sourceSummaries: ReturnType<typeof buildOverviewSources>["sourceSummaries"];
   sourceComparisonLabel: string;
   showSensitiveInfo: boolean;
   profitColorScheme: ProfitColorScheme;

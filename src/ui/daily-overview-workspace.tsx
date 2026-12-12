@@ -34,7 +34,6 @@ import { OverviewSources } from "./daily-overview/overview-sources";
 import { OverviewSummary } from "./daily-overview/overview-summary";
 import { amount } from "./daily-overview/presentation";
 import {
-  buildOverviewSourceIssues,
   buildOverviewSources,
   type OverviewSource,
 } from "./daily-overview/sources-model";
@@ -120,7 +119,7 @@ export function DailyOverviewWorkspace({
     [currency, current, currentDay, currentValuationComplete, comparison.priorObservation,
       recordedSources, history, trendRange.preset, trendRange.customRange],
   );
-  const sourceSummaries = useMemo(
+  const { sourceSummaries, issues } = useMemo(
     () =>
       buildOverviewSources({
         currency,
@@ -130,11 +129,7 @@ export function DailyOverviewWorkspace({
       }),
     [currency, longbridgeRates, comparison.priorObservation, recordedSources],
   );
-  const todayChangeIssueSources = useMemo(
-    () => buildOverviewSourceIssues({ currency, recordedSources, sourceSummaries }),
-    [currency, recordedSources, sourceSummaries],
-  );
-  const remainingChangeIssueSources = todayChangeIssueSources.filter(
+  const remainingChangeIssueSources = issues.filter(
     (source) => !source.syncOnly || !failedSources.some((failed) => failed.id === source.id),
   );
   const overviewEmpty = !demoMode && recordedSources.length === 0;

@@ -325,7 +325,7 @@ export function reportingRateObservations(reportingRates: AssetExchangeRate[]): 
   });
 }
 
-function sourceValuationInputs(source: ValuationSource, reportingRates: AssetExchangeRate[]) {
+export function sourceValuationInputs(source: ValuationSource, reportingRates: AssetExchangeRate[]) {
   const holdings = activeSourceHoldings(source);
   const { coverage } = source.snapshot;
   const gap = coverage && coverage.status !== "complete" && coverageHasKnownValueGap(coverage)
@@ -345,20 +345,21 @@ function sourceValuationInputs(source: ValuationSource, reportingRates: AssetExc
   }
   const rates = sourceReportingConversionRates(source, reportingRates);
   const total = portfolioSourceTotal(source);
-  const amountIn = (currency: ReportingCurrency) =>
-    convertCurrencyAmount(total.amount, total.currency, currency, rates);
-  return { holdings, rates, gap, unvaluedCount, amountIn };
+  const amountIn = (currency: ReportingCurrency, conversionRates = rates) =>
+    convertCurrencyAmount(total.amount, total.currency, currency, conversionRates);
+  const hasValueGap = gap !== null || unvaluedCount > 0;
+  return { holdings, rates, gap, unvaluedCount, hasValueGap, amountIn };
 }
 
 export function valueSourceSnapshot(source: ValuationSource, reportingRates: AssetExchangeRate[]) {
-  const { holdings, gap, unvaluedCount, amountIn } = sourceValuationInputs(source, reportingRates);
+  const { holdings, hasValueGap, amountIn } = sourceValuationInputs(source, reportingRates);
   const amount = (currency: ReportingCurrency) => {
     const value = amountIn(currency);
     return value === null ? null : decimalAdd(value);
   };
   return {
     holdings,
-    hasValueGap: gap !== null || unvaluedCount > 0,
+    hasValueGap,
     total: { USD: amount("USD"), CNY: amount("CNY"), HKD: amount("HKD") },
   };
 }

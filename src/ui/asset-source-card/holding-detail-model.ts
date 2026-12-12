@@ -8,67 +8,28 @@ export function amount(value: string): string {
   return fraction ? `${grouped}.${fraction}` : grouped;
 }
 
-export function holdingProfit(holding: AssetHolding): {
-  amount: string;
-  percent: string;
-} | null {
-  if (
-    holding.currentPrice === null ||
-    holding.costPrice === null ||
-    holding.currentPrice.currency !== holding.currency
-  ) {
-    return null;
-  }
-  const costBasis = decimalMultiply(holding.costPrice, holding.quantity);
-  if (decimalCompare(costBasis, "0") === 0) return null;
-  const absoluteCostBasis = decimalCompare(costBasis, "0") < 0
-    ? costBasis.slice(1)
-    : costBasis;
-  const profit = decimalMultiply(
-    decimalSubtract(holding.currentPrice.amount, holding.costPrice),
-    holding.quantity,
-  );
-  return {
-    amount: profit,
-    percent: decimalToFixed(
-      decimalDivide(decimalMultiply(profit, "100"), absoluteCostBasis, 8),
-      2,
-    ),
-  };
+export function holdingFloatingProfit({ currentPrice, costPrice, currency, quantity }: AssetHolding) {
+  if (currentPrice?.currency !== currency || costPrice === null) return null;
+  return decimalMultiply(decimalSubtract(currentPrice.amount, costPrice), quantity);
 }
 
-export function holdingTodayProfit(holding: AssetHolding): {
-  amount: string;
-  percent: string;
-} | null {
-  if (
-    holding.currentPrice === null ||
-    holding.previousClose === null ||
-    holding.previousClose === undefined ||
-    holding.currentPrice.currency !== holding.previousClose.currency ||
-    holding.currentPrice.currency !== holding.currency
-  ) {
-    return null;
-  }
-  if (decimalCompare(holding.previousClose.amount, "0") === 0) return null;
-  const amount = decimalMultiply(
-    decimalSubtract(holding.currentPrice.amount, holding.previousClose.amount),
-    holding.quantity,
-  );
-  return {
-    amount,
-    percent: decimalToFixed(
-      decimalDivide(
-        decimalMultiply(
-          decimalSubtract(holding.currentPrice.amount, holding.previousClose.amount),
-          "100",
-        ),
-        holding.previousClose.amount,
-        8,
-      ),
-      2,
-    ),
-  };
+function changePercent(change: string, basis: string) {
+  return decimalToFixed(decimalDivide(decimalMultiply(change, "100"), basis, 8), 2);
+}
+
+export function holdingProfit(holding: AssetHolding) {
+  const amount = holdingFloatingProfit(holding);
+  if (amount === null || holding.costPrice === null) return null;
+  const basis = decimalMultiply(holding.costPrice, holding.quantity);
+  if (decimalCompare(basis, "0") === 0) return null;
+  return { amount, percent: changePercent(amount, basis.replace(/^-/, "")) };
+}
+
+export function holdingTodayProfit({ currentPrice, previousClose, currency, quantity }: AssetHolding) {
+  if (currentPrice?.currency !== currency || previousClose?.currency !== currency ||
+      decimalCompare(previousClose.amount, "0") === 0) return null;
+  const change = decimalSubtract(currentPrice.amount, previousClose.amount);
+  return { amount: decimalMultiply(change, quantity), percent: changePercent(change, previousClose.amount) };
 }
 
 function hasLegacyLongbridgeQuote(holding: AssetHolding): boolean {

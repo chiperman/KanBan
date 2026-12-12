@@ -5,11 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { longbridgeReferenceRates } from "@/domain/investment-performance";
-import {
-  decimalCompare,
-  decimalMultiply,
-  decimalSubtract,
-} from "@/domain/decimal";
+import { decimalCompare } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
   compareNullableDecimalDescending,
@@ -30,7 +26,7 @@ import {
   formatAssetUnitPrice,
 } from "@/ui/asset-price-display";
 import { createHoldingSearch } from "@/ui/asset-holding-display";
-import { holdingTodayProfit } from "@/ui/asset-source-card/holding-detail-model";
+import { holdingFloatingProfit, holdingTodayProfit } from "@/ui/asset-source-card/holding-detail-model";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { signedAmount } from "@/ui/signed-amount";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
@@ -92,20 +88,6 @@ function HoldingValue({ value, unit }: { value: string; unit?: string }) {
       <span className="assets-holdings__number asset-financial-number">{value}</span>
       {unit ? <> <span className="vibe-metric__unit">{unit}</span></> : null}
     </>
-  );
-}
-
-function holdingFloatingProfit(holding: AssetHolding): string | null {
-  if (
-    holding.currentPrice === null ||
-    holding.costPrice === null ||
-    holding.currentPrice.currency !== holding.currency
-  ) {
-    return null;
-  }
-  return decimalMultiply(
-    decimalSubtract(holding.currentPrice.amount, holding.costPrice),
-    holding.quantity,
   );
 }
 

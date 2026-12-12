@@ -1,11 +1,11 @@
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { decimalCompare, decimalSubtract } from "@/domain/decimal";
-import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
+import { decimalSubtract } from "@/domain/decimal";
 import { longbridgeReferenceRates } from "@/domain/investment-performance";
 import {
-  buildTotalValuation,
-  convertCurrencyAmount,
+  compareNullableDecimalDescending,
+  longbridgeReportingExchangeRatesForSources,
+  sourceValuationInputs,
   sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
@@ -55,20 +55,6 @@ function sourceHealth(source: OverviewSource): {
   return { label: "来源总额已确认", tone: "success" };
 }
 
-function sourceTotalInCurrency(
-  source: OverviewSource,
-  currency: ReportingCurrency,
-  reportingRates: OverviewSource["snapshot"]["exchangeRates"],
-): string | null {
-  const total = portfolioSourceTotal(source);
-  return convertCurrencyAmount(
-    total.amount,
-    total.currency,
-    currency,
-    sourceReportingConversionRates(source, reportingRates),
-  );
-}
-
 function sourceComparison(
   currentAmount: string | null,
   currentComparable: boolean,
@@ -109,18 +95,21 @@ export function buildOverviewSources({
   const priorSourcesById = new Map(
     priorObservation?.sources.map((source) => [source.sourceId, source]),
   );
-  return recordedSources
+  const reportingRates = longbridgeReportingExchangeRatesForSources(recordedSources);
+  const sourceSummaries = recordedSources
     .map((source) => {
       const health = sourceHealth(source);
-      const valuation = buildTotalValuation([source], currency, "source", recordedSources);
-      const sourceAmount = sourceTotalInCurrency(source, currency, longbridgeRates);
+      const { amountIn, hasValueGap } = sourceValuationInputs(source, reportingRates);
+      const sourceAmount = amountIn(currency, sourceReportingConversionRates(source, longbridgeRates));
+      const usdIncomplete = hasValueGap || amountIn("USD") === null;
       const currentComparable =
         source.lifecycle !== "disconnected" &&
         sourceSyncStatus(source) === null &&
-        !valuation.incomplete;
+        (currency === "USD" ? !usdIncomplete : !hasValueGap && amountIn(currency) !== null);
       return {
         source,
         amount: sourceAmount,
+        usdIncomplete,
         health,
         comparison: sourceComparison(
           sourceAmount,
@@ -131,40 +120,25 @@ export function buildOverviewSources({
         ),
       };
     })
-    .toSorted((left, right) => {
-      if (left.amount === null) return right.amount === null ? 0 : 1;
-      if (right.amount === null) return -1;
-      return decimalCompare(right.amount, left.amount);
-    });
-}
-
-export function buildOverviewSourceIssues({
-  currency,
-  recordedSources,
-  sourceSummaries,
-}: {
-  currency: ReportingCurrency;
-  recordedSources: OverviewSource[];
-  sourceSummaries: ReturnType<typeof buildOverviewSources>;
-}) {
-  return sourceSummaries.flatMap(({ amount: sourceAmount, health, source }) => {
-    const valuation = buildTotalValuation([source], "USD", "source", recordedSources);
-    const hasIssue = health.tone !== "success" || sourceAmount === null || valuation.incomplete;
+    .sort((left, right) => compareNullableDecimalDescending(left.amount, right.amount));
+  const issues = sourceSummaries.flatMap(({ amount: sourceAmount, health, source, usdIncomplete }) => {
+    const hasIssue = health.tone !== "success" || sourceAmount === null || usdIncomplete;
     if (!hasIssue) return [];
     return [
       {
         id: source.id,
-        syncOnly: source.sync.error !== null && sourceAmount !== null && !valuation.incomplete,
+        syncOnly: source.sync.error !== null && sourceAmount !== null && !usdIncomplete,
         amount: sourceAmount,
         label: assetSourceDisplayName(source),
         status:
           sourceAmount === null
             ? `无法折算为 ${currency}`
-            : valuation.incomplete && health.tone === "success"
+            : usdIncomplete && health.tone === "success"
               ? "估值不完整"
               : health.label,
         tone: source.sync.error !== null ? "error" : health.tone,
       },
     ];
   });
+  return { sourceSummaries, issues };
 }
