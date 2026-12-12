@@ -1,9 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
+import { compareObservationTimes } from "@/domain/asset-history";
 import type { FormalSettlementMarketObservation, FormalSettlementMarkets } from "@/server/ports";
 
 /** 日结市场发现属于运行状态；来源删除或业务恢复时随来源外键清除。 */
 export class SqliteFormalSettlementMarketStore {
-  constructor(private readonly database: DatabaseSync) {}
+  constructor(private readonly database: DatabaseSync) {
+    database.function("compare_observation_times", { directOnly: true }, (left, right) =>
+      typeof left === "string" && typeof right === "string" ? compareObservationTimes(left, right) : null);
+  }
 
   list(): FormalSettlementMarketObservation[] {
     const rows = this.database.prepare(`
@@ -28,12 +32,12 @@ export class SqliteFormalSettlementMarketStore {
       JOIN asset_source_snapshots snapshot ON snapshot.source_id = source.id
       WHERE source.id = ? AND source.kind = 'longbridge' AND source.account_id = ?
         AND source.credential_reference IS ? AND source.lifecycle IS NOT 'disconnected'
-        AND snapshot.synced_at <= ?
+        AND compare_observation_times(?, snapshot.synced_at) >= 0
       ON CONFLICT(source_id) DO UPDATE SET
         account_id = excluded.account_id,
         observed_at = excluded.observed_at,
         markets_json = excluded.markets_json
-      WHERE excluded.observed_at >= formal_settlement_markets.observed_at
+      WHERE compare_observation_times(excluded.observed_at, formal_settlement_markets.observed_at) >= 0
         OR excluded.account_id <> formal_settlement_markets.account_id
     `);
     for (const { source, observedAt, markets } of observations) {

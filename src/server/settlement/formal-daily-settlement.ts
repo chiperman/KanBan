@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { compareObservationTimes } from "@/domain/asset-history";
 import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
@@ -352,7 +353,7 @@ export class MarketCloseFormalDailySettlement
     const markets = sources.flatMap(source => {
       const observation = observations.get(source.id);
       return source.kind === "longbridge" && observation?.accountId === source.accountId &&
-        Date.parse(observation.observedAt) >= Date.parse(source.snapshot.syncedAt)
+        compareObservationTimes(observation.observedAt, source.snapshot.syncedAt) >= 0
         ? observation.markets.map(market => ({ market }))
         : securityCandidates([source]);
     });
