@@ -70,6 +70,7 @@ export default async function PerformancePage({
           automaticValues={automaticValues}
           manualRecords={book.automatic ? manualRecords.filter(row => row.sourceId === query?.recordSource) : manualRecords}
           unassignedCashflows={unassignedCashflows}
+          linkedRecordIds={unassigned.size ? books.legacyLinks.map(link => link.recordId) : []}
           currentDay={shanghaiDay(now)}
         />
     </WorkbenchPage>

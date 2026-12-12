@@ -1,7 +1,7 @@
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { decimalCompare } from "@/domain/decimal";
 import {
   activeBookRecords,
+  createLegacyCashflowMatcher,
   INVESTMENT_BOOKS,
   type InvestmentBookId,
   type BookViewState,
@@ -81,11 +81,13 @@ export function MemberDialog({
 }
 export function ResolveDialog({
   flow,
+  linkedRecordIds,
   bookId,
   state,
   onClose,
 }: {
   flow: InvestmentCashflow;
+  linkedRecordIds: string[];
   bookId: InvestmentBookId;
   state: BookViewState;
   onClose(): void;
@@ -93,15 +95,10 @@ export function ResolveDialog({
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
   const [target, setTarget] = useState(bookId);
   const [recordId, setRecordId] = useState("");
-  const matching = activeBookRecords(state, target).filter(
-    (row) =>
-      row.day === shanghaiDay(flow.occurredAt) &&
-      row.currency === flow.currency &&
-      decimalCompare(row.amount, flow.amount) === 0 &&
-      (flow.kind === "initial-investment"
-        ? row.kind === "opening" || row.kind === "deposit"
-        : row.kind === (flow.kind === "external-withdrawal" ? "withdrawal" : "deposit")),
-  );
+  const linked = new Set(linkedRecordIds);
+  const matches = createLegacyCashflowMatcher(flow);
+  const matching = activeBookRecords(state, target).filter(row => !linked.has(row.id) && matches(row));
+  const selectionExpired = recordId !== "" && !matching.some(row => row.id === recordId);
   return (
     <ActionDialog
       checkBookId={target}
@@ -116,6 +113,7 @@ export function ResolveDialog({
         </>
       }
       dirty={target !== bookId || recordId !== ""}
+      disabled={selectionExpired}
       onClose={onClose}
       submit={(signal) =>
         bookRequest({
@@ -149,7 +147,9 @@ export function ResolveDialog({
           })),
         ]}
       />
-      <p className="trend-note">确认这笔资金是否已包含在导入历史内。原始记录始终保留。</p>
+      {selectionExpired ? (
+        <VibeNotice tone="info" role="status">所选记录已不可用，请重新选择计账方式。</VibeNotice>
+      ) : <p className="trend-note">确认这笔资金是否已包含在导入历史内。原始记录始终保留。</p>}
     </ActionDialog>
   );
 }

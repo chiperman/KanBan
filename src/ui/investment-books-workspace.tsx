@@ -52,6 +52,7 @@ type WorkspaceProps = {
   automaticValues: ReturnType<typeof automaticBookValues>;
   manualRecords: ManualAssetRecord[];
   unassignedCashflows: InvestmentCashflow[];
+  linkedRecordIds: string[];
   currentDay: string;
 };
 
@@ -84,6 +85,7 @@ const BookWorkspace = memo(function BookWorkspace({
   sources,
   manualRecords,
   unassignedCashflows,
+  linkedRecordIds,
   currentDay,
   prepared,
   bookAmount,
@@ -284,6 +286,7 @@ const BookWorkspace = memo(function BookWorkspace({
       {resolving ? (
         <ResolveDialog
           flow={resolving}
+          linkedRecordIds={linkedRecordIds}
           bookId={bookId}
           state={state}
           onClose={() => setResolving(null)}

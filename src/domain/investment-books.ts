@@ -247,6 +247,15 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   return state;
 }
 
+export function createLegacyCashflowMatcher(flow: InvestmentCashflow) {
+  const day = shanghaiDay(flow.occurredAt);
+  const kind = flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";
+  return (row: BookRecord) =>
+    row.day === day && row.currency === flow.currency &&
+    (row.kind === kind || (flow.kind === "initial-investment" && row.kind === "opening")) &&
+    decimalCompare(row.amount, flow.amount) === 0;
+}
+
 /** Every legacy fact is either explicitly linked or awaiting review, never silently dropped. */
 export function validateBookLegacyCoverage(state: InvestmentBookState, cashflows: InvestmentCashflow[]): void {
   const assigned = new Set(state.unassignedLegacyIds);
@@ -263,9 +272,7 @@ export function validateBookLegacyCoverage(state: InvestmentBookState, cashflows
     const flow = cashflowsById.get(link.cashflowId)!;
     const record = records.get(link.recordId);
     if (!record) throw new InvalidInvestmentBookError("历史资金关联无效");
-    const kind = flow.kind === "initial-investment" && record.kind === "opening" ? "opening" : flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";
-    if (record.day !== shanghaiDay(flow.occurredAt) || record.currency !== flow.currency ||
-        record.kind !== kind || decimalCompare(record.amount, flow.amount) !== 0) {
+    if (!createLegacyCashflowMatcher(flow)(record)) {
       throw new InvalidInvestmentBookError("旧资金关联与原件不一致");
     }
   }
@@ -310,9 +317,7 @@ export function migrateInvestmentBooks(input: {
     const remaining = [...imported];
     const pairs: InvestmentBookState["legacyLinks"] = [];
     for (const flow of candidates) {
-      const matches = remaining.filter(row => row.day === shanghaiDay(flow.occurredAt) &&
-        row.currency === flow.currency && decimalCompare(row.amount, flow.amount) === 0 &&
-        row.kind === (flow.kind === "external-withdrawal" ? "withdrawal" : "deposit"));
+      const matches = remaining.filter(createLegacyCashflowMatcher(flow));
       if (matches.length !== 1) break;
       pairs.push({ cashflowId: flow.id, recordId: matches[0].id });
       remaining.splice(remaining.indexOf(matches[0]), 1);

@@ -1,6 +1,6 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
+  createLegacyCashflowMatcher, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
@@ -322,11 +322,14 @@ export class InvestmentBookLedger {
     if (!state.unassignedLegacyIds.includes(cashflowId)) throw new InvestmentBookCommandError("旧资金记录不存在或已确认");
     const flow = this.readModel.listInvestmentCashflowsSync().find(row => row.id === cashflowId);
     if (!flow || flow.currency !== investmentBook(bookId).currency) throw new InvestmentBookCommandError("旧资金币种与账本不一致，请先核对");
-    let row = recordId ? activeBookRecords(state, bookId).find(row => row.id === recordId) : undefined;
-    if (row && state.legacyLinks.some(link => link.recordId === row!.id)) throw new InvestmentBookCommandError("该记录已关联另一笔旧资金，请逐笔核对");
-    const kind = flow.kind === "initial-investment" && (!row || row.kind === "opening") ? "opening" : flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";
-    if (recordId && (!row || row.day !== shanghaiDay(flow.occurredAt) || row.kind !== kind || decimalCompare(row.amount, flow.amount) !== 0)) throw new InvestmentBookCommandError("所选关联记录与旧资金事实不一致");
-    if (!row) {
+    let row: BookRecord;
+    if (recordId !== null) {
+      const match = activeBookRecords(state, bookId).find(row => row.id === recordId);
+      if (!match || !createLegacyCashflowMatcher(flow)(match)) throw new InvestmentBookCommandError("所选关联记录与旧资金事实不一致");
+      if (state.legacyLinks.some(link => link.recordId === recordId)) throw new InvestmentBookCommandError("该记录已关联另一笔旧资金，请逐笔核对");
+      row = match;
+    } else {
+      const kind = flow.kind === "initial-investment" ? "opening" : flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";
       row = { id: `legacy:${flow.id}`, bookId, day: shanghaiDay(flow.occurredAt), kind, amount: flow.amount, currency: investmentBook(bookId).currency, note: flow.note ?? "", origin: "legacy", originKey: `legacy:${flow.id}`, recordedAt: flow.createdAt };
       state.records.push(row);
     }
