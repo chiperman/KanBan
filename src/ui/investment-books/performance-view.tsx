@@ -82,10 +82,13 @@ export function BookPerformanceView({
     }),
     [days, isInterval, startDay, analysis, analyzeInterval, curve, fundingEvents],
   );
+  const performance = isInterval ? interval : current;
+  const returnRatio = performance?.returnRatio;
+  const onlyRateUnavailable = performance?.profit != null && returnRatio == null;
   const metrics = [
     {
       label: isInterval ? "期末资产" : "资产总额",
-      value: isInterval ? interval.total : (current?.total ?? null),
+      value: performance?.total,
       unit: analysis.book.currency,
     },
     {
@@ -95,29 +98,33 @@ export function BookPerformanceView({
     },
     {
       label: isInterval ? "区间收益" : "累计收益",
-      value: isInterval ? interval.profit : (current?.profit ?? null),
+      value: performance?.profit,
       unit: analysis.book.currency,
     },
     {
       label: isInterval ? "区间收益率" : "累计收益率",
-      value:
-        (isInterval ? interval.returnRatio : current?.returnRatio) == null
-          ? null
-          : decimalMultiply((isInterval ? interval.returnRatio : current?.returnRatio)!, "100"),
+      value: returnRatio == null ? null : decimalMultiply(returnRatio, "100"),
+      unavailableLabel: onlyRateUnavailable ? "暂不可算" : undefined,
       unit: "%",
     },
   ];
   const chartRange = { ...trendRange, currentDay, firstDay: analysis.firstTrendDay ?? undefined };
   const fundingNotice = isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason;
-  let intervalNotice: string | null = null;
-  if (isInterval) {
+  let performanceNotice: string | null = null;
+  if (onlyRateUnavailable) {
+    if (!isInterval && current?.day === analysis.opening?.day) {
+      performanceNotice = "估值与期初本金在同一天，计算累计收益率还需要之后的完整估值。";
+    } else if (showSensitiveInfo) {
+      performanceNotice = "按出入金时间加权后，本金为零或负数，无法计算收益率。";
+    }
+  } else if (isInterval && interval.profit === null) {
     const start = selectedPoints[0];
     if (analysis.opening && startDay < analysis.opening.day) {
-      intervalNotice = `区间起点早于期初本金日 ${analysis.opening.day}。请从该日起选择两个有完整估值的日期。`;
+      performanceNotice = `区间起点早于期初本金日 ${analysis.opening.day}。请从该日起选择两个有完整估值的日期。`;
     } else if (start?.day !== startDay || start.total === null || interval.total === null) {
-      intervalNotice = "所选起止日期缺少完整资产估值，区间收益暂不可算。可调整日期，或在记账记录中补齐估值。";
+      performanceNotice = "所选起止日期缺少完整资产估值，区间收益暂不可算。可调整日期，或在记账记录中补齐估值。";
     } else if (startDay === endDay) {
-      intervalNotice = "计算区间收益需选择至少两个日期。";
+      performanceNotice = "计算区间收益需选择至少两个日期。";
     }
   }
 
@@ -130,7 +137,7 @@ export function BookPerformanceView({
               <h2 className="investment-books__metric-title">{metric.label}</h2>
             ) : <p className="investment-books__metric-label">{metric.label}</p>}
             {metric.value == null ? (
-              <p className="investment-books__metric-unavailable">数据不足</p>
+              <p className="investment-books__metric-unavailable">{metric.unavailableLabel ?? "数据不足"}</p>
             ) : (
               <VibeMetric
                 animate={false}
@@ -148,7 +155,7 @@ export function BookPerformanceView({
         ))}
       </div>
       {fundingNotice ? <VibeNotice tone="info" role="status">{fundingNotice}</VibeNotice> : null}
-      {intervalNotice ? <VibeNotice tone="info" role="status">{intervalNotice}</VibeNotice> : null}
+      {performanceNotice ? <VibeNotice tone="info" role="status">{performanceNotice}</VibeNotice> : null}
       {showSensitiveInfo && historyComparison ? (
         <VibeDisclosure className="daily-trend-details investment-books__reconciliation" summary={<>
             <span className="investment-books__reconciliation-label">
