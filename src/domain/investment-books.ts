@@ -170,6 +170,24 @@ function assertDay(value: unknown): asserts value is string {
 function text(value: unknown): asserts value is string {
   if (typeof value !== "string" || !value.trim() || value.length > 10000) throw new InvalidInvestmentBookError("账本标识无效");
 }
+function validateCorrections(records: ReadonlyMap<string, BookRecord>) {
+  const successors = new Map<string, BookRecord>();
+  for (const row of records.values()) {
+    if (!row.replacesId) continue;
+    const old = records.get(row.replacesId);
+    if (!old?.voidedAt || old.id === row.id || old.bookId !== row.bookId || old.kind !== row.kind) throw new InvalidInvestmentBookError("账本更正关联无效");
+    if (successors.has(old.id) || Date.parse(old.recordedAt) > Date.parse(row.recordedAt)) throw new InvalidInvestmentBookError("账本更正顺序无效");
+    successors.set(old.id, row);
+  }
+  if (!successors.size) return;
+  let reachable = 0;
+  for (const root of records.values()) {
+    if (root.replacesId) continue;
+    for (let next = successors.get(root.id); next; next = successors.get(next.id)) reachable++;
+  }
+  if (reachable !== successors.size) throw new InvalidInvestmentBookError("账本更正存在循环");
+}
+
 export function validateInvestmentBookState(value: unknown): InvestmentBookState {
   if (!value || typeof value !== "object") throw new InvalidInvestmentBookError("账本数据无效");
   const state = value as InvestmentBookState;
@@ -178,7 +196,8 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
       !Array.isArray(state.imports) || !state.historyThroughDay || typeof state.historyThroughDay !== "object" || Array.isArray(state.historyThroughDay)) throw new InvalidInvestmentBookError("账本版本或记录无效");
   for (const history of state.imports) parseSourceInvestmentHistory(history);
   for (const [id, day] of Object.entries(state.historyThroughDay)) { investmentBook(id); assertDay(day); }
-  const ids = new Set<string>(), origins = new Set<string>(), members = new Set<string>(), links = new Set<string>();
+  const recordsById = new Map<string, BookRecord>();
+  const origins = new Set<string>(), members = new Set<string>(), links = new Set<string>();
   for (const row of state.records) {
     if (!row || typeof row !== "object" || !Number.isFinite(Date.parse(row.recordedAt))) throw new InvalidInvestmentBookError("账本记录无效");
     const book = investmentBook(row.bookId);
@@ -193,9 +212,10 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
         typeof row.note !== "string" || row.note.length > 1000) throw new InvalidInvestmentBookError("账本币种或记录来源无效");
     text(row.originKey);
     if (row.replacesId !== undefined) text(row.replacesId);
-    if (ids.has(row.id) || origins.has(row.originKey)) throw new InvalidInvestmentBookError("账本记录重复");
+    if (recordsById.has(row.id) || origins.has(row.originKey)) throw new InvalidInvestmentBookError("账本记录重复");
     if (row.voidedAt && !Number.isFinite(Date.parse(row.voidedAt))) throw new InvalidInvestmentBookError("账本更正时间无效");
-    ids.add(row.id); origins.add(row.originKey);
+    recordsById.set(row.id, row);
+    origins.add(row.originKey);
   }
   for (const book of INVESTMENT_BOOKS) {
     const rows = activeBookRecords(state, book.id);
@@ -204,28 +224,16 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
     const days = rows.filter(row => row.kind === "valuation").map(row => row.day);
     if (new Set(days).size !== days.length) throw new InvalidInvestmentBookError("同本账同日只能有一条有效资产金额");
   }
-  for (const row of state.records) if (row.replacesId) {
-    const old = state.records.find(old => old.id === row.replacesId);
-    if (!old?.voidedAt || old.id === row.id || old.bookId !== row.bookId || old.kind !== row.kind) throw new InvalidInvestmentBookError("账本更正关联无效");
-    if (state.records.filter(next => next.replacesId === old.id).length !== 1 || Date.parse(old.recordedAt) > Date.parse(row.recordedAt)) throw new InvalidInvestmentBookError("账本更正顺序无效");
-    const visited = new Set([row.id]);
-    let previous: BookRecord | undefined = old;
-    while (previous) {
-      if (visited.has(previous.id)) throw new InvalidInvestmentBookError("账本更正存在循环");
-      visited.add(previous.id);
-      previous = state.records.find(candidate => candidate.id === previous!.replacesId);
-    }
-  }
+  validateCorrections(recordsById);
   const importedIds = new Set<string>();
   const cutoffs: InvestmentBookState["historyThroughDay"] = {};
   for (const history of state.imports) {
     const prefix = bookHistoryPrefix(history);
-    const originals = state.records.filter(row => row.origin === "import" && row.originKey.startsWith(`${prefix}:`));
-    const bookId = originals[0]?.bookId;
+    const bookId = state.records.find(row => row.origin === "import" && row.originKey.startsWith(`${prefix}:`))?.bookId;
     if (!bookId || history.currency !== investmentBook(bookId).currency) throw new InvalidInvestmentBookError("导入原件缺少账本记录或币种不一致");
     for (const expected of bookHistoryRecords(history, bookId)) {
-      const original = originals.find(row => row.id === expected.id);
-      if (!original || original.bookId !== bookId || original.originKey !== expected.originKey ||
+      const original = recordsById.get(expected.id);
+      if (original?.origin !== "import" || original.bookId !== bookId || original.originKey !== expected.originKey ||
           original.day !== expected.day || original.kind !== expected.kind || original.currency !== expected.currency ||
           decimalCompare(original.amount, expected.amount) !== 0) throw new InvalidInvestmentBookError("导入原件与账本记录不一致");
       importedIds.add(original.id);
@@ -247,7 +255,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   const linkedRecords = new Set<string>();
   for (const link of state.legacyLinks) {
     text(link.cashflowId);
-    const record = state.records.find(row => row.id === link.recordId);
+    const record = recordsById.get(link.recordId);
     if (!record || record.kind === "valuation" || links.has(link.cashflowId) || linkedRecords.has(link.recordId)) throw new InvalidInvestmentBookError("历史资金关联无效");
     links.add(link.cashflowId);
     linkedRecords.add(link.recordId);
@@ -262,13 +270,20 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
 
 /** Every legacy fact is either explicitly linked or awaiting review, never silently dropped. */
 export function validateBookLegacyCoverage(state: InvestmentBookState, cashflows: InvestmentCashflow[]): void {
-  const assigned = [...state.legacyLinks.map(row => row.cashflowId), ...state.unassignedLegacyIds];
-  if (assigned.length !== cashflows.length || cashflows.some(flow => !assigned.includes(flow.id))) {
+  const assigned = new Set(state.unassignedLegacyIds);
+  for (const link of state.legacyLinks) assigned.add(link.cashflowId);
+  const cashflowsById = new Map(cashflows.map(flow => [flow.id, flow]));
+  if (assigned.size !== cashflows.length || cashflowsById.size !== cashflows.length ||
+      assigned.size !== state.unassignedLegacyIds.length + state.legacyLinks.length ||
+      cashflows.some(flow => !assigned.has(flow.id))) {
     throw new InvalidInvestmentBookError("三本账与旧资金原件不一致");
   }
+  if (!state.legacyLinks.length) return;
+  const records = new Map(state.records.map(row => [row.id, row]));
   for (const link of state.legacyLinks) {
-    const flow = cashflows.find(flow => flow.id === link.cashflowId)!;
-    const record = state.records.find(row => row.id === link.recordId)!;
+    const flow = cashflowsById.get(link.cashflowId)!;
+    const record = records.get(link.recordId);
+    if (!record) throw new InvalidInvestmentBookError("历史资金关联无效");
     const kind = flow.kind === "initial-investment" && record.kind === "opening" ? "opening" : flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";
     if (record.day !== shanghaiDay(flow.occurredAt) || record.currency !== flow.currency ||
         record.kind !== kind || decimalCompare(record.amount, flow.amount) !== 0) {
