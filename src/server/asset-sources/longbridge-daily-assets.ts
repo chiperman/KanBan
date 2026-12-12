@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
@@ -34,7 +35,10 @@ export interface LongbridgeDailyAssetsStore {
   listLongbridgeDailyAssets(now: string): Promise<Array<{ config: LongbridgeDailyAssetsConfig; source: AssetSourceSummary; days: string[] }>>;
   claimLongbridgeDailyAssets(token: string, now: string): Promise<boolean>;
   releaseLongbridgeDailyAssets(token: string): Promise<void>;
-  saveLongbridgeDailyAssets(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string): Promise<unknown>;
+  saveLongbridgeDailyAssets(
+    config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string,
+    publishArchive?: () => undefined,
+  ): Promise<unknown>;
 }
 
 function archiveDirectory(dataDir: string, account: LongbridgeAccountIdentity): string {
@@ -60,15 +64,20 @@ export function dailyAssetAmount(row: LongbridgeDailyAsset, now: string): string
   return parseSourceInvestmentRecordAmount(data.ending_asset_value, "valuation");
 }
 
-/** 原始新接口证据按账户保存；重试替换同日文件，不创建旧记录副本。 */
-export async function archiveDailyAsset(dataDir: string, row: LongbridgeDailyAsset): Promise<void> {
+/** 在来源写事务内同步发布，避免删除来源后被在途响应重新创建归档。 */
+export function archiveDailyAsset(dataDir: string, row: LongbridgeDailyAsset): undefined {
   dailyAssetQuery(row.day);
   const directory = archiveDirectory(dataDir, row.account);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = path.join(directory, `${row.day}.json`);
   const pending = `${file}.${randomUUID()}.tmp`;
-  await writeFile(pending, JSON.stringify(row, null, 2) + "\n", { mode: 0o600 });
-  await rename(pending, file);
+  try {
+    writeFileSync(pending, JSON.stringify(row, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    renameSync(pending, file);
+  } catch (error) {
+    rmSync(pending, { force: true });
+    throw error;
+  }
 }
 
 export async function removeArchivedDailyAssets(dataDir: string, account: LongbridgeAccountIdentity): Promise<void> {
@@ -112,9 +121,11 @@ export class LongbridgeDailyAssets {
             const row: LongbridgeDailyAsset = { day, sourceId: source.id, account: config.account,
               timeZone: "Asia/Shanghai", path: LONG_BRIDGE_DAILY_PATH, query, fetchedAt: this.clock.now().toISOString(), response };
             dailyAssetAmount(row, this.clock.now().toISOString());
-            await archiveDailyAsset(this.dataDir, row);
             signal.throwIfAborted();
-            await this.store.saveLongbridgeDailyAssets({ ...config, error: null, lastSuccessDay: day, nextAttemptAt: undefined }, [row], this.clock.now().toISOString(), token);
+            await this.store.saveLongbridgeDailyAssets(
+              { ...config, error: null, lastSuccessDay: day, nextAttemptAt: undefined },
+              [row], this.clock.now().toISOString(), token, () => archiveDailyAsset(this.dataDir, row),
+            );
             await delay(1000, undefined, { signal });
           }
         } catch {

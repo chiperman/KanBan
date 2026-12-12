@@ -39,8 +39,15 @@ export class SqliteDashboardDatabase
   async listLongbridgeDailyAssets(now: string) { return this.longbridgeDailyAssets.list(now); }
   async claimLongbridgeDailyAssets(token: string, now: string) { return this.transaction(() => this.longbridgeDailyAssets.claim(token, now)); }
   async releaseLongbridgeDailyAssets(token: string) { this.transaction(() => this.longbridgeDailyAssets.release(token)); }
-  async saveLongbridgeDailyAssets(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string) {
-    return this.transaction(() => this.longbridgeDailyAssets.save(config, rows, now, token));
+  async saveLongbridgeDailyAssets(
+    config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string,
+    publishArchive?: () => undefined,
+  ) {
+    return this.transaction(() => {
+      const result = this.longbridgeDailyAssets.save(config, rows, now, token);
+      publishArchive?.();
+      return result;
+    });
   }
 
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
