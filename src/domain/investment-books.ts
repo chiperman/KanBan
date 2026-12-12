@@ -511,10 +511,10 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     }
   }
   const explicit = new Map<string, BookRecord>();
-  const providers: BookRecord[] = [];
+  const providers = new Map<string, BookRecord>();
   for (const row of records) {
     if (row.kind !== "valuation") continue;
-    if (row.origin === "provider") providers.push(row);
+    if (row.origin === "provider") providers.set(row.day, row);
     else if (!(book.automatic && row.origin === "import" && historyThrough && row.day > historyThrough)) explicit.set(row.day, row);
   }
   let historyComparison: ReturnType<typeof compareBookTotals> = null;
@@ -527,12 +527,13 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
       let original = row;
       while (original.replacesId) original = recordsById.get(original.replacesId)!;
       if (original.origin !== "import") continue;
-      if (row.day === currentDay && readySourceIds.length) compareToday = row.amount;
-      else historyComparison = compareBookTotals(row.day, row.amount, automaticValues.get(row.day) ?? null) ?? historyComparison;
+      const provider = providers.get(row.day);
+      if (!provider && row.day === currentDay && readySourceIds.length) compareToday = row.amount;
+      else historyComparison = compareBookTotals(row.day, row.amount, provider?.amount ?? automaticValues.get(row.day) ?? null) ?? historyComparison;
     }
   }
   const todayRecord = explicit.get(currentDay);
-  const liveSourceIds = !providers.some(row => row.day === currentDay) &&
+  const liveSourceIds = !providers.has(currentDay) &&
     (todayRecord ? todayRecord.valuationSource === "automatic" : acceptsAutomatic(currentDay)) ? readySourceIds : [];
   const opening = records.find(row => row.kind === "opening");
   function project(amount: string | null) {
@@ -556,7 +557,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
         totals.set(currentDay, { day: currentDay, amount, basis: "数据不完整", assetAction: "补录" });
       }
     }
-    for (const row of providers) setAutomatic(row.day, row.amount, row.recordedAt, row);
+    for (const row of providers.values()) setAutomatic(row.day, row.amount, row.recordedAt, row);
     if (!book.automatic) {
       const days = new Set<string>();
       for (const record of manualRecordsForBook(members, input.manualRecords)) {
@@ -580,7 +581,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
           ...(book.automatic && { automatic: synced?.automatic, assetAction: "修改" }) });
       }
     }
-    if (mode === "ledger" && (explicit.size || providers.length) && book.automatic) {
+    if (mode === "ledger" && (explicit.size || providers.size) && book.automatic) {
       const carryLimit = createBookCarryLimit(members);
       let lastRecord: BookValuation | undefined;
       for (const { day, missingAll } of input.automaticValues) {
