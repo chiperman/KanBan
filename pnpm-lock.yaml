@@ -23,6 +23,9 @@ importers:
       '@ui-sdk/react':
         specifier: 0.1.0-beta.23
         version: 0.1.0-beta.23(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      kubai-icons-react:
+        specifier: 0.21.1
+        version: 0.21.1(react@19.3.1)
       next:
         specifier: ^16.4.6
         version: 16.4.6(@playwright/test@1.65.1)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -684,6 +687,14 @@ packages:
   internmap@2.0.3:
     resolution: {integrity: sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==}
     engines: {node: '>=12'}
+
+  kubai-icons-react@0.21.1:
+    resolution: {integrity: sha512-GPTY2zAAczlDe+Y0eA9evnyHTTWgoU7if/il0lxH48Kp5jbpUT/dKuG44vVBPPPBE0vyi7lmJnrqHCrWOvARjg==}
+    peerDependencies:
+      react: '>=18'
+
+  kubai-icons@0.21.1:
+    resolution: {integrity: sha512-9fMhA888RTsp64e0gZPADjKGCOnlK9yQRfUFi1zkMJrc9Puf7b+aCwtxdSPfhAWDPRxySo4HHRyBq8zC3s7BJg==}
 
   nanoid@3.3.19:
     resolution: {integrity: sha512-Y2tUNy4ouw6tq5oDSKeQYGOyhkUBhNOcGV/02KC+6kd9eDGqdZd++mjMiIDilrBYvjEnCYvVtsuHCuP+okSfug==}
@@ -1372,6 +1383,13 @@ snapshots:
   immer@11.1.15: {}
 
   internmap@2.0.3: {}
+
+  kubai-icons-react@0.21.1(react@19.3.1):
+    dependencies:
+      kubai-icons: 0.21.1
+      react: 19.3.1
+
+  kubai-icons@0.21.1: {}
 
   nanoid@3.3.19: {}
 
