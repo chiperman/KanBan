@@ -1,5 +1,5 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import type { ManualAssetRecord } from "@/domain/manual-asset-records";
+import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { decimalAdd, decimalCompare, decimalMultiply } from "@/domain/decimal";
@@ -111,10 +111,15 @@ export function buildBookChartPoints({
 }) {
   const pointMap = new Map(analysis.points.map((row) => [row.day, row]));
   const inferredTotals = curve === "total" ? buildBookInferredTotals(analysis, days) : null;
+  const manualOn = curve === "total" && !analysis.book.automatic ? createManualRecordLookup(analysis.points) : null;
   const points = days.map((day) => {
     const row = pointMap.get(day);
-    const inferred = row?.total == null && inferredTotals?.has(day);
-    let amount = row?.total ?? inferredTotals?.get(day) ?? null;
+    const previous = !row && manualOn?.(day);
+    const manual = previous && previous.total !== null && analysis.members.every(member =>
+      isBookMemberOnDay(member, previous.day) === isBookMemberOnDay(member, day)) ? previous : null;
+    const estimate = curve === "total" ? row?.estimate : undefined;
+    const inferred = row?.total == null && estimate === undefined && inferredTotals?.has(day);
+    let amount = row?.total ?? estimate ?? manual?.total ?? inferredTotals?.get(day) ?? null;
     if (curve === "return") {
       const periodReturn = isInterval
         ? days.length > 1 &&
@@ -132,8 +137,10 @@ export function buildBookChartPoints({
       amount,
       events: fundingEvents.get(day),
       inferred: inferred || undefined,
-      observed: !!row && !inferred,
-      status: inferred || amount == null ? ("incomplete" as const) : ("complete" as const),
+      manualRecordDay: manual?.day,
+      observed: !!row && !inferred && estimate === undefined,
+      status: estimate !== undefined ? "expired" as const
+        : inferred || amount == null ? "incomplete" as const : "complete" as const,
     };
   });
 
@@ -175,7 +182,7 @@ export function buildBookTimeline(analysis: BookLedger, manualRecords: ManualAss
       day: point.day,
       label: "资产金额",
       kind: "valuation" as const,
-      amount: point.amount,
+      amount: point.amount ?? point.estimate ?? null,
       basis: point.basis,
       record: point.record,
       note: notes.has(point.day)

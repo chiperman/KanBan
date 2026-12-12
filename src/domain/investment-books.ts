@@ -6,6 +6,7 @@ import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import { createDailyCashflowTotals, createInvestmentPointCalculator, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
+import { rangeDays } from "@/domain/investment-performance-trend";
 import type { ScopedObservations } from "@/domain/total-asset-trend";
 
 export const INVESTMENT_BOOKS = [
@@ -320,7 +321,12 @@ export type BookPoint = {
   returnRatio: string | null;
   basis: string;
 };
-export type BookValuation = { day: string; amount: string | null; basis: string };
+export type BookValuation = { day: string; amount: string | null; basis: string; estimate?: string };
+
+type AutomaticValue = Pick<BookValuation, "day" | "amount" | "estimate"> & {
+  unobserved?: boolean;
+  missingAll?: boolean;
+};
 
 /** 固定起点的日末区间表现；起点当日资金已包含在起点资产内，不重复扣除。 */
 export function createInvestmentBookIntervalAnalyzer(input: {
@@ -360,23 +366,54 @@ export function automaticBookValues(
   bookId: InvestmentBookId,
   members: BookMember[],
   observations: ScopedObservations,
-) {
+  throughDay?: string,
+): AutomaticValue[] {
   const book = investmentBook(bookId);
-  if (!book.automatic) return [];
+  if (!book.automatic || !observations.length) return [];
   const roster = members.filter(member => member.bookId === bookId);
-  return observations.map(({ observation: { day }, byId }) => {
+  if (!roster.length) return [];
+  const values: AutomaticValue[] = [];
+  const previous = new Map<string, string>();
+  function collect(day: string, byId?: ScopedObservations[number]["byId"]) {
     const amounts: string[] = [];
+    let missing = 0;
+    let fresh = 0;
     for (const member of roster) {
       if (!isBookMemberOnDay(member, day)) continue;
-      const row = byId.get(member.sourceId);
+      const row = byId?.get(member.sourceId);
       const amount = row?.total[book.currency];
-      if (!member.confirmed || !row?.complete || (row.status ?? "complete") !== "complete" || amount == null) {
-        return { day, amount: null };
+      if (member.confirmed && row?.complete && (row.status ?? "complete") === "complete" && amount != null) {
+        amounts.push(amount);
+        if (throughDay) previous.set(member.sourceId, amount);
+        fresh++;
+      } else {
+        if (!throughDay) {
+          values.push({ day, amount: null });
+          return;
+        }
+        missing++;
+        const last = previous.get(member.sourceId);
+        if (last !== undefined) amounts.push(last);
       }
-      amounts.push(amount);
     }
-    return { day, amount: amounts.length ? decimalAdd(...amounts) : null };
-  });
+    if (!missing && !fresh) return;
+    if (!missing) values.push({ day, amount: decimalAdd(...amounts) });
+    else values.push({
+      day, amount: null,
+      ...(amounts.length === fresh + missing && { estimate: decimalAdd(...amounts) }),
+      ...(!byId && { unobserved: true }),
+      ...(!fresh && { missingAll: true }),
+    });
+  }
+  if (throughDay) {
+    const observed = new Map(observations.map(row => [row.observation.day, row.byId]));
+    const firstDay = observations.reduce((first, row) => row.observation.day < first ? row.observation.day : first,
+      observations[0].observation.day);
+    for (const day of rangeDays("all", throughDay, firstDay)) collect(day, observed.get(day));
+  } else {
+    for (const { observation, byId } of observations) collect(observation.day, byId);
+  }
+  return values;
 }
 
 type BookInput = {
@@ -408,10 +445,9 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   const records = activeBookRecords(input.state, book.id).filter(row => row.day <= currentDay);
   const members = input.state.members.filter(member => member.bookId === book.id);
   const historyThrough = input.state.historyThroughDay[book.id];
-  const acceptsAutomatic = (day: string, complete: boolean) =>
-    !historyThrough || day > historyThrough || (book.id === "crypto" && complete);
+  const acceptsAutomatic = (day: string) => book.id === "crypto" || !historyThrough || day > historyThrough;
   let readySourceIds: string[] = [];
-  const needsToday = book.automatic && !input.automaticValues.some(row => row.day === currentDay);
+  const needsToday = book.automatic && !input.automaticValues.some(row => row.day === currentDay && !row.unobserved);
   if (needsToday) {
     const todayMembers = members.filter(member => isBookMemberOnDay(member, currentDay));
     const sources = todayMembers.map(member => input.sources.find(source => source.id === member.sourceId));
@@ -441,18 +477,20 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
       else historyComparison = compareBookTotals(row.day, row.amount, automaticValues.get(row.day) ?? null) ?? historyComparison;
     }
   }
-  const liveSourceIds = acceptsAutomatic(currentDay, true) && !explicit.some(row => row.day === currentDay)
+  const liveSourceIds = acceptsAutomatic(currentDay) && !explicit.some(row => row.day === currentDay)
     ? readySourceIds : [];
   const opening = records.find(row => row.kind === "opening");
   function project(amount: string | null) {
     const totals = new Map<string, BookValuation & { record?: BookRecord }>();
-    for (const { day, amount } of input.automaticValues) {
-      if (day <= currentDay && acceptsAutomatic(day, amount !== null)) {
-        totals.set(day, { day, amount, basis: day === currentDay ? "当日累计观测" : "自动同步汇总" });
+    for (const { day, amount, estimate } of input.automaticValues) {
+      if (day <= currentDay && acceptsAutomatic(day)) {
+        const basis = amount === null ? estimate === undefined ? "数据不完整" : "数据不完整，沿用此前金额"
+          : day === currentDay ? "当日累计观测" : "自动同步汇总";
+        totals.set(day, { day, amount, basis, ...(estimate !== undefined && { estimate }) });
       }
     }
-    if (needsToday && acceptsAutomatic(currentDay, amount !== null)) {
-      totals.set(currentDay, { day: currentDay, amount, basis: "自动同步汇总（含手动补充来源）" });
+    if (needsToday && (amount !== null || !totals.has(currentDay)) && acceptsAutomatic(currentDay)) {
+      totals.set(currentDay, { day: currentDay, amount, basis: amount === null ? "数据不完整" : "自动同步汇总（含手动补充来源）" });
     }
     if (!book.automatic) {
       const memberIds = new Set(members.map(member => member.sourceId));
@@ -468,6 +506,20 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     for (const row of explicit) {
       const basis = row.origin === "provider" ? "长桥每日资产" : row.origin === "import" ? "导入历史总额" : "手动账本总额";
       totals.set(row.day, { day: row.day, amount: row.amount, record: row, basis });
+    }
+    if (mode === "ledger" && explicit.length && book.automatic) {
+      let correction: BookRecord | undefined;
+      for (const { day, missingAll } of input.automaticValues) {
+        const row = totals.get(day);
+        const prior = correction;
+        if (prior && missingAll && row?.amount === null && members.every(member =>
+          member.confirmed && isBookMemberOnDay(member, prior.day) === isBookMemberOnDay(member, day))) {
+          row.estimate = prior.amount;
+          row.basis = "数据不完整，沿用此前金额";
+        } else {
+          correction = row?.record;
+        }
+      }
     }
     return { book, members, opening, records, valuations: [...totals.values()], historyComparison };
   }
@@ -571,7 +623,9 @@ function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
   const firstTrendDay = firstRecordDay && firstAssetPointDay
     ? (firstRecordDay < firstAssetPointDay ? firstRecordDay : firstAssetPointDay)
     : firstRecordDay ?? firstAssetPointDay;
-  const points = valuations.map(({ day, amount, basis }) => ({ ...funding.point(day, amount), basis }));
+  const points = valuations.map(({ day, amount, basis, estimate }) => ({
+    ...funding.point(day, amount), basis, ...(estimate !== undefined && { estimate }),
+  }));
   const current = points.at(-1) ?? null;
   // A summary keeps one actual valuation date; daily points and interval endpoints stay strict.
   const summary = points.findLast(point => point.total !== null) ?? current;
