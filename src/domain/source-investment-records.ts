@@ -14,6 +14,10 @@ export interface SourceInvestmentRecord {
 export type SourceInvestmentRecordInput = Pick<SourceInvestmentRecord, "id" | "day" | "kind" | "amount" | "currency">;
 export class InvalidSourceInvestmentRecordError extends Error {}
 
+export function isFundingBeforeOpening(row: Pick<SourceInvestmentRecord, "day" | "kind">, openingDay: string) {
+  return row.kind !== "valuation" && row.day < openingDay;
+}
+
 export function parseSourceInvestmentRecordAmount(value: unknown, kind: SourceInvestmentRecordKind): string {
   if (typeof value !== "string" || !/^(?:0|[1-9]\d{0,17})(?:\.\d{1,8})?$/.test(value) ||
       ((kind === "deposit" || kind === "withdrawal") && !/[1-9]/.test(value))) throw new InvalidSourceInvestmentRecordError("来源投资记录金额无效");

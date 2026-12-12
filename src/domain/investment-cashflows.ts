@@ -69,6 +69,7 @@ export function createInvestmentPointCalculator(
 ) {
   const totals = createDailyCashflowTotals(records, opening.day, "opening");
   return (day: string, total: string | null) => {
+    if (day < opening.day) return { day, total, netInvestment: null, profit: null, returnRatio: null };
     const flows = totals(day);
     const netInvestment = flows.hasFlows ? decimalAdd(opening.amount, flows.net) : opening.amount;
     const profit = total === null ? null : decimalSubtract(total, netInvestment);

@@ -39,10 +39,13 @@ test("来源历史事务导入、身份隔离、幂等与备份恢复", async ()
 
     const local = { id: "local", day: "2026-01-10", kind: "valuation" as const, amount: "170", currency: "CNY" as const };
     await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...local, kind: "opening" }, history.importedAt), /期初/);
-    await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...local, day: "2025-12-31" }, history.importedAt), /早于导入历史期初/);
+    const early = { ...local, day: "2025-12-31" };
+    await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...early, kind: "deposit" }, history.importedAt), /早于导入历史期初/);
     await database.saveSourceInvestmentRecord(aShare.id, local, history.importedAt);
-    await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...local, day: "2025-12-31" }, history.importedAt), /早于导入历史期初/);
+    await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...early, kind: "withdrawal" }, history.importedAt), /早于导入历史期初/);
     assert.equal((await database.listSourceInvestmentRecords(aShare.id))[0].day, local.day);
+    await database.saveSourceInvestmentRecord(aShare.id, early, history.importedAt);
+    assert.equal((await database.listSourceInvestmentRecords(aShare.id))[0].day, early.day);
 
     const clock = { now: () => new Date("2026-01-12T00:00:00Z") };
     const backups = new CredentialFreeBusinessDataBackup(database, root, clock);
@@ -60,6 +63,7 @@ test("来源历史事务导入、身份隔离、幂等与备份恢复", async ()
     const restore = new CredentialFreeBusinessDataBackup(restored, root, clock);
     await restore.restore("history.json");
     assert.deepEqual(await restored.listSourceInvestmentHistories(), [history]);
+    assert.equal((await restored.listSourceInvestmentRecords(aShare.id))[0].day, early.day);
     await restored.deleteAssetSourceData(aShare.id);
     assert.deepEqual(await restored.listSourceInvestmentHistories(), [], "删除来源时级联清理独立历史");
   } finally {

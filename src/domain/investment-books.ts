@@ -1,7 +1,7 @@
 import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
-import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
+import { isFundingBeforeOpening, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import { createDailyCashflowTotals, createInvestmentPointCalculator, modifiedDietzReturn, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
@@ -199,7 +199,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   for (const book of INVESTMENT_BOOKS) {
     const rows = activeBookRecords(state, book.id);
     const openings = rows.filter(row => row.kind === "opening");
-    if (openings.length > 1 || (openings[0] && rows.some(row => row.kind !== "valuation" && row.day < openings[0].day))) throw new InvalidInvestmentBookError("每本账期初本金必须唯一且不晚于其他资金记录");
+    if (openings.length > 1 || (openings[0] && rows.some(row => isFundingBeforeOpening(row, openings[0].day)))) throw new InvalidInvestmentBookError("每本账期初本金必须唯一且不晚于其他资金记录");
     const days = rows.filter(row => row.kind === "valuation").map(row => row.origin === "provider" ? "provider:" + row.day : row.day);
     if (new Set(days).size !== days.length) throw new InvalidInvestmentBookError("同本账同日每种来源只能有一条有效资产金额");
   }
@@ -640,7 +640,7 @@ function bookFunding({ opening, records, book }: Ledger, unresolved: boolean) {
     fundingMissingReason,
     missingReason: (total?: string | null) => fundingMissingReason ?? (total == null ? assetMissingReason : null),
     point(day: string, amount: string | null) {
-      return opening && pointAt && day >= opening.day && (!firstPendingFXDay || day < firstPendingFXDay)
+      return pointAt && (!firstPendingFXDay || day < firstPendingFXDay)
         ? pointAt(day, amount)
         : { day, total: amount, netInvestment: null, profit: null, returnRatio: null };
     },

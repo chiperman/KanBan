@@ -4,7 +4,7 @@ import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { assertPluginSnapshot } from "@/server/asset-source-plugins/snapshot-validation";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
-import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord } from "@/domain/source-investment-records";
+import { isFundingBeforeOpening, parseSourceInvestmentRecordInput, type SourceInvestmentRecord } from "@/domain/source-investment-records";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
 
 import type {
@@ -618,8 +618,8 @@ function validateReferences(state: BusinessDataState): void {
     const history = (state.sourceInvestmentHistories ?? []).find(row => row.sourceId === sourceId);
     const opening = records.filter(row => row.kind === "opening");
     if (opening.length > 1 || (opening.length && history)) throw new Error("来源投资记录期初本金冲突");
-    if (opening.length && records.some(row => row.day < opening[0].day)) throw new Error("来源投资记录早于期初本金");
-    if (history && records.some(row => row.day < history.openingInvestment.day)) throw new Error("来源投资记录早于导入历史期初日期");
+    if (opening.length && records.some(row => isFundingBeforeOpening(row, opening[0].day))) throw new Error("来源资金记录早于期初本金");
+    if (history && records.some(row => isFundingBeforeOpening(row, history.openingInvestment.day))) throw new Error("来源资金记录早于导入历史期初日期");
     if (records.some(row => row.currency !== records[0].currency || (history && row.currency !== history.currency))) throw new Error("来源投资记录币种冲突");
     assertUnique(records.filter(row => row.kind === "valuation").map(row => row.day), "来源同日资产金额重复");
   }
