@@ -266,15 +266,22 @@ export class InvestmentBookLedger {
     const incoming = new Map(bookHistoryRecords(history, bookId).map(row => [row.id, row]));
     const valuations = new Map<string, BookRecord>();
     for (const row of state.records) {
-      const next = incoming.get(row.id);
-      incoming.delete(row.id);
       if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt &&
           (row.origin !== "provider" || (!valuations.has(row.day) && isBookRecordInScope(row, state.members)))) valuations.set(row.day, row);
-      if (!row.originKey.startsWith(`${prefix}:`)) continue;
+      if (row.origin !== "import" || !row.originKey.startsWith(`${prefix}:`)) continue;
+      const next = incoming.get(row.id);
       if (row.bookId !== bookId || !next || next.day !== row.day || next.kind !== row.kind ||
           next.currency !== row.currency || decimalCompare(next.amount, row.amount) !== 0) {
         throw new InvestmentBookCommandError("导入包含历史删除、改写或账本冲突");
       }
+      incoming.delete(row.id);
+    }
+    if (!incoming.size && state.imports.some(old =>
+      old.provider === history.provider && old.accountId === history.accountId && old.sourceId === history.sourceId &&
+      old.records.length === history.records.length && old.openingBasis === history.openingBasis &&
+      old.accountName === history.accountName && old.sourceLabel === history.sourceLabel)) {
+      requireValuationChoices([], choices);
+      return;
     }
     const additions = [...incoming.values()];
     const manualRecords = bookId === "a-shares" ? this.readModel.listManualAssetRecordsSync() : [];
@@ -309,7 +316,7 @@ export class InvestmentBookLedger {
       else if (current) current.voidedAt = capturedAt;
     }
     state.records.push(...additions);
-    if (!state.imports.some(old => JSON.stringify(old) === JSON.stringify(history))) state.imports.push(history);
+    state.imports.push(history);
     state.historyThroughDay[bookId] = [state.historyThroughDay[bookId] ?? "", history.reconciliation.asOf].sort().at(-1)!;
     this.writeCommand(state);
   }
