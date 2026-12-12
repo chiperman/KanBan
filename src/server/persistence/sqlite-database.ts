@@ -2,6 +2,7 @@ import { parseConnection, type LongbridgeTransportStatus } from "@/server/asset-
 import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
 import type { BackgroundCollectionStore, CollectionState } from "@/server/background-collection";
+import { compareObservationTimes } from "@/domain/asset-history";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
 import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
@@ -89,9 +90,10 @@ export class SqliteDashboardDatabase
       const current = this.stores.readModel.sourceById(input.sourceId);
       const next = input.source;
       if (!current || current.lifecycle === "disconnected" || current.kind !== next.kind ||
-          current.accountId !== next.accountId || current.credentialReference !== next.credentialReference ||
-          current.snapshot.syncedAt > next.snapshot.syncedAt ||
-          (current.sync.lastAttemptAt ?? "") > (next.sync.lastAttemptAt ?? "")) return false;
+          current.accountId !== next.accountId || current.credentialReference !== next.credentialReference) return false;
+      const upToDate = compareObservationTimes(next.snapshot.syncedAt, current.snapshot.syncedAt) >= 0 &&
+        compareObservationTimes(next.sync.lastAttemptAt, current.sync.lastAttemptAt) >= 0;
+      if (!upToDate) return false;
       this.stores.sourceData.writeSnapshotAndSync({ id: current.id, snapshot: next.snapshot, sync: next.sync });
       if (input.recordObservation) {
         this.stores.observations.record(buildDailyAssetSnapshot(
