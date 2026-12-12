@@ -88,7 +88,10 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
         listSourceInvestmentHistories: () => histories,
         listSourceInvestmentRecordsSync: () => sourceRecords,
         listManualAssetRecordsSync: () => manualRecords,
-        listDailyAssetTrendObservationsSync: day => observations.filter(row => row.day === day),
+        listDailyAssetTrendObservationsSync: day => {
+          const days = new Set(typeof day === "string" ? [day] : day);
+          return observations.filter(row => days.has(row.day));
+        },
       });
       // 与 SQLite 事务一致：串行执行，失败时不提交本次状态。
       const value = await operation(ledger);

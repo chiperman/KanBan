@@ -6,10 +6,11 @@ import type { DatabaseSync } from "node:sqlite";
 type DailyObservationTable = "daily_asset_snapshots" | "daily_asset_trend_observations";
 type DailySourceTable = "daily_asset_source_snapshots" | "daily_asset_source_trend_observations";
 
-function observationFilters(query?: AssetSourceDetailQuery, day?: string) {
+function observationFilters(query?: AssetSourceDetailQuery, day?: string | readonly string[]) {
   const conditions: string[] = [];
   const args: string[] = [];
-  if (day !== undefined) { conditions.push("day = ?"); args.push(day); }
+  if (typeof day === "string") { conditions.push("day = ?"); args.push(day); }
+  else if (day) { conditions.push("day IN (SELECT value FROM json_each(?))"); args.push(JSON.stringify(day)); }
   if (query?.from) { conditions.push("day >= ?"); args.push(query.from); }
   if (query?.to) { conditions.push("day <= ?"); args.push(query.to); }
   const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
@@ -61,7 +62,7 @@ export class SqliteObservationReadStore {
     return this.listDailyObservationsSync("daily_asset_snapshots", "daily_asset_source_snapshots", day);
   }
 
-  listDailyAssetTrendObservationsSync(day?: string, query?: AssetSourceDetailQuery): DailyAssetTrendObservation[] {
+  listDailyAssetTrendObservationsSync(day?: string | readonly string[], query?: AssetSourceDetailQuery): DailyAssetTrendObservation[] {
     return this.listDailyObservationsSync("daily_asset_trend_observations", "daily_asset_source_trend_observations", day, query);
   }
 
@@ -90,7 +91,7 @@ export class SqliteObservationReadStore {
   private listDailyObservationsSync(
     snapshotTable: DailyObservationTable,
     sourceTable: DailySourceTable,
-    day?: string,
+    day?: string | readonly string[],
     query?: AssetSourceDetailQuery,
   ): DailyAssetSnapshot[] {
     const { where, args, sourceWhere, sourceArgs } = observationFilters(query, day);

@@ -67,7 +67,7 @@ export class SqliteDashboardReadModel {
     return this.observations.listDailyAssetSnapshotsSync(day);
   }
 
-  listDailyAssetTrendObservationsSync(day?: string): DailyAssetTrendObservation[] {
+  listDailyAssetTrendObservationsSync(day?: string | readonly string[]): DailyAssetTrendObservation[] {
     return this.observations.listDailyAssetTrendObservationsSync(day);
   }
 

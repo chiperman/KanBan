@@ -28,7 +28,7 @@ export interface InvestmentBookFacts {
   listSourceInvestmentRecordsSync(): SourceInvestmentRecord[];
   listInvestmentCashflowsSync(): InvestmentCashflow[];
   listManualAssetRecordsSync(): ManualAssetRecord[];
-  listDailyAssetTrendObservationsSync(day: string): DailyAssetTrendObservation[];
+  listDailyAssetTrendObservationsSync(day: string | readonly string[]): DailyAssetTrendObservation[];
 }
 
 function valuationConflict(
@@ -157,6 +157,19 @@ export class InvestmentBookLedger {
   save(bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
     this.saveRecord(this.read(), bookId, value, capturedAt);
   }
+  private automaticAmounts(state: InvestmentBookState, bookId: InvestmentBookId, days: string[], capturedAt: string) {
+    const sources = this.readModel.listSourcesSync();
+    const manualRecords = this.readModel.listManualAssetRecordsSync();
+    const observations = this.readModel.listDailyAssetTrendObservationsSync(days.length === 1 ? days[0] : days);
+    const scoped = scopeAssetObservations({ observations, members: state.members, sources, manualRecords });
+    const ledger = projectInvestmentBook({
+      state, bookId, sources, manualRecords, currentDay: shanghaiDay(capturedAt),
+      automaticValues: automaticBookValues(bookId, state.members, scoped),
+    });
+    const amounts = new Map<string, string>();
+    for (const row of ledger.valuations) if (row.automatic) amounts.set(row.day, row.automatic.amount);
+    return amounts;
+  }
   private saveRecord(state: InvestmentBookState, bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
     const book = parseInvestmentBookCommandInput(() => investmentBook(bookId));
     const input = parseInvestmentBookCommandInput(() => parseSourceInvestmentRecordInput(value, capturedAt));
@@ -177,18 +190,8 @@ export class InvestmentBookLedger {
       if (original.bookId === bookId && !original.voidedAt && ["day", "kind", "amount", "currency"].every(key => original[key as keyof BookRecord] === input[key as keyof typeof input]) && original.note === note && original.replacesId === replacedId && original.valuationSource === valuationSource) return;
       throw new InvestmentBookCommandError("记录已保存，修改请创建更正记录");
     }
-    if (valuationSource === "automatic") {
-      const sources = this.readModel.listSourcesSync();
-      const manualRecords = this.readModel.listManualAssetRecordsSync();
-      const scoped = scopeAssetObservations({
-        observations: this.readModel.listDailyAssetTrendObservationsSync(input.day), members: state.members, sources, manualRecords,
-      });
-      const ledger = projectInvestmentBook({
-        state, bookId, sources, manualRecords, currentDay: shanghaiDay(capturedAt),
-        automaticValues: automaticBookValues(bookId, state.members, scoped),
-      });
-      if (!ledger.valuations.some(row => row.day === input.day && row.automatic))
-        throw new InvestmentBookCommandError("当天没有完整的自动同步金额，请刷新后核对");
+    if (valuationSource === "automatic" && !this.automaticAmounts(state, bookId, [input.day], capturedAt).has(input.day)) {
+      throw new InvestmentBookCommandError("当天没有完整的自动同步金额，请刷新后核对");
     }
     if (replacedId) {
       const replaced = state.records.find(row => row.id === replacedId && row.bookId === bookId && !row.voidedAt);
@@ -278,10 +281,14 @@ export class InvestmentBookLedger {
     const members = state.members.filter(member => member.bookId === bookId);
     const manualByDay = Map.groupBy(manualRecordsForBook(members, manualRecords), record => record.day);
     const balanceOn = createManualBookBalance(members, book.currency, manualRecords);
-    const overlaps = additions.filter(row => row.kind === "valuation").map(row => {
+    const incomingValues = additions.filter(row => row.kind === "valuation");
+    const autoDays = incomingValues.filter(row => valuations.get(row.day)?.valuationSource === "automatic").map(row => row.day);
+    const automatic = autoDays.length ? this.automaticAmounts(state, bookId, autoDays, capturedAt) : null;
+    const overlaps = incomingValues.map(row => {
       const current = valuations.get(row.day);
       const sameDayManual = manualByDay.get(row.day);
-      const amount = current?.amount ?? (sameDayManual ? balanceOn(row.day) : null);
+      const selected = current?.valuationSource === "automatic" ? automatic?.get(row.day) : undefined;
+      const amount = selected ?? current?.amount ?? (sameDayManual ? balanceOn(row.day) : null);
       const conflict = amount !== null && decimalCompare(amount, row.amount) !== 0
         ? valuationConflict(bookId, row.day, amount, row.amount, current ? "账本已有总额" : "已记录的手工资产总额",
           "本次导入总额", [current?.id ?? sameDayManual, row.id])
