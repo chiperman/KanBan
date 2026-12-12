@@ -93,6 +93,25 @@ export function investmentBook(id: unknown) {
 }
 export const sourceBookId = sourceInvestmentBookId;
 
+export const dailyAssetRecordId = (sourceId: string, day: string) => `longbridge-daily:${sourceId}:${day}`;
+
+/** 长桥单个账户的每日资产仅在它是当天唯一已确认的美股来源时代表整账。 */
+export function dailyAssetSourceId(members: readonly BookMember[], day: string) {
+  let sourceId: string | null = null;
+  for (const member of members) {
+    if (member.bookId !== "us-stocks" || !isBookMemberOnDay(member, day)) continue;
+    if (!member.confirmed || sourceId !== null) return null;
+    sourceId = member.sourceId;
+  }
+  return sourceId;
+}
+
+export function isBookRecordInScope(row: BookRecord, members: readonly BookMember[]) {
+  if (row.origin !== "provider") return true;
+  const sourceId = dailyAssetSourceId(members, row.day);
+  return sourceId !== null && row.id === dailyAssetRecordId(sourceId, row.day);
+}
+
 export function manualRecordsForBook(members: readonly BookMember[], records: readonly ManualAssetRecord[]) {
   const bySource = new Map(members.map(member => [member.sourceId, member]));
   return records.filter(record => {
@@ -405,7 +424,7 @@ export function automaticBookValues(
   if (throughDay) {
     for (const row of records) {
       if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt &&
-          (!firstValuation || row.day < firstValuation)) firstValuation = row.day;
+          (!firstValuation || row.day < firstValuation) && isBookRecordInScope(row, roster)) firstValuation = row.day;
     }
   }
   if (!firstValuation && (!roster.length || !observations.length)) return [];
@@ -486,8 +505,8 @@ function compareBookTotals(day: string, historicalTotal: string, automaticTotal:
 function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   const { currentDay } = input;
   const book = investmentBook(input.bookId);
-  const records = activeBookRecords(input.state, book.id).filter(row => row.day <= currentDay);
   const members = input.state.members.filter(member => member.bookId === book.id);
+  const records = activeBookRecords(input.state, book.id).filter(row => row.day <= currentDay && isBookRecordInScope(row, members));
   const historyThrough = input.state.historyThroughDay[book.id];
   const acceptsAutomatic = (day: string) => book.id === "crypto" || !historyThrough || day > historyThrough;
   let readySourceIds: string[] = [];

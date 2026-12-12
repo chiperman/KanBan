@@ -1,6 +1,6 @@
-import { isBookMemberOnDay } from "@/domain/source-investment-book";
+import { dailyAssetRecordId, dailyAssetSourceId } from "@/domain/investment-books";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { dailyAssetAmount, dailyAssetQuery, dailyAssetRecordId, type LongbridgeDailyAsset, type LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
+import { dailyAssetAmount, dailyAssetQuery, type LongbridgeDailyAsset, type LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
 import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteDashboardComposition } from "./sqlite-database-composition";
 
@@ -27,6 +27,7 @@ export class SqliteLongbridgeDailyAssets {
       const days: string[] = [];
       for (let time = Date.parse(config.fromDay); time < Date.parse(today); time += 86_400_000) {
         const day = new Date(time).toISOString().slice(0, 10);
+        if (state && dailyAssetSourceId(state.members, day) !== source.id) continue;
         const record = providerRecords.get(day);
         // 更正或作废保留的原件仍证明已补取，不能因此重新导入并复活旧金额。
         if (imported.get(day) == null || (!record || (!record.voidedAt && imported.get(day) !== record.amount))) days.push(day);
@@ -52,15 +53,13 @@ export class SqliteLongbridgeDailyAssets {
       if (existing.fromDay !== config.fromDay || existing.credentialReference !== config.credentialReference || existing.accountId !== config.accountId) throw new Error("长桥历史配置已改变");
     }
     const state = investmentBooks.read();
-    const roster = state.members.filter(member => member.bookId === "us-stocks");
     const days = new Set(rows.map(row => row.day));
     if (days.size !== rows.length) throw new Error("长桥每日资产日期重复");
     for (const row of rows) {
       sameAccount(config.account, row.account);
       dailyAssetAmount(row, now);
-      const members = roster.filter(member => isBookMemberOnDay(member, row.day));
-      if (row.sourceId !== source.id || row.day < config.fromDay || members.length !== 1 ||
-          members[0].sourceId !== source.id || !members[0].confirmed) throw new Error("长桥每日资产与账本来源范围不匹配");
+      if (row.sourceId !== source.id || row.day < config.fromDay ||
+          dailyAssetSourceId(state.members, row.day) !== source.id) throw new Error("长桥每日资产与账本来源范围不匹配");
     }
     const previousCount = state.records.length;
     const voided = new Set<string>();

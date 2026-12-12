@@ -8,7 +8,6 @@ import { type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
 
 import { LONG_BRIDGE_DAILY_PATH, dailyAssetQuery } from "../../../plugins/sdk/longbridge-daily-query";
 export { LONG_BRIDGE_DAILY_PATH, dailyAssetQuery } from "../../../plugins/sdk/longbridge-daily-query";
-export const dailyAssetRecordId = (sourceId: string, day: string) => `longbridge-daily:${sourceId}:${day}`;
 
 export interface LongbridgeDailyAssetsConfig {
   sourceId: string;

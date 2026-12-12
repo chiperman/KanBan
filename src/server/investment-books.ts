@@ -1,6 +1,6 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  createLegacyCashflowMatcher, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
+  createLegacyCashflowMatcher, dailyAssetRecordId, isBookRecordInScope, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
@@ -10,7 +10,6 @@ import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-rec
 import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
 import { decimalCompare } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { dailyAssetRecordId } from "@/server/asset-sources/longbridge-daily-assets";
 import type { DailyAssetTrendObservation, InvestmentCashflow } from "@/server/ports";
 import { scopeAssetObservations } from "@/domain/total-asset-trend";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
@@ -266,7 +265,7 @@ export class InvestmentBookLedger {
       const next = incoming.get(row.id);
       incoming.delete(row.id);
       if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt &&
-          (row.origin !== "provider" || !valuations.has(row.day))) valuations.set(row.day, row);
+          (row.origin !== "provider" || (!valuations.has(row.day) && isBookRecordInScope(row, state.members)))) valuations.set(row.day, row);
       if (!row.originKey.startsWith(`${prefix}:`)) continue;
       if (row.bookId !== bookId || !next || next.day !== row.day || next.kind !== row.kind ||
           next.currency !== row.currency || decimalCompare(next.amount, row.amount) !== 0) {
