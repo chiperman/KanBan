@@ -244,9 +244,15 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   }
   validateCorrections(recordsById);
   const importedIds = new Set<string>();
+  const historySources = new Map<string, string>();
   const cutoffs: InvestmentBookState["historyThroughDay"] = {};
   for (const history of imports) {
     const prefix = bookHistoryPrefix(history);
+    const sourceId = historySources.get(prefix);
+    if (sourceId !== undefined && sourceId !== history.sourceId) {
+      throw new InvalidInvestmentBookError("同一外部账户的历史不能归属多个来源，请核对来源后重新导入");
+    }
+    historySources.set(prefix, history.sourceId);
     const bookId = recordsById.get(`${prefix}:opening`)?.bookId;
     if (!bookId || history.currency !== investmentBook(bookId).currency) throw new InvalidInvestmentBookError("导入原件缺少账本记录或币种不一致");
     for (const expected of bookHistoryRecords(history, bookId)) {
