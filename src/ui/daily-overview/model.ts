@@ -1,14 +1,12 @@
 import { decimalSubtract } from "@/domain/decimal";
-import {
-  longbridgeReferenceRates,
-  type PortfolioObservation,
-} from "@/domain/investment-performance";
+import type { PortfolioObservation } from "@/domain/investment-performance";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import type { BookMember } from "@/domain/source-investment-book";
 import { totalAssetTrendPoints, totalAssetTrendStatus } from "@/domain/total-asset-trend";
 import {
   buildTotalValuation,
   convertCurrencyAmount,
+  longbridgeReferenceRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/server/ports";

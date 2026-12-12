@@ -2,7 +2,7 @@ import { trendRangeBounds, type InvestmentPerformanceIntervalPreset } from "@/do
 import { notFound, redirect } from "next/navigation";
 
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { longbridgeReferenceRates } from "@/domain/investment-performance";
+import { longbridgeReferenceRates } from "@/domain/valuation";
 import { defaultManualAssetRecordCurrency } from "@/domain/manual-asset-records";
 import { manualSourceBookAssetHistory } from "@/domain/investment-books";
 import {

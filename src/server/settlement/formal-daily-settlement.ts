@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
-  longbridgeReportingExchangeRatesForSources,
+  longbridgeReferenceRates,
   reportingRateObservations,
   sumAvailableSourceTotals,
   valueSourceSnapshot,
@@ -531,7 +531,7 @@ export class MarketCloseFormalDailySettlement
         diagnostics: revalued.diagnostics,
       }];
     });
-    const reportingRates = longbridgeReportingExchangeRatesForSources(
+    const reportingRates = longbridgeReferenceRates(
       revaluedCaptures.map(capture => capture.source),
     );
     const formalSources: FormalSettlementSource[] = [];

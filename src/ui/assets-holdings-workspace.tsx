@@ -4,12 +4,12 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { useMemo, useState, type ReactNode } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { longbridgeReferenceRates } from "@/domain/investment-performance";
 import { decimalCompare } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
   compareNullableDecimalDescending,
   convertCurrencyAmount,
+  longbridgeReferenceRates,
   sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";

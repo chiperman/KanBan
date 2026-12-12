@@ -4,9 +4,8 @@ import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import { useMemo } from "react";
 
 import type { prepareBookSummary } from "@/domain/investment-books";
-import { longbridgeReferenceRates } from "@/domain/investment-performance";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { buildTotalValuation } from "@/domain/valuation";
+import { buildTotalValuation, longbridgeReferenceRates } from "@/domain/valuation";
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";

@@ -102,33 +102,34 @@ export function reportingExchangeRatesForSources(
   ];
 }
 
-const REPORTING_CURRENCIES = new Set(["CNY", "HKD"]);
+const REPORTING_QUOTES = ["CNY", "HKD"] as const;
 
-function isLongbridgeReportingRate(rate: AssetExchangeRate): boolean {
-  return (
-    (rate.baseCurrency === "USD" &&
-      REPORTING_CURRENCIES.has(rate.quoteCurrency)) ||
-    (rate.quoteCurrency === "USD" &&
-      REPORTING_CURRENCIES.has(rate.baseCurrency))
-  );
+function reportingQuote(rate: AssetExchangeRate) {
+  return REPORTING_QUOTES.find(currency =>
+    (rate.baseCurrency === "USD" && rate.quoteCurrency === currency) ||
+    (rate.quoteCurrency === "USD" && rate.baseCurrency === currency));
 }
 
-/**
- * CNY/HKD 只能使用长桥的 USD 参考观察。来源原生汇率仍可用于先折回 USD，
- * 但不能成为报告货币的替代或后备汇率。
- */
-export function longbridgeReportingExchangeRatesForSources(
-  sources: Array<{
-    kind: AssetSourceSummary["kind"];
-    hasManualRecord?: boolean;
-    snapshot: Pick<AssetSnapshot, "exchangeRates">;
-  }>,
+/** 同一货币对的正反向报价按观测时间共同择新，保留原始方向用于换算。 */
+export function longbridgeReferenceRates(
+  sources: readonly { kind: string; snapshot: Pick<AssetSnapshot, "exchangeRates"> }[],
 ): AssetExchangeRate[] {
-  return sources
-    .filter((source) => source.kind === "longbridge")
-    .flatMap((source) => source.snapshot.exchangeRates)
-    .filter(isLongbridgeReportingRate)
-    .toSorted((left, right) => right.observedAt.localeCompare(left.observedAt));
+  const latest = new Map<string, AssetExchangeRate>();
+  for (const source of sources) {
+    if (source.kind !== "longbridge") continue;
+    for (const rate of source.snapshot.exchangeRates) {
+      const currency = reportingQuote(rate);
+      if (!currency || typeof rate.source !== "string" || !rate.source.trim() ||
+          typeof rate.observedAt !== "string" || typeof rate.rate !== "string" ||
+          !/^\d+(?:\.\d+)?$/.test(rate.rate) || decimalCompare(rate.rate, "0") <= 0) continue;
+      const time = Date.parse(rate.observedAt);
+      const previous = latest.get(currency);
+      if (Number.isFinite(time) && (!previous || time > Date.parse(previous.observedAt))) {
+        latest.set(currency, rate);
+      }
+    }
+  }
+  return REPORTING_QUOTES.flatMap(currency => latest.get(currency) ?? []);
 }
 
 export function sourceReportingConversionRates(
@@ -140,7 +141,7 @@ export function sourceReportingConversionRates(
   return [
     ...reportingRates,
     ...source.snapshot.exchangeRates.filter(
-      (rate) => !isLongbridgeReportingRate(rate),
+      (rate) => !reportingQuote(rate),
     ),
   ];
 }
@@ -313,7 +314,7 @@ const classLabels = {
 const classOrder = Object.keys(classLabels);
 
 export function reportingRateObservations(reportingRates: AssetExchangeRate[]): AssetExchangeRate[] {
-  return (["CNY", "HKD"] as const).flatMap(quoteCurrency => {
+  return REPORTING_QUOTES.flatMap(quoteCurrency => {
     const observation = rateFor(reportingRates, "USD", quoteCurrency);
     if (!observation) return [];
     const { rate, inverse } = observation;
@@ -388,7 +389,7 @@ export function buildTotalValuation(
   dimension: DistributionDimension,
   rateSources: ValuationSource[] = sources,
 ): TotalValuation {
-  const reportingRates = longbridgeReportingExchangeRatesForSources(rateSources);
+  const reportingRates = longbridgeReferenceRates(rateSources);
   const exchangeRateObservations = reportingRateObservations(reportingRates);
   const conversion = exchangeRateObservations.find(rate => rate.quoteCurrency === currency) ?? null;
   let totalInReportingCurrency: string | null = null;

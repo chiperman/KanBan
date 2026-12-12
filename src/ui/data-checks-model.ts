@@ -1,7 +1,7 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { longbridgeReportingExchangeRatesForSources, sourceValuationInputs } from "@/domain/valuation";
+import { longbridgeReferenceRates, sourceValuationInputs } from "@/domain/valuation";
 import type { AssetSourceSummary, DailyAssetTrendObservation } from "@/server/ports";
 import { sourceSyncStatus, sourceSyncFailureReason } from "@/ui/asset-source-status";
 
@@ -41,7 +41,7 @@ function valuationReasons(source: DataHealthSource, rates: DataHealthSource["sna
 }
 
 export function diagnoseSources(sources: DataHealthSource[]) {
-  const rates = longbridgeReportingExchangeRatesForSources(sources);
+  const rates = longbridgeReferenceRates(sources);
   return sources.flatMap(source => {
     const reasons = valuationReasons(source, rates);
     if (source.sync.error !== null) {

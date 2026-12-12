@@ -1,12 +1,10 @@
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalSubtract } from "@/domain/decimal";
-import { longbridgeReferenceRates } from "@/domain/investment-performance";
 import {
   compareNullableDecimalDescending,
-  longbridgeReportingExchangeRatesForSources,
+  longbridgeReferenceRates,
   sourceValuationInputs,
-  sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
 import type {
@@ -95,12 +93,11 @@ export function buildOverviewSources({
   const priorSourcesById = new Map(
     priorObservation?.sources.map((source) => [source.sourceId, source]),
   );
-  const reportingRates = longbridgeReportingExchangeRatesForSources(recordedSources);
   const sourceSummaries = recordedSources
     .map((source) => {
       const health = sourceHealth(source);
-      const { amountIn, hasValueGap } = sourceValuationInputs(source, reportingRates);
-      const sourceAmount = amountIn(currency, sourceReportingConversionRates(source, longbridgeRates));
+      const { amountIn, hasValueGap } = sourceValuationInputs(source, longbridgeRates);
+      const sourceAmount = amountIn(currency);
       const usdIncomplete = hasValueGap || amountIn("USD") === null;
       const currentComparable =
         source.lifecycle !== "disconnected" &&

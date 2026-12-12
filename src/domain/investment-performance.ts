@@ -1,5 +1,5 @@
 import { decimalCompare } from "@/domain/decimal";
-import { convertCurrencyAmount } from "@/domain/valuation";
+import { convertCurrencyAmount, longbridgeReferenceRates } from "@/domain/valuation";
 import type { AssetExchangeRate, AssetSnapshot } from "@/domain/assets";
 import type { InvestmentCashflow, InvestmentCashflowCurrency, InvestmentCashflowInput } from "@/domain/investment-cashflows";
 
@@ -24,13 +24,6 @@ const SUPPORTED_CURRENCIES = new Set<InvestmentCashflowCurrency>([
   "CNY",
   "HKD",
 ]);
-
-const LONG_BRIDGE_PAIRS: ReadonlyArray<
-  readonly ["USD", "CNY" | "HKD"]
-> = [
-  ["USD", "CNY"],
-  ["USD", "HKD"],
-];
 
 function asDate(value: string, label: string): Date {
   const parsed = new Date(value);
@@ -74,49 +67,6 @@ export function normalizeInvestmentCashflowInput(
     amount: input.amount,
     note: input.note === null ? null : input.note.trim() || null,
   };
-}
-
-function validRate(rate: AssetExchangeRate): boolean {
-  return (
-    typeof rate.source === "string" &&
-    rate.source.trim().length > 0 &&
-    typeof rate.observedAt === "string" &&
-    !Number.isNaN(new Date(rate.observedAt).valueOf()) &&
-    /^\d+(?:\.\d+)?$/.test(rate.rate) &&
-    decimalCompare(rate.rate, "0") > 0
-  );
-}
-
-function rateMatchesPair(
-  rate: AssetExchangeRate,
-  baseCurrency: string,
-  quoteCurrency: string,
-): boolean {
-  return (
-    (rate.baseCurrency === baseCurrency && rate.quoteCurrency === quoteCurrency) ||
-    (rate.baseCurrency === quoteCurrency && rate.quoteCurrency === baseCurrency)
-  );
-}
-
-/**
- * 全局本金账本只使用长桥来源产生的 USD/CNY、USD/HKD 参考汇率；
- * 不因为其他平台也返回汇率而改变历史资金的计价证据。
- */
-export function longbridgeReferenceRates(
-  sources: InvestmentCashflowRateSource[],
-): AssetExchangeRate[] {
-  const available = sources
-    .filter((source) => source.kind === "longbridge")
-    .flatMap((source) => source.snapshot.exchangeRates)
-    .filter(validRate);
-  return LONG_BRIDGE_PAIRS.flatMap(([baseCurrency, quoteCurrency]) => {
-    const matches = available
-      .filter((rate) => rateMatchesPair(rate, baseCurrency, quoteCurrency))
-      .toSorted((left, right) =>
-        right.observedAt.localeCompare(left.observedAt),
-      );
-    return matches[0] === undefined ? [] : [matches[0]];
-  });
 }
 
 export function valueInvestmentCashflow(
