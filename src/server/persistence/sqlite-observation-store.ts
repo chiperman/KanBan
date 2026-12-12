@@ -58,7 +58,7 @@ export class SqliteObservationStore {
 
   private knownSourceScope(sourceIds: string[]): string[] {
     return [...new Set([
-      ...this.readModel.listSourcesSync().filter(hasManualAssetRecord).map(source => source.id),
+      ...this.readModel.listBookMemberSourcesSync().filter(hasManualAssetRecord).map(source => source.id),
       ...sourceIds,
     ])];
   }
@@ -157,6 +157,16 @@ export class SqliteObservationStore {
       );
   }
 
+  private trendRates(day: string, sourceId?: string): DailyAssetSnapshot["exchangeRates"] {
+    const row = this.database.prepare(`
+      SELECT exchange_rates_json FROM daily_asset_trend_observations
+      WHERE day = ? AND (? IS NULL OR EXISTS (
+        SELECT 1 FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?
+      ))
+    `).get(day, sourceId ?? null, day, sourceId ?? null);
+    return row && JSON.parse(row.exchange_rates_json as string);
+  }
+
   recordManual(
     source: AssetSourceSummary,
     record: ManualAssetRecord,
@@ -167,9 +177,9 @@ export class SqliteObservationStore {
       return;
     }
 
-    const existing = this.readModel.listDailyAssetTrendObservationsSync(record.day)[0];
-    const manualSource = manualDailySource(source, record, existing?.exchangeRates);
-    if (!existing) {
+    const rates = this.trendRates(record.day);
+    const manualSource = manualDailySource(source, record, rates);
+    if (!rates) {
       this.database.prepare(insertTrend).run(
         record.day,
         ...observationValues({ capturedAt: manualSource.capturedAt, ...dailyTotals([manualSource]) }),
@@ -184,18 +194,13 @@ export class SqliteObservationStore {
         )) WHERE day = ?`).run(source.id, record.day);
     }
     this.writeSources("trend", record.day, [manualSource]);
-    if (existing) this.recalculateTrend(record.day);
+    if (rates) this.recalculateTrend(record.day);
   }
 
   updateExistingManualTrend(source: AssetSourceSummary, day: string, record: ManualAssetRecord | null) {
     if (record) {
-      const row = this.database.prepare(`
-        SELECT exchange_rates_json FROM daily_asset_trend_observations
-        JOIN daily_asset_source_trend_observations USING (day)
-        WHERE day = ? AND source_id = ?
-      `).get(day, source.id);
-      if (!row) return;
-      const rates = JSON.parse(row.exchange_rates_json as string);
+      const rates = this.trendRates(day, source.id);
+      if (!rates) return;
       this.writeSources("trend", day, [manualDailySource(source, record, rates)]);
     } else {
       const removed = this.database.prepare(
