@@ -42,6 +42,7 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.sourceConnections.detachLongbridgeArchive(cleanupId, account, detach));
   }
   async claimLongbridgeDailyAssets(token: string, now: string) { return this.transaction(() => this.longbridgeDailyAssets.claim(token, now)); }
+  async ownsLongbridgeDailyAssets(token: string, now: string) { return this.longbridgeDailyAssets.owns(token, now); }
   async releaseLongbridgeDailyAssets(token: string) { this.transaction(() => this.longbridgeDailyAssets.release(token)); }
   async saveLongbridgeDailyAssets(
     config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string,
@@ -464,10 +465,15 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.manualSources.deleteManualRecord(sourceId, day, capturedAt));
   }
 
+  private revokeSourceRequests(sourceId: string): void {
+    this.stores.refreshState.revokeLease(sourceRefreshLeaseKey(sourceId));
+    this.longbridgeDailyAssets.revoke(sourceId);
+  }
+
   async disconnectAssetSource(sourceId: string): Promise<string | null> {
     return this.transaction(() => {
       const reference = this.stores.sourceConnections.disconnect(sourceId);
-      this.stores.refreshState.revokeLease(sourceRefreshLeaseKey(sourceId));
+      this.revokeSourceRequests(sourceId);
       this.clearRefreshCycleWhenNoAutomaticSources();
       return reference;
     });
@@ -491,6 +497,7 @@ export class SqliteDashboardDatabase
 
   private deleteSourceData(sourceId: string) {
     const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
+    this.longbridgeDailyAssets.revoke(sourceId);
     const result = this.stores.sourceConnections.delete(sourceId);
     this.stores.metadata.delete(sourceRefreshLeaseKey(sourceId));
     this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
@@ -567,7 +574,7 @@ export class SqliteDashboardDatabase
         }
       }
       this.stores.sourceConnections.reconnect(sourceId, sourceKind, result, credentialReference);
-      this.stores.refreshState.revokeLease(sourceRefreshLeaseKey(sourceId));
+      this.revokeSourceRequests(sourceId);
     });
   }
 

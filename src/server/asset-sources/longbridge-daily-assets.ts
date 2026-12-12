@@ -36,6 +36,7 @@ export interface LongbridgeDailyAssetsStore {
   detachLongbridgeArchive(cleanupId: string, account: LongbridgeAccountIdentity, detach: () => undefined): void;
   listLongbridgeDailyAssets(now: string): Promise<Array<{ config: LongbridgeDailyAssetsConfig; source: AssetSourceSummary; days: string[] }>>;
   claimLongbridgeDailyAssets(token: string, now: string): Promise<boolean>;
+  ownsLongbridgeDailyAssets(token: string, now: string): Promise<boolean>;
   releaseLongbridgeDailyAssets(token: string): Promise<void>;
   saveLongbridgeDailyAssets(
     config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string,
@@ -122,6 +123,7 @@ export class LongbridgeDailyAssets {
     if (!plans.length) return;
     const token = randomUUID();
     if (!await this.store.claimLongbridgeDailyAssets(token, this.clock.now().toISOString())) return;
+    const ownsLease = () => this.store.ownsLongbridgeDailyAssets(token, this.clock.now().toISOString());
     const signal = AbortSignal.timeout(45_000);
     try {
       for (const { config, source, days } of await this.store.listLongbridgeDailyAssets(this.clock.now().toISOString())) {
@@ -130,6 +132,7 @@ export class LongbridgeDailyAssets {
         if (!days.length || (config.nextAttemptAt && config.nextAttemptAt > now)) continue;
         try {
           for (const day of days.slice(0, 7)) {
+            if (!await ownsLease()) return;
             const query = dailyAssetQuery(day);
             signal.throwIfAborted();
             const response = await this.readDailyAsset(source, config.account, day, signal);
@@ -144,6 +147,7 @@ export class LongbridgeDailyAssets {
             await delay(1000, undefined, { signal });
           }
         } catch {
+          if (!await ownsLease()) return;
           await this.store.saveLongbridgeDailyAssets({ ...config, error: "daily-assets-unavailable", nextAttemptAt: new Date(this.clock.now().getTime() + 5 * 60_000).toISOString() }, [], this.clock.now().toISOString(), token);
           console.warn("长桥每日资产补取失败，保留已取得数据，稍后重试。");
         }

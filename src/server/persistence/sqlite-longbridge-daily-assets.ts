@@ -37,12 +37,15 @@ export class SqliteLongbridgeDailyAssets {
   }
 
   claim(token: string, now: string) { return this.stores.refreshState.claimLease(leaseKey, token, now, 60_000); }
-  revoke() { this.stores.refreshState.revokeLease(leaseKey); }
+  owns(token: string, now: string) { return this.stores.refreshState.ownsLease(leaseKey, token, now); }
+  revoke(sourceId?: string) {
+    if (sourceId === undefined || this.stores.metadata.get(key(sourceId)) !== null) this.stores.refreshState.revokeLease(leaseKey);
+  }
   release(token: string) { this.stores.refreshState.releaseLease(leaseKey, token); }
 
   save(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string) {
     const { database, readModel, investmentBooks, metadata, observations } = this.stores;
-    if (token && !this.stores.refreshState.ownsLease(leaseKey, token, now)) throw new Error("长桥历史补取租约已失效");
+    if (token && !this.owns(token, now)) throw new Error("长桥历史补取租约已失效");
     const source = readModel.sourceById(config.sourceId);
     if (!source || source.kind !== "longbridge" || source.lifecycle === "disconnected" ||
         source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) throw new Error("长桥历史目标来源已改变");
