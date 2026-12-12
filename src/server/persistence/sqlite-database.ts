@@ -200,7 +200,7 @@ export class SqliteDashboardDatabase
   }
 
   async readSourceDetail(query: AssetSourceDetailQuery) {
-    return this.stores.readModel.readSourceDetail(query);
+    return this.stores.transactions.read(() => this.stores.readModel.readSourceDetail(query));
   }
 
   async listSourceInvestmentRecords(sourceId?: string): Promise<SourceInvestmentRecord[]> {
@@ -238,7 +238,7 @@ export class SqliteDashboardDatabase
   }
 
   async listSources(): Promise<AssetSourceSummary[]> {
-    return this.stores.readModel.listSourcesSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listSourcesSync());
   }
 
   async replaceSources(sources: AssetSourceSummary[]): Promise<void> {
@@ -250,19 +250,19 @@ export class SqliteDashboardDatabase
   }
 
   async listDailyAssetSnapshots(): Promise<DailyAssetSnapshot[]> {
-    return this.stores.readModel.listDailyAssetSnapshotsSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetSnapshotsSync());
   }
 
   async listDailyAssetTrendObservations(): Promise<DailyAssetTrendObservation[]> {
-    return this.stores.readModel.listDailyAssetTrendObservationsSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetTrendObservationsSync());
   }
 
   async readDailyAssetBaseline(day: string): Promise<DailyAssetSnapshot | undefined> {
-    return this.stores.readModel.listDailyAssetSnapshotsSync(day)[0];
+    return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetSnapshotsSync(day)[0]);
   }
 
   async readDailyAssetTrendObservation(day: string): Promise<DailyAssetTrendObservation | undefined> {
-    return this.stores.readModel.listDailyAssetTrendObservationsSync(day)[0];
+    return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetTrendObservationsSync(day)[0]);
   }
 
   async listImportedSourceHistoryObservations(): Promise<
@@ -321,7 +321,7 @@ export class SqliteDashboardDatabase
   }
 
   async listFormalDailySettlements(): Promise<FormalDailySettlement[]> {
-    return this.stores.readModel.listFormalDailySettlementsSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listFormalDailySettlementsSync());
   }
 
 
