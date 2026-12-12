@@ -1,6 +1,6 @@
 import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
 import { createManualRecordLookup } from "@/domain/manual-asset-records";
-import { convertCurrencyAmount, type ReportingCurrency } from "@/domain/valuation";
+import { convertCurrencyAmount, matchingManualTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { DailyAssetTrendObservation, ManualAssetRecord } from "@/server/ports";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend-chart";
 
@@ -40,10 +40,9 @@ export function assetSourceTrendModel({
           status: "incomplete",
         };
       }
-      const recordedObservation = sourceByDay.get(record.day);
       const amount = record.amount === null ? null : record.currency === reportingCurrency
         ? record.amount
-        : recordedObservation?.total[reportingCurrency] ?? convertCurrencyAmount(
+        : matchingManualTotals(record, sourceByDay.get(record.day)?.total)?.[reportingCurrency] ?? convertCurrencyAmount(
           record.amount,
           record.currency,
           reportingCurrency,

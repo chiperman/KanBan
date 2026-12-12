@@ -13,6 +13,7 @@ import {
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
+import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import type { AssetExchangeRate, AssetHolding, AssetMoney, AssetSnapshot } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 
@@ -362,6 +363,15 @@ export function valueSourceSnapshot(source: ValuationSource, reportingRates: Ass
     hasValueGap,
     total: { USD: amount("USD"), CNY: amount("CNY"), HKD: amount("HKD") },
   };
+}
+
+export function matchingManualTotals(
+  record: { currency: ReportingCurrency; amount: string | null },
+  total: DailyAssetSourceSnapshot["total"] | undefined,
+) {
+  const native = total?.[record.currency];
+  return native != null && record.amount != null && decimalCompare(native, record.amount) === 0
+    ? total : undefined;
 }
 
 export function sumAvailableSourceTotals(sources: { total: Partial<Record<ReportingCurrency, string | null>> }[]) {

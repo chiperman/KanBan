@@ -1,7 +1,7 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
-import { convertCurrencyAmount, type ReportingCurrency } from "@/domain/valuation";
+import { convertCurrencyAmount, matchingManualTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 
@@ -54,11 +54,8 @@ export function scopeAssetObservations(input: {
         continue;
       }
       const previous = byId.get(source.id);
-      const nativeAmount = previous?.total[record.currency];
       // 原币更正后按观测日已存汇率重算，避免沿用旧余额的折算金额。
-      const recordedTotal = nativeAmount != null && decimalCompare(nativeAmount, record.amount) === 0
-        ? previous?.total
-        : undefined;
+      const recordedTotal = matchingManualTotals(record, previous?.total);
       const total = {
         USD: recordedTotal?.USD ?? convertCurrencyAmount(record.amount, record.currency, "USD", observation.exchangeRates ?? []),
         CNY: recordedTotal?.CNY ?? convertCurrencyAmount(record.amount, record.currency, "CNY", observation.exchangeRates ?? []),

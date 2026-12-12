@@ -4,6 +4,7 @@ import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
   longbridgeReportingExchangeRatesForSources,
+  matchingManualTotals,
   sumAvailableSourceTotals,
   valueSourceSnapshot,
   holdingMakesTotalIncomplete,
@@ -171,9 +172,21 @@ export function mergeDailyTrendObservation(
   // 新观测声明当前参与的来源集合；仅沿用同日有效的来源值。
   const sources = next.sources.map((source) => {
     const previousSource = previousBySourceId.get(source.sourceId);
-    const previousUsable = previousSource?.complete &&
+    if (!previousSource) return source;
+    if (source.kind === "manual") {
+      if (source.capturedAt < previousSource.capturedAt) return previousSource;
+      if (source.complete) return source;
+      // 更正原币余额后即使缺少折算汇率，也不能把旧余额保留为当天观测。
+      const changed = (["USD", "CNY", "HKD"] as const).some(currency => {
+        const amount = source.total[currency];
+        return amount != null && (source.capturedAt > previousSource.capturedAt ||
+          !matchingManualTotals({ currency, amount }, previousSource.total));
+      });
+      return changed ? source : previousSource;
+    }
+    const previousUsable = previousSource.complete &&
       (previousSource.status ?? "complete") === "complete" &&
-      (previousSource.kind === "manual" || shanghaiDay(previousSource.capturedAt) === next.day);
+      shanghaiDay(previousSource.capturedAt) === next.day;
     return previousUsable && (!source.complete || source.capturedAt < previousSource.capturedAt)
       ? previousSource : source;
   });
