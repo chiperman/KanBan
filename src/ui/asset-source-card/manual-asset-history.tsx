@@ -34,7 +34,7 @@ export function ManualAssetHistory({
       </p>
       <section className="manual-asset-history" aria-label={`${heading.title}历史记录`}>
         <p className="card-label">历史记录</p>
-        <ol className="manual-asset-history-list">
+        <ol className="manual-asset-history-list" {...pagination.listProps}>
           {pagination.visibleItems.map((record) => (
             <li key={record.day}>
               <span>{record.day}</span>

@@ -1844,6 +1844,15 @@ body:has(.page-locked)::before {
   white-space: normal;
 }
 
+[data-vibe-paginated] {
+  scroll-margin-block-start: var(--vibe-space-4);
+}
+
+[data-vibe-paginated]:focus-visible {
+  outline: 0.5px solid var(--primary);
+  outline-offset: var(--vibe-space-1);
+}
+
 .vibe-table-pagination {
   display: flex;
   flex-wrap: wrap;

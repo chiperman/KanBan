@@ -1,7 +1,7 @@
 "use client";
 
 import { Pagination, PaginationNext, PaginationPrevious } from "@ui-sdk/react/pagination";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { VibeButton, VibeButtonSurface } from "./vibe-button";
 import { VibeField } from "./vibe-field";
 import { VibeIcon } from "./vibe-icon";
@@ -18,6 +18,8 @@ interface TablePaginationControls {
 }
 
 export function useTablePagination<T>(items: readonly T[] | null, scope = "", initialItemIndex = -1) {
+  const list = useRef<HTMLElement | null>(null);
+  const requestedPage = useRef<number | null>(null);
   const active = items !== null;
   const total = items?.length ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -33,6 +35,19 @@ export function useTablePagination<T>(items: readonly T[] | null, scope = "", in
     setState({ scope, page: currentPage, input: null });
   }, [active, currentPage, scope, state.page, state.scope]);
 
+  useLayoutEffect(() => {
+    const requested = requestedPage.current;
+    requestedPage.current = null;
+    const target = list.current;
+    if (!target || requested !== currentPage) return;
+    const { top } = target.getBoundingClientRect();
+    const startVisible = top >= 0 && top < window.innerHeight;
+    const focus = document.activeElement?.getBoundingClientRect();
+    if (startVisible && focus && focus.top >= 0 && focus.bottom <= window.innerHeight) return;
+    target.focus({ preventScroll: true });
+    if (!startVisible) target.scrollIntoView({ block: "start", inline: "nearest" });
+  }, [currentPage, scope]);
+
   const controls: TablePaginationControls = {
     currentPage,
     pageCount,
@@ -40,6 +55,7 @@ export function useTablePagination<T>(items: readonly T[] | null, scope = "", in
     pageInput,
     changePage(page) {
       if (Number.isInteger(page) && page >= 1 && page <= pageCount) {
+        if (page !== currentPage) requestedPage.current = page;
         setState({ scope, page, input: null });
       }
     },
@@ -48,6 +64,11 @@ export function useTablePagination<T>(items: readonly T[] | null, scope = "", in
     },
   };
   return {
+    listProps: {
+      ref: (element: HTMLElement | null) => { list.current = element; },
+      tabIndex: -1,
+      "data-vibe-paginated": "",
+    },
     visibleItems: items?.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE) ?? [],
     controls,
   };

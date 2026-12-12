@@ -117,7 +117,7 @@ export function BookRecordsView({
           </p>
         </div>
       ) : null}
-      <ol className="manual-asset-history-list investment-books__record-list">
+      <ol className="manual-asset-history-list investment-books__record-list" {...recordPagination.listProps}>
         {recordPagination.visibleItems.map((row) => (
           <li
             key={row.key}

@@ -185,7 +185,7 @@ export function AssetSourceHoldings({
                   : "暂无持仓"}
             </p>
           ) : (
-            <div className="asset-table-wrap">
+            <div className="asset-table-wrap" {...pagination.listProps}>
               <table className="asset-table vibe-data-table" data-vibe-component="data-table">
                 <thead>
                   <tr>

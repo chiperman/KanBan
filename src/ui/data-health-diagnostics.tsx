@@ -361,7 +361,7 @@ export function DataHealthDiagnostics({
               : "无匹配记录"}</p>
           </div>
         ) : (
-          <ol className="data-health-history__list">
+          <ol className="data-health-history__list" {...pagination.listProps}>
             {pagination.visibleItems.map((entry) => (
               <li data-state={entry.state} key={entry.day}>
                 <p>{entry.day}，{historyStatusLabel(entry.state)}</p>
