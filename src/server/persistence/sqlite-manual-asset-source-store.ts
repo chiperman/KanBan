@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { assertManualAssetRecordNotFuture } from "@/domain/manual-asset-records";
-import { applyLatestManualAssetRecord, latestManualAssetRecord } from "./observations";
+import { applyLatestManualAssetRecord } from "./observations";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
 import type { AssetSourceSummary, CreateManualAssetSourceInput, ManualAssetRecordInput } from "@/server/ports";
@@ -59,30 +59,21 @@ export class SqliteManualAssetSourceStore {
 
   recordManual(sourceId: string, input: ManualAssetRecordInput, capturedAt: string): void {
     assertManualAssetRecordNotFuture(input.day, shanghaiDay(capturedAt));
-    const source = this.readModel.listSourcesSync(sourceId).find(
-      (item) => item.id === sourceId,
-    );
+    const source = this.readModel.sourceById(sourceId);
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") {
       throw new Error("只有手工资产记录可以编辑今日总额");
     }
-    this.manualRecords.upsert(sourceId, input, capturedAt);
-    const record = this.readModel.listManualAssetRecordsSync(sourceId).find(
-      (item) => item.day === input.day,
-    );
-    if (!record) throw new Error("手工资产记录保存失败");
-    const latest = latestManualAssetRecord(
-      this.readModel.listManualAssetRecordsSync(sourceId),
-    );
+    const record = { ...input, sourceId, recordedAt: capturedAt };
+    this.manualRecords.upsert(record);
+    const latest = this.readModel.latestManualRecord(sourceId);
     const updated = applyLatestManualAssetRecord(source, latest, capturedAt);
-    this.data.writeDetails(updated);
+    this.data.writeManualDetails(updated);
     this.observations.recordManual(updated, record, capturedAt);
   }
 
   deleteManualRecord(sourceId: string, day: string, capturedAt: string): void {
-    const source = this.readModel.listSourcesSync(sourceId).find(
-      (item) => item.id === sourceId,
-    );
+    const source = this.readModel.sourceById(sourceId);
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") {
       throw new Error("只有手工资产记录可以删除");
@@ -90,10 +81,8 @@ export class SqliteManualAssetSourceStore {
     if (!this.manualRecords.delete(sourceId, day)) {
       throw new Error("指定日期没有手工资产记录");
     }
-    const latest = latestManualAssetRecord(
-      this.readModel.listManualAssetRecordsSync(sourceId),
-    );
-    this.data.writeDetails(
+    const latest = this.readModel.latestManualRecord(sourceId);
+    this.data.writeManualDetails(
       applyLatestManualAssetRecord(source, latest, capturedAt),
     );
     this.database

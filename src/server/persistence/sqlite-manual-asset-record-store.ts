@@ -1,42 +1,31 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ManualAssetRecord, ManualAssetRecordInput } from "@/server/ports";
+import type { ManualAssetRecord } from "@/server/ports";
+
+const insertRecord = `
+  INSERT INTO manual_asset_records (source_id, day, amount, currency, recorded_at)
+  VALUES (?, ?, ?, ?, ?)
+`;
+
+function values(record: ManualAssetRecord) {
+  return [record.sourceId, record.day, record.amount, record.currency, record.recordedAt];
+}
 
 /** 手工资产原始记录写入模块；来源校验、快照派生与事务边界由调用方持有。 */
 export class SqliteManualAssetRecordStore {
   constructor(private readonly database: DatabaseSync) {}
 
   insert(record: ManualAssetRecord): void {
-    this.database
-      .prepare(`
-        INSERT INTO manual_asset_records (
-          source_id, day, amount, currency, recorded_at
-        ) VALUES (?, ?, ?, ?, ?)
-      `)
-      .run(
-        record.sourceId,
-        record.day,
-        record.amount,
-        record.currency,
-        record.recordedAt,
-      );
+    this.database.prepare(insertRecord).run(...values(record));
   }
 
-  upsert(
-    sourceId: string,
-    input: ManualAssetRecordInput,
-    recordedAt: string,
-  ): void {
-    this.database
-      .prepare(`
-        INSERT INTO manual_asset_records (
-          source_id, day, amount, currency, recorded_at
-        ) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(source_id, day) DO UPDATE SET
-          amount = excluded.amount,
-          currency = excluded.currency,
-          recorded_at = excluded.recorded_at
-      `)
-      .run(sourceId, input.day, input.amount, input.currency, recordedAt);
+  upsert(record: ManualAssetRecord): void {
+    this.database.prepare(`
+      ${insertRecord}
+      ON CONFLICT(source_id, day) DO UPDATE SET
+        amount = excluded.amount,
+        currency = excluded.currency,
+        recorded_at = excluded.recorded_at
+    `).run(...values(record));
   }
 
   delete(sourceId: string, day: string): boolean {

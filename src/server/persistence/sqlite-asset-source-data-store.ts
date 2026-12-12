@@ -6,14 +6,34 @@ import { assertPluginSnapshot } from "@/server/asset-source-plugins/snapshot-val
 import type { SqliteRow } from "./contracts";
 import type { AssetSourceSummary, ManualAssetClass } from "@/server/ports";
 
+function manualRecordFlag(source: AssetSourceSummary) {
+  return source.kind === "manual" && source.hasManualRecord === false ? 0 : 1;
+}
+
+function sourceValues(source: AssetSourceSummary) {
+  if (!isPersistedAssetSourceKind(source.kind)) throw new Error("资产来源类型无效");
+  if (source.kind.startsWith("plugin:")) assertPluginSnapshot(source.snapshot);
+  return [
+    source.kind,
+    source.label,
+    source.displayName ?? null,
+    source.accountId,
+    JSON.stringify(source.permissions),
+    source.credentialReference,
+    JSON.stringify(source.ignoredAssetKeys ?? []),
+    JSON.stringify(source.includedAssetKeys ?? []),
+    manualRecordFlag(source),
+    source.kind === "manual" ? source.manualAssetClass ?? null : null,
+    source.lifecycle ?? null,
+    normalizedSourceBookId(source),
+  ];
+}
+
 /** 来源资料、快照与同步诊断写入模块；事务边界由调用方持有。 */
 export class SqliteAssetSourceDataStore {
   constructor(private readonly database: DatabaseSync) {}
 
   insert(source: AssetSourceSummary, position: number): void {
-    if (!isPersistedAssetSourceKind(source.kind)) throw new Error("资产来源类型无效");
-    if (source.kind.startsWith("plugin:")) assertPluginSnapshot(source.snapshot);
-    const bookId = normalizedSourceBookId(source);
     this.database
       .prepare(`
         INSERT INTO asset_sources (
@@ -22,71 +42,30 @@ export class SqliteAssetSourceDataStore {
           has_manual_record, manual_asset_class, lifecycle, investment_book_id
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
-      .run(
-        source.id,
-        position,
-        source.kind,
-        source.label,
-        source.displayName ?? null,
-        source.accountId,
-        JSON.stringify(source.permissions),
-        source.credentialReference,
-        JSON.stringify(source.ignoredAssetKeys ?? []),
-        JSON.stringify(source.includedAssetKeys ?? []),
-        source.kind === "manual" && source.hasManualRecord === false ? 0 : 1,
-        source.kind === "manual" ? source.manualAssetClass ?? null : null,
-        source.lifecycle ?? null,
-        bookId,
-      );
-    this.writeDetails(source);
+      .run(source.id, position, ...sourceValues(source));
+    this.writeSnapshotAndSync(source);
   }
 
   update(source: AssetSourceSummary): void {
-    if (!isPersistedAssetSourceKind(source.kind)) throw new Error("资产来源类型无效");
-    if (source.kind.startsWith("plugin:")) assertPluginSnapshot(source.snapshot);
-    const bookId = normalizedSourceBookId(source);
-    const existing = this.database
-      .prepare("SELECT id FROM asset_sources WHERE id = ?")
-      .get(source.id);
-    if (existing === undefined) return;
-    this.database
-      .prepare(`
-        UPDATE asset_sources
-        SET kind = ?, label = ?, display_name = ?, account_id = ?,
-            permissions_json = ?, credential_reference = ?,
-            ignored_asset_keys_json = ?, included_asset_keys_json = ?,
-            manual_asset_class = ?, lifecycle = ?, investment_book_id = ?
-        WHERE id = ?
-      `)
-      .run(
-        source.kind,
-        source.label,
-        source.displayName ?? null,
-        source.accountId,
-        JSON.stringify(source.permissions),
-        source.credentialReference,
-        JSON.stringify(source.ignoredAssetKeys ?? []),
-        JSON.stringify(source.includedAssetKeys ?? []),
-        source.kind === "manual" ? source.manualAssetClass ?? null : null,
-        source.lifecycle ?? null,
-        bookId,
-        source.id,
-      );
-    this.writeDetails(source);
+    const result = this.database.prepare(`
+      UPDATE asset_sources
+      SET kind = ?, label = ?, display_name = ?, account_id = ?,
+          permissions_json = ?, credential_reference = ?,
+          ignored_asset_keys_json = ?, included_asset_keys_json = ?,
+          has_manual_record = ?, manual_asset_class = ?, lifecycle = ?, investment_book_id = ?
+      WHERE id = ?
+    `).run(...sourceValues(source), source.id);
+    if (result.changes) this.writeSnapshotAndSync(source);
   }
 
-  writeDetails(source: AssetSourceSummary): void {
+  writeManualDetails(source: AssetSourceSummary): void {
+    this.database.prepare("UPDATE asset_sources SET has_manual_record = ? WHERE id = ?")
+      .run(manualRecordFlag(source), source.id);
+    this.writeSnapshotAndSync(source);
+  }
+
+  writeSnapshotAndSync(source: Pick<AssetSourceSummary, "id" | "snapshot" | "sync">): void {
     const sync = normalizeAssetSyncState(source.sync);
-    this.database
-      .prepare(`
-        UPDATE asset_sources
-        SET has_manual_record = ?
-        WHERE id = ?
-      `)
-      .run(
-        source.kind === "manual" && source.hasManualRecord === false ? 0 : 1,
-        source.id,
-      );
     this.database
       .prepare(`
         INSERT OR REPLACE INTO asset_source_snapshots (

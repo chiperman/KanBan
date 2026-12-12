@@ -38,12 +38,20 @@ export class SqliteDashboardReadModel {
     return this.observations.dailySourceRows(day, table);
   }
 
-  listSourcesSync(detailSourceId?: string): AssetSourceSummary[] {
-    return this.sources.listSourcesSync(detailSourceId);
+  listSourcesSync(): AssetSourceSummary[] {
+    return this.sources.listSourcesSync();
   }
 
-  listManualAssetRecordsSync(sourceId?: string): ManualAssetRecord[] {
-    return this.sources.listManualAssetRecordsSync(sourceId);
+  sourceById(id: string) {
+    return this.sources.sourceById(id);
+  }
+
+  listManualAssetRecordsSync(): ManualAssetRecord[] {
+    return this.sources.listManualAssetRecordsSync();
+  }
+
+  latestManualRecord(sourceId: string) {
+    return this.sources.listManualAssetRecordsSync(sourceId, true)[0] ?? null;
   }
 
   listInvestmentCashflowsSync(): InvestmentCashflow[] {

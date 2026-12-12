@@ -92,7 +92,7 @@ export class SqliteAssetSourceConnectionStore {
     result: SourceAuthorizationResult,
     credentialReference: string,
   ): void {
-    const source = this.readModel.listSourcesSync().find(({ id }) => id === sourceId);
+    const source = this.readModel.sourceById(sourceId);
     const kind = connectedSourceKind(sourceKind, result);
     if (!source || source.kind !== kind) {
       throw new Error("资产来源不存在或类型不匹配");

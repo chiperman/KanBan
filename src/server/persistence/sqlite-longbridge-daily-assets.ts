@@ -51,7 +51,7 @@ export class SqliteLongbridgeDailyAssets {
   save(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string) {
     const { database, readModel, investmentBooks, metadata, observations } = this.stores;
     if (token && !this.stores.refreshState.ownsLease(leaseKey, token, now)) throw new Error("长桥历史补取租约已失效");
-    const source = readModel.listSourcesSync().find(source => source.id === config.sourceId);
+    const source = readModel.sourceById(config.sourceId);
     if (!source || source.kind !== "longbridge" || source.lifecycle === "disconnected" ||
         source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) throw new Error("长桥历史目标来源已改变");
     dailyAssetQuery(config.fromDay);

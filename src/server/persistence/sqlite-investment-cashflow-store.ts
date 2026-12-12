@@ -1,6 +1,20 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { InvestmentCashflow } from "@/server/ports";
 
+function cashflowValues(cashflow: InvestmentCashflow) {
+  return [
+    cashflow.kind,
+    cashflow.occurredAt,
+    cashflow.amount,
+    cashflow.currency,
+    cashflow.note,
+    cashflow.amounts.USD,
+    cashflow.amounts.CNY,
+    cashflow.amounts.HKD,
+    JSON.stringify(cashflow.exchangeRates),
+  ];
+}
+
 /** 组合资金进出账本的 SQLite 写入模块；事务边界由调用方持有。 */
 export class SqliteInvestmentCashflowStore {
   constructor(private readonly database: DatabaseSync) {}
@@ -14,20 +28,7 @@ export class SqliteInvestmentCashflowStore {
           created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
-      .run(
-        cashflow.id,
-        cashflow.kind,
-        cashflow.occurredAt,
-        cashflow.amount,
-        cashflow.currency,
-        cashflow.note,
-        cashflow.amounts.USD,
-        cashflow.amounts.CNY,
-        cashflow.amounts.HKD,
-        JSON.stringify(cashflow.exchangeRates),
-        cashflow.createdAt,
-        cashflow.updatedAt,
-      );
+      .run(cashflow.id, ...cashflowValues(cashflow), cashflow.createdAt, cashflow.updatedAt);
   }
 
   update(cashflow: InvestmentCashflow): void {
@@ -39,19 +40,7 @@ export class SqliteInvestmentCashflowStore {
             exchange_rates_json = ?, updated_at = ?
         WHERE id = ?
       `)
-      .run(
-        cashflow.kind,
-        cashflow.occurredAt,
-        cashflow.amount,
-        cashflow.currency,
-        cashflow.note,
-        cashflow.amounts.USD,
-        cashflow.amounts.CNY,
-        cashflow.amounts.HKD,
-        JSON.stringify(cashflow.exchangeRates),
-        cashflow.updatedAt,
-        cashflow.id,
-      );
+      .run(...cashflowValues(cashflow), cashflow.updatedAt, cashflow.id);
     if (result.changes !== 1) throw new Error("资金记录不存在");
   }
 
