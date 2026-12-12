@@ -52,6 +52,7 @@ export interface AssetServices {
 
 export interface AssetObservationServices {
   backgroundCollection?: BackgroundAssetCollection;
+  longbridgeDailyAssets?: { run(): Promise<void> };
   assetSynchronization: AssetSynchronization;
   assetFullRefreshState: AssetFullRefreshState;
   dailyAssetSnapshots: DailyAssetSnapshots;

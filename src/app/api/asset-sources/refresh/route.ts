@@ -68,6 +68,10 @@ export const POST = ownerWrite(async (services, request) => {
       ? { sourceIds: normalizedSourceIds }
       : {}),
   });
+  if (!report.skipped && sources.some(source => source.kind === "longbridge" &&
+    report.sourceResults?.some(result => result.sourceId === source.id))) {
+    await services.longbridgeDailyAssets?.run();
+  }
   return Response.json(report);
 });
 

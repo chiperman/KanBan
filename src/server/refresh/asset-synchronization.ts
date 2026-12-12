@@ -39,7 +39,6 @@ export class SourceIsolatedAssetSynchronization
     private readonly sourceTimeoutMs = ASSET_SOURCE_TIMEOUT_MS,
     dailySnapshots: DailyAssetSnapshots,
     private readonly fullRefreshState: AssetFullRefreshState,
-    private readonly dailyAssetHistory?: { run(): Promise<void> },
   ) {
     this.scheduler = new RefreshScheduler((plan) => this.executeJob(plan));
     this.sourceRefreshExecutor = new SourceRefreshExecutor(
@@ -142,7 +141,6 @@ export class SourceIsolatedAssetSynchronization
     ).length;
 
     await this.clearCycleWhenNoRefreshableSources();
-    if (input.mode === "all" && sources.some(source => source.kind === "longbridge")) await this.dailyAssetHistory?.run();
     const currentSources = new Map((await this.sources.list()).map(source => [source.id, source]));
 
     return {

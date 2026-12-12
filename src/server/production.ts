@@ -121,7 +121,7 @@ export function createProductionServices(
   const formalDailySettlements = new DatabaseFormalDailySettlements(database);
   const formalSettlementExecutions = new DatabaseFormalSettlementExecutions(database);
   const assetSynchronization = new SourceIsolatedAssetSynchronization(
-    assetSources, readySecrets, clock, sourceRefresher, 60_000, dailyAssetSnapshots, fullRefreshState, longbridgeDailyAssets,
+    assetSources, readySecrets, clock, sourceRefresher, 60_000, dailyAssetSnapshots, fullRefreshState,
   );
   const formalDailySettlementRunner = new ObservedFormalSettlementRunner(new MarketCloseFormalDailySettlement(
     assetSources, clock, formalDailySettlements,
@@ -146,6 +146,7 @@ export function createProductionServices(
     formalDailySettlementRunner,
     externalServices,
     assetSynchronization,
+    longbridgeDailyAssets,
     assetFullRefreshState: fullRefreshState,
     prices,
     auth: new SessionOwnerAuth(clock),
