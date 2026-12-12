@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { compareObservationTimes } from "@/domain/asset-history";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { fullRefreshLeaseMs } from "@/server/refresh/asset-refresh-state";
 import type { LongbridgeSdkRenewal } from "@/server/asset-sources/longbridge-keychain-sdk";
@@ -10,8 +11,7 @@ const RETRY_OFFSETS = [5 * 60_000, 15 * 60_000];
 const SDK_CHECK_INTERVAL_MS = 24 * 60 * 60_000;
 
 function sourceNeedsRetry(source: AssetSourceSummary, attemptedAt: string): boolean {
-  return source.kind !== "manual" && source.lifecycle !== "disconnected" &&
-    source.credentialReference !== null &&
+  return isRefreshableAssetSource(source) &&
     (source.sync.status === "expired" || compareObservationTimes(source.sync.lastAttemptAt, attemptedAt) < 0);
 }
 
@@ -130,7 +130,7 @@ export class BackgroundAssetCollection {
       this.store.readCollectionState(), this.sources.list(), this.observations.readTrendObservation(day),
       this.observations.readBaseline(day), this.refreshState.read(),
     ]);
-    const targets = sources.filter(source => source.kind !== "manual" && source.lifecycle !== "disconnected");
+    const targets = sources.filter(isRefreshableAssetSource);
     const nextFull = cycle.attemptedAt ? Date.parse(cycle.attemptedAt) + COLLECTION_INTERVAL_MS : now.getTime();
     const retry = cycle.attemptedAt && state?.cycleAt === cycle.attemptedAt && state.nextRetryAt &&
       sources.some(source => state.retrySourceIds.includes(source.id) && sourceNeedsRetry(source, cycle.attemptedAt!))

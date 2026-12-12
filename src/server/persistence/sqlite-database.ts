@@ -3,6 +3,7 @@ import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
 import { compareObservationTimes } from "@/domain/asset-history";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
 import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
@@ -507,13 +508,7 @@ export class SqliteDashboardDatabase
   }
 
   private clearRefreshCycleWhenNoAutomaticSources(): void {
-    const hasAutomaticSource = this.stores.readModel.listSourcesSync().some(
-      (source) =>
-        source.kind !== "manual" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-    );
-    if (!hasAutomaticSource) this.stores.refreshState.clear();
+    if (!this.stores.readModel.listSourcesSync().some(isRefreshableAssetSource)) this.stores.refreshState.clear();
   }
 
   async listPendingAssetSourceCleanups(): Promise<AssetSourceExternalCleanup[]> {

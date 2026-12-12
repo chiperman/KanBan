@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
@@ -154,12 +155,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
   }
 
   private async hasNoAutomaticSources(): Promise<boolean> {
-    return !(await this.database.listSources()).some(
-      (source) =>
-        source.kind !== "manual" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-    );
+    return !(await this.database.listSources()).some(isRefreshableAssetSource);
   }
 
   private async initializeRefreshCycle(attemptedAt: string): Promise<void> {

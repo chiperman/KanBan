@@ -13,11 +13,11 @@ import {
 } from "react";
 
 import type { AssetRefreshIntent, AssetRefreshReport } from "@/server/ports";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { lockOnUnauthorizedResponse, OWNER_SESSION_EXPIRED_MESSAGE, readJsonResult } from "@/ui/owner-request-lock";
 import {
   AssetRefreshCoordinator,
-  isRefreshableAssetSource,
   type AssetRefreshRegistration as CoordinatorRegistration,
   type AssetRefreshStatus,
   type RefreshableAssetSource,

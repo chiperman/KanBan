@@ -3,6 +3,7 @@ import type {
   AssetRefreshReport,
 } from "@/server/ports";
 import { manualRefreshReportSatisfies } from "@/domain/asset-refresh-manual";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 
 const FULL_REFRESH_INTERVAL_MS = 60 * 60 * 1_000;
 
@@ -14,15 +15,6 @@ export interface RefreshableAssetSource {
   credentialReference?: string | null;
   displayName?: string;
   sync?: NonNullable<AssetRefreshReport["sourceResults"]>[number]["sync"];
-}
-
-export function isRefreshableAssetSource(source: RefreshableAssetSource): boolean {
-  return source.kind !== "manual" &&
-    source.lifecycle !== "disconnected" &&
-    (source.credentialAvailable === true ||
-      (source.credentialAvailable === undefined &&
-        source.credentialReference !== null &&
-        source.credentialReference !== undefined));
 }
 
 export interface AssetRefreshPlanInput {

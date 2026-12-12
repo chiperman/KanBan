@@ -1,3 +1,4 @@
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import type {
   AssetFullRefreshState,
   AssetRefreshMode,
@@ -65,10 +66,10 @@ export class SourceIsolatedAssetSynchronization
   private async executeUnified(job: UnifiedRefreshPlan): Promise<AssetRefreshReport> {
     const allSources = await this.sources.list();
     const targets = job.full
-      ? allSources.filter((source) => this.isRefreshable(source))
+      ? allSources.filter(isRefreshableAssetSource)
       : [...job.sourceIds].map((sourceId) => {
         const source = allSources.find((item) => item.id === sourceId);
-        if (source === undefined || !this.isRefreshable(source)) {
+        if (source === undefined || !isRefreshableAssetSource(source)) {
           throw new Error("资产来源未连接或只读凭证不可用");
         }
         return source;
@@ -172,7 +173,7 @@ export class SourceIsolatedAssetSynchronization
   ): Promise<AssetSourceSummary[]> {
     return (await this.sources.list()).filter(
       (source) =>
-        this.isRefreshable(source) &&
+        isRefreshableAssetSource(source) &&
         (sourceId !== undefined
           ? source.id === sourceId
           : scope === "all" ||
@@ -191,17 +192,7 @@ export class SourceIsolatedAssetSynchronization
   }
 
   private async clearCycleWhenNoRefreshableSources(): Promise<void> {
-    if ((await this.sources.list()).some((source) => this.isRefreshable(source))) {
-      return;
-    }
+    if ((await this.sources.list()).some(isRefreshableAssetSource)) return;
     await this.fullRefreshState.clear();
-  }
-
-  private isRefreshable(source: AssetSourceSummary): boolean {
-    return (
-      source.kind !== "manual" &&
-      source.lifecycle !== "disconnected" &&
-      source.credentialReference !== null
-    );
   }
 }
