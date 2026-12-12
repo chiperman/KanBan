@@ -63,14 +63,15 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     private readonly cashflows: InvestmentCashflows,
     private readonly details: AssetSourceDetails,
     private readonly manualRecords: ManualAssetRecords,
+    private readonly snapshots: DailyAssetSnapshots,
   ) {}
 
   private run<T>(operation: (ledger: InvestmentBookLedger) => T | Promise<T>): Promise<T> {
     const result = this.pending.then(async () => {
-      const [sources, cashflows, histories, sourceRecords, manualRecords] = await Promise.all([
+      const [sources, cashflows, histories, sourceRecords, manualRecords, observations] = await Promise.all([
         this.sources.list(), this.cashflows.list(),
         this.details.listSourceInvestmentHistories(), this.details.listSourceInvestmentRecords(),
-        this.manualRecords.list(),
+        this.manualRecords.list(), this.snapshots.listTrendObservations(),
       ]);
       let state = structuredClone(this.state);
       const ledger = new InvestmentBookLedger({
@@ -82,6 +83,7 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
         listSourceInvestmentHistories: () => histories,
         listSourceInvestmentRecordsSync: () => sourceRecords,
         listManualAssetRecordsSync: () => manualRecords,
+        listDailyAssetTrendObservationsSync: day => observations.filter(row => row.day === day),
       });
       // 与 SQLite 事务一致：串行执行，失败时不提交本次状态。
       const value = await operation(ledger);

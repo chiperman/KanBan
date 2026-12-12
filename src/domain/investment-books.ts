@@ -16,7 +16,7 @@ export const INVESTMENT_BOOKS = [
 ] as const;
 export type { InvestmentBookId } from "@/domain/source-investment-book";
 export type BookSource = ValuationSource & { lifecycle?: string };
-export type BookMemberSource = Pick<BookSource, "id" | keyof SourceBookIdentity> & {
+export type BookMemberSource = Pick<BookSource, "id" | "label" | "hasManualRecord" | keyof SourceBookIdentity> & {
   snapshot: Pick<BookSource["snapshot"], "syncedAt">;
 };
 export type BookRecord = {
@@ -321,7 +321,13 @@ export type BookPoint = {
   returnRatio: string | null;
   basis: string;
 };
-export type BookValuation = { day: string; amount: string | null; basis: string; estimate?: string };
+export type BookValuation = {
+  day: string;
+  amount: string | null;
+  basis: string;
+  estimate?: string;
+  assetAction?: "补录" | "更新资产";
+};
 
 type AutomaticValue = Pick<BookValuation, "day" | "amount" | "estimate"> & {
   unobserved?: boolean;
@@ -360,6 +366,14 @@ export function createInvestmentBookIntervalAnalyzer(input: {
       ? null : decimalDivide(profit, denominator);
     return { total: end?.total ?? null, netCashflow, profit, returnRatio };
   };
+}
+
+export function canBackfillBookDay(
+  bookId: InvestmentBookId, members: BookMember[], day: string, currentDay: string,
+) {
+  if (!investmentBook(bookId).automatic || day >= currentDay) return false;
+  const active = members.filter(member => member.bookId === bookId && isBookMemberOnDay(member, day));
+  return active.length > 0 && active.every(member => member.confirmed);
 }
 
 export function automaticBookValues(
@@ -482,11 +496,13 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   const opening = records.find(row => row.kind === "opening");
   function project(amount: string | null) {
     const totals = new Map<string, BookValuation & { record?: BookRecord }>();
-    for (const { day, amount, estimate } of input.automaticValues) {
+    for (const { day, amount, estimate, missingAll } of input.automaticValues) {
       if (day <= currentDay && acceptsAutomatic(day)) {
-        const basis = amount === null ? estimate === undefined ? "数据不完整" : "数据不完整，沿用此前金额"
-          : day === currentDay ? "当日累计观测" : "自动同步汇总";
-        totals.set(day, { day, amount, basis, ...(estimate !== undefined && { estimate }) });
+        const basis = amount !== null ? (day === currentDay ? "当日累计观测" : "自动同步汇总")
+          : estimate === undefined ? "数据不完整"
+          : missingAll ? "数据不完整，沿用上次金额" : "数据不完整，部分沿用上次金额";
+        const assetAction = amount === null && canBackfillBookDay(book.id, members, day, currentDay) ? "补录" : undefined;
+        totals.set(day, { day, amount, basis, assetAction, ...(estimate !== undefined && { estimate }) });
       }
     }
     if (needsToday && (amount !== null || !totals.has(currentDay)) && acceptsAutomatic(currentDay)) {
@@ -500,7 +516,9 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
       }
       const balanceOn = createManualBookBalance(members, book.currency, input.manualRecords);
       for (const day of days) {
-        totals.set(day, { day, amount: balanceOn(day), basis: "手动资产金额" });
+        const balance = balanceOn(day);
+        totals.set(day, { day, amount: balance, basis: balance === null ? "数据不完整" : "手动资产金额",
+          assetAction: balance === null ? "补录" : "更新资产" });
       }
     }
     for (const row of explicit) {
@@ -515,7 +533,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
         if (prior && missingAll && row?.amount === null && members.every(member =>
           member.confirmed && isBookMemberOnDay(member, prior.day) === isBookMemberOnDay(member, day))) {
           row.estimate = prior.amount;
-          row.basis = "数据不完整，沿用此前金额";
+          row.basis = "数据不完整，沿用上次金额";
         } else {
           correction = row?.record;
         }

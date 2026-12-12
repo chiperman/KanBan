@@ -26,7 +26,6 @@ export async function POST(request: Request) {
     const capturedAt = services.clock.now().toISOString();
     switch (body.action) {
       case "save":
-        if (body.record?.kind === "valuation" && !body.record?.replacesId) throw new InvestmentBookCommandError("资产金额请使用更新资产入口");
         await store.saveBookRecord(book.id, body.record, capturedAt);
         break;
       case "void":

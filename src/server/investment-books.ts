@@ -1,5 +1,5 @@
 import {
-  activeBookRecords, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
+  activeBookRecords, automaticBookValues, canBackfillBookDay, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
   validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
 } from "@/domain/investment-books";
@@ -11,7 +11,8 @@ import { parseSourceInvestmentHistory } from "@/domain/source-investment-history
 import { decimalCompare } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { dailyAssetRecordId } from "@/server/asset-sources/longbridge-daily-assets";
-import type { InvestmentCashflow } from "@/server/ports";
+import type { DailyAssetTrendObservation, InvestmentCashflow } from "@/server/ports";
+import { scopeAssetObservations } from "@/domain/total-asset-trend";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import { InvestmentBookCommandError, parseInvestmentBookCommandInput, requireValuationChoices } from "@/server/investment-book-errors";
@@ -27,6 +28,7 @@ export interface InvestmentBookFacts {
   listSourceInvestmentRecordsSync(): SourceInvestmentRecord[];
   listInvestmentCashflowsSync(): InvestmentCashflow[];
   listManualAssetRecordsSync(): ManualAssetRecord[];
+  listDailyAssetTrendObservationsSync(day: string): DailyAssetTrendObservation[];
 }
 
 function valuationConflict(
@@ -163,7 +165,6 @@ export class InvestmentBookLedger {
     if (raw.replacesId !== undefined && (typeof raw.replacesId !== "string" ||
         !raw.replacesId.trim() || raw.replacesId.length > 10000)) throw new InvestmentBookCommandError("待更正记录标识无效");
     const replacedId = raw.replacesId as string | undefined;
-    if (input.kind === "valuation" && replacedId === undefined) throw new InvestmentBookCommandError("资产金额请通过资产更新或历史导入补充");
     const note = typeof raw.note === "string" ? raw.note.trim() : "";
     if (note.length > 1000) throw new InvestmentBookCommandError("备注过长");
     const original = state.records.find(row => row.id === input.id);
@@ -175,7 +176,22 @@ export class InvestmentBookLedger {
       const replaced = state.records.find(row => row.id === replacedId && row.bookId === bookId && !row.voidedAt);
       if (!replaced) throw new InvestmentBookCommandError("待更正记录不存在或已更正");
       if (replaced.kind !== input.kind) throw new InvestmentBookCommandError("更正不能改变记录类型");
+      if (book.automatic && input.kind === "valuation" && replaced.day !== input.day)
+        throw new InvestmentBookCommandError("更正自动账本的资产金额时不能更改日期");
       replaced.voidedAt = capturedAt;
+    } else if (input.kind === "valuation") {
+      const { day } = input;
+      if (!canBackfillBookDay(bookId, state.members, day, shanghaiDay(capturedAt)) ||
+          (bookId === "us-stocks" && day <= (state.historyThroughDay[bookId] ?? "")))
+        throw new InvestmentBookCommandError("只能补录已确认来源范围的历史同步缺口");
+      const observations = this.readModel.listDailyAssetTrendObservationsSync(day);
+      const scoped = scopeAssetObservations({
+        observations, members: state.members, sources: this.readModel.listBookMemberSourcesSync(),
+        manualRecords: this.readModel.listManualAssetRecordsSync(),
+      });
+      if (automaticBookValues(bookId, state.members, scoped)[0]?.amount != null ||
+          activeBookRecords(state, bookId).some(row => row.kind === "valuation" && row.day === day))
+        throw new InvestmentBookCommandError("当天已有完整资产金额，请刷新后核对");
     }
     state.records.push({ ...input, currency: book.currency, bookId, note, recordedAt: capturedAt, origin: "manual", originKey: `manual:${input.id}`, ...(replacedId ? { replacesId: replacedId } : {}) });
     this.writeCommand(state);

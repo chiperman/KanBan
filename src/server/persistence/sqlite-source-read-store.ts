@@ -85,7 +85,7 @@ export class SqliteSourceReadStore {
 
   listBookMemberSourcesSync(): BookMemberSource[] {
     const rows = this.database.prepare(`
-      SELECT source.id, source.kind, source.investment_book_id, source.manual_asset_class,
+      SELECT source.id, source.kind, source.label, source.has_manual_record, source.investment_book_id, source.manual_asset_class,
              snapshot.synced_at, sync.source_id AS sync_id
       FROM asset_sources AS source
       LEFT JOIN asset_source_snapshots AS snapshot ON snapshot.source_id = source.id
@@ -98,6 +98,8 @@ export class SqliteSourceReadStore {
       const source = {
         id: row.id as string,
         kind: row.kind,
+        label: row.label as string,
+        hasManualRecord: row.has_manual_record !== 0,
         investmentBookId: row.investment_book_id as BookMemberSource["investmentBookId"],
         ...(row.kind === "manual" && typeof row.manual_asset_class === "string"
           ? { manualAssetClass: row.manual_asset_class as ManualAssetClass } : {}),
