@@ -86,7 +86,7 @@ export function projectTotalAssetTrendObservations(
       const official = officialByDay.get(`${row.sourceId}:${observation.day}`);
       // 官方历史的美元完整性独立于缺失的其他币种，必须与已校准分量匹配。
       if (row.kind === "longbridge" && official &&
-          row.capturedAt === official.capturedAt && row.total.USD != null &&
+          compareObservationTimes(row.capturedAt, official.capturedAt) === 0 && row.total.USD != null &&
           official.total.USD != null && decimalCompare(row.total.USD, official.total.USD) === 0) {
         const rates = latestReportingRates(observation.exchangeRates);
         return {
