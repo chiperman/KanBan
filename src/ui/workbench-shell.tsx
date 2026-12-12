@@ -68,7 +68,7 @@ function WorkbenchDestinationLinks({
           }}
           variant="text"
         >
-          <VibeIcon name={icon} className="workbench-navigation-icon" />
+          <VibeIcon name={icon} className="workbench-navigation-icon" still={pending} />
           <span className="workbench-navigation-link__label">{mobile ? shortLabel : label}</span>
         </VibeLink>;
         return compact ? <VibeTooltip key={href} label={label} side="right">{link}</VibeTooltip> : link;
@@ -176,6 +176,7 @@ export function WorkbenchShell({
             </span>
           </VibeLink>
           <VibeToggle
+            data-kubai-trigger=""
             aria-label="侧边栏紧凑模式"
             aria-expanded={!sidebarCollapsed}
             aria-controls="workbench-sidebar"

@@ -1,4 +1,5 @@
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
 import type { ProviderSelectionId } from "./shared";
 
@@ -24,7 +25,7 @@ export function SourceChooseStep({
             variant="outline"
           >
             <span>{description.label}</span>
-            <span aria-hidden="true">→</span>
+            <VibeIcon name="arrow-right" />
           </VibeButton>
         ))}
       </div>

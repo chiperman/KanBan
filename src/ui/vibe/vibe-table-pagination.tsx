@@ -97,7 +97,7 @@ export function VibeTablePagination({
       <div className="vibe-table-pagination__actions">
         <PaginationPrevious
           aria-label="上一页"
-          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-left" /></VibeButtonSurface>}
+          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-left" still={currentPage === 1} /></VibeButtonSurface>}
         />
         <form className="vibe-table-pagination__jump" onSubmit={event => {
           event.preventDefault();
@@ -109,7 +109,7 @@ export function VibeTablePagination({
         </form>
         <PaginationNext
           aria-label="下一页"
-          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-right" /></VibeButtonSurface>}
+          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-right" still={currentPage === pageCount} /></VibeButtonSurface>}
         />
       </div>
     </Pagination>

@@ -10,6 +10,7 @@ import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButton } from "@/ui/vibe/vibe-button";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
@@ -248,7 +249,9 @@ export function HoldingCandlestickChart({ currency, name, onClose, onRetryRealti
       className="holding-candlestick-dialog"
       description={`${symbol}，${currency}，常规盘，未复权，${symbol.endsWith(".US") ? "纽约时间" : "交易所时间"}`}
       headerActions={
-        <VibeButton aria-label="关闭K线" onClick={onClose} shape="square" size="compact" title="关闭" type="button" variant="text"><svg aria-hidden="true" className="vibe-icon" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg></VibeButton>
+        <VibeButton aria-label="关闭K线" onClick={onClose} shape="square" size="compact" title="关闭" type="button" variant="text">
+          <VibeIcon name="close" />
+        </VibeButton>
       }
       onClose={onClose}
       title={`${name} K线`}

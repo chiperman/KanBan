@@ -166,23 +166,9 @@
   opacity: 0.55;
 }
 
-.vibe-date-field__calendar-icon {
-  position: relative;
-  width: 15px;
-  height: 14px;
-  justify-self: end;
-  border: 0.5px solid currentColor;
-  border-radius: var(--r-sm);
-}
-
-.vibe-date-field__calendar-icon::before {
-  position: absolute;
-  top: 3px;
-  right: -1.5px;
-  left: -1.5px;
-  height: 1.5px;
-  background: currentColor;
-  content: "";
+.vibe-date-field__calendar-icon.vibe-icon {
+  width: var(--vibe-space-4);
+  height: var(--vibe-space-4);
 }
 
 [data-slot="date-picker"][data-mode="range"] {
@@ -223,10 +209,6 @@
   cursor: pointer;
 }
 
-.vibe-date-field__calendar-button > .vibe-date-field__calendar-icon {
-  justify-self: center;
-}
-
 .vibe-date-field__calendar-button::before {
   content: none;
 }
@@ -245,7 +227,7 @@
 .vibe-date-field__input-shell > .vibe-date-field__calendar-icon {
   position: absolute;
   inset-inline-end: 12px;
-  top: calc(50% - 7px);
+  top: calc(50% - var(--vibe-space-2));
   color: var(--primary);
   pointer-events: none;
 }

@@ -10,7 +10,6 @@ import {
 } from "react";
 
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
-import { VibeDotIcon } from "@/ui/vibe/vibe-dot-icon";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { VibeVerificationCode, type VibeVerificationCodeHandle } from "@/ui/vibe/vibe-verification-code";
@@ -222,7 +221,7 @@ export function OwnerLogin({
           {!locked ? (
             <div className="login-actions first-run-actions">
               <VibeLink className="login-enter" href="/setup" variant="primary">
-                <VibeDotIcon name="key" />
+                <VibeIcon name="key" />
                 <span>设置 Passkey</span>
                 <VibeIcon name="arrow-right" />
               </VibeLink>
@@ -238,9 +237,9 @@ export function OwnerLogin({
                   onClick={login}
                   variant="primary"
                 >
-                  <VibeDotIcon name="key" />
+                  <VibeIcon name="key" still={state === "pending"} />
                   <span>{state === "pending" ? "正在验证…" : "使用 Passkey 登录"}</span>
-                  <VibeIcon name="arrow-right" />
+                  <VibeIcon name="arrow-right" still={state === "pending"} />
                 </VibeButton>
               ) : null}
               {recoveryConfigured && !ownerProvisioned ? (
@@ -250,7 +249,7 @@ export function OwnerLogin({
                   onClick={showRecoveryTotp}
                   variant="primary"
                 >
-                  <VibeDotIcon name="key" />
+                  <VibeIcon name="key" />
                   <span>使用 TOTP 登录</span>
                   <VibeIcon name="arrow-right" />
                 </VibeButton>

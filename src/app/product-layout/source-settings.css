@@ -157,25 +157,16 @@
   content: none;
 }
 
-.asset-refresh-icon.vibe-icon {
-  stroke-width: 1.6;
-}
-
 .asset-refresh-icon.vibe-icon,
 .manual-asset-record-button .vibe-icon {
   width: var(--vibe-space-4);
   height: var(--vibe-space-4);
 }
 
-.asset-refresh-icon > path {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
 .asset-refresh-controls[data-refresh-state="pending"]
-  .asset-refresh-icon > path,
+  .asset-refresh-icon,
 .asset-source-refresh-control[data-refresh-state="pending"]
-  .asset-refresh-icon > path {
+  .asset-refresh-icon {
   animation: asset-source-refresh-spin 0.8s linear infinite;
 }
 
@@ -330,9 +321,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .asset-refresh-controls[data-refresh-state="pending"]
-    .asset-refresh-icon > path,
+    .asset-refresh-icon,
   .asset-source-refresh-control[data-refresh-state="pending"]
-    .asset-refresh-icon > path {
+    .asset-refresh-icon {
     animation: none;
   }
 }
@@ -1234,7 +1225,7 @@
   gap: var(--vibe-space-2);
 }
 
-.business-data-dropzone__glyph {
+.business-data-dropzone__glyph.vibe-icon {
   width: var(--vibe-space-6);
   height: var(--vibe-space-6);
   color: var(--primary);

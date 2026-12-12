@@ -109,6 +109,11 @@
   gap: var(--vibe-space-3);
 }
 
+.login-enter > .vibe-icon:first-child {
+  width: var(--vibe-space-6);
+  height: var(--vibe-space-6);
+}
+
 .login-alternatives {
   display: flex;
   flex-wrap: wrap;

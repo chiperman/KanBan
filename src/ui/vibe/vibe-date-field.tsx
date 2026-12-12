@@ -26,6 +26,7 @@ import { useCloseOnFieldDisabled } from "@/ui/vibe/use-close-on-field-disabled";
 import { useNarrowViewport } from "@/ui/vibe/use-narrow-viewport";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
 const calendarSettings = {
   locale: "zh-CN",
@@ -171,7 +172,7 @@ export function VibeDateField({
                 }}
               />
               <DatePickerTrigger ref={triggerRef} className="vibe-date-field__calendar-button" aria-label={`选择${label}`}>
-                <span className="vibe-date-field__calendar-icon" aria-hidden="true" />
+                <VibeIcon name="calendar" className="vibe-date-field__calendar-icon" still={disabled} />
               </DatePickerTrigger>
             </span>
             {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">请输入可选日期，格式为 YYYY/MM/DD。</p> : null}
@@ -327,7 +328,7 @@ export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange
                         aria-describedby={invalid ? `${hintId} ${errorId}` : hintId}
                         data-calendar-active={inlineOpen && activeField === field ? "" : undefined}
                       />
-                      <span className="vibe-date-field__calendar-icon" aria-hidden="true" />
+                      <VibeIcon name="calendar" className="vibe-date-field__calendar-icon" />
                     </span>
                     {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">
                       {end ? "请输入有效日期，结束日期须在开始日期至今天之间。" : "请输入有效日期，开始日期不能晚于今天或结束日期。"}

@@ -188,12 +188,6 @@ body {
   white-space: nowrap;
 }
 
-.provision-primary-arrow {
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-body);
-  line-height: 1;
-}
-
 .command-menu-trigger {
   padding: 0 var(--vibe-space-5);
 }

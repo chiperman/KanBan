@@ -136,7 +136,7 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
         variant="text"
         size="compact"
         shape="square"
-      ><VibeIcon name="calendar" /></VibeButton>
+      ><VibeIcon name="calendar" still={range.pending} /></VibeButton>
     </div>
   );
 

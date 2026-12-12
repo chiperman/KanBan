@@ -9,6 +9,7 @@ import {
   type UploadedBackup,
 } from "@/ui/business-data-backup-requests";
 import { VibeButton } from "@/ui/vibe/vibe-button";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
 /** 与服务端 MAX_BACKUP_CONTENTS_BYTES 一致。 */
 const MAX_BYTES = 32 * 1024 * 1024;
@@ -35,25 +36,6 @@ type Phase =
   | { kind: "idle" }
   | { kind: "sending"; fileName: string; size: number; progress: number }
   | { kind: "done"; fileName: string; size: number };
-
-function UploadIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="business-data-dropzone__glyph"
-      fill="none"
-      focusable="false"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.5"
-      viewBox="0 0 24 24"
-    >
-      <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" />
-      <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
-    </svg>
-  );
-}
 
 /**
  * 备份上传区：拖拽或选择本机 `.json` 备份，用 XHR 的 upload 事件拿到真实上传进度。
@@ -167,11 +149,11 @@ export function BusinessDataBackupDropzone({
         if (file) upload(file);
       }}
     >
-      <FileInputDropzone className="business-data-dropzone" data-busy={busy || undefined}>
+      <FileInputDropzone data-kubai-trigger="" className="business-data-dropzone" data-busy={busy || undefined}>
         <div className="business-data-dropzone__prompt">
           {phase.kind === "idle" ? (
             <>
-              <UploadIcon />
+              <VibeIcon name="upload" className="business-data-dropzone__glyph" still={disabled} />
               <p className="business-data-dropzone__title">
                 把备份文件拖到这里，或
               </p>

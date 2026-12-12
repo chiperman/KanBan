@@ -98,7 +98,7 @@ export function AssetGlobalRefreshControl({
           title="刷新全部已连接的自动来源"
           variant="outline"
         >
-          <VibeIcon name="refresh" className="asset-refresh-icon" />
+          <VibeIcon name="refresh" className="asset-refresh-icon" still={pending} />
           <span>{pending ? "刷新中…" : "刷新资产"}</span>
         </VibeButton> : null}
         {showStatus && !showDetails ? (
@@ -182,7 +182,7 @@ export function AssetSourceRefreshButton({
         title={`仅刷新 ${sourceName}`}
         variant="outline"
       >
-        <VibeIcon name="refresh" className="asset-refresh-icon" />
+        <VibeIcon name="refresh" className="asset-refresh-icon" still={pending || disabled} />
         <span>{pending ? "刷新中…" : canRetry ? "重试刷新" : "刷新"}</span>
       </VibeButton>
       {terminal ? (
