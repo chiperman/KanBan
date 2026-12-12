@@ -1,4 +1,6 @@
 import type { InvestmentBookId, InvestmentBookState, InvestmentBookStore } from "@/domain/investment-books";
+import { sourceTrendEntries } from "@/domain/daily-trend-observations";
+import type { AssetExchangeRate } from "@/domain/assets";
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
 import { InvestmentBookLedger } from "@/server/investment-books";
 import type {
@@ -6,7 +8,7 @@ import type {
   AssetSourceDetails,
   AssetSources,
   DailyAssetSnapshots,
-  DailyAssetTrendObservation,
+  DailyAssetSourceSnapshot,
   InvestmentCashflows,
   ManualAssetRecords,
 } from "@/server/ports";
@@ -26,20 +28,21 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
     ]);
     const records = manualRecords.filter(row => row.sourceId === query.sourceId);
     const openingDay = manualTrendOpeningDay(records, query.from);
-    const observations = history
-      .filter(row => row.sources.some(source => source.sourceId === query.sourceId))
-      .map(row => ({ ...row, sources: row.sources.filter(source => source.sourceId === query.sourceId) }));
-    const sourceHistory = imported.filter(row => row.sourceId === query.sourceId && row.kind === "longbridge");
-    const byDay = new Map<string, DailyAssetTrendObservation>(observations.map(row => [row.day, row]));
-    for (const row of sourceHistory) {
-      byDay.set(row.day, { day: row.day, capturedAt: row.capturedAt, complete: false, status: "incomplete", total: row.total, sources: [row] });
+    const byDay = new Map<string, DailyAssetSourceSnapshot>();
+    const rates = new Map<string, AssetExchangeRate[]>();
+    for (const observation of history) {
+      const source = observation.sources.find(row => row.sourceId === query.sourceId);
+      if (source) byDay.set(observation.day, source);
+      if (observation.exchangeRates) rates.set(observation.day, observation.exchangeRates);
+    }
+    for (const row of imported) {
+      if (row.sourceId === query.sourceId && row.kind === "longbridge") byDay.set(row.day, row);
     }
     return structuredClone({
       sources,
       manualRecords: records,
-      history: [...byDay.values()]
-        .filter(row => (!query.from || row.day >= query.from || row.day === openingDay) && (!query.to || row.day <= query.to))
-        .sort((a, b) => a.day.localeCompare(b.day)),
+      history: sourceTrendEntries(byDay, rates, records)
+        .filter(row => (!query.from || row.day >= query.from || row.day === openingDay) && (!query.to || row.day <= query.to)),
       firstDay: sources.find(source => source.id === query.sourceId)?.kind === "manual"
         ? records.at(-1)?.day
         : [...byDay.keys()].sort()[0],

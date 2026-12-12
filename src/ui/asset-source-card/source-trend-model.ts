@@ -1,34 +1,10 @@
-import { sourceTrendObservationStatus, type TrendObservationStatus } from "@/domain/daily-trend-observations";
+import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
-import { historicalRecordTotals, type ReportingCurrency } from "@/domain/valuation";
-import type { DailyAssetTrendObservation } from "@/server/ports";
+import type { ReportingCurrency } from "@/domain/valuation";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend-chart";
 import type { AssetSourceView } from "./types";
 
 type ManualTrendRecord = Pick<ManualAssetRecord, "day" | "amount" | "currency">;
-
-export type SourceTrendEntry = {
-  day: string;
-  status?: TrendObservationStatus;
-  total: DailyAssetTrendObservation["total"];
-};
-
-export function prepareSourceTrend(
-  sourceId: string,
-  history: readonly DailyAssetTrendObservation[],
-  manualRecords: readonly ManualAssetRecord[],
-): SourceTrendEntry[] {
-  const records = new Map<string, ManualAssetRecord>();
-  for (const record of manualRecords) if (record.sourceId === sourceId) records.set(record.day, record);
-  const entries: SourceTrendEntry[] = [];
-  for (const { day, sources, exchangeRates } of history) {
-    const source = sources.find(row => row.sourceId === sourceId);
-    const record = records.get(day);
-    const total = record ? historicalRecordTotals(record, exchangeRates, source?.total) : source?.total;
-    if (total) entries.push({ day, total, status: source && sourceTrendObservationStatus(source) });
-  }
-  return entries;
-}
 
 export function assetSourceTrendModel({
   history,

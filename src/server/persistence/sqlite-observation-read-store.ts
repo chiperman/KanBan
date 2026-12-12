@@ -1,6 +1,9 @@
+import type { AssetExchangeRate } from "@/domain/assets";
+import { sourceTrendEntries } from "@/domain/daily-trend-observations";
+import { manualTrendOpeningDay, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { migrateDailyObservation } from "@/server/persistence/migrations";
 import type { SqliteRow } from "@/server/persistence/contracts";
-import type { AssetSourceDetailQuery, DailyAssetSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/server/ports";
+import type { AssetSourceDetailQuery, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/server/ports";
 import type { DatabaseSync } from "node:sqlite";
 
 type DailyObservationTable = "daily_asset_snapshots" | "daily_asset_trend_observations";
@@ -11,15 +14,10 @@ function observationFilters(query?: AssetSourceDetailQuery, day?: string | reado
   const args: string[] = [];
   if (typeof day === "string") { conditions.push("day = ?"); args.push(day); }
   else if (day) { conditions.push("day IN (SELECT value FROM json_each(?))"); args.push(JSON.stringify(day)); }
+  if (query) { conditions.push("source_id = ?"); args.push(query.sourceId); }
   if (query?.from) { conditions.push("day >= ?"); args.push(query.from); }
   if (query?.to) { conditions.push("day <= ?"); args.push(query.to); }
-  const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
-  return {
-    where,
-    args,
-    sourceWhere: query ? (where ? where + " AND " : " WHERE ") + "source_id = ?" : where,
-    sourceArgs: query ? [...args, query.sourceId] : args,
-  };
+  return { where: conditions.length ? " WHERE " + conditions.join(" AND ") : "", args };
 }
 
 function observationFields(row: SqliteRow) {
@@ -62,18 +60,48 @@ export class SqliteObservationReadStore {
     return this.listDailyObservationsSync("daily_asset_snapshots", "daily_asset_source_snapshots", day);
   }
 
-  listDailyAssetTrendObservationsSync(day?: string | readonly string[], query?: AssetSourceDetailQuery): DailyAssetTrendObservation[] {
-    return this.listDailyObservationsSync("daily_asset_trend_observations", "daily_asset_source_trend_observations", day, query);
+  listDailyAssetTrendObservationsSync(day?: string | readonly string[]): DailyAssetTrendObservation[] {
+    return this.listDailyObservationsSync("daily_asset_trend_observations", "daily_asset_source_trend_observations", day);
   }
 
   listImportedSourceHistoryObservationsSync(query?: AssetSourceDetailQuery): ImportedAssetSourceHistoryObservation[] {
-    const { sourceWhere, sourceArgs } = observationFilters(query);
+    const { where, args } = observationFilters(query);
     const rows = this.database.prepare(`
       SELECT * FROM imported_asset_source_history_observations
-      ${sourceWhere} ${query ? "AND kind = 'longbridge'" : ""}
+      ${where} ${query ? "AND kind = 'longbridge'" : ""}
       ORDER BY day, source_id
-    `).all(...sourceArgs) as SqliteRow[];
+    `).all(...args) as SqliteRow[];
     return rows.map(row => ({ day: row.day as string, ...sourceFields(row) }));
+  }
+
+  sourceTrend(query: AssetSourceDetailQuery, records: ManualAssetRecord[]) {
+    const opening = manualTrendOpeningDay(records, query.from);
+    const { where, args } = observationFilters(query);
+    const rows = this.database.prepare(`
+      SELECT day, source_id, label, kind, captured_at, complete, status, total_usd, total_cny, total_hkd
+      FROM daily_asset_source_trend_observations ${where}
+      ${opening ? "OR (source_id = ? AND day = ?)" : ""}
+    `).all(...args, ...(opening ? [query.sourceId, opening] : [])) as SqliteRow[];
+    const byDay = new Map<string, DailyAssetSourceSnapshot>(rows.map(row => [row.day as string, sourceFields(row)]));
+    for (const row of this.listImportedSourceHistoryObservationsSync(query)) byDay.set(row.day, row);
+
+    // 原币记录或日结可能没有对应分项。仅取这些日期缺少的折算依据。
+    const rateDays = new Set<string>();
+    for (const { day } of records) {
+      if (day === opening || ((!query.from || day >= query.from) && (!query.to || day <= query.to))) rateDays.add(day);
+    }
+    for (const [day, { total }] of byDay) {
+      if (total.USD != null && (total.CNY == null || total.HKD == null)) rateDays.add(day);
+    }
+    const rates = new Map<string, AssetExchangeRate[]>();
+    if (rateDays.size) {
+      const rows = this.database.prepare(`
+        SELECT day, exchange_rates_json FROM daily_asset_trend_observations
+        WHERE day IN (SELECT value FROM json_each(?))
+      `).all(JSON.stringify([...rateDays]));
+      for (const row of rows) rates.set(row.day as string, JSON.parse(row.exchange_rates_json as string));
+    }
+    return sourceTrendEntries(byDay, rates, records);
   }
 
   firstSourceObservationDay(sourceId: string): string | undefined {
@@ -92,12 +120,11 @@ export class SqliteObservationReadStore {
     snapshotTable: DailyObservationTable,
     sourceTable: DailySourceTable,
     day?: string | readonly string[],
-    query?: AssetSourceDetailQuery,
   ): DailyAssetSnapshot[] {
-    const { where, args, sourceWhere, sourceArgs } = observationFilters(query, day);
+    const { where, args } = observationFilters(undefined, day);
     const rows = this.database.prepare("SELECT * FROM " + snapshotTable + where + " ORDER BY day").all(...args) as SqliteRow[];
-    const children = this.database.prepare("SELECT * FROM " + sourceTable + sourceWhere + " ORDER BY day, source_id")
-      .all(...sourceArgs) as SqliteRow[];
+    const children = this.database.prepare("SELECT * FROM " + sourceTable + where + " ORDER BY day, source_id")
+      .all(...args) as SqliteRow[];
     const byDay = new Map<string, SqliteRow[]>();
     for (const child of children) {
       const items = byDay.get(child.day as string) ?? [];

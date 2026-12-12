@@ -1,3 +1,9 @@
+import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
+import type { AssetExchangeRate } from "@/domain/assets";
+import { withDailyConversions } from "@/domain/daily-asset-snapshots";
+import type { ManualAssetRecord } from "@/domain/manual-asset-records";
+import { historicalRecordTotals } from "@/domain/valuation";
+
 export type TrendRange = "7d" | "30d" | "90d" | "1y" | "all";
 export type TrendObservationStatus = "complete" | "incomplete" | "expired";
 
@@ -67,4 +73,28 @@ export function totalTrendObservationStatus(
   )
     ? "incomplete"
     : "complete";
+}
+
+export type SourceTrendEntry = {
+  day: string;
+  status?: TrendObservationStatus;
+  total: DailyAssetSourceSnapshot["total"];
+};
+
+export function sourceTrendEntries(
+  byDay: ReadonlyMap<string, DailyAssetSourceSnapshot>,
+  rates: ReadonlyMap<string, AssetExchangeRate[]>,
+  records: readonly ManualAssetRecord[],
+): SourceTrendEntry[] {
+  const manual = new Map(records.map(record => [record.day, record]));
+  const entries: SourceTrendEntry[] = [];
+  for (const day of [...new Set([...byDay.keys(), ...rates.keys()])].sort()) {
+    const exchangeRates = rates.get(day);
+    const row = byDay.get(day);
+    const source = row && withDailyConversions(row, { day, exchangeRates });
+    const record = manual.get(day);
+    const total = record ? historicalRecordTotals(record, exchangeRates, source?.total) : source?.total;
+    if (total) entries.push({ day, total, status: source && sourceTrendObservationStatus(source) });
+  }
+  return entries;
 }

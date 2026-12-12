@@ -1,5 +1,3 @@
-import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
-import { withDailyConversions } from "@/domain/daily-asset-snapshots";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { InvestmentCashflow } from "@/server/ports";
@@ -83,32 +81,10 @@ export class SqliteDashboardReadModel {
     }
     const investmentHistory = this.investments.getSourceInvestmentHistory(query.sourceId);
     const investmentRecords = this.investments.listSourceInvestmentRecordsSync(query.sourceId);
-    const history = this.observations.listDailyAssetTrendObservationsSync(undefined, query);
-    const openingDay = manualTrendOpeningDay(manualRecords, query.from);
-    if (openingDay) {
-      history.push(...this.observations.listDailyAssetTrendObservationsSync(openingDay, { sourceId: query.sourceId }));
-    }
-    const imported = this.observations.listImportedSourceHistoryObservationsSync(query);
-    const byDay = new Map(history.map(row => [row.day, {
-      ...row, sources: row.sources.map(source => withDailyConversions(source, row)),
-    }]));
-    // 返回值只用于该来源页面；不向组合存储补造完整观测。
-    for (const source of imported) {
-      const observation = byDay.get(source.day);
-      const converted = observation ? withDailyConversions(source, observation) : source;
-      byDay.set(source.day, {
-        day: source.day,
-        capturedAt: source.capturedAt,
-        complete: false,
-        status: "incomplete",
-        total: converted.total,
-        sources: [converted],
-      });
-    }
     return {
       sources,
       manualRecords,
-      history: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)),
+      history: this.observations.sourceTrend(query, manualRecords),
       firstDay: sources.find(source => source.id === query.sourceId)?.kind === "manual"
         ? manualRecords.at(-1)?.day
         : this.observations.firstSourceObservationDay(query.sourceId),

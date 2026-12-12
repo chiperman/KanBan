@@ -24,7 +24,7 @@ import type {
   ManualAssetRecord,
 } from "@/server/ports";
 import { AssetSourceCard } from "@/ui/asset-source-card";
-import type { SourceTrendEntry } from "@/ui/asset-source-card/source-trend-model";
+import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
 import { LongbridgeRealtimeNotice, LongbridgeRealtimeStatus } from "@/ui/longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";

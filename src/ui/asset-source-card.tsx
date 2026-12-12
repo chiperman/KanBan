@@ -24,7 +24,7 @@ import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { AssetSourceHeader } from "@/ui/asset-source-card/source-header";
 import { AssetSourceTotal } from "@/ui/asset-source-card/source-total";
 import { AssetSourceTrend } from "@/ui/asset-source-card/source-trend";
-import type { SourceTrendEntry } from "@/ui/asset-source-card/source-trend-model";
+import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { ManualAssetHistory } from "@/ui/asset-source-card/manual-asset-history";
 import { AssetSourceHoldings } from "@/ui/asset-source-card/source-holdings";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";

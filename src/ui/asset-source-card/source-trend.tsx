@@ -7,7 +7,8 @@ import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetTrendPanel, type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
-import { assetSourceTrendModel, type SourceTrendEntry } from "./source-trend-model";
+import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
+import { assetSourceTrendModel } from "./source-trend-model";
 import type { AssetSourceView } from "./types";
 
 export function AssetSourceTrend({
