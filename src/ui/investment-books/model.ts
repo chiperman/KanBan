@@ -1,3 +1,4 @@
+import { compareObservationTimes } from "@/domain/asset-history";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { createBookCarryLimit } from "@/domain/source-investment-book";
@@ -46,11 +47,19 @@ export function buildBookRange({
   };
 }
 
-export function buildBookFundingEvents(analysis: BookAnalysis) {
-  const fundingEvents = new Map<string, AssetTrendEvent[]>();
-  for (const record of analysis.records) {
-    if (record.kind === "valuation") continue;
-    const events = fundingEvents.get(record.day) ?? [];
+function orderedFunding(records: BookRecord[]) {
+  return records
+    .filter((row): row is BookRecord & { kind: AssetTrendEvent["kind"] } => row.kind !== "valuation")
+    .sort((a, b) => a.day.localeCompare(b.day) ||
+      Number(b.kind === "opening") - Number(a.kind === "opening") ||
+      compareObservationTimes(a.recordedAt, b.recordedAt) || a.id.localeCompare(b.id));
+}
+
+export function buildBookChartFunding(records: BookRecord[]) {
+  const rows = orderedFunding(records);
+  const byDay = new Map<string, AssetTrendEvent[]>();
+  for (const record of rows) {
+    const events = byDay.get(record.day) ?? [];
     const originalAmount = longbridgeOriginalFundingAmount(record);
     events.push({
       amount: record.amount,
@@ -58,10 +67,10 @@ export function buildBookFundingEvents(analysis: BookAnalysis) {
       kind: record.kind,
       ...(originalAmount ? { originalAmount } : {}),
     });
-    fundingEvents.set(record.day, events);
+    byDay.set(record.day, events);
   }
 
-  return fundingEvents;
+  return { rows, byDay };
 }
 
 /**
@@ -69,16 +78,10 @@ export function buildBookFundingEvents(analysis: BookAnalysis) {
  * visual capital line. It is deliberately kept out of BookAnalysis so it
  * cannot affect profit, return, summaries, or benchmark comparisons.
  */
-function orderedFunding(records: BookRecord[]) {
-  return records.filter(row => row.kind !== "valuation").sort((a, b) =>
-    a.day.localeCompare(b.day) || a.recordedAt.localeCompare(b.recordedAt) || a.id.localeCompare(b.id));
-}
-
-function buildBookInferredTotals(analysis: BookAnalysis, days: readonly string[]) {
+function buildBookInferredTotals(analysis: BookAnalysis, days: readonly string[], rows: readonly BookRecord[]) {
   const totals = new Map<string, string>();
   const range = analysis.fundingProjection;
   if (!range || (range.until && days[0] >= range.until)) return totals;
-  const rows = orderedFunding(analysis.records);
   let total = "0";
   let rowIndex = 0;
   let hasFunding = false;
@@ -102,15 +105,15 @@ export function buildBookChartPoints({
   analysis,
   analyzeInterval,
   curve,
-  fundingEvents,
+  funding,
 }: Pick<ReturnType<typeof buildBookRange>, "days" | "isInterval" | "startDay"> & {
   analysis: BookAnalysis;
   analyzeInterval: ReturnType<typeof createInvestmentBookIntervalAnalyzer>;
   curve: "return" | "total";
-  fundingEvents: ReturnType<typeof buildBookFundingEvents>;
+  funding: ReturnType<typeof buildBookChartFunding>;
 }) {
   const pointMap = new Map(analysis.points.map((row) => [row.day, row]));
-  const inferredTotals = curve === "total" ? buildBookInferredTotals(analysis, days) : null;
+  const inferredTotals = curve === "total" ? buildBookInferredTotals(analysis, days, funding.rows) : null;
   const manualOn = curve === "total" && !analysis.book.automatic ? createManualRecordLookup(analysis.points) : null;
   const carryLimit = manualOn && createBookCarryLimit(analysis.members);
   const points = days.map((day) => {
@@ -136,7 +139,7 @@ export function buildBookChartPoints({
     return {
       day,
       amount,
-      events: fundingEvents.get(day),
+      events: funding.byDay.get(day),
       inferred: inferred || undefined,
       manualRecordDay: manual?.day,
       observed: !!row && !inferred && estimate === undefined,
@@ -148,21 +151,9 @@ export function buildBookChartPoints({
   return points;
 }
 
-export function buildBookDepositTotals(analysis: BookLedger, unassignedLegacyCount: number) {
-  const totals = new Map<string, string | null>();
-  let total = unassignedLegacyCount > 0 ? null : (analysis.opening?.amount ?? null);
-  for (const row of orderedFunding(analysis.records)) {
-    if (row.kind === "opening") continue;
-    if (row.currency !== analysis.book.currency) total = null;
-    else if (total !== null)
-      total = decimalAdd(total, signedFundingAmount(row));
-    if (row.kind === "deposit")
-      totals.set(row.id, analysis.opening && row.day >= analysis.opening.day ? total : null);
-  }
-  return totals;
-}
-
-export function buildBookTimeline(analysis: BookLedger, manualRecords: ManualAssetRecord[], sources: InvestmentBookSource[]) {
+export function buildBookTimeline(
+  analysis: BookLedger, manualRecords: ManualAssetRecord[], sources: InvestmentBookSource[], unresolved: boolean,
+) {
   const notes = new Map<string, string>();
   if (!analysis.book.automatic) {
     const names = new Map(sources.map(source => [source.id, assetSourceDisplayName(source)]));
@@ -174,7 +165,26 @@ export function buildBookTimeline(analysis: BookLedger, manualRecords: ManualAss
       notes.set(day, previous ? `${previous}\n${text}` : text);
     }
   }
-  const timeline = [
+  let total: string | null = null;
+  const funding = orderedFunding(analysis.records).map(row => {
+    if (row.kind === "opening") total = unresolved ? null : row.amount;
+    else if (row.currency !== analysis.book.currency) total = null;
+    else if (total !== null) total = decimalAdd(total, signedFundingAmount(row));
+    return {
+      key: row.id,
+      day: row.day,
+      label: labels[row.kind],
+      kind: row.kind,
+      amount: row.amount,
+      depositTotal: total,
+      basis: row.origin === "statement"
+        ? row.currency === analysis.book.currency ? "长桥结单" : "长桥结单，待补当日汇率"
+        : row.origin === "import" ? "导入历史" : row.origin === "legacy" ? "旧资金原件" : "手动记录",
+      record: row,
+      note: row.note,
+    };
+  });
+  return [
     ...analysis.valuations.map((point) => ({
       key: `asset:${point.day}`,
       day: point.day,
@@ -188,28 +198,6 @@ export function buildBookTimeline(analysis: BookLedger, manualRecords: ManualAss
         ? [point.record?.note, notes.get(point.day)].filter(Boolean).join("\n")
         : point.record?.note ?? "",
     })),
-    ...analysis.records
-      .filter((row) => row.kind !== "valuation")
-      .map((row) => ({
-        key: row.id,
-        day: row.day,
-        label: labels[row.kind],
-        kind: row.kind,
-        amount: row.amount,
-        basis:
-          row.origin === "statement"
-            ? row.currency === analysis.book.currency
-              ? "长桥结单"
-              : "长桥结单，待补当日汇率"
-            : row.origin === "import"
-              ? "导入历史"
-              : row.origin === "legacy"
-                ? "旧资金原件"
-                : "手动记录",
-        record: row,
-        note: row.note,
-      })),
-  ].toSorted((a, b) => b.day.localeCompare(a.day) || a.key.localeCompare(b.key));
-
-  return timeline;
+    ...funding.reverse(),
+  ].sort((a, b) => b.day.localeCompare(a.day));
 }

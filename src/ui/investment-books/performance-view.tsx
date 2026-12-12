@@ -15,7 +15,7 @@ import { VibeMetric } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useMemo } from "react";
 
-import { buildBookChartPoints, buildBookFundingEvents, buildBookRange } from "./model";
+import { buildBookChartFunding, buildBookChartPoints, buildBookRange } from "./model";
 import { bookMoney, type InvestmentBookSource } from "./shared";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
@@ -61,7 +61,7 @@ export function BookPerformanceView({
     [analysis.points, state, bookId, startDay],
   );
   const interval = useMemo(() => analyzeInterval(endDay), [analyzeInterval, endDay]);
-  const fundingEvents = useMemo(() => buildBookFundingEvents(analysis), [analysis]);
+  const funding = useMemo(() => buildBookChartFunding(analysis.records), [analysis.records]);
   const selectedPoints = useMemo(
     () => !days.length ? [] : isInterval
       ? analysis.points.filter(point => point.day >= startDay && point.day <= endDay)
@@ -78,9 +78,9 @@ export function BookPerformanceView({
   });
   const points = useMemo(
     () => buildBookChartPoints({
-      days, isInterval, startDay, analysis, analyzeInterval, curve, fundingEvents,
+      days, isInterval, startDay, analysis, analyzeInterval, curve, funding,
     }),
-    [days, isInterval, startDay, analysis, analyzeInterval, curve, fundingEvents],
+    [days, isInterval, startDay, analysis, analyzeInterval, curve, funding],
   );
   const performance = isInterval ? interval : current;
   const returnRatio = performance?.returnRatio;

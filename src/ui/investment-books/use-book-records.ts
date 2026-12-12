@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { InvestmentBookSource } from "./shared";
-import type { BookRecord } from "@/domain/investment-books";
+import type { BookViewState } from "@/domain/investment-books";
 import { useTablePagination } from "@/ui/vibe/vibe-table-pagination";
 import { buildBookTimeline, type BookLedger } from "./model";
 
@@ -17,7 +17,7 @@ function changeFilter(value: RecordFilter, keepRecordId: boolean) {
 }
 
 export function useBookRecords(
-  ledger: BookLedger | null, records: BookRecord[], showSensitiveInfo: boolean,
+  ledger: BookLedger | null, { records, unassignedLegacyIds }: BookViewState, showSensitiveInfo: boolean,
   manualRecords: ManualAssetRecord[], sources: InvestmentBookSource[],
 ) {
   const params = useSearchParams();
@@ -32,9 +32,10 @@ export function useBookRecords(
     setSearch({ scope, recordId, text: keepText ? search.text : "" });
   }
   const query = search.text.trim().toLowerCase();
+  const unresolved = unassignedLegacyIds.length > 0;
   const timeline = useMemo(
-    () => ledger && buildBookTimeline(ledger, manualRecords, sources),
-    [ledger, manualRecords, sources],
+    () => ledger && buildBookTimeline(ledger, manualRecords, sources, unresolved),
+    [ledger, manualRecords, sources, unresolved],
   );
   const matches = useMemo(() => {
     if (!timeline || (!query && recordFilter === "all")) return timeline;

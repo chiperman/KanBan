@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { type BookRecord } from "@/domain/investment-books";
@@ -12,7 +12,7 @@ import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { VibeSearchField } from "@/ui/vibe/vibe-field";
 import { VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
 
-import { buildBookDepositTotals, type BookLedger } from "./model";
+import type { BookLedger } from "./model";
 import { bookMoney, type InvestmentBookSource } from "./shared";
 import type { useBookRecords } from "./use-book-records";
 
@@ -40,7 +40,6 @@ export function BookRecordsView({
   checkSource,
   manualRecords,
   list,
-  unassignedLegacyCount,
   onImport,
   onEdit,
   setVoiding,
@@ -53,7 +52,6 @@ export function BookRecordsView({
   checkSource?: InvestmentBookSource;
   manualRecords: ManualAssetRecord[];
   list: ReturnType<typeof useBookRecords>;
-  unassignedLegacyCount: number;
   onImport(): void;
   onEdit(record: BookRecord): void;
   setVoiding(record: BookRecord): void;
@@ -61,10 +59,6 @@ export function BookRecordsView({
 }) {
   const { recordFilter, setRecordFilter, text, setText, recordPagination, checkedRowKey, check } = list;
   const searching = text.trim() !== "";
-  const depositTotals = useMemo(
-    () => buildBookDepositTotals(analysis, unassignedLegacyCount),
-    [analysis, unassignedLegacyCount],
-  );
   const checkedRow = useRef<HTMLLIElement>(null);
   const focusedRowKey = useRef<string>(undefined);
   const currentPage = recordPagination.controls.currentPage;
@@ -155,11 +149,11 @@ export function BookRecordsView({
                 <small className="investment-books__basis investment-books__record-total">
                   <span>累计净投入</span>
                   <span>
-                    {depositTotals.get(row.key) == null ? (
+                    {row.depositTotal === null ? (
                       "数据不足"
                     ) : (
                       <AssetFinancialValue unit={analysis.book.currency}>
-                        {showSensitiveInfo ? bookMoney(depositTotals.get(row.key)!) : "••••••"}
+                        {showSensitiveInfo ? bookMoney(row.depositTotal) : "••••••"}
                       </AssetFinancialValue>
                     )}
                   </span>

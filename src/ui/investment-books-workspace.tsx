@@ -122,7 +122,7 @@ const BookWorkspace = memo(function BookWorkspace({
       : { view, analysis: prepared.analyze(bookAmount) },
     [view, prepared, bookAmount],
   );
-  const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state.records, showSensitiveInfo, manualRecords, sources);
+  const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state, showSensitiveInfo, manualRecords, sources);
   const pendingMembers = content.analysis.members.filter((row) => !row.confirmed);
   const bookHref = (id: InvestmentBookId, section = view) =>
     `/performance?book=${id}&view=${section}&recordFilter=${recordList.recordFilter}`;
@@ -254,7 +254,6 @@ const BookWorkspace = memo(function BookWorkspace({
           checkSource={checkSource}
           manualRecords={manualRecords}
           list={recordList}
-          unassignedLegacyCount={state.unassignedLegacyIds.length}
           onImport={() => setDialog("import")}
           onEdit={record => setDialog({ record })}
           onUpdateAsset={day => setDialog({ day })}
