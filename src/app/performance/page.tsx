@@ -47,7 +47,7 @@ export default async function PerformancePage({
     ? (await services.investmentCashflows.list()).filter(flow => unassigned.has(flow.id))
     : [];
   const automaticValues = automaticBookValues(book.id, members,
-    scopeAssetObservations({ observations: trendObservations, sources, members, manualRecords }), shanghaiDay(now));
+    scopeAssetObservations({ observations: trendObservations, sources, members, manualRecords }), shanghaiDay(now), records);
   let initialRecordDay: string | undefined;
   try {
     const day = parseManualAssetRecordDay(query?.recordDay);

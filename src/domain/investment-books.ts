@@ -379,11 +379,19 @@ export function automaticBookValues(
   members: BookMember[],
   observations: ScopedObservations,
   throughDay?: string,
+  records: readonly BookRecord[] = [],
 ): AutomaticValue[] {
   const book = investmentBook(bookId);
-  if (!book.automatic || !observations.length) return [];
+  if (!book.automatic) return [];
   const roster = members.filter(member => member.bookId === bookId);
-  if (!roster.length) return [];
+  let manualStart: string | undefined;
+  if (throughDay) {
+    for (const row of records) {
+      if (row.bookId === bookId && row.kind === "valuation" && row.origin === "manual" && !row.voidedAt &&
+          (!manualStart || row.day < manualStart)) manualStart = row.day;
+    }
+  }
+  if (!manualStart && (!roster.length || !observations.length)) return [];
   const values: AutomaticValue[] = [];
   const previous = new Map<string, string>();
   function collect(day: string, byId?: ScopedObservations[number]["byId"]) {
@@ -412,7 +420,10 @@ export function automaticBookValues(
         if (last !== undefined) amounts.push(last);
       }
     }
-    if (!missing && !fresh) return;
+    if (!missing && !fresh) {
+      if (manualStart && day >= manualStart) values.push({ day, amount: null, missingAll: true, unobserved: true });
+      return;
+    }
     if (!missing) values.push({ day, amount: decimalAdd(...amounts), ...(syncedAt && { syncedAt }) });
     else values.push({
       day, amount: null,
@@ -424,7 +435,7 @@ export function automaticBookValues(
   if (throughDay) {
     const observed = new Map(observations.map(row => [row.observation.day, row.byId]));
     const firstDay = observations.reduce((first, row) => row.observation.day < first ? row.observation.day : first,
-      observations[0].observation.day);
+      manualStart ?? observations[0].observation.day);
     for (const day of rangeDays("all", throughDay, firstDay)) collect(day, observed.get(day));
   } else {
     for (const { observation, byId } of observations) collect(observation.day, byId);
