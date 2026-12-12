@@ -3,7 +3,6 @@ import { historicalRecordTotals } from "@/domain/valuation";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { InvestmentCashflow } from "@/server/ports";
-import type { SqliteRow } from "@/server/persistence/contracts";
 import type {
   AssetSourceDetailQuery,
   AssetSourceSummary,
@@ -36,7 +35,7 @@ export class SqliteDashboardReadModel {
   dailySourceRows(
     day: string,
     table: "daily_asset_source_snapshots" | "daily_asset_source_trend_observations" = "daily_asset_source_snapshots",
-  ): SqliteRow[] {
+  ) {
     return this.observations.dailySourceRows(day, table);
   }
 

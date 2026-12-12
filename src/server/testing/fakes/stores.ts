@@ -22,10 +22,10 @@ import type {
 import type { InvestmentCashflowStore } from "@/server/investment-cashflows";
 import {
   buildDailyAssetSnapshot,
+  dailyTotals,
   mergeDailyTrendObservation,
   shanghaiDay,
 } from "@/domain/daily-asset-snapshots";
-import { decimalAdd } from "@/domain/decimal";
 import { assertManualAssetRecordNotFuture } from "@/domain/manual-asset-records";
 
 export class InMemoryAssetCardStore implements AssetCardStore {
@@ -150,107 +150,22 @@ export class InMemoryDailyAssetSnapshots implements DailyAssetSnapshots {
     day: string,
     currentObservation: DailyAssetSnapshot | null,
   ): Promise<void> {
-    const replaceManualSource = (
-      previous: DailyAssetSnapshot,
-    ): DailyAssetSnapshot => {
-      const sources = [
-        ...previous.sources.filter((item) => item.sourceId !== source.sourceId),
-        source,
-      ];
-      const total = {
-        USD: sources.some((item) => item.total.USD !== null)
-          ? decimalAdd(...sources.flatMap((item) => item.total.USD ?? []))
-          : null,
-        CNY: sources.some((item) => item.total.CNY !== null)
-          ? decimalAdd(...sources.flatMap((item) => item.total.CNY ?? []))
-          : null,
-        HKD: sources.some((item) => item.total.HKD !== null)
-          ? decimalAdd(...sources.flatMap((item) => item.total.HKD ?? []))
-          : null,
-      };
-      const complete =
-        total.USD !== null &&
-        total.HKD !== null &&
-        sources.every((item) => item.complete);
-      return {
-        ...previous,
-        sources,
-        total,
-        complete,
-        status: sources.some((item) => item.status === "expired")
-          ? "expired"
-          : complete
-            ? "complete"
-            : "incomplete",
-      };
+    if (currentObservation) return this.record(currentObservation, true);
+    const previous = await this.readTrendObservation(day);
+    const sources = [...(previous?.sources ?? []).filter(item => item.sourceId !== source.sourceId), source];
+    const snapshot = {
+      day, capturedAt: source.capturedAt, exchangeRates: [],
+      ...previous, sources, ...dailyTotals(sources),
     };
-    const baselineIndex = this.snapshots.findIndex(
-      (snapshot) => snapshot.day === day,
-    );
-    if (baselineIndex === -1) {
-      const snapshot = currentObservation === null
-        ? {
-            day,
-            capturedAt: source.capturedAt,
-            exchangeRates: [],
-            complete: false,
-            status: "incomplete" as const,
-            total: source.total,
-            sources: [source],
-          }
-        : replaceManualSource(currentObservation);
-      this.snapshots = [...this.snapshots, structuredClone(snapshot)].sort(
-        (left, right) => left.day.localeCompare(right.day),
-      );
-    }
-    const trendIndex = this.trendObservations.findIndex(
-      (snapshot) => snapshot.day === day,
-    );
-    if (trendIndex === -1) {
-      const snapshot = currentObservation === null
-        ? {
-            day,
-            capturedAt: source.capturedAt,
-            exchangeRates: [],
-            complete: false,
-            status: "incomplete" as const,
-            total: source.total,
-            sources: [source],
-          }
-        : replaceManualSource(currentObservation);
-      this.trendObservations = [...this.trendObservations, structuredClone(snapshot)]
-        .sort((left, right) => left.day.localeCompare(right.day));
-    } else {
-      this.trendObservations[trendIndex] = replaceManualSource(
-        this.trendObservations[trendIndex],
-      );
-    }
+    this.trendObservations = [...this.trendObservations.filter(row => row.day !== day), structuredClone(snapshot)]
+      .sort((a, b) => a.day.localeCompare(b.day));
   }
 
   removeSource(sourceId: string): void {
     const remove = (snapshot: DailyAssetSnapshot): DailyAssetSnapshot | null => {
       const sources = snapshot.sources.filter((source) => source.sourceId !== sourceId);
       if (sources.length === 0) return null;
-      const total = {
-        USD: sources.some((source) => source.total.USD !== null)
-          ? decimalAdd(...sources.flatMap((source) => source.total.USD ?? []))
-          : null,
-        CNY: sources.some((source) => source.total.CNY !== null)
-          ? decimalAdd(...sources.flatMap((source) => source.total.CNY ?? []))
-          : null,
-        HKD: sources.some((source) => source.total.HKD !== null)
-          ? decimalAdd(...sources.flatMap((source) => source.total.HKD ?? []))
-          : null,
-      };
-      return {
-        ...snapshot,
-        sources,
-        total,
-        complete:
-          sources.every((source) => source.complete) &&
-          total.USD !== null &&
-          total.HKD !== null,
-      };
+      return { ...snapshot, sources, ...dailyTotals(sources) };
     };
     this.snapshots = this.snapshots.flatMap((snapshot) => {
       const updated = remove(snapshot);
@@ -448,7 +363,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     );
     await this.sources.replaceAll(updatedSources);
     const currentObservation = input.day === shanghaiDay(capturedAt)
-      ? buildDailyAssetSnapshot(updatedSources, capturedAt)
+      ? buildDailyAssetSnapshot(updatedSources, capturedAt, new Set())
       : null;
     const manualSource: DailyAssetSourceSnapshot = currentObservation?.sources.find(
       (item) => item.sourceId === sourceId,

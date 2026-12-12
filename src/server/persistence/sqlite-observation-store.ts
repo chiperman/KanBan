@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { buildDailyAssetSnapshot, mergeDailyTrendObservation, shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { decimalAdd } from "@/domain/decimal";
+import { buildDailyAssetSnapshot, dailyTotals, mergeDailyTrendObservation, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { manualDailySource } from "@/server/persistence/observations";
 import type { SqliteDashboardReadModel } from "@/server/persistence/sqlite-read-model";
@@ -8,12 +7,11 @@ import type { AssetSourceSummary, DailyAssetSnapshot, DailyAssetSourceSnapshot, 
 
 function observationValues(
   { capturedAt, complete, status, total }: Pick<DailyAssetSnapshot, "capturedAt" | "complete" | "status" | "total">,
-  defaultStatus = complete ? "complete" : "incomplete",
 ) {
   return [
     capturedAt,
     Number(complete),
-    status ?? defaultStatus,
+    status ?? (complete ? "complete" : "incomplete"),
     total.USD,
     total.CNY,
     total.HKD ?? null,
@@ -174,7 +172,7 @@ export class SqliteObservationStore {
     if (!existing) {
       this.database.prepare(insertTrend).run(
         record.day,
-        ...observationValues(manualSource, "incomplete"),
+        ...observationValues({ capturedAt: manualSource.capturedAt, ...dailyTotals([manualSource]) }),
         "[]",
         JSON.stringify(this.knownSourceScope([source.id])),
       );
@@ -201,38 +199,14 @@ export class SqliteObservationStore {
       this.database.prepare(`DELETE FROM ${tables.snapshot} WHERE day = ?`).run(day);
       return;
     }
-    const totals = (column: "total_usd" | "total_cny" | "total_hkd") => {
-      const values = sources.flatMap((source) =>
-        typeof source[column] === "string" ? [source[column]] : [],
-      );
-      return values.length > 0 ? decimalAdd(...values) : null;
-    };
-    const totalUsd = totals("total_usd");
-    const totalHkd = totals("total_hkd");
-    const complete =
-      totalUsd !== null &&
-      totalHkd !== null &&
-      sources.every((source) => source.complete === 1 &&
-        source.total_usd !== null && source.total_cny !== null && source.total_hkd !== null);
-    const status = sources.some((source) => source.status === "expired")
-      ? "expired"
-      : complete
-        ? "complete"
-        : "incomplete";
+    const { complete, status, total } = dailyTotals(sources);
     this.database
       .prepare(`
         UPDATE ${tables.snapshot}
         SET complete = ?, status = ?, total_usd = ?, total_cny = ?, total_hkd = ?
         WHERE day = ?
       `)
-      .run(
-        Number(complete),
-        status,
-        totalUsd,
-        totals("total_cny"),
-        totalHkd,
-        day,
-      );
+      .run(Number(complete), status, total.USD, total.CNY, total.HKD, day);
   }
 
   recalculateTrend(day: string): void {

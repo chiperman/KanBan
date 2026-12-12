@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { assertPluginSnapshot } from "@/server/asset-source-plugins/snapshot-validation";
-import { shanghaiDay, sourceTrendClassTotals } from "@/domain/daily-asset-snapshots";
+import { dailyTotals, shanghaiDay, sourceTrendClassTotals } from "@/domain/daily-asset-snapshots";
 import { decimalCompare, decimalDivide } from "@/domain/decimal";
 import { normalizeIgnoredAssetKeys } from "@/domain/evm-token-preferences";
 import { parseAssetCards } from "@/server/asset-cards";
@@ -139,7 +139,7 @@ export function migrateDailyObservation<T extends DailyAssetSnapshot>(
     ...observation.total,
     HKD: observation.total.HKD ?? null,
   };
-  const sources = observation.sources.map((source) => {
+  const sources: DailyAssetSnapshot["sources"] = observation.sources.map((source) => {
     const manual = source.kind === "manual";
     const complete = manual || source.complete;
     const status = manual
@@ -184,22 +184,9 @@ export function migrateDailyObservation<T extends DailyAssetSnapshot>(
       ...(assetClassTotals === undefined ? {} : { assetClassTotals }),
     };
   });
-  const automatedSources = sources.filter((source) => source.kind !== "manual");
-  const complete = automatedSources.length === 0
-    ? sources.length > 0
-    : automatedSources.every((source) => source.complete) &&
-      total.USD !== null &&
-      total.HKD !== null;
-  const status = automatedSources.some((source) => source.status === "expired")
-    ? "expired"
-    : complete
-      ? "complete"
-      : "incomplete";
   return {
     ...observation,
-    complete,
-    status,
-    total,
+    ...dailyTotals(sources, total),
     exchangeRates: Array.isArray(observation.exchangeRates)
       ? observation.exchangeRates
       : [],

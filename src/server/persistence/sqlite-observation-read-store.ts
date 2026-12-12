@@ -48,14 +48,14 @@ function sourceFields(row: SqliteRow) {
 export class SqliteObservationReadStore {
   constructor(private readonly database: DatabaseSync) {}
 
-  dailySourceRows(day: string, table: DailySourceTable = "daily_asset_source_snapshots"): SqliteRow[] {
-    return this.database.prepare(`
-      SELECT source_id, label, kind, captured_at, complete, status, total_usd, total_cny,
-        total_hkd, asset_class_totals_json
+  dailySourceRows(day: string, table: DailySourceTable = "daily_asset_source_snapshots") {
+    const rows = this.database.prepare(`
+      SELECT source_id, label, kind, captured_at, complete, status, total_usd, total_cny, total_hkd
       FROM ${table}
       WHERE day = ?
       ORDER BY rowid
     `).all(day) as SqliteRow[];
+    return rows.map(sourceFields);
   }
 
   listDailyAssetSnapshotsSync(day?: string): DailyAssetSnapshot[] {

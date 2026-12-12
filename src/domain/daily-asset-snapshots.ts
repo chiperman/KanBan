@@ -140,10 +140,11 @@ function sourceSnapshot(
   };
 }
 
-function dailyTotals(sources: DailyAssetSourceSnapshot[]) {
-  const total = sumAvailableSourceTotals(sources);
-  const complete = sources.length > 0 && sources.every(source => source.complete) &&
-    total.USD !== null && total.HKD !== null;
+export function dailyTotals(sources: DailyAssetSourceSnapshot[], total = sumAvailableSourceTotals(sources)) {
+  const valued = (amounts: DailyAssetSourceSnapshot["total"]) =>
+    amounts.USD != null && amounts.CNY != null && amounts.HKD != null;
+  const complete = sources.length > 0 && valued(total) &&
+    sources.every(source => source.complete && source.status !== "incomplete" && valued(source.total));
   const status = sources.some(source => source.status === "expired")
     ? "expired" : complete ? "complete" : "incomplete";
   return { complete, status, total } as const;
