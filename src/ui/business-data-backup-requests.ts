@@ -59,15 +59,19 @@ function isBackupPreview(value: unknown): value is BackupRestorePreview {
   if (!(from === null && to === null) && !(isDay(from) && isDay(to) && from <= to)) return false;
   if (!isCount(value.replaces.sourceCount) || !isCount(value.replaces.cardCount) ||
     !isCount(value.replaces.snapshotCount)) return false;
-  if (value.discardConfirmation !== undefined && !isNonemptyString(value.discardConfirmation)) return false;
-  if (value.omittedHistory !== undefined) {
-    const history = value.omittedHistory;
-    if (!isRecord(history) || !isCount(history.manualAssetRecords) || !isCount(history.formalDailySettlements)) return false;
-    for (const field of ["sourceInvestmentHistories", "sourceInvestmentRecords", "investmentBookRecords", "investmentCashflows"]) {
-      if (history[field] !== undefined && !isCount(history[field])) return false;
-    }
+  const history = value.omittedHistory;
+  if (history === undefined) return value.discardConfirmation === undefined;
+  if (!isNonemptyString(value.discardConfirmation) || !isRecord(history) ||
+    !isCount(history.manualAssetRecords) || !isCount(history.formalDailySettlements)) return false;
+  const fields = ["manualAssetRecords", "formalDailySettlements", "sourceInvestmentHistories",
+    "sourceInvestmentRecords", "investmentBookRecords", "investmentCashflows",
+    "importedAssetSourceHistoryObservations", "dailyAssetTrendObservations"];
+  let hasLoss = false;
+  for (const [field, count] of Object.entries(history)) {
+    if (!fields.includes(field) || !isCount(count)) return false;
+    if (count > 0) hasLoss = true;
   }
-  return true;
+  return hasLoss;
 }
 
 function unknownOutcome(action: "restore" | "upload") {

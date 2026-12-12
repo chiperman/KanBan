@@ -33,9 +33,6 @@ const SUPPORTED_BACKUP_VERSIONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, BACKUP_FORMAT
 
 export const SENSITIVE_ASSET_DATA_WARNING =
   "备份仍包含敏感资产数据，请仅存放在受保护的位置。";
-export const LEGACY_HISTORY_WARNING =
-  "旧版备份不包含手工多日原始记录和正式日结；恢复不会推算缺失历史，并会替换为空。";
-
 const FORBIDDEN_FIELD_NAMES = new Set([
   "apikey",
   "apisecret",
@@ -75,7 +72,16 @@ export interface BusinessDataState {
 export interface BackupRestorePreview {
   /** Explicit loss consent binds to this file and current omitted facts. */
   discardConfirmation?: string;
-  omittedHistory?: { manualAssetRecords: number; formalDailySettlements: number; sourceInvestmentHistories?: number; sourceInvestmentRecords?: number; investmentBookRecords?: number; investmentCashflows?: number };
+  omittedHistory?: {
+    manualAssetRecords: number;
+    formalDailySettlements: number;
+    dailyAssetTrendObservations?: number;
+    importedAssetSourceHistoryObservations?: number;
+    sourceInvestmentHistories?: number;
+    sourceInvestmentRecords?: number;
+    investmentBookRecords?: number;
+    investmentCashflows?: number;
+  };
   sourceCount: number;
   cardCount: number;
   snapshotRange: { from: string | null; to: string | null };
@@ -140,17 +146,16 @@ type BackupDocument = {
   payload: BackupPayload;
 };
 
-type LegacyBackupDocument = {
-  format: typeof BACKUP_FORMAT;
-  formatVersion: 1;
-  createdAt: string;
-  checksum: { algorithm: "sha256"; value: string };
-  data: {
-    cards: Card[];
-    sources: Array<Omit<AssetSourceSummary, "credentialReference">>;
-    snapshots: DailyAssetSnapshot[];
-  };
-};
+const historyRequiredSince = {
+  importedAssetSourceHistoryObservations: 4,
+  dailyAssetTrendObservations: 5,
+  investmentCashflows: 5,
+  manualAssetRecords: 5,
+  formalDailySettlements: 5,
+  sourceInvestmentHistories: 6,
+  sourceInvestmentRecords: 7,
+} as const;
+type HistoryField = keyof typeof historyRequiredSince;
 
 function normalizedFieldName(value: string): string {
   return value.replace(/[^a-z0-9]/gi, "").toLowerCase();
@@ -694,7 +699,7 @@ function validateReferences(state: BusinessDataState): void {
   }
 }
 
-function parseDocument(contents: string): BackupDocument {
+function parseDocument(contents: string) {
   let value: unknown;
   try {
     value = JSON.parse(contents);
@@ -723,60 +728,26 @@ function parseDocument(contents: string): BackupDocument {
     assertArray(value.data.cards, "data.cards");
     assertArray(value.data.sources, "data.sources");
     assertArray(value.data.snapshots, "data.snapshots");
-    const legacy = value as unknown as LegacyBackupDocument;
-    return {
-      format: BACKUP_FORMAT,
-      formatVersion: 1,
-      createdAt: legacy.createdAt,
-      warning: SENSITIVE_ASSET_DATA_WARNING,
-      checksum: legacy.checksum,
-      payload: {
-        assetCards: legacy.data.cards,
-        assetSources: legacy.data.sources,
-        dailyAssetSnapshots: legacy.data.snapshots,
-        dailyAssetTrendObservations: legacy.data.snapshots,
-        importedAssetSourceHistoryObservations: [],
-        investmentCashflows: [],
-        manualAssetRecords: [],
-        formalDailySettlements: [],
-      },
+    value.payload = {
+      assetCards: value.data.cards,
+      assetSources: value.data.sources,
+      dailyAssetSnapshots: value.data.snapshots,
     };
   }
-  if (!isRecord(value.payload)) throw new Error("备份 payload 无效");
-  assertArray(value.payload.assetCards, "payload.assetCards");
-  assertArray(value.payload.assetSources, "payload.assetSources");
-  assertArray(value.payload.dailyAssetSnapshots, "payload.dailyAssetSnapshots");
-  const document = value as unknown as BackupDocument;
-  if (document.formatVersion >= 8 && document.payload.investmentBooks !== undefined) validateInvestmentBookState(document.payload.investmentBooks);
-  if (document.formatVersion >= 6) assertArray(document.payload.sourceInvestmentHistories, "payload.sourceInvestmentHistories");
-  else document.payload.sourceInvestmentHistories = [];
-  if (document.formatVersion >= 7) assertArray(document.payload.sourceInvestmentRecords, "payload.sourceInvestmentRecords");
-  else document.payload.sourceInvestmentRecords = [];
-  if (document.formatVersion >= 5) {
-    assertArray(document.payload.dailyAssetTrendObservations, "payload.dailyAssetTrendObservations");
-    assertArray(document.payload.investmentCashflows, "payload.investmentCashflows");
-  }
-  if (!Array.isArray(document.payload.dailyAssetTrendObservations)) {
-    document.payload.dailyAssetTrendObservations = structuredClone(
-      document.payload.dailyAssetSnapshots,
-    );
-  }
-  if (!Array.isArray(document.payload.investmentCashflows)) {
-    document.payload.investmentCashflows = [];
-  }
-  if (document.formatVersion < 4 &&
-      document.payload.importedAssetSourceHistoryObservations === undefined) {
-    document.payload.importedAssetSourceHistoryObservations = [];
-  }
-  assertArray(document.payload.importedAssetSourceHistoryObservations,
-    "payload.importedAssetSourceHistoryObservations");
-  for (const field of ["manualAssetRecords", "formalDailySettlements"] as const) {
-    if (document.formatVersion < 5 && document.payload[field] === undefined) {
-      document.payload[field] = [];
+  const payload = value.payload;
+  if (!isRecord(payload)) throw new Error("备份 payload 无效");
+  assertArray(payload.assetCards, "payload.assetCards");
+  assertArray(payload.assetSources, "payload.assetSources");
+  assertArray(payload.dailyAssetSnapshots, "payload.dailyAssetSnapshots");
+  const omitted = new Set<HistoryField>();
+  for (const field of Object.keys(historyRequiredSince) as HistoryField[]) {
+    if (value.formatVersion < historyRequiredSince[field] && payload[field] === undefined) {
+      omitted.add(field);
+      payload[field] = field === "dailyAssetTrendObservations" ? structuredClone(payload.dailyAssetSnapshots) : [];
     }
-    assertArray(document.payload[field], `payload.${field}`);
+    assertArray(payload[field], `payload.${field}`);
   }
-  return document;
+  return { document: value as unknown as BackupDocument, omitted };
 }
 
 function restoredState(document: BackupDocument): BusinessDataState {
@@ -813,7 +784,7 @@ function restoredState(document: BackupDocument): BusinessDataState {
     };
   });
   const state = {
-    ...(document.payload.investmentBooks ? { investmentBooks: validateInvestmentBookState(document.payload.investmentBooks) } : {}),
+    ...(document.payload.investmentBooks !== undefined ? { investmentBooks: validateInvestmentBookState(document.payload.investmentBooks) } : {}),
     sourceInvestmentHistories: (document.payload.sourceInvestmentHistories ?? []).map(parseSourceInvestmentHistory),
     sourceInvestmentRecords: (document.payload.sourceInvestmentRecords ?? []).map(record => {
       if (!isRecord(record) || typeof record.sourceId !== "string" || typeof record.recordedAt !== "string" ||
@@ -873,9 +844,7 @@ export function encodeBackupDocument(
   return { contents: `${JSON.stringify(document, null, 2)}\n`, checksum };
 }
 
-export function decodeBackupDocument(
-  contents: string,
-): { state: BusinessDataState; formatVersion: number } {
-  const document = parseDocument(contents);
-  return { state: restoredState(document), formatVersion: document.formatVersion };
+export function decodeBackupDocument(contents: string) {
+  const { document, omitted } = parseDocument(contents);
+  return { state: restoredState(document), formatVersion: document.formatVersion, checksum: document.checksum.value, omitted };
 }

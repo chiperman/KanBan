@@ -9,10 +9,8 @@ import {
   readPrivateFile,
 } from "@/server/local-data-permissions";
 import {
-  BACKUP_FORMAT_VERSION,
   decodeBackupDocument,
   encodeBackupDocument,
-  LEGACY_HISTORY_WARNING,
   SENSITIVE_ASSET_DATA_WARNING,
   type BackupRestorePreview,
   type BackupSummary,
@@ -77,25 +75,40 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
     }
   }
 
-  private async decode(fileName: string): Promise<{ state: BusinessDataState; formatVersion: number }> {
+  private async decode(fileName: string) {
     const decoded = decodeBackupDocument(await readPrivateFile(this.backupPath(fileName)));
     await this.store.validateBusinessData(decoded.state);
     return decoded;
   }
 
-  private previewFor(state: BusinessDataState, current: BusinessDataState, formatVersion = BACKUP_FORMAT_VERSION): BackupRestorePreview {
-    const { assetSources: currentSources, assetCards: currentCards, dailyAssetSnapshots: currentSnapshots,
-      manualAssetRecords: manualRecords, formalDailySettlements: settlements,
-      sourceInvestmentHistories: sourceHistories = [], sourceInvestmentRecords: sourceRecords = [],
-      investmentBooks, investmentCashflows } = current;
+  private previewFor(
+    { state, omitted, checksum }: ReturnType<typeof decodeBackupDocument>,
+    current: BusinessDataState,
+  ): BackupRestorePreview {
+    const { investmentBooks } = current;
     const bookFacts = investmentBooks ? investmentBooks.records.length + investmentBooks.members.length : 0;
     const dropsBooks = !state.investmentBooks && bookFacts > 0;
-    const dropsCashflows = formatVersion === 1 && investmentCashflows.length > 0;
-    const dropsHistory = (formatVersion < 5 && (manualRecords.length > 0 || settlements.length > 0)) || (formatVersion < 6 && sourceHistories.length > 0) || (formatVersion < 7 && sourceRecords.length > 0) || dropsBooks || dropsCashflows;
+    const omittedHistory: NonNullable<BackupRestorePreview["omittedHistory"]> = {
+      manualAssetRecords: 0, formalDailySettlements: 0,
+    };
+    const discarded: Partial<BusinessDataState> = {};
+    for (const field of omitted) {
+      const records = current[field];
+      if (!records?.length) continue;
+      omittedHistory[field] = records.length;
+      Object.assign(discarded, { [field]: records });
+    }
+    if (dropsBooks) {
+      omittedHistory.investmentBookRecords = bookFacts;
+      discarded.investmentBooks = investmentBooks;
+    }
+    const dropsHistory = Object.keys(discarded).length > 0;
     const days = state.dailyAssetSnapshots.map(({ day }) => day).sort();
     return {
-      ...(formatVersion < BACKUP_FORMAT_VERSION || dropsBooks ? { omittedHistory: { manualAssetRecords: formatVersion < 5 ? manualRecords.length : 0, formalDailySettlements: formatVersion < 5 ? settlements.length : 0, ...(formatVersion < 6 && sourceHistories.length ? { sourceInvestmentHistories: sourceHistories.length } : {}), ...(formatVersion < 7 && sourceRecords.length ? { sourceInvestmentRecords: sourceRecords.length } : {}), ...(dropsBooks ? { investmentBookRecords: bookFacts } : {}), ...(dropsCashflows ? { investmentCashflows: investmentCashflows.length } : {}) } } : {}),
-      ...(dropsHistory ? { discardConfirmation: createHash("sha256").update(JSON.stringify({state, manualRecords, settlements, sourceHistories, sourceRecords, investmentBooks, ...(dropsCashflows ? { investmentCashflows } : {})})).digest("hex") } : {}),
+      ...(dropsHistory ? {
+        omittedHistory,
+        discardConfirmation: createHash("sha256").update(JSON.stringify({ checksum, discarded })).digest("hex"),
+      } : {}),
       sourceCount: state.assetSources.length,
       cardCount: state.assetCards.length,
       snapshotRange: {
@@ -103,12 +116,12 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
         to: days.at(-1) ?? null,
       },
       replaces: {
-        sourceCount: currentSources.length,
-        cardCount: currentCards.length,
-        snapshotCount: currentSnapshots.length,
+        sourceCount: current.assetSources.length,
+        cardCount: current.assetCards.length,
+        snapshotCount: current.dailyAssetSnapshots.length,
       },
-      warning: formatVersion < BACKUP_FORMAT_VERSION || dropsBooks
-        ? `${SENSITIVE_ASSET_DATA_WARNING}${formatVersion < 5 ? LEGACY_HISTORY_WARNING : ""}${formatVersion === 1 ? "此版本备份不包含旧资金记录。" : ""}${formatVersion < 6 ? "旧版备份不包含来源投资历史。" : ""}${formatVersion < 7 ? "旧版备份不包含来源手工投资记录。" : ""}${dropsBooks ? "此备份不包含三本账的记录、更正与来源范围。" : ""}`
+      warning: dropsHistory
+        ? `${SENSITIVE_ASSET_DATA_WARNING}此备份缺少部分现有历史，恢复前请核对将被替换的记录。`
         : SENSITIVE_ASSET_DATA_WARNING,
     };
   }
@@ -127,7 +140,7 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
 
   async previewRestore(fileName: string): Promise<BackupRestorePreview> {
     const decoded = await this.decode(fileName);
-    return this.previewFor(decoded.state, await this.store.readBusinessData(), decoded.formatVersion);
+    return this.previewFor(decoded, await this.store.readBusinessData());
   }
 
   /** 只列出业务数据 JSON：备份目录里还可能有手工放入的 SQLite 修复快照。 */
@@ -172,9 +185,9 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
   async restore(fileName: string, discardConfirmation?: string): Promise<BackupRestorePreview> {
     const decoded = await this.decode(fileName);
     const result = await this.store.replaceBusinessData(decoded.state, current => {
-      const preview = this.previewFor(decoded.state, current, decoded.formatVersion);
-      if (preview.discardConfirmation && discardConfirmation !== preview.discardConfirmation) {
-        throw new Error("旧备份将丢弃现有历史数据，请重新预演并明确确认丢弃范围");
+      const preview = this.previewFor(decoded, current);
+      if (discardConfirmation !== preview.discardConfirmation) {
+        throw new Error("备份内容或将丢弃的历史与确认信息不符，请重新预演并明确确认丢弃范围");
       }
       return preview;
     });

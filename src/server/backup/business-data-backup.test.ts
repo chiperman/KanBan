@@ -86,7 +86,7 @@ async function fixture() {
   return { directory, backup, document, rewrite, restored: () => restored };
 }
 
-test("备份完整保留来源历史和零金额，旧版缺失字段兼容为空", async () => {
+test("备份完整保留零金额来源历史，旧版缺失时须先确认丢弃", async () => {
   const f = await fixture();
   try {
     await f.backup.restore("valid.json");
@@ -94,7 +94,11 @@ test("备份完整保留来源历史和零金额，旧版缺失字段兼容为�
     f.document.formatVersion = 3;
     delete f.document.payload.importedAssetSourceHistoryObservations;
     await f.rewrite();
-    await f.backup.restore("candidate.json");
+    const preview = await f.backup.previewRestore("candidate.json");
+    assert.equal(preview.omittedHistory?.importedAssetSourceHistoryObservations, 1);
+    await assert.rejects(f.backup.restore("candidate.json"), /明确确认/);
+    assert.deepEqual(f.restored()?.importedAssetSourceHistoryObservations, [observation]);
+    await f.backup.restore("candidate.json", preview.discardConfirmation);
     assert.deepEqual(f.restored()?.importedAssetSourceHistoryObservations, []);
   } finally { await rm(f.directory, { recursive: true, force: true }); }
 });
@@ -317,7 +321,8 @@ test("旧版本默认保护已有历史并绑定显式丢弃确认", async () =>
       const before = await readBusinessState(f.database);
       const preview = await f.backup.previewRestore("legacy.json");
       assert.deepEqual(preview.omittedHistory, { manualAssetRecords: 2, formalDailySettlements: 2,
-        ...(version === 1 ? { investmentCashflows: 1 } : {}) });
+        ...(version < 4 ? { importedAssetSourceHistoryObservations: 1 } : {}),
+        ...(version === 1 ? { dailyAssetTrendObservations: 2, investmentCashflows: 1 } : {}) });
       assert.deepEqual(await readBusinessState(f.database), before);
       await assert.rejects(f.backup.restore("legacy.json"), /明确确认/);
       await assert.rejects(f.backup.restore("legacy.json", "invalid"), /明确确认/);
