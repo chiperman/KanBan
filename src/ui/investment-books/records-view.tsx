@@ -16,6 +16,22 @@ import { buildBookDepositTotals, type BookLedger } from "./model";
 import { bookMoney, type InvestmentBookSource } from "./shared";
 import type { useBookRecords } from "./use-book-records";
 
+function RecordNote({ record, note }: { record?: BookRecord; note: string }) {
+  const imported = record?.origin === "import" && record.kind !== "opening" && record.note === note
+    ? /^([^·\n]+) · ([^·\n]+) · 原始记录 ([^·\n]+)$/.exec(note)
+    : null;
+  if (!imported) return <p>{note}</p>;
+
+  const [, provider, account, id] = imported;
+  return (
+    <dl>
+      <div><dt>来源</dt><dd>{provider}</dd></div>
+      <div><dt>账户</dt><dd>{account}</dd></div>
+      <div><dt>原始记录</dt><dd>{id}</dd></div>
+    </dl>
+  );
+}
+
 export function BookRecordsView({
   analysis,
   showSensitiveInfo,
@@ -64,12 +80,6 @@ export function BookRecordsView({
 
   return (
     <section className="source-performance" aria-label="统一记账记录">
-      <header className="investment-books__section-heading">
-        <h2>记账记录</h2>
-        <VibeButton type="button" variant="outline" onClick={onImport}>
-          导入历史记账
-        </VibeButton>
-      </header>
       {check ? (
         <VibeNotice tone="info" role="status" actions={check.reveal && (
           <VibeButton type="button" variant="outline" onClick={check.reveal}>定位记录</VibeButton>
@@ -98,17 +108,20 @@ export function BookRecordsView({
             ["funds", "出入金"],
             ["valuations", "资产估值"],
           ] as const).map(([value, label]) => (
-            <VibeRadio key={value} value={value} variant="outline" checkedVariant="primary">{label}</VibeRadio>
+            <VibeRadio key={value} value={value} variant="text" className="vibe-button--range">{label}</VibeRadio>
           ))}
         </VibeRadioGroup>
         <VibeSearchField
           hideLabel
           fieldId="book-record-search"
           label="搜索记账记录"
-          placeholder={showSensitiveInfo ? "搜索日期、类型、来源或备注" : "搜索日期、类型或来源"}
+          placeholder="搜索记录"
           value={text}
           onValueChange={setText}
         />
+        <VibeButton type="button" variant="outline" onClick={onImport}>
+          导入历史记账
+        </VibeButton>
       </div>
       {recordPagination.controls.total === 0 ? (
         <div className="investment-books__empty">
@@ -118,7 +131,7 @@ export function BookRecordsView({
           </p>
         </div>
       ) : null}
-      <ol className="manual-asset-history-list investment-books__record-list" {...recordPagination.listProps}>
+      <ol className="investment-books__record-list" {...recordPagination.listProps}>
         {recordPagination.visibleItems.map((row) => (
           <li
             key={row.key}
@@ -128,10 +141,8 @@ export function BookRecordsView({
           >
             <div className="investment-books__record-identity">
               <time dateTime={row.day}>{row.day}</time>
-              <span>
-                {row.label}
-                <small className="investment-books__basis">{row.basis}</small>
-              </span>
+              <span>{row.label}</span>
+              <small>{row.basis}</small>
             </div>
             <strong className="investment-books__record-amount">
               <InvestmentBookRecordAmount
@@ -155,7 +166,12 @@ export function BookRecordsView({
                 </small>
               ) : null}
             </strong>
-            <div className="source-performance__record-actions">
+            {row.note ? (
+              <VibeDisclosure className="daily-trend-details investment-books__record-note" summary="备注">
+                {showSensitiveInfo ? <RecordNote record={row.record} note={row.note} /> : <p>••••••</p>}
+              </VibeDisclosure>
+            ) : null}
+            <div className="investment-books__record-actions">
               {"assetAction" in row && row.assetAction ? (
                 <VibeButton
                   type="button"
@@ -189,11 +205,6 @@ export function BookRecordsView({
                 </>
               ) : null}
             </div>
-            {row.note ? (
-              <VibeDisclosure className="investment-books__record-note" summary="备注">
-                <p>{showSensitiveInfo ? row.note : "••••••"}</p>
-              </VibeDisclosure>
-            ) : null}
           </li>
         ))}
       </ol>

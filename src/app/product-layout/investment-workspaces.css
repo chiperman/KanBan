@@ -9,19 +9,6 @@
   border-top: 0.5px solid var(--line);
 }
 
-.source-performance__record-actions {
-  display: flex;
-  gap: var(--vibe-space-1);
-}
-
-@media (max-width: 639px) {
-
-  .source-performance__record-actions {
-    justify-content: flex-end;
-  }
-
-}
-
 .investment-books {
   display: grid;
   gap: var(--vibe-space-4);
@@ -119,8 +106,7 @@
   letter-spacing: normal;
 }
 
-.investment-books__metric-title,
-.investment-books__section-heading h2 {
+.investment-books__metric-title {
   margin: 0;
   font-family: var(--f-head);
   font-size: var(--vibe-type-subheading);
@@ -196,19 +182,11 @@
   margin: 0;
 }
 
-.investment-books__section-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--vibe-space-3);
-}
-
 .investment-books__record-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--vibe-space-4) var(--vibe-space-6);
+  align-items: center;
+  gap: var(--vibe-space-3);
 }
 
 .investment-books__record-filters {
@@ -217,19 +195,15 @@
   gap: var(--vibe-space-2);
 }
 
-.investment-books__record-filters > .vibe-button {
-  flex: 1;
-}
-
 .investment-books__record-toolbar > .vibe-field {
-  flex: 1 1 17rem;
+  flex: 1 1 10rem;
   min-width: 0;
   margin: 0 0 0 auto;
 }
 
 @media (min-width: 640px) {
   .investment-books__record-toolbar > .vibe-field {
-    max-width: 24rem;
+    max-width: 18rem;
   }
 }
 

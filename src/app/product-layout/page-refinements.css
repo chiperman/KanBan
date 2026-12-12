@@ -155,48 +155,73 @@
   margin: 0;
 }
 
-.investment-books .investment-books__record-list > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) calc(var(--vibe-control-height) * 2 + var(--vibe-space-2));
-  gap: var(--vibe-space-4);
-  padding-block: var(--vibe-space-4);
-}
-
-.investment-books .investment-books__record-list {
+.investment-books__record-list {
   margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 0.5px solid var(--line);
 }
 
-.investment-books .investment-books__record-list > li[aria-current="true"] {
+.investment-books__record-list > li {
+  display: grid;
+  grid-template-areas: "identity amount note actions";
+  grid-template-columns:
+    minmax(0, 1.2fr) minmax(0, 1fr)
+    max(3em, var(--vibe-space-12)) max(5em, var(--vibe-space-24));
+  align-items: center;
+  gap: var(--vibe-space-2) var(--vibe-space-4);
+  padding-block: var(--vibe-space-3);
+  border-bottom: 0.5px solid var(--line);
+  font-size: var(--vibe-type-body-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.investment-books__record-list > li[aria-current="true"] {
   outline: 0.5px solid var(--primary);
   outline-offset: var(--vibe-space-1);
 }
 
 .investment-books__record-identity {
+  grid-area: identity;
   display: grid;
-  grid-template-columns: 12ch minmax(0, 1fr);
+  grid-template-columns: min(14ch, 40%) min(6em, 25%) minmax(0, 1fr);
   align-items: center;
-  gap: var(--vibe-space-4);
-  min-width: 0;
+  gap: var(--vibe-space-1) var(--vibe-space-4);
 }
 
 .investment-books__record-identity time {
-  color: var(--secondary);
-  white-space: nowrap;
+  font-family: var(--f-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .investment-books__record-identity > span {
-  min-width: 0;
+  font-weight: 600;
+}
+
+.investment-books__record-identity small {
+  color: var(--secondary);
   font-size: var(--vibe-type-body-sm);
 }
 
 .investment-books__record-amount {
-  min-width: 0;
-  font-size: var(--vibe-type-display-xl);
-  line-height: 1.5;
+  grid-area: amount;
+  text-align: end;
+  font-family: var(--f-ui);
+  font-size: var(--vibe-type-subheading);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.investment-books__record-amount .asset-financial-number {
+  font: inherit;
+  letter-spacing: normal;
 }
 
 .investment-books__record-amount > .investment-books__basis {
   margin-block-start: var(--vibe-space-1);
+  font-family: var(--f-mono);
+  font-weight: 400;
 }
 
 .investment-books__record-amount .investment-books__record-total {
@@ -206,47 +231,87 @@
   gap: 0 var(--vibe-space-2);
 }
 
-.investment-books__record-total > span {
-  white-space: nowrap;
-}
-
-.investment-books__record-list .source-performance__record-actions {
+.investment-books__record-actions {
+  grid-area: actions;
+  display: flex;
   justify-content: flex-end;
   gap: var(--vibe-space-2);
 }
 
-.investment-books__record-list .source-performance__record-actions > .vibe-button {
+.investment-books__record-actions > .vibe-button {
   min-width: var(--vibe-control-height);
 }
 
-.investment-books__record-list > li > strong {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-
 .investment-books__record-note {
-  grid-column: 1 / -1;
-  min-width: 0;
-  color: var(--secondary);
-  font-size: var(--vibe-type-body-sm);
+  display: contents;
+  font-size: var(--vibe-type-label);
 }
 
 .investment-books__record-note > .vibe-disclosure__trigger {
-  align-content: center;
+  grid-area: note;
+  justify-content: center;
   min-height: var(--vibe-control-height);
-  cursor: pointer;
+  gap: var(--vibe-space-2);
+  color: var(--secondary);
+  letter-spacing: normal;
 }
 
-.investment-books__record-note > .vibe-disclosure__trigger:focus-visible {
-  outline: 0.5px solid var(--primary);
-  outline-offset: 3px;
+.investment-books__record-note > .vibe-disclosure__trigger:is(:hover, [data-open]) {
+  color: var(--primary);
 }
 
-.investment-books__record-note > p {
-  margin: 0;
+.investment-books__record-note > .vibe-disclosure__panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: var(--vibe-space-3) var(--vibe-space-4);
+  background: var(--surface);
+  border-radius: var(--r-sm);
+  color: var(--primary);
+  font-size: var(--vibe-type-label);
   line-height: 1.6;
-  overflow-wrap: anywhere;
+}
+
+.investment-books__record-note :is(p, dl, dd) {
+  margin: 0;
   white-space: pre-wrap;
+}
+
+.investment-books__record-note p {
+  font-size: var(--vibe-type-body-sm);
+}
+
+.investment-books__record-note dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vibe-space-2) var(--vibe-space-8);
+}
+
+.investment-books__record-note dl > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--vibe-space-2);
+}
+
+.investment-books__record-note dt {
+  color: var(--secondary);
+}
+
+.investment-books__record-note dd {
+  font-family: var(--f-mono);
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .investment-books__record-identity {
+    grid-template-columns: min(12ch, 50%) minmax(0, 1fr);
+  }
+
+  .investment-books__record-identity time {
+    grid-row: span 2;
+  }
+
+  .investment-books__record-identity small {
+    font-size: var(--vibe-type-caption);
+  }
 }
 
 @media (min-width: 1024px) {
@@ -321,29 +386,50 @@
   }
 
   .investment-books__record-filters > .vibe-button {
-    padding-inline: var(--vibe-space-2);
+    flex: 1;
   }
 
-  .investment-books .investment-books__record-list > li {
-    display: flex;
-    flex-wrap: wrap;
+  .investment-books__record-list > li {
+    grid-template-areas:
+      "identity amount"
+      "note actions";
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     align-items: start;
-    gap: var(--vibe-space-1) var(--vibe-space-3);
+    gap: var(--vibe-space-1) var(--vibe-space-2);
+    padding-block: var(--vibe-space-3) var(--vibe-space-1);
   }
 
   .investment-books__record-identity {
-    flex: 1 1 auto;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--vibe-space-2);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--vibe-space-1) var(--vibe-space-2);
   }
 
-  .investment-books__record-list > li > strong {
-    flex: 1 1 auto;
+  .investment-books__record-identity time {
+    width: 100%;
   }
 
-  .investment-books__record-list .source-performance__record-actions,
-  .investment-books__record-note {
-    flex: 1 1 100%;
+  .investment-books__record-identity time,
+  .investment-books__record-identity small {
+    color: var(--secondary);
+    font-size: var(--vibe-type-caption);
+  }
+
+  .investment-books__record-note > .vibe-disclosure__trigger {
+    justify-self: start;
+    width: 4em;
+  }
+
+  .investment-books__record-note dl {
+    flex-direction: column;
+  }
+
+  .investment-books__record-note dl > div {
+    grid-template-columns: 4em minmax(0, 1fr);
+  }
+
+  .investment-books__record-note > .vibe-disclosure__panel {
+    margin-block-end: var(--vibe-space-2);
   }
 }
 
