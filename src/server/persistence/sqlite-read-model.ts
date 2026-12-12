@@ -105,11 +105,9 @@ export class SqliteDashboardReadModel {
       sources,
       manualRecords,
       history: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)),
-      firstDay: [
-        this.observations.firstSourceObservationDay(query.sourceId),
-        manualRecords.at(-1)?.day,
-        investmentRecords[0]?.day,
-      ].filter((day): day is string => day !== undefined).sort()[0],
+      firstDay: sources.find(source => source.id === query.sourceId)?.kind === "manual"
+        ? manualRecords.at(-1)?.day
+        : this.observations.firstSourceObservationDay(query.sourceId),
       investmentHistory,
       investmentRecords,
     };

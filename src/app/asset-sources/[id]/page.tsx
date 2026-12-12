@@ -73,8 +73,6 @@ export default async function AssetSourceDetailPage({
         checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
         defaultCurrency={defaultManualAssetRecordCurrency(manualRecords)}
         bookId={books?.members.find(member => member.sourceId === id)?.bookId}
-        showAssetTrend={source.kind !== "manual" || source.hasManualRecord !== false ||
-          detail.investmentRecords.length > 0 || detail.investmentHistory != null}
         initialPreset={effectivePreset}
         initialCustomRange={customRange}
         firstDay={trendHistory?.records[0]?.day ?? detail.firstDay}

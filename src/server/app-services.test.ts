@@ -47,7 +47,13 @@ test("正式服务组合通过 SQLite 保存、读取和删除来源投资记录
     const detail = await services.assetSourceDetails.readSourceDetail({ sourceId: source.id });
     assert.equal(detail.sources[0].id, source.id);
     assert.deepEqual(detail.investmentRecords, records);
-    assert.equal(detail.firstDay, "2026-01-01");
+    assert.equal(detail.firstDay, undefined, "只有入金时尚无资产走势起点");
+    await services.manualAssetRecords.record(source.id, {
+      day: "2026-01-02", amount: "105", currency: "USD",
+    });
+    const valued = await services.assetSourceDetails.readSourceDetail({ sourceId: source.id, from: "2026-01-03" });
+    assert.equal(valued.firstDay, "2026-01-02", "首笔余额决定走势起点，不随查看区间改变");
+    assert.deepEqual(valued.investmentRecords, records);
     assert.equal(await executeAssetSourceDelete(context, {
       action: "investment-record", recordId: "flow",
     }), "handled");

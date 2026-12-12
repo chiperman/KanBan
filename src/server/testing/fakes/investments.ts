@@ -40,7 +40,9 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
       history: [...byDay.values()]
         .filter(row => (!query.from || row.day >= query.from || row.day === openingDay) && (!query.to || row.day <= query.to))
         .sort((a, b) => a.day.localeCompare(b.day)),
-      firstDay: [...observations, ...sourceHistory, ...records].map(row => row.day).sort()[0],
+      firstDay: sources.find(source => source.id === query.sourceId)?.kind === "manual"
+        ? records.at(-1)?.day
+        : [...byDay.keys()].sort()[0],
       investmentHistory: null,
       investmentRecords: [],
     });

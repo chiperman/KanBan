@@ -344,7 +344,6 @@ export function AssetSourceDetail({
   checkRecordDay,
   defaultCurrency,
   bookId,
-  showAssetTrend,
   initialPreset = "all",
   initialCustomRange = null,
   firstDay,
@@ -359,7 +358,6 @@ export function AssetSourceDetail({
   checkRecordDay?: string;
   defaultCurrency: ManualAssetRecord["currency"];
   bookId?: import("@/domain/investment-books").InvestmentBookId;
-  showAssetTrend: boolean;
   initialPreset?: InvestmentPerformanceIntervalPreset;
   initialCustomRange?: InvestmentPerformanceCustomRange | null;
   firstDay?: string;
@@ -396,16 +394,8 @@ export function AssetSourceDetail({
   const name = assetSourceDisplayName(source);
   const manual = source.kind === "manual";
   const syncNotice = source.lifecycle !== "disconnected" ? sourceSyncStatus(source) : null;
-  const firstSourceTrendDay = useMemo(() => {
-    if (firstDay !== undefined) return firstDay;
-    let earliest: string | undefined;
-    for (const { day, sources } of history) {
-      if ((!earliest || day < earliest) && sources.some(item => item.sourceId === source.id)) earliest = day;
-    }
-    return earliest;
-  }, [firstDay, history, source.id]);
   const trendRange: AssetTrendRange = {
-    preset, customRange, currentDay, firstDay: firstSourceTrendDay,
+    preset, customRange, currentDay, firstDay,
     pending: rangePending, onChange: navigateRange,
   };
 
@@ -455,7 +445,7 @@ export function AssetSourceDetail({
           realtimeQuotes={realtimeQuotes}
           realtimeState={realtimeState}
           onRetryRealtime={retry}
-          trendRange={showAssetTrend ? trendRange : null}
+          trendRange={manual && !firstDay ? null : trendRange}
           totalAnimationKey={source.kind === "longbridge" ? source.snapshot.syncedAt : undefined}
           assetScopeHref={source.kind.startsWith("evm-watch-")
             ? `/asset-sources/${encodeURIComponent(source.id)}/settings`
