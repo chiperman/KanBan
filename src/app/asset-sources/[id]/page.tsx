@@ -56,9 +56,10 @@ export default async function AssetSourceDetailPage({
   const { credentialReference: _credentialReference, ...source } = storedSource;
   const manual = source.kind === "manual";
   const books = overview || manual ? await services.investmentBooks.readInvestmentBooks() : null;
-  const trendHistory = overview && manual && books ? manualSourceBookAssetHistory({
-    state: books, sourceId: id, sources, manualRecords, currentDay,
-  }) : null;
+  const trendHistory = overview && manual && books
+    ? manualSourceBookAssetHistory({ state: books, source, currentDay }) : null;
+  const firstDay = trendHistory && (!detail.firstDay || trendHistory.firstDay < detail.firstDay)
+    ? trendHistory.firstDay : detail.firstDay;
   const profitColorScheme = await readProfitColorScheme();
 
   return (
@@ -75,7 +76,7 @@ export default async function AssetSourceDetailPage({
         bookId={books?.members.find(member => member.sourceId === id)?.bookId}
         initialPreset={effectivePreset}
         initialCustomRange={customRange}
-        firstDay={trendHistory?.records[0]?.day ?? detail.firstDay}
+        firstDay={firstDay}
         currentDay={currentDay}
         history={history}
         profitColorScheme={profitColorScheme}

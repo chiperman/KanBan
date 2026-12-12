@@ -1,16 +1,17 @@
 import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
-import { createManualRecordLookup } from "@/domain/manual-asset-records";
+import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { historicalRecordTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/server/ports";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend-chart";
 import type { AssetSourceView } from "./types";
 
-type ManualTrendRecord = NonNullable<AssetSourceView["trendHistory"]>["records"][number];
+type ManualTrendRecord = Pick<ManualAssetRecord, "day" | "amount" | "currency">;
 
 export function assetSourceTrendModel({
   history,
   isManual,
   manualRecords,
+  trendHistory,
   reportingCurrency,
   sourceId,
   trendDays,
@@ -18,6 +19,7 @@ export function assetSourceTrendModel({
   history: readonly DailyAssetTrendObservation[];
   isManual: boolean;
   manualRecords: readonly ManualTrendRecord[];
+  trendHistory?: AssetSourceView["trendHistory"];
   reportingCurrency: ReportingCurrency;
   sourceId: string;
   trendDays: readonly string[];
@@ -30,12 +32,15 @@ export function assetSourceTrendModel({
     ratesByDay?.set(snapshot.day, snapshot.exchangeRates);
   }
   const recordOn = isManual ? createManualRecordLookup(manualRecords) : null;
+  const bookOn = trendHistory && createManualRecordLookup(trendHistory.records);
   let lastRecord: ManualTrendRecord | undefined;
   let lastAmount: string | null = null;
   const points = trendDays.map((day): AssetTrendChartPoint => {
     if (recordOn) {
-      const record = recordOn(day);
-      if (record === undefined || (record.until && record.until <= day)) {
+      const own = recordOn(day);
+      const book = !trendHistory?.until || day < trendHistory.until ? bookOn?.(day) : undefined;
+      const record = book && (!own || book.day >= own.day) ? book : own;
+      if (!record) {
         return {
           day,
           amount: null,

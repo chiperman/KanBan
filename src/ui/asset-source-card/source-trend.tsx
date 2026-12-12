@@ -27,18 +27,18 @@ export function AssetSourceTrend({
   formatAmount: (value: string) => string;
 }) {
   const { currentDay, firstDay, preset, customRange } = range;
-  const { id: sourceId, trendHistory } = source;
+  const { id: sourceId, trendHistory, manualRecords } = source;
   const isManual = source.kind === "manual";
-  const manualRecords = trendHistory?.records ?? source.manualRecords;
   const trendCurrency = trendHistory?.currency ?? reportingCurrency;
   const { points, notice } = useMemo(() => assetSourceTrendModel({
     history,
     isManual,
+    trendHistory,
     manualRecords: manualRecords ?? [],
     reportingCurrency: trendCurrency,
     sourceId,
     trendDays: rangeDays(preset, currentDay, firstDay, customRange),
-  }), [history, isManual, manualRecords, trendCurrency, sourceId, preset, currentDay, firstDay, customRange]);
+  }), [history, isManual, manualRecords, trendHistory, trendCurrency, sourceId, preset, currentDay, firstDay, customRange]);
   return (
     <section
       className="asset-trend source-trend"

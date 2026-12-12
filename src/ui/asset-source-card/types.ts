@@ -5,8 +5,7 @@ import type {
   ManualAssetClass,
   ManualAssetRecord,
 } from "@/server/ports";
-import type { ReportingCurrency } from "@/domain/valuation";
-import type { InvestmentBookId } from "@/domain/investment-books";
+import type { InvestmentBookId, manualSourceBookAssetHistory } from "@/domain/investment-books";
 
 export interface AssetSourceView {
   id: string;
@@ -22,9 +21,6 @@ export interface AssetSourceView {
   hasManualRecord?: boolean;
   manualAssetClass?: ManualAssetClass;
   manualRecords?: ManualAssetRecord[];
-  trendHistory?: {
-    currency: ReportingCurrency;
-    records: Array<Pick<ManualAssetRecord, "day" | "currency"> & { amount: string | null; until?: string }>;
-  } | null;
+  trendHistory?: ReturnType<typeof manualSourceBookAssetHistory>;
   lifecycle?: "connected" | "disconnected";
 }
