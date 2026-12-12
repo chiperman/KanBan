@@ -23,7 +23,8 @@ import type {
 } from "@/server/ports";
 import { assetHoldingDisplayName } from "@/ui/asset-product-coverage";
 import { HoldingCandlestickChart } from "@/ui/holding-candlestick-chart";
-import type { LongbridgeRealtimeState, ReceivedQuote } from "@/ui/use-longbridge-realtime";
+import type { ReceivedQuote } from "@/domain/longbridge-realtime";
+import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import { formatAssetAmount, formatAssetUnitPrice } from "@/ui/asset-price-display";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { AssetSourceHeader } from "@/ui/asset-source-card/source-header";
