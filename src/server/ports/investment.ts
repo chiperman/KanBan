@@ -1,4 +1,4 @@
-import type { InvestmentCashflowKind, InvestmentCashflowCurrency, InvestmentCashflowInput, InvestmentCashflow, InvestmentCashflowUpdate } from "@/domain/investment-cashflows";
+import type { InvestmentCashflowInput, InvestmentCashflow, InvestmentCashflowUpdate } from "@/domain/investment-cashflows";
 export type { InvestmentCashflowKind, InvestmentCashflowCurrency, InvestmentCashflowInput, InvestmentCashflow, InvestmentCashflowUpdate } from "@/domain/investment-cashflows";
 
 export interface InvestmentCashflows {

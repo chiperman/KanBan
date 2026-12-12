@@ -1,12 +1,14 @@
 "use client";
 
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import { useId, useState, type ReactNode } from "react";
 import {
-  rangeDays,
+  calendarTrendRange,
+  trendRangeBounds,
   type InvestmentPerformanceCustomRange,
   type InvestmentPerformanceIntervalPreset,
 } from "@/domain/investment-performance-trend";
-import { AssetTrendChart } from "@/ui/asset-trend-chart";
+import type { AssetTrendChartProps } from "@/ui/asset-trend/shared";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeDateRangeField } from "@/ui/vibe/vibe-date-field";
@@ -14,12 +16,21 @@ import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 
+const AssetTrendChart = dynamic(() => import("./asset-trend-chart").then(module => module.AssetTrendChart));
+
 const RANGE_OPTIONS = [
   { value: "7d", label: "1周" },
   { value: "1m", label: "1月" },
   { value: "6m", label: "半年" },
   { value: "1y", label: "1年" },
   { value: "all", label: "全部" },
+] as const;
+
+const CALENDAR_RANGES = [
+  { value: "month-to-date", label: "本月" },
+  { value: "previous-month", label: "上月" },
+  { value: "year-to-date", label: "本年" },
+  { value: "previous-year", label: "去年" },
 ] as const;
 
 export type AssetTrendRangeSelection = {
@@ -56,7 +67,7 @@ export function AssetTrendPanel({
   title,
   showRangeControls = true,
   ...chart
-}: Omit<ComponentProps<typeof AssetTrendChart>, "currentDay" | "showDotFill"> & {
+}: Omit<AssetTrendChartProps, "currentDay" | "showDotFill"> & {
   range: AssetTrendRange;
   metricControls?: ReactNode;
   children?: ReactNode;
@@ -125,7 +136,7 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
         variant="text"
         size="compact"
         shape="square"
-      ><VibeIcon name="calendar" /></VibeButton>
+      ><VibeIcon name="calendar" still={range.pending} /></VibeButton>
     </div>
   );
 
@@ -134,11 +145,8 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
       range.onChange(preset, null);
       return;
     }
-    const days = rangeDays(range.preset, range.currentDay, range.firstDay, range.customRange);
-    setDraft([
-      range.customRange?.startDay ?? days[0] ?? range.firstDay ?? range.currentDay,
-      range.customRange?.endDay ?? days.at(-1) ?? range.currentDay,
-    ]);
+    const bounds = trendRangeBounds(range.preset, range.currentDay, range.firstDay, range.customRange);
+    setDraft([bounds?.startDay ?? range.currentDay, bounds?.endDay ?? range.currentDay]);
     setEditing(true);
   }
 
@@ -152,7 +160,7 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
       className="vibe-date-range-dialog"
       title="自定义分析区间"
       titleId={`${id}-title`}
-      description="选择上海自然日区间；缺少记录的日期保留为空，不补造历史数据。"
+      description="按上海时间统计，缺少记录的日期留空。"
       onClose={() => setEditing(false)}
       onSubmit={event => {
         event.preventDefault();
@@ -170,7 +178,16 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
         <VibeButton type="submit" variant="primary" disabled={!validRange || range.pending}>应用区间</VibeButton>
       </>}
     >
-      <VibeDateRangeField fieldId={`range-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`} max={range.currentDay} value={draft} onValueChange={setDraft} />
+      <VibeDateRangeField
+        fieldId={`range-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`}
+        max={range.currentDay}
+        value={draft}
+        onValueChange={setDraft}
+        presets={CALENDAR_RANGES.map(({ value, label }) => {
+          const { startDay, endDay } = calendarTrendRange(value, range.currentDay);
+          return { label, value: [startDay, endDay] };
+        })}
+      />
     </VibeDialog> : null}
   </>;
 }

@@ -1,192 +1,88 @@
-import {
-  daysForTrendRange,
-  sourceTrendObservationStatus,
-  type TrendRange,
-} from "@/domain/daily-trend-observations";
-import {
-  convertCurrencyAmount,
-  type ReportingCurrency,
-} from "@/domain/valuation";
-import type {
-  AssetTrendChartPoint,
-} from "@/ui/asset-trend-chart";
-import type {
-  DailyAssetTrendObservation,
-  ManualAssetRecord,
-} from "@/server/ports";
-
-export type SourceTrendObservation =
-  & DailyAssetTrendObservation["sources"][number]
-  & { day: string };
+import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
+import { createManualRecordLookup } from "@/domain/manual-asset-records";
+import { convertCurrencyAmount, type ReportingCurrency } from "@/domain/valuation";
+import type { DailyAssetTrendObservation, ManualAssetRecord } from "@/server/ports";
+import type { AssetTrendChartPoint } from "@/ui/asset-trend-chart";
 
 type ManualTrendRecord = Pick<ManualAssetRecord, "day" | "currency"> & { amount: string | null };
 
-export interface AssetSourceTrendModel {
-  abnormalPoints: AssetTrendChartPoint[];
-  missingDayCount: number;
-  notice: string;
-  points: AssetTrendChartPoint[];
-  unavailablePoints: AssetTrendChartPoint[];
-}
-
-function sourceHistoryFor(
-  sourceId: string,
-  history: readonly DailyAssetTrendObservation[],
-): SourceTrendObservation[] {
-  return history.flatMap((snapshot) => {
-    const item = snapshot.sources.find((source) => source.sourceId === sourceId);
-    return item ? [{ day: snapshot.day, ...item }] : [];
-  });
-}
-
-function latestManualRecordByDay(
-  records: readonly ManualTrendRecord[],
-): ManualTrendRecord[] {
-  return records
-    .map((record, index) => ({ record, index }))
-    .toSorted((left, right) => {
-      const dayComparison = left.record.day.localeCompare(right.record.day);
-      // Historical data should contain one record per day. Keep the former
-      // stable-sort behavior if a legacy duplicate is encountered.
-      return dayComparison || right.index - left.index;
-    })
-    .map(({ record }) => record);
-}
-
-function latestRecordOnOrBefore(
-  sortedRecords: readonly ManualTrendRecord[],
-  day: string,
-): ManualTrendRecord | undefined {
-  let lower = 0;
-  let upper = sortedRecords.length;
-  while (lower < upper) {
-    const middle = Math.floor((lower + upper) / 2);
-    if (sortedRecords[middle]!.day <= day) lower = middle + 1;
-    else upper = middle;
-  }
-  return lower === 0 ? undefined : sortedRecords[lower - 1];
-}
-
 export function assetSourceTrendModel({
-  currentDay,
   history,
   isManual,
   manualRecords,
   reportingCurrency,
   sourceId,
   trendDays,
-  trendRange,
 }: {
-  currentDay: string;
   history: readonly DailyAssetTrendObservation[];
   isManual: boolean;
   manualRecords: readonly ManualTrendRecord[];
   reportingCurrency: ReportingCurrency;
   sourceId: string;
-  trendDays?: readonly string[];
-  trendRange: TrendRange;
-}): AssetSourceTrendModel {
-  const sourceHistory = sourceHistoryFor(sourceId, history);
-  const firstSourceTrendDay = isManual
-    ? manualRecords.reduce<string | undefined>(
-      (earliest, record) =>
-        earliest === undefined || record.day < earliest ? record.day : earliest,
-      undefined,
-    )
-    : sourceHistory.reduce<string | undefined>(
-      (earliest, observation) =>
-        earliest === undefined || observation.day < earliest
-          ? observation.day
-          : earliest,
-      undefined,
-    );
-  const sourceTrendDays = trendDays ?? daysForTrendRange(
-    trendRange,
-    currentDay,
-    firstSourceTrendDay,
-  );
-  const sourceTrendByDay = new Map(
-    sourceHistory.map((observation) => [observation.day, observation]),
-  );
-  const trendSnapshotByDay = new Map(
-    history.map((snapshot) => [snapshot.day, snapshot]),
-  );
-  const sortedManualRecords = isManual
-    ? latestManualRecordByDay(manualRecords)
-    : [];
-  const points = sourceTrendDays.map((day) => {
-    if (isManual) {
-      const record = latestRecordOnOrBefore(sortedManualRecords, day);
+  trendDays: readonly string[];
+}) {
+  const sourceByDay = new Map<string, DailyAssetTrendObservation["sources"][number]>();
+  const ratesByDay = isManual ? new Map<string, DailyAssetTrendObservation["exchangeRates"]>() : null;
+  for (const snapshot of history) {
+    const source = snapshot.sources.find(row => row.sourceId === sourceId);
+    if (source) sourceByDay.set(snapshot.day, source);
+    ratesByDay?.set(snapshot.day, snapshot.exchangeRates);
+  }
+  const recordOn = isManual ? createManualRecordLookup(manualRecords) : null;
+  const points = trendDays.map((day): AssetTrendChartPoint => {
+    if (recordOn) {
+      const record = recordOn(day);
       if (record === undefined) {
         return {
           day,
           amount: null,
           observed: false,
-          status: "incomplete" as const,
+          status: "incomplete",
         };
       }
-      const recordedObservation = sourceTrendByDay.get(record.day);
-      const recordedSnapshot = trendSnapshotByDay.get(record.day);
+      const recordedObservation = sourceByDay.get(record.day);
       const amount = record.amount === null ? null : record.currency === reportingCurrency
         ? record.amount
         : recordedObservation?.total[reportingCurrency] ?? convertCurrencyAmount(
           record.amount,
           record.currency,
           reportingCurrency,
-          recordedSnapshot?.exchangeRates ?? [],
+          ratesByDay?.get(record.day) ?? [],
         );
       return {
         day,
         amount,
         manualRecordDay: record.day,
         observed: record.day === day,
-        status: amount === null ? "incomplete" as const : "complete" as const,
+        status: amount === null ? "incomplete" : "complete",
       };
     }
-    const observation = sourceTrendByDay.get(day);
+    const observation = sourceByDay.get(day);
     return {
       day,
       amount: observation?.total[reportingCurrency] ?? null,
       observed: observation !== undefined,
       status: observation === undefined
-        ? "incomplete" as const
+        ? "incomplete"
         : sourceTrendObservationStatus(observation),
     };
   });
-  const unavailablePoints = points.filter(
-    (point) => point.amount === null && sourceTrendByDay.has(point.day),
-  );
-  const abnormalPoints = points.filter(
-    (point) => point.amount !== null && point.status !== "complete",
-  );
-  const missingDayCount = isManual
-    ? 0
-    : sourceTrendDays.filter((day) => !sourceTrendByDay.has(day)).length;
-  const notice = [
-    isManual
-      ? "手工记录"
-      : missingDayCount > 0
-        ? `缺少 ${missingDayCount} 天观测`
-        : null,
-    abnormalPoints.length > 0 || unavailablePoints.length > 0
-      ? `数据受限：${
-        [
-          abnormalPoints.length > 0
-            ? `${abnormalPoints.length} 天不完整或过期`
-            : null,
-          unavailablePoints.length > 0
-            ? `${unavailablePoints.length} 天未估值`
-            : null,
-        ].filter(Boolean).join("，")
-      }`
-      : null,
+  let missing = 0;
+  let unavailable = 0;
+  let abnormal = 0;
+  for (const point of points) {
+    if (!isManual && !point.observed) missing++;
+    else if (point.amount === null) {
+      if (sourceByDay.has(point.day)) unavailable++;
+    } else if (point.status !== "complete") abnormal++;
+  }
+  const limits = [
+    abnormal && `${abnormal} 天不完整或过期`,
+    unavailable && `${unavailable} 天未估值`,
   ].filter(Boolean).join("，");
-
-  return {
-    abnormalPoints,
-    missingDayCount,
-    notice,
-    points,
-    unavailablePoints,
-  };
+  const notice = [
+    isManual ? "手工记录" : missing && `缺少 ${missing} 天观测`,
+    limits && `数据受限：${limits}`,
+  ].filter(Boolean).join("，");
+  return { points, notice };
 }

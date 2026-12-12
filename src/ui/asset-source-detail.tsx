@@ -14,7 +14,6 @@ import { type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { ManualAssetRecordCheck, ManualAssetRecordDialog } from "@/ui/manual-asset-record-dialog";
 
 import { assetSourceDefaultDisplayName, assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { defaultManualAssetRecordCurrency } from "@/domain/manual-asset-records";
 import {
   type InvestmentPerformanceCustomRange,
   type InvestmentPerformanceIntervalPreset,
@@ -25,10 +24,8 @@ import type {
   DailyAssetTrendObservation,
   ManualAssetRecord,
 } from "@/server/ports";
-import {
-  AssetSourceCard,
-  type AssetSourceView,
-} from "@/ui/longbridge-asset-card";
+import { AssetSourceCard } from "@/ui/asset-source-card";
+import type { AssetSourceView } from "@/ui/asset-source-card/types";
 import { LongbridgeRealtimeNotice, LongbridgeRealtimeStatus } from "@/ui/longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
@@ -345,6 +342,7 @@ export function AssetSourceDetail({
   view = "overview",
   initialUpdate = false,
   checkRecordDay,
+  defaultCurrency,
   bookId,
   showAssetTrend,
   initialPreset = "all",
@@ -359,6 +357,7 @@ export function AssetSourceDetail({
   view?: "overview" | "manage";
   initialUpdate?: boolean;
   checkRecordDay?: string;
+  defaultCurrency: ManualAssetRecord["currency"];
   bookId?: import("@/domain/investment-books").InvestmentBookId;
   showAssetTrend: boolean;
   initialPreset?: InvestmentPerformanceIntervalPreset;
@@ -397,14 +396,14 @@ export function AssetSourceDetail({
   const name = assetSourceDisplayName(source);
   const manual = source.kind === "manual";
   const syncNotice = source.lifecycle !== "disconnected" ? sourceSyncStatus(source) : null;
-  const firstSourceTrendDay = useMemo(
-    () => firstDay ?? history.flatMap((observation) =>
-      observation.sources.some((item) => item.sourceId === source.id)
-        ? [observation.day]
-        : []
-    ).toSorted().at(0),
-    [firstDay, history, source.id],
-  );
+  const firstSourceTrendDay = useMemo(() => {
+    if (firstDay !== undefined) return firstDay;
+    let earliest: string | undefined;
+    for (const { day, sources } of history) {
+      if ((!earliest || day < earliest) && sources.some(item => item.sourceId === source.id)) earliest = day;
+    }
+    return earliest;
+  }, [firstDay, history, source.id]);
   const trendRange: AssetTrendRange = {
     preset, customRange, currentDay, firstDay: firstSourceTrendDay,
     pending: rangePending, onChange: navigateRange,
@@ -456,28 +455,21 @@ export function AssetSourceDetail({
           realtimeQuotes={realtimeQuotes}
           realtimeState={realtimeState}
           onRetryRealtime={retry}
-          showAssetTrend={showAssetTrend}
-          showRefreshControl={false}
+          trendRange={showAssetTrend ? trendRange : null}
           totalAnimationKey={source.kind === "longbridge" ? source.snapshot.syncedAt : undefined}
           assetScopeHref={source.kind.startsWith("evm-watch-")
             ? `/asset-sources/${encodeURIComponent(source.id)}/settings`
             : undefined}
-          currentDay={currentDay}
           history={history}
-          holdingsSearchQuery=""
-          onManualAssetRecord={(current, record) => {
-            if (current.id === source.id) setEditingRecord(record ?? undefined);
-          }}
-          onManualAssetRecordDelete={(current, record) => {
-            if (current.id === source.id && destructiveOperation.clearFailure()) setDeletingRecord(record);
+          onEditRecord={setEditingRecord}
+          onDeleteRecord={(record) => {
+            if (destructiveOperation.clearFailure()) setDeletingRecord(record);
           }}
           profitColorScheme={profitColorScheme}
           reportingCurrency={currency}
           reportingExchangeRates={reportingExchangeRates}
           showSensitiveInfo={showSensitiveInfo}
           source={liveSources[0]}
-          trendBenchmark={null}
-          trendRangeSelection={trendRange}
         />
       </section> : <div className="asset-source-detail__settings">
         <section aria-labelledby="source-identity-heading" className="asset-source-detail__setting-section">
@@ -562,7 +554,7 @@ export function AssetSourceDetail({
       {manual && editingRecord !== null ? <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
         checkBookId={bookId}
         currentDay={currentDay}
-        defaultCurrency={defaultManualAssetRecordCurrency(source.manualRecords)}
+        defaultCurrency={defaultCurrency}
         record={editingRecord}
         onClose={() => setEditingRecord(null)} /> : null}
 

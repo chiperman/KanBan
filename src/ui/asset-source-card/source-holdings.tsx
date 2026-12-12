@@ -1,37 +1,32 @@
 "use client";
 
-import { VibeCheckbox } from "@/ui/vibe/vibe-choice-control";
+import { useId, useMemo, useState } from "react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 
 import type { AssetHolding } from "@/server/ports";
 import { supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
 import {
   assetHoldingKey,
-  assetHoldingDisplayName,
-  AssetHoldingPositionStatus,
   AssetProductCoverage,
 } from "@/ui/asset-product-coverage";
+import { createHoldingSearch } from "@/ui/asset-holding-display";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
+import { VibeCheckbox } from "@/ui/vibe/vibe-choice-control";
+import { VibeSearchField } from "@/ui/vibe/vibe-field";
 import { VibeSegmentedBar, VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { sourceSyncStatus } from "@/ui/asset-source-status";
-import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { HoldingDetailRow } from "./holding-detail-row";
-import type { assetSourceHoldingsModel } from "./holdings-model";
+import { assetSourceHoldingsModel } from "./holdings-model";
 import { SourceCashBalances } from "./source-cash-balances";
 import { UnreadableEvmAssets } from "./unreadable-evm-assets";
 import type { AssetSourceView } from "./types";
 
 export function AssetSourceHoldings({
   source,
-  model,
-  hideSmallCryptoHoldings,
-  holdingsDetailExpanded,
-  onSmallHoldingFilterChange,
-  onHoldingsDetailOpenChange,
   onShowCandlesticks,
   assetScopeHref,
   profitColorScheme,
@@ -41,11 +36,6 @@ export function AssetSourceHoldings({
   formatDisplayPrice,
 }: {
   source: AssetSourceView;
-  model: ReturnType<typeof assetSourceHoldingsModel>;
-  hideSmallCryptoHoldings: boolean;
-  holdingsDetailExpanded: boolean;
-  onSmallHoldingFilterChange: (value: boolean) => void;
-  onHoldingsDetailOpenChange: (open: boolean) => void;
   onShowCandlesticks?: (holding: AssetHolding) => void;
   assetScopeHref?: string;
   profitColorScheme: ProfitColorScheme;
@@ -58,14 +48,16 @@ export function AssetSourceHoldings({
     assetClass: AssetHolding["assetClass"],
   ) => string | null;
 }) {
+  const searchId = useId();
+  const [search, setSearch] = useState("");
+  const [hideSmallCryptoHoldings, setHideSmallCryptoHoldings] = useState(true);
+  const [holdingsDetailExpanded, setHoldingsDetailExpanded] = useState(true);
   const {
     cashBalances,
     compactProfitColumns,
-    hasHoldingsSearchQuery,
     hiddenSmallHoldingCount,
     includedAssetKeys,
     quoteUnavailableCount,
-    searchedHoldings,
     showPlatformProfit,
     supportsProductCoverage,
     supportsSmallHoldingFilter,
@@ -75,8 +67,19 @@ export function AssetSourceHoldings({
     valuationCaption,
     valuationSegments,
     visibleHoldings,
-  } = model;
-  const pagination = useTablePagination(searchedHoldings, JSON.stringify([source.id, hideSmallCryptoHoldings, model.holdingsSearchQuery]));
+  } = useMemo(
+    () => assetSourceHoldingsModel({ source, hideSmallCryptoHoldings }),
+    [source, hideSmallCryptoHoldings],
+  );
+  const query = search.trim();
+  const results = useMemo(() => {
+    if (!query) return visibleHoldings;
+    const matches = createHoldingSearch(query);
+    return visibleHoldings.filter(holding => matches(holding, source));
+  }, [query, source, visibleHoldings]);
+  const pagination = useTablePagination(results, JSON.stringify([hideSmallCryptoHoldings, query]));
+  const showCount = pagination.controls.pageCount === 1 &&
+    (!query || (holdingsDetailExpanded && results.length > 0));
   return (
     <>
       {supportsProductCoverage ? (
@@ -110,7 +113,7 @@ export function AssetSourceHoldings({
         <label className="crypto-small-holding-filter">
           <VibeCheckbox
             checked={hideSmallCryptoHoldings}
-            onCheckedChange={(checked) => onSmallHoldingFilterChange(checked === true)}
+            onCheckedChange={(checked) => setHideSmallCryptoHoldings(checked === true)}
           />
           <span>
             隐藏低于 1 的持仓
@@ -120,45 +123,12 @@ export function AssetSourceHoldings({
           </span>
         </label>
       ) : null}
-      <ol className="holding-top-list" data-testid="holding-top-list">
-        {searchedHoldings.map((holding) => (
-          <li
-            className={`vibe-data-row${holding.valuation.status === "unvalued" ? " is-unvalued" : ""}`}
-            data-holding-key={assetHoldingKey(holding)}
-            key={assetHoldingKey(holding)}
-          >
-            <div className="holding-top-list__identity">
-              <span>{assetHoldingDisplayName(holding)}</span>
-              <AssetHoldingPositionStatus holding={holding} />
-            </div>
-            <strong>
-              {holding.marketValue === null
-                ? holding.valuation.status === "quote-unavailable"
-                  ? "持仓行情未接入"
-                  : "未估值"
-                : showSensitiveInfo
-                  ? (() => {
-                    const value = formatDisplayMoney(holding.marketValue, holding.currency);
-                    return value === null
-                      ? "无法折算"
-                      : <AssetFinancialValue>{value}</AssetFinancialValue>;
-                  })()
-                  : "••••••"}
-            </strong>
-          </li>
-        ))}
-      </ol>
-      {hasHoldingsSearchQuery && searchedHoldings.length === 0 ? (
-        <p className="asset-holdings-search-empty" role="status">
-          无匹配持仓
-        </p>
-      ) : null}
       <Collapsible
         render={<section />}
         aria-label={`${source.label} ${source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"}`}
         className="asset-holdings-disclosure"
         open={holdingsDetailExpanded}
-        onOpenChange={onHoldingsDetailOpenChange}
+        onOpenChange={setHoldingsDetailExpanded}
       >
         <CollapsibleTrigger
           aria-label={`${holdingsDetailExpanded ? "收起" : "展开"}${source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"}`}
@@ -168,24 +138,29 @@ export function AssetSourceHoldings({
             <span className="asset-holdings-detail-toggle__title">
               {source.kind === "longbridge" ? "证券持仓明细" : "持仓明细"}
             </span>
-            <span aria-hidden="true" className="asset-holdings-detail-toggle__action" />
           </VibeButtonSurface>}
         />
         <CollapsiblePanel className="asset-holdings-detail" data-testid="asset-holdings-detail" keepMounted>
-          {searchedHoldings.length === 0 ? (
+          {visibleHoldings.length > 0 || hiddenSmallHoldingCount > 0 ? (
+            <VibeSearchField
+              fieldId={searchId}
+              label="搜索本来源持仓"
+              hideLabel
+              placeholder="搜索名称、代码或产品"
+              value={search}
+              onValueChange={setSearch}
+            />
+          ) : null}
+          {results.length === 0 ? (
             <p
               className="trend-empty"
               data-testid="asset-holdings-search-empty"
               role="status"
             >
-              {hasHoldingsSearchQuery
-                ? "无匹配持仓"
-                : hiddenSmallHoldingCount > 0
-                  ? "持仓已按金额筛选"
-                  : "暂无持仓"}
+              {visibleHoldings.length > 0 ? "无匹配持仓" : hiddenSmallHoldingCount > 0 ? "持仓已按金额筛选" : "暂无持仓"}
             </p>
           ) : (
-            <div className="asset-table-wrap">
+            <div className="asset-table-wrap" {...pagination.listProps}>
               <table className="asset-table vibe-data-table" data-vibe-component="data-table">
                 <thead>
                   <tr>
@@ -249,9 +224,9 @@ export function AssetSourceHoldings({
       />
       <div className="asset-source-footer">
         <div className="asset-source-footer__meta">
-          {pagination.controls.pageCount === 1 ? (
+          {showCount ? (
             <p className="asset-source-footer__count" role="status">
-              共 {pagination.controls.total} 项持仓
+              {query ? "找到" : "共"} {results.length} 项持仓
             </p>
           ) : null}
           <p className="asset-updated">

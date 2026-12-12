@@ -1,4 +1,4 @@
-import type { DailyAssetSourceSnapshot, ImportedAssetSourceHistoryObservation, AssetTrendClass, DailyAssetClassTotal, DailyAssetBaseline, DailyAssetTrendObservation, DailyAssetSnapshot } from "@/domain/asset-history";
+import type { ImportedAssetSourceHistoryObservation, DailyAssetBaseline, DailyAssetTrendObservation, DailyAssetSnapshot } from "@/domain/asset-history";
 export type { DailyAssetSourceSnapshot, ImportedAssetSourceHistoryObservation, AssetTrendClass, DailyAssetClassTotal, DailyAssetBaseline, DailyAssetTrendObservation, DailyAssetSnapshot } from "@/domain/asset-history";
 
 export interface DailyAssetSnapshots {

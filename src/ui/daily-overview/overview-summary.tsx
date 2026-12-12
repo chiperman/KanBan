@@ -14,7 +14,7 @@ import { VibeLink } from "@/ui/vibe/vibe-button";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import type { compareOverviewObservations } from "./model";
 import { amount, MetricValue } from "./presentation";
-import type { buildOverviewSourceIssues, OverviewSource } from "./sources-model";
+import type { buildOverviewSources, OverviewSource } from "./sources-model";
 
 function sourceSyncTimeLabel(sources: OverviewSource[]): string {
   const times = sources
@@ -49,7 +49,7 @@ export function OverviewSummary({
   current: PortfolioObservation | null;
   currentValuationComplete: boolean;
   usdValuation: ReturnType<typeof buildTotalValuation>;
-  remainingChangeIssueSources: ReturnType<typeof buildOverviewSourceIssues>;
+  remainingChangeIssueSources: ReturnType<typeof buildOverviewSources>["issues"];
   demoMode: boolean;
   realtimeState: LongbridgeRealtimeState;
   retry(): void;

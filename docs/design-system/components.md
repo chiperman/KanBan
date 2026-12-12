@@ -70,7 +70,7 @@ React 页面使用 [VibeButton / VibeLink](../../src/ui/vibe/vibe-button.tsx)，
 
 ## 输入字段与下拉选择
 
-接口为 [VibeField / VibeTextareaField / VibeSelectField](../../src/ui/vibe/vibe-field.tsx)。字段标签必须关联真实输入，不能只靠 placeholder 命名；错误用文字说明并按需关联 `aria-describedby` / `aria-invalid`。
+接口为 [VibeField / VibeSearchField / VibeTextAreaField / VibeSelectField](../../src/ui/vibe/vibe-field.tsx)。字段标签必须关联真实输入，不能只靠 placeholder 命名；错误用文字说明并按需关联 `aria-describedby` / `aria-invalid`。
 
 ```
 <div class="vibe-field">
@@ -82,6 +82,7 @@ React 页面使用 [VibeButton / VibeLink](../../src/ui/vibe/vibe-button.tsx)，
 - 标签：`--f-mono`、`--vibe-type-micro`（12px）、西文大写、正常字距、色 `--secondary`。
 - 输入框：0.5px `--line-2` 边框、`--r-sm` 圆角、透明底、`--primary` 文字、`--f-mono`。
 - 当前输入配方至少 48px 高，字号 `--vibe-type-body`（16px）。
+- 列表搜索统一使用 `VibeSearchField`，由 SDK 的 `InputGroup` 和 `InputClear` 处理清空与焦点。输入内容后可点按清空按钮或按 Esc 清除关键词，其他筛选保持不变。紧凑工具条可用 `hideLabel` 将标签作为无障碍名称。
 - `VibeField density="compact"` 用于工具条的短数字输入：44px 高、字号 `--vibe-type-body`（16px），隐藏数字步进按钮；其他字段保持默认配方。
 - **聚焦只把边框色改为 `--primary`**：没有发光、没有强调色、没有阴影。
 - 手工资产与投资记账金额使用 [VibeAmountField](../../src/ui/vibe/vibe-amount-field.tsx)，通过 UI SDK Field 关联标签与错误，保留原始十进制字符串并复用写入端校验规则。资产余额最多两位小数，投资记录最多八位，入金与出金必须大于零。失焦或提交后在字段旁显示错误并关联读屏说明，修正输入时更新提示；不以禁用保存按钮代替校验。
@@ -217,20 +218,13 @@ UI SDK Dialog 管理浏览器顶层、遮罩、Tab 循环和关闭后的焦点�
 
 实现入口为 [CommandMenu](../../src/ui/command-menu.tsx)，由 UI SDK Dialog 和 Command 组合，结果复用共享按钮配方。
 
+- 快捷命令可直达主导航、新增来源、记账记录、设置分类和数据维护各区，也可切换关键信息显示。在账本内进入记账记录时保留账本和记录类型。搜索支持用空格组合关键词。
 - 搜索采用组合框与列表框语义，输入焦点通过 `aria-activedescendant` 关联活动命令；方向键循环选择，`Enter` 执行，输入法组词期间不执行命令或关闭面板。
 - 活动项按命令 ID 跟踪，前序命令增减不改变选择；搜索变化或活动命令移除时回到首项，无结果时清除活动关联。活动项滚动进入可视区，使用共享按钮的黑白反转选中态，长名称自然换行。
 - 面板高度受可用视口约束，搜索与关闭入口保持可见，结果区独立滚动；窄屏沿用贴底布局。
 - 命令结果不逐项进入 Tab 顺序，Tab 在搜索与关闭按钮间循环；关闭或执行刷新后归还实际打开面板的元素，页面跳转与锁定由相应流程接管焦点。无匹配命令单独播报，不将整份结果列表设为 live region。
 
 ---
-
-## 下拉菜单 `.vibe-menu`
-
-复用 [VibeMenu](../../src/ui/vibe/vibe-menu.tsx)。触发器用 `.vibe-button--text` + `.vibe-menu__trigger`（紧凑高 40px）。面板 `--surface` + `--line-2` + `--r-sm`，由 UI SDK Menu 定位在浏览器顶层。
-
-- 悬停底色 `--raised`，**不是强调色**。
-- 危险项 `--vibe-menu__item--danger` 用 `--accent-text` 作为**前景色**，不是红底白字。
-- 键盘：`ArrowDown/Up` 循环、`Home/End` 首尾、`Esc` 关闭并归还焦点、失焦即关闭。
 
 ## 提示 · `.vibe-tooltip`
 
@@ -289,6 +283,7 @@ UI SDK Dialog 管理浏览器顶层、遮罩、Tab 循环和关闭后的焦点�
 - 弹窗焦点循环跳过禁用字段（含 `fieldset` 继承的禁用状态）和负 `tabindex` 元素，无可用控件时焦点留在弹窗。
 - 日期与下拉字段共用 [禁用联动](../../src/ui/vibe/use-close-on-field-disabled.ts)：原字段因自身或外层 `fieldset` 实际禁用时收起 Portal 弹层，恢复可用后不自动展开；遵循首个 `legend` 的原生例外，迟到交互不能改写值。
 - 图标有相邻文字时隐藏装饰语义；纯图标按钮必须有可访问名称。装饰 SVG 使用 `aria-hidden="true"` 与 `focusable="false"`。
+- 功能图标继承控件颜色，由整个控件触发[图标动效](foundations.md#6-动效)。图标与控件之间有包装层时，在控件上标记 `data-kubai-trigger`。禁用或刷新期间给 `VibeIcon` 传入 `still`，刷新时只保留进度旋转。
 - 不使用 `outline: none` 移除焦点而没有同等可见的替代。按钮焦点用 0.5px `--primary` 轮廓、外偏移 3px；菜单项用 0.5px 内轮廓，下拉选项用 0.5px 内轮廓；字段沿用聚焦配方。
 - 命中区按 [基础规范](foundations.md#7-控件尺寸) 执行，触控目标之间至少留出 8px；不让轻薄轮廓缩小实际可点范围。
 - 异步状态保留清楚的可见标签，按需增加读屏播报，不重复制造可见提示。错误不用抖动表达。

@@ -3,19 +3,19 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
-  analyzeInvestmentBook,
+  type automaticBookValues,
+  prepareInvestmentBook,
   INVESTMENT_BOOKS,
-  type BookMember,
   type BookRecord,
   type InvestmentBookId,
-  type InvestmentBookState,
+  type BookViewState,
 } from "@/domain/investment-books";
+import type { BookMember } from "@/domain/source-investment-book";
 import {
   DEFAULT_MARKET_BENCHMARK_SYMBOLS,
   type MarketBenchmarkSymbol,
 } from "@/domain/market-benchmark";
 import type {
-  DailyAssetTrendObservation,
   InvestmentCashflow,
   ManualAssetRecord,
 } from "@/server/ports";
@@ -24,68 +24,79 @@ import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { bookRequest } from "@/ui/financial-record-requests";
 import { useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
-import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
+import { type LongbridgeRealtimeState, useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import { VibeButton } from "@/ui/vibe/vibe-button";
-import { VibeMenu } from "@/ui/vibe/vibe-menu";
-import { useTablePagination } from "@/ui/vibe/vibe-table-pagination";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { WorkspaceViewNavigation } from "@/ui/workspace-view-navigation";
-import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { ActionDialog } from "./investment-books/action-dialog";
-import { AssetDialog } from "./investment-books/asset-dialog";
-import { FundDialog } from "./investment-books/fund-dialog";
+import { RecordDialog } from "./investment-books/record-dialog";
 import { ImportDialog } from "./investment-books/import-dialog";
-import {
-  buildBookDepositTotals,
-  buildBookRange,
-  buildBookTimeline,
-} from "./investment-books/model";
 import { BookPerformanceView } from "./investment-books/performance-view";
-import { BookRecordsView, type BookRecordFilter } from "./investment-books/records-view";
+import { BookRecordsView } from "./investment-books/records-view";
+import { useBookRecords } from "./investment-books/use-book-records";
 import { MemberDialog, ResolveDialog } from "./investment-books/scope-dialogs";
 import { bookMoney, labels, type InvestmentBookSource } from "./investment-books/shared";
 
 export { bookMoney, type InvestmentBookSource } from "./investment-books/shared";
 
-export function InvestmentBooksWorkspace({
-  state,
-  initialBookId = "us-stocks",
-  initialRecordDay,
-  checkSourceId,
-  view = "performance",
-  sources,
-  observations,
-  manualRecords,
-  cashflows,
-  currentDay,
-}: {
-  state: InvestmentBookState;
-  initialBookId?: InvestmentBookId;
+type WorkspaceProps = {
+  state: BookViewState;
+  bookId: InvestmentBookId;
   initialRecordDay?: string;
   checkSourceId?: string;
   view?: "performance" | "records";
   sources: InvestmentBookSource[];
-  observations: DailyAssetTrendObservation[];
+  automaticValues: ReturnType<typeof automaticBookValues>;
   manualRecords: ManualAssetRecord[];
-  cashflows: InvestmentCashflow[];
+  unassignedCashflows: InvestmentCashflow[];
   currentDay: string;
+};
+
+export function InvestmentBooksWorkspace(props: WorkspaceProps) {
+  const { state, bookId, sources, automaticValues, manualRecords, currentDay } = props;
+  const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources);
+  const prepared = useMemo(
+    () => prepareInvestmentBook({ state, bookId, sources, automaticValues, manualRecords, currentDay }),
+    [state, bookId, sources, automaticValues, manualRecords, currentDay],
+  );
+  const { amount, historyComparison } = useMemo(() => prepared.resolve(liveSources), [prepared, liveSources]);
+  return (
+    <BookWorkspace
+      {...props}
+      prepared={prepared}
+      bookAmount={amount}
+      historyComparison={props.view === "records" ? null : historyComparison}
+      realtimeState={realtimeState}
+      retry={retry}
+    />
+  );
+}
+
+const BookWorkspace = memo(function BookWorkspace({
+  state,
+  bookId,
+  initialRecordDay,
+  checkSourceId,
+  view = "performance",
+  sources,
+  manualRecords,
+  unassignedCashflows,
+  currentDay,
+  prepared,
+  bookAmount,
+  historyComparison,
+  realtimeState,
+  retry,
+}: WorkspaceProps & {
+  prepared: ReturnType<typeof prepareInvestmentBook>;
+  bookAmount: string | null;
+  historyComparison: ReturnType<typeof prepared.resolve>["historyComparison"];
+  realtimeState: LongbridgeRealtimeState;
+  retry(): void;
 }) {
-  const bookId = initialBookId;
-  const searchParams = useSearchParams();
-  const checkRecordId = view === "records" ? searchParams.get("recordId") : null;
-  const filter = searchParams.get("recordFilter");
-  const recordFilter: BookRecordFilter =
-    filter === "all" || filter === "valuations" ? filter : "funds";
-  function setRecordFilter(value: BookRecordFilter) {
-    // 记录已随页面读取；只更新浏览状态，不为本地筛选重新请求账本。
-    const url = new URL(window.location.href);
-    url.searchParams.set("recordFilter", value);
-    url.searchParams.delete("recordId");
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  }
   const [curve, setCurve] = useState<"return" | "total">("total");
   const [enabledSymbols, setEnabledSymbols] = useState<MarketBenchmarkSymbol[]>([
     ...DEFAULT_MARKET_BENCHMARK_SYMBOLS,
@@ -98,67 +109,21 @@ export function InvestmentBooksWorkspace({
   const checkSource = checkSourceId
     ? sources.find((source) => source.id === checkSourceId && source.kind === "manual")
     : undefined;
-  const [dialog, setDialog] = useState<"fund" | "asset" | "import" | null>(null);
-  const [assetDay, setAssetDay] = useState<string | undefined>();
-  const [editing, setEditing] = useState<BookRecord | null>(null);
+  const [dialog, setDialog] = useState<"import" | { day?: string; record?: BookRecord } | null>(null);
   const [voiding, setVoiding] = useState<BookRecord | null>(null);
   const [member, setMember] = useState<BookMember | null>(null);
   const [resolving, setResolving] = useState<InvestmentCashflow | null>(null);
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources);
-  const analysis = useMemo(
-    () =>
-      analyzeInvestmentBook({
-        state,
-        bookId,
-        sources: liveSources,
-        observations,
-        manualRecords,
-        currentDay,
-      }),
-    [state, bookId, liveSources, observations, manualRecords, currentDay],
+  const content = useMemo(
+    () => view === "records"
+      ? { view, analysis: prepared.project(bookAmount) }
+      : { view, analysis: prepared.analyze(bookAmount) },
+    [view, prepared, bookAmount],
   );
-  const { preset, customRange } = trendRange;
-  const range = useMemo(
-    () => buildBookRange({ analysis, currentDay, trendRange: { preset, customRange } }),
-    [analysis, currentDay, preset, customRange],
-  );
-  const depositTotals = useMemo(
-    () => buildBookDepositTotals(analysis, state.unassignedLegacyIds.length),
-    [analysis, state.unassignedLegacyIds.length],
-  );
-  const timeline = useMemo(() => buildBookTimeline(analysis), [analysis]);
-  const filteredTimeline = useMemo(
-    () => timeline.filter(
-      (row) =>
-        (recordFilter === "all" ||
-          (recordFilter === "valuations" ? row.kind === "valuation" : row.kind !== "valuation")),
-    ),
-    [timeline, recordFilter],
-  );
-  const checkedRecordIndex = checkRecordId === null ? -1 :
-    filteredTimeline.findIndex((row) => row.record?.id === checkRecordId);
-  const storedCheckRecord = checkRecordId !== null && checkedRecordIndex < 0
-    ? state.records.find((row) => row.bookId === bookId && row.id === checkRecordId)
-    : undefined;
-  const recordCheckMessage = checkRecordId !== null && checkedRecordIndex < 0
-    ? storedCheckRecord?.voidedAt
-      ? "这笔记录已保存，后续已更正或作废。"
-      : storedCheckRecord
-        ? "这笔记录已保存，当前列表未显示。"
-        : "本次读取未找到这笔记录，请刷新页面后再核对。"
-    : undefined;
-  const recordPagination = useTablePagination(
-    filteredTimeline,
-    JSON.stringify([bookId, recordFilter, checkRecordId, checkedRecordIndex]),
-    checkedRecordIndex,
-  );
-  const pendingMembers = analysis.members.filter((row) => !row.confirmed);
-  const unassignedCashflows = cashflows.filter((flow) =>
-    state.unassignedLegacyIds.includes(flow.id),
-  );
+  const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state.records, showSensitiveInfo, manualRecords, sources);
+  const pendingMembers = content.analysis.members.filter((row) => !row.confirmed);
   const bookHref = (id: InvestmentBookId, section = view) =>
-    `/performance?book=${id}&view=${section}&recordFilter=${recordFilter}`;
+    `/performance?book=${id}&view=${section}&recordFilter=${recordList.recordFilter}`;
   return (
     <div className="investment-books">
       <WorkbenchPageHeader
@@ -166,21 +131,9 @@ export function InvestmentBooksWorkspace({
         actions={
           <>
             <AssetGlobalRefreshControl />
-            {bookId === "a-shares" ? (
-              <VibeMenu
-                label="A股记账操作"
-                triggerLabel="记账"
-                triggerVariant="primary"
-                items={[
-                  { key: "fund", label: "记录出入金", onSelect: () => setDialog("fund") },
-                  { key: "asset", label: "更新A股资产", onSelect: () => setDialog("asset") },
-                ]}
-              />
-            ) : (
-              <VibeButton type="button" variant="primary" onClick={() => setDialog("fund")}>
-                记录出入金
-              </VibeButton>
-            )}
+            <VibeButton type="button" variant="primary" onClick={() => setDialog({})}>
+              记账
+            </VibeButton>
           </>
         }
       />
@@ -275,12 +228,12 @@ export function InvestmentBooksWorkspace({
           )?.id
         }
       />
-      {view === "performance" ? (
+      {content.view === "performance" ? (
         <BookPerformanceView
-          {...range}
-          analysis={analysis}
+          analysis={content.analysis}
           state={state}
-          sources={liveSources}
+          sources={sources}
+          historyComparison={historyComparison}
           showSensitiveInfo={showSensitiveInfo}
           enabledSymbols={enabledSymbols}
           setEnabledSymbols={setEnabledSymbols}
@@ -290,50 +243,36 @@ export function InvestmentBooksWorkspace({
           setCurve={setCurve}
         />
       ) : null}
-      {view === "records" ? (
+      {content.view === "records" ? (
         <BookRecordsView
-          analysis={analysis}
+          analysis={content.analysis}
           showSensitiveInfo={showSensitiveInfo}
           checkSourceId={checkSourceId}
           initialRecordDay={initialRecordDay}
           checkSource={checkSource}
           manualRecords={manualRecords}
-          recordFilter={recordFilter}
-          setRecordFilter={setRecordFilter}
-          filteredTimeline={filteredTimeline}
-          recordPagination={recordPagination}
-          checkedRowKey={filteredTimeline[checkedRecordIndex]?.key}
-          recordCheckMessage={recordCheckMessage}
-          depositTotals={depositTotals}
-          setDialog={setDialog}
-          setEditing={setEditing}
+          list={recordList}
+          unassignedLegacyCount={state.unassignedLegacyIds.length}
+          onImport={() => setDialog("import")}
+          onEdit={record => setDialog({ record })}
+          onUpdateAsset={day => setDialog({ day })}
           setVoiding={setVoiding}
-          setAssetDay={setAssetDay}
         />
       ) : null}
-      {dialog === "fund" || editing ? (
-        <FundDialog
-          initialBookId={bookId}
-          state={state}
-          currentDay={currentDay}
-          record={editing ?? undefined}
-          onClose={() => {
-            setDialog(null);
-            setEditing(null);
-          }}
-        />
-      ) : null}
-      {dialog === "asset" ? (
-        <AssetDialog
-          state={state}
+      {dialog && dialog !== "import" ? (
+        <RecordDialog
+          ledger={content.analysis}
+          records={state.records}
           sources={sources}
           manualRecords={manualRecords}
           currentDay={currentDay}
-          initialDay={assetDay}
-          onClose={() => {
+          initialDay={dialog.day}
+          record={dialog.record}
+          onVoid={row => {
             setDialog(null);
-            setAssetDay(undefined);
+            setVoiding(row);
           }}
+          onClose={() => setDialog(null)}
         />
       ) : null}
       {dialog === "import" ? (
@@ -374,4 +313,4 @@ export function InvestmentBooksWorkspace({
       ) : null}
     </div>
   );
-}
+});

@@ -8,6 +8,7 @@ import type { AssetSourceSummary, ManualAssetRecord } from "./sources";
 
 export interface AssetSourceDetailQuery {
   sourceId: string;
+  includeHistory?: boolean;
   from?: string;
   to?: string;
 }

@@ -3,7 +3,7 @@ import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
 import type { BackgroundCollectionStore, CollectionState } from "@/server/background-collection";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
-import type { AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
+import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { InvestmentBookId, InvestmentBookStore } from "@/domain/investment-books";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
@@ -43,7 +43,7 @@ export class SqliteDashboardDatabase
   }
 
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
-    const source = this.stores.readModel.listSourcesSync().find(source => source.id === sourceId);
+    const source = this.stores.readModel.sourceById(sourceId);
     const bound = parseConnection(source?.credentialReference ?? null)?.account;
     const daily = this.stores.metadata.get(`longbridge_daily_assets:${sourceId}`);
     const pinned = this.stores.metadata.get(`longbridge_account:${sourceId}`);
@@ -59,7 +59,7 @@ export class SqliteDashboardDatabase
   }
 
   longbridgeTransport(sourceId: string): LongbridgeTransportStatus | null {
-    const source = this.stores.readModel.listSourcesSync().find(item => item.id === sourceId);
+    const source = this.stores.readModel.sourceById(sourceId);
     const value = this.stores.metadata.get(`longbridge_transport:${sourceId}`);
     if (!value) return null;
     const saved = JSON.parse(value);
@@ -86,13 +86,13 @@ export class SqliteDashboardDatabase
     )),
     commit: (input) => Promise.resolve(this.transaction(() => {
       if (!this.stores.refreshState.ownsLease(`asset_source_refresh:${input.sourceId}`, input.token, input.now)) return false;
-      const current = this.stores.readModel.listSourcesSync().find(source => source.id === input.sourceId);
+      const current = this.stores.readModel.sourceById(input.sourceId);
       const next = input.source;
       if (!current || current.lifecycle === "disconnected" || current.kind !== next.kind ||
           current.accountId !== next.accountId || current.credentialReference !== next.credentialReference ||
           current.snapshot.syncedAt > next.snapshot.syncedAt ||
           (current.sync.lastAttemptAt ?? "") > (next.sync.lastAttemptAt ?? "")) return false;
-      this.stores.sourceData.writeDetails({ ...current, snapshot: next.snapshot, sync: next.sync });
+      this.stores.sourceData.writeSnapshotAndSync({ id: current.id, snapshot: next.snapshot, sync: next.sync });
       if (input.recordObservation) {
         this.stores.observations.record(buildDailyAssetSnapshot(
           this.stores.readModel.listSourcesSync(), next.snapshot.syncedAt, new Set([next.id]),
@@ -190,7 +190,7 @@ export class SqliteDashboardDatabase
     return this.stores.transactions.run(operation);
   }
 
-  async readSourceDetail(query: { sourceId: string; from?: string; to?: string }) {
+  async readSourceDetail(query: AssetSourceDetailQuery) {
     return this.stores.readModel.readSourceDetail(query);
   }
 

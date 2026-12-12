@@ -1,6 +1,6 @@
 {
   "name": "personal-asset-dashboard",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "license": "MIT",
   "type": "module",
   "private": true,
@@ -44,6 +44,7 @@
     "@simplewebauthn/server": "^14.1.0",
     "@ui-sdk/core": "0.1.0-beta.23",
     "@ui-sdk/react": "0.1.0-beta.23",
+    "kubai-icons-react": "0.21.1",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

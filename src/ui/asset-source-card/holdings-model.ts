@@ -1,30 +1,22 @@
 import { decimalCompare } from "@/domain/decimal";
 import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
 import {
-  ignoredAssetKeySet,
-  includedAssetKeySet,
-  isUnrecognizedEvmTokenHolding,
+  evmHoldingPreferences,
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { compareNullableDecimalDescending } from "@/domain/valuation";
-import {
-  assetHoldingDisplayName,
-  assetHoldingKey,
-} from "@/ui/asset-product-coverage";
+import { assetHoldingKey } from "@/ui/asset-product-coverage";
 
 import type { AssetSourceView } from "./types";
 
 export function assetSourceHoldingsModel({
   hideSmallCryptoHoldings,
-  holdingsSearchQuery,
   source,
 }: {
   hideSmallCryptoHoldings: boolean;
-  holdingsSearchQuery: string;
   source: AssetSourceView;
 }) {
   const metadata = assetSourceKindMetadata(source.kind);
-  const isManual = metadata?.isManual ?? source.kind === "manual";
   const supportsSmallHoldingFilter = metadata?.supportsSmallHoldingFilter ?? false;
   const supportsEvmTokenPreferences = metadata?.supportsEvmTokenPreferences ?? false;
   const supportsProductCoverage = metadata?.supportsProductCoverage ?? false;
@@ -40,17 +32,14 @@ export function assetSourceHoldingsModel({
   const positionHoldings = orderedHoldings.filter(
     ({ assetClass }) => assetClass !== "cash",
   );
-  const ignoredAssetKeys = ignoredAssetKeySet(source);
-  const includedAssetKeys = includedAssetKeySet(source);
+  const { ignored, included, isUnrecognized } = evmHoldingPreferences(source);
   const activePositionHoldings = positionHoldings.filter(
     (holding) =>
       holding.sourceAsset === undefined ||
-      !ignoredAssetKeys.has(holding.sourceAsset),
+      !ignored.has(holding.sourceAsset),
   );
   const unrecognizedHoldings = supportsEvmTokenPreferences
-    ? activePositionHoldings.filter((holding) =>
-      isUnrecognizedEvmTokenHolding(source, holding)
-    )
+    ? activePositionHoldings.filter(isUnrecognized)
     : [];
   const unrecognizedAssetKeys = new Set(
     unrecognizedHoldings.flatMap((holding) =>
@@ -65,7 +54,7 @@ export function assetSourceHoldingsModel({
   const unreadableEvmTokens = supportsEvmTokenPreferences
     ? unrecognizedEvmTokenCandidates(source).filter(
       (token) =>
-        token.quantity === null && !ignoredAssetKeys.has(token.sourceAsset),
+        token.quantity === null && !ignored.has(token.sourceAsset),
     )
     : [];
   const cashBalances = cashHoldings.flatMap((holding) =>
@@ -92,18 +81,6 @@ export function assetSourceHoldingsModel({
         decimalCompare(holding.marketValue, "1") >= 0,
     )
     : reviewedPositionHoldings;
-  const normalizedQuery = holdingsSearchQuery.trim().toLocaleLowerCase();
-  const searchedHoldings = visibleHoldings.filter((holding) =>
-    normalizedQuery.length === 0 || [
-      source.label,
-      source.displayName,
-      assetHoldingDisplayName(holding),
-      holding.symbol,
-      holding.sourceAsset,
-      holding.sourceAccount,
-      holding.sourceProduct,
-    ].some((value) => value?.toLocaleLowerCase().includes(normalizedQuery))
-  );
   const unvaluedCount = visibleHoldings.filter(
     ({ valuation }) => valuation.status === "unvalued",
   ).length;
@@ -116,13 +93,9 @@ export function assetSourceHoldingsModel({
   return {
     cashBalances,
     compactProfitColumns: source.kind === "longbridge",
-    hasHoldingsSearchQuery: !isManual && normalizedQuery.length > 0,
     hiddenSmallHoldingCount,
-    holdingsSearchQuery,
-    includedAssetKeys,
-    isManual,
+    includedAssetKeys: included,
     quoteUnavailableCount,
-    searchedHoldings,
     showPlatformProfit: visibleHoldings.some(
       (holding) => holding.platformProfit !== null,
     ),

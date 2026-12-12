@@ -49,58 +49,57 @@ export function longbridgeQuotePeriod(quote: LongbridgeRealtimeQuote): string {
   return longbridgeQuoteSession(quote.trade_session) + ":" + (time === null ? "" : new Date(time).toISOString().slice(0, 10));
 }
 
-export function applyLongbridgeRealtimeQuote<T extends Pick<AssetSourceSummary, "kind" | "snapshot">>(
+export type ReceivedQuote = { quote: LongbridgeRealtimeQuote; observedAt: string };
+
+export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary, "kind" | "snapshot">>(
   source: T,
-  quote: LongbridgeRealtimeQuote,
-  observedAt = new Date().toISOString(),
+  quotes: ReadonlyMap<string, ReceivedQuote>,
 ): T {
-  if (source.kind !== "longbridge" || !/^\d+(?:\.\d+)?$/.test(quote.last_done)) {
-    return source;
-  }
-  const time = longbridgeQuoteTime(quote.timestamp);
-  if (time === null) return source;
-
-  const quotedAt = new Date(time).toISOString();
-  const session = longbridgeQuoteSession(quote.trade_session);
-  const currency = source.snapshot.total.currency;
+  if (source.kind !== "longbridge" || !quotes.size) return source;
+  const { snapshot } = source;
+  const deltas = new Map<string, string | null>();
   let holdings: AssetHolding[] | undefined;
-  let totalDelta: string | undefined;
-  for (const [index, current] of source.snapshot.holdings.entries()) {
-    if (current.symbol !== quote.symbol || current.assetClass === "cash") continue;
+  for (const [index, current] of snapshot.holdings.entries()) {
+    if (current.assetClass === "cash") continue;
+    const received = quotes.get(current.symbol);
+    if (!received) continue;
+    const { quote, observedAt } = received;
+    if (quote.symbol !== current.symbol || !/^\d+(?:\.\d+)?$/.test(quote.last_done)) continue;
+    const time = longbridgeQuoteTime(quote.timestamp);
     const currentTime = longbridgeQuoteTime(current.quoteEvidence?.quotedAt);
-    if (currentTime !== null && time < currentTime) continue;
+    if (time === null || (currentTime !== null && time < currentTime)) continue;
 
+    const quotedAt = new Date(time).toISOString();
+    const session = longbridgeQuoteSession(quote.trade_session);
     const samePeriod = session !== "unknown" && session === current.quoteEvidence?.session &&
       currentTime !== null && quotedAt.slice(0, 10) === new Date(currentTime).toISOString().slice(0, 10);
-    const next = valueQuotedHolding(current, source.snapshot, quote, {
-      session, quotedAt, observedAt, samePeriod,
-    });
-    holdings ??= [...source.snapshot.holdings];
+    const next = valueQuotedHolding(current, snapshot, quote, { session, quotedAt, observedAt, samePeriod });
+    holdings ??= [...snapshot.holdings];
     holdings[index] = next;
 
-    const previousValue = current.sourceMarketValue;
-    const nextValue = next.sourceMarketValue;
-    if (previousValue?.currency === currency && nextValue?.currency === currency) {
-      totalDelta = decimalAdd(totalDelta ?? "0", decimalSubtract(nextValue.amount, previousValue.amount));
-    }
+    const previous = current.sourceMarketValue;
+    const updated = next.sourceMarketValue;
+    const delta = deltas.get(current.symbol) ?? null;
+    deltas.set(current.symbol, previous?.currency === snapshot.total.currency && updated?.currency === snapshot.total.currency
+      ? decimalAdd(delta ?? "0", decimalSubtract(updated.amount, previous.amount)) : delta);
   }
-  if (holdings === undefined) return source;
+  if (!holdings) return source;
 
-  const snapshot = revalueLongbridgeSnapshot({ ...source.snapshot, holdings });
+  let amount = snapshot.total.amount;
+  let basis: "reported" | "latest-quotes" = "reported";
+  for (const symbol of quotes.keys()) {
+    const delta = deltas.get(symbol);
+    if (delta === undefined) continue;
+    amount = decimalAdd(amount, delta ?? "0");
+    basis = delta === null ? "reported" : "latest-quotes";
+  }
+  const valued = revalueLongbridgeSnapshot({ ...snapshot, holdings });
   return {
     ...source,
     snapshot: {
-      ...snapshot,
-      total: {
-        ...source.snapshot.total,
-        amount: decimalAdd(source.snapshot.total.amount, totalDelta ?? "0"),
-      },
-      ...(snapshot.longbridgeValuation === undefined ? {} : {
-        longbridgeValuation: {
-          ...snapshot.longbridgeValuation,
-          basis: totalDelta === undefined ? snapshot.longbridgeValuation.basis : "latest-quotes",
-        },
-      }),
+      ...valued,
+      total: { ...snapshot.total, amount },
+      longbridgeValuation: { ...valued.longbridgeValuation, basis },
     },
   };
 }

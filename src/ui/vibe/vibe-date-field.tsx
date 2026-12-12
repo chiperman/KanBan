@@ -15,6 +15,7 @@ import {
   DatePicker,
   DatePickerContent,
   DatePickerInput,
+  DatePickerPreset,
   DatePickerTrigger,
 } from "@ui-sdk/react/date-picker";
 import { useRef, useState, type KeyboardEvent } from "react";
@@ -23,7 +24,9 @@ import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { restoreFocusAfterOutsidePress } from "@/ui/vibe/restore-focus-after-outside-press";
 import { useCloseOnFieldDisabled } from "@/ui/vibe/use-close-on-field-disabled";
 import { useNarrowViewport } from "@/ui/vibe/use-narrow-viewport";
+import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
 const calendarSettings = {
   locale: "zh-CN",
@@ -155,7 +158,7 @@ export function VibeDateField({
       <DatePickerInput
         id={fieldId}
         className="vibe-date-field__trigger vibe-date-field__input"
-        placeholder="YYYY-MM-DD"
+        placeholder="YYYY/MM/DD"
         render={(props, { invalid }) => (
           <>
             <span className="vibe-date-field__input-shell vibe-date-field__input-shell--with-button">
@@ -169,10 +172,10 @@ export function VibeDateField({
                 }}
               />
               <DatePickerTrigger ref={triggerRef} className="vibe-date-field__calendar-button" aria-label={`选择${label}`}>
-                <span className="vibe-date-field__calendar-icon" aria-hidden="true" />
+                <VibeIcon name="calendar" className="vibe-date-field__calendar-icon" still={disabled} />
               </DatePickerTrigger>
             </span>
-            {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">请输入可选日期，格式为 YYYY-MM-DD。</p> : null}
+            {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">请输入可选日期，格式为 YYYY/MM/DD。</p> : null}
           </>
         )}
       />
@@ -198,7 +201,8 @@ export function VibeDateField({
   );
 }
 
-export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
+export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange }: {
+  presets: { label: string; value: [string, string] }[];
   fieldId: string;
   max: string;
   value: [startDay: string, endDay: string];
@@ -290,7 +294,7 @@ export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
       }}
       onValueChange={(next, details) => {
         if (Array.isArray(next)) onValueChange(next);
-        if (details.reason === "input-commit") {
+        if (details.reason === "input-commit" || details.reason === "preset-press") {
           if (narrow) setCalendarOpen(false);
           else controller.close();
         }
@@ -314,7 +318,7 @@ export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
                 id={inputId}
                 end={end}
                 className="vibe-date-field__trigger vibe-date-field__input"
-                placeholder="YYYY-MM-DD"
+                placeholder="YYYY/MM/DD"
                 render={(props, { invalid }) => (
                   <>
                     <span className="vibe-date-field__input-shell">
@@ -324,7 +328,7 @@ export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
                         aria-describedby={invalid ? `${hintId} ${errorId}` : hintId}
                         data-calendar-active={inlineOpen && activeField === field ? "" : undefined}
                       />
-                      <span className="vibe-date-field__calendar-icon" aria-hidden="true" />
+                      <VibeIcon name="calendar" className="vibe-date-field__calendar-icon" />
                     </span>
                     {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">
                       {end ? "请输入有效日期，结束日期须在开始日期至今天之间。" : "请输入有效日期，开始日期不能晚于今天或结束日期。"}
@@ -350,7 +354,16 @@ export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
           );
         })}
       </div>
-      <p className="vibe-date-field__hint" id={hintId}>输入 YYYY-MM-DD 后按 Enter，或从日历选择。</p>
+      <p className="vibe-date-field__hint" id={hintId}>输入日期后按 Enter 确认，或从日历选择。</p>
+      <div className="vibe-date-field__presets">
+        {presets.map(preset => (
+          <DatePickerPreset
+            key={preset.label}
+            value={preset.value}
+            render={<VibeButtonSurface variant="text" size="compact" className="vibe-button--range">{preset.label}</VibeButtonSurface>}
+          />
+        ))}
+      </div>
       {narrow ? inlineOpen && (
         <Calendar
           {...calendarSettings}

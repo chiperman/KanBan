@@ -3,20 +3,10 @@
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import { useMemo } from "react";
 
-import { type InvestmentBookState } from "@/domain/investment-books";
-import {
-  analyzeCurrentInvestmentPerformance,
-  longbridgeReferenceRates,
-} from "@/domain/investment-performance";
+import type { prepareBookSummary } from "@/domain/investment-books";
+import { longbridgeReferenceRates } from "@/domain/investment-performance";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { projectTotalAssetTrendObservations } from "@/domain/total-asset-trend";
 import { buildTotalValuation } from "@/domain/valuation";
-import type {
-  DailyAssetTrendObservation,
-  ImportedAssetSourceHistoryObservation,
-  InvestmentCashflow,
-  ManualAssetRecord,
-} from "@/server/ports";
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
@@ -30,58 +20,41 @@ import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferenc
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 
 import {
-  buildOverviewTotals,
+  buildOverviewTotal,
   buildOverviewTrend,
   compareOverviewObservations,
+  type OverviewTrend,
 } from "./daily-overview/model";
 import { OverviewBooks } from "./daily-overview/overview-books";
 import { OverviewSources } from "./daily-overview/overview-sources";
 import { OverviewSummary } from "./daily-overview/overview-summary";
 import { amount } from "./daily-overview/presentation";
 import {
-  buildOverviewSourceIssues,
   buildOverviewSources,
   type OverviewSource,
 } from "./daily-overview/sources-model";
 
 export function DailyOverviewWorkspace({
   investmentBooks,
-  manualRecords = [],
-  importedHistory = [],
-  cashflows,
   currentDay,
   currentObservedAt,
   demoMode = false,
   profitColorScheme,
   sources,
-  trendObservations,
+  history,
 }: {
-  investmentBooks?: InvestmentBookState | null;
-  manualRecords?: ManualAssetRecord[];
-  importedHistory?: ImportedAssetSourceHistoryObservation[];
-  cashflows: InvestmentCashflow[];
+  investmentBooks?: ReturnType<typeof prepareBookSummary>[];
   currentDay: string;
   currentObservedAt: string;
   demoMode?: boolean;
   profitColorScheme: ProfitColorScheme;
   sources: OverviewSource[];
-  trendObservations: DailyAssetTrendObservation[];
+  history: OverviewTrend;
 }) {
   const { currency, setCurrency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
 
   const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources, !demoMode);
   const { failedSources } = useAssetRefresh();
-  const totalTrendObservations = useMemo(
-    () =>
-      projectTotalAssetTrendObservations({
-        observations: trendObservations,
-        sources,
-        manualRecords,
-        importedHistory,
-        members: investmentBooks?.members,
-      }),
-    [trendObservations, sources, manualRecords, importedHistory, investmentBooks],
-  );
   const recordedSources = useMemo(() => liveSources.filter(hasManualAssetRecord), [liveSources]);
   const usdValuation = useMemo(
     () => buildTotalValuation(recordedSources, "USD", "source"),
@@ -94,18 +67,18 @@ export function DailyOverviewWorkspace({
   const usdValuationComplete =
     usdValuation.amount !== null && !usdValuation.incomplete && recordedSources.length > 0;
 
-  const currentTotals = useMemo(
+  const current = useMemo(
     () =>
-      buildOverviewTotals({
+      buildOverviewTotal({
+        currency,
         currentObservedAt,
         longbridgeRates,
         recordedSources,
         usdValuation,
         usdValuationComplete,
       }),
-    [currentObservedAt, longbridgeRates, recordedSources, usdValuation, usdValuationComplete],
+    [currency, currentObservedAt, longbridgeRates, recordedSources, usdValuation, usdValuationComplete],
   );
-  const current = currentTotals[currency];
   const currentValuationComplete = current !== null && usdValuationComplete;
   const comparison = useMemo(
     () =>
@@ -113,21 +86,10 @@ export function DailyOverviewWorkspace({
         currency,
         currentDay,
         current,
-        totalTrendObservations,
+        history,
         recordedSources,
       }),
-    [currency, currentDay, current, totalTrendObservations, recordedSources],
-  );
-  const analysis = useMemo(
-    () =>
-      analyzeCurrentInvestmentPerformance({
-        currency,
-        asOf: currentObservedAt,
-        currentUsdTotal: currentTotals.USD,
-        cashflows,
-        exchangeRates: longbridgeRates,
-      }),
-    [cashflows, currency, currentTotals.USD, currentObservedAt, longbridgeRates],
+    [currency, currentDay, current, history, recordedSources],
   );
   const trendRange = useAssetTrendRange();
   const trend = useMemo(
@@ -135,12 +97,12 @@ export function DailyOverviewWorkspace({
       currency, current, currentDay, currentValuationComplete,
       priorObservation: comparison.priorObservation,
       retainsPriorSourceValues: recordedSources.some(source => usesRetainedTrendData(source, currentDay)),
-      totalTrendObservations, trendRange,
+      history, trendRange,
     }),
     [currency, current, currentDay, currentValuationComplete, comparison.priorObservation,
-      recordedSources, totalTrendObservations, trendRange.preset, trendRange.customRange],
+      recordedSources, history, trendRange.preset, trendRange.customRange],
   );
-  const sourceSummaries = useMemo(
+  const { sourceSummaries, issues } = useMemo(
     () =>
       buildOverviewSources({
         currency,
@@ -150,11 +112,7 @@ export function DailyOverviewWorkspace({
       }),
     [currency, longbridgeRates, comparison.priorObservation, recordedSources],
   );
-  const todayChangeIssueSources = useMemo(
-    () => buildOverviewSourceIssues({ currency, recordedSources, sourceSummaries }),
-    [currency, recordedSources, sourceSummaries],
-  );
-  const remainingChangeIssueSources = todayChangeIssueSources.filter(
+  const remainingChangeIssueSources = issues.filter(
     (source) => !source.syncOnly || !failedSources.some((failed) => failed.id === source.id),
   );
   const overviewEmpty = !demoMode && recordedSources.length === 0;
@@ -239,14 +197,9 @@ export function DailyOverviewWorkspace({
             <OverviewBooks
               investmentBooks={investmentBooks}
               liveSources={liveSources}
-              trendObservations={trendObservations}
-              manualRecords={manualRecords}
-              currentDay={currentDay}
               showSensitiveInfo={showSensitiveInfo}
               profitColorScheme={profitColorScheme}
               currency={currency}
-              analysis={analysis}
-              demoMode={demoMode}
             />
           </div>
           <OverviewSources

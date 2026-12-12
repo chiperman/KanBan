@@ -3,10 +3,10 @@ import { decimalCompare } from "@/domain/decimal";
 import {
   activeBookRecords,
   INVESTMENT_BOOKS,
-  type BookMember,
   type InvestmentBookId,
-  type InvestmentBookState,
+  type BookViewState,
 } from "@/domain/investment-books";
+import type { BookMember } from "@/domain/source-investment-book";
 import type { InvestmentCashflow } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { bookRequest } from "@/ui/financial-record-requests";
@@ -87,7 +87,7 @@ export function ResolveDialog({
 }: {
   flow: InvestmentCashflow;
   bookId: InvestmentBookId;
-  state: InvestmentBookState;
+  state: BookViewState;
   onClose(): void;
 }) {
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();

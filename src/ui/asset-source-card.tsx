@@ -1,18 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
-import type {
-  MarketBenchmarkComparison,
-  MarketBenchmarkSymbol,
-} from "@/domain/market-benchmark";
+import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
 import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
 import {
   convertCurrencyAmount,
   sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
-import type { TrendRange } from "@/domain/daily-trend-observations";
 import type { AssetTrendRange } from "@/ui/asset-trend-panel";
 import type {
   AssetExchangeRate,
@@ -22,10 +18,10 @@ import type {
 } from "@/server/ports";
 import { assetHoldingDisplayName } from "@/ui/asset-product-coverage";
 import { HoldingCandlestickChart } from "@/ui/holding-candlestick-chart";
-import type { LongbridgeRealtimeState, ReceivedQuote } from "@/ui/use-longbridge-realtime";
+import type { ReceivedQuote } from "@/domain/longbridge-realtime";
+import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import { formatAssetAmount, formatAssetUnitPrice } from "@/ui/asset-price-display";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
-import { assetSourceHoldingsModel } from "@/ui/asset-source-card/holdings-model";
 import { AssetSourceHeader } from "@/ui/asset-source-card/source-header";
 import { AssetSourceTotal } from "@/ui/asset-source-card/source-total";
 import { AssetSourceTrend } from "@/ui/asset-source-card/source-trend";
@@ -33,29 +29,15 @@ import { ManualAssetHistory } from "@/ui/asset-source-card/manual-asset-history"
 import { AssetSourceHoldings } from "@/ui/asset-source-card/source-holdings";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
 
-export type { AssetSourceView } from "@/ui/asset-source-card/types";
-
-function moneyAmount(value: string): string {
-  return formatAssetAmount(value);
-}
-
 export function AssetSourceCard({
-  trendContent,
-  showAssetTrend = trendContent === undefined,
+  trendRange,
   totalAnimationKey,
-  refreshDisabled = false,
-  showRefreshControl = true,
   source,
   history,
   reportingExchangeRates,
   reportingCurrency,
-  trendBenchmark,
-  trendRangeSelection,
-  currentDay,
-  holdingsSearchQuery,
-  onManualAssetRecord,
-  onManualAssetRecordDelete,
-  onReadOnlyAction,
+  onEditRecord,
+  onDeleteRecord,
   assetScopeHref,
   profitColorScheme,
   showSensitiveInfo,
@@ -66,47 +48,24 @@ export function AssetSourceCard({
   realtimeQuotes?: ReadonlyMap<string, ReceivedQuote>;
   realtimeState?: LongbridgeRealtimeState;
   onRetryRealtime?: () => void;
-  trendContent?: import("react").ReactNode;
-  showAssetTrend?: boolean;
+  trendRange: AssetTrendRange | null;
   totalAnimationKey?: string;
-  refreshDisabled?: boolean;
-  showRefreshControl?: boolean;
   source: AssetSourceView;
   history: DailyAssetTrendObservation[];
   reportingExchangeRates: AssetExchangeRate[];
   reportingCurrency: ReportingCurrency;
-  trendBenchmark?: {
-    comparison: MarketBenchmarkComparison | null;
-    enabledSymbols: MarketBenchmarkSymbol[];
-  } | null;
-  trendDays?: readonly string[];
-  trendRange?: TrendRange;
-  trendRangeSelection?: AssetTrendRange;
-  currentDay: string;
-  holdingsSearchQuery: string;
-  onManualAssetRecord?: (source: AssetSourceView, record?: ManualAssetRecord) => void;
-  onManualAssetRecordDelete?: (source: AssetSourceView, record: ManualAssetRecord) => void;
-  onReadOnlyAction?: () => void;
+  onEditRecord: (record: ManualAssetRecord) => void;
+  onDeleteRecord: (record: ManualAssetRecord) => void;
   assetScopeHref?: string;
   profitColorScheme: ProfitColorScheme;
   showSensitiveInfo: boolean;
 }) {
-  const [hideSmallCryptoHoldings, setHideSmallCryptoHoldings] = useState(true);
-  const [holdingsDetailExpanded, setHoldingsDetailExpanded] = useState(true);
   const [candlestickHolding, setCandlestickHolding] = useState<AssetHolding | null>(null);
-  const chartHolding = source.snapshot.holdings.find((holding) => holding.symbol === candlestickHolding?.symbol);
+  const chartHolding = candlestickHolding && source.snapshot.holdings.find((holding) => holding.symbol === candlestickHolding.symbol);
   useEffect(() => {
     if (!showSensitiveInfo) setCandlestickHolding(null);
   }, [showSensitiveInfo]);
-  const holdings = useMemo(
-    () => assetSourceHoldingsModel({
-      hideSmallCryptoHoldings,
-      holdingsSearchQuery,
-      source,
-    }),
-    [hideSmallCryptoHoldings, holdingsSearchQuery, source],
-  );
-  const { hasHoldingsSearchQuery, isManual } = holdings;
+  const isManual = assetSourceKindMetadata(source.kind)?.isManual ?? source.kind === "manual";
   const displayExchangeRates = sourceReportingConversionRates(
     source,
     reportingExchangeRates,
@@ -118,7 +77,7 @@ export function AssetSourceCard({
       reportingCurrency,
       displayExchangeRates,
     );
-    return converted === null ? null : moneyAmount(converted);
+    return converted === null ? null : formatAssetAmount(converted);
   };
   const formatDisplayPrice = (
     value: string,
@@ -144,7 +103,6 @@ export function AssetSourceCard({
     <>
       <div
         className="asset-source-card vibe-data-module"
-        data-holdings-search-active={hasHoldingsSearchQuery ? "true" : undefined}
         data-vibe-module="asset-source"
         data-testid={
           source.kind === "longbridge"
@@ -166,12 +124,7 @@ export function AssetSourceCard({
               : `asset-source-card-${source.id}`
         }
       >
-        <AssetSourceHeader
-          source={source}
-          refreshDisabled={refreshDisabled}
-          showRefreshControl={showRefreshControl}
-          onReadOnlyAction={onReadOnlyAction}
-        />
+        <AssetSourceHeader source={source} />
         <AssetSourceTotal
           source={source}
           sourceTotal={sourceTotal}
@@ -179,42 +132,33 @@ export function AssetSourceCard({
           totalAnimationKey={totalAnimationKey}
           showSensitiveInfo={showSensitiveInfo}
         />
-        {trendContent}
-        {showAssetTrend ? (
+        {trendRange ? (
           <AssetSourceTrend
             source={source}
             history={history}
             reportingCurrency={reportingCurrency}
-            currentDay={currentDay}
-            range={trendRangeSelection}
-            trendBenchmark={trendBenchmark}
-            hasTrendContent={Boolean(trendContent)}
+            range={trendRange}
             showSensitiveInfo={showSensitiveInfo}
-            formatAmount={moneyAmount}
+            formatAmount={formatAssetAmount}
           />
         ) : null}
         {isManual ? (
           <ManualAssetHistory
             source={source}
             showSensitiveInfo={showSensitiveInfo}
-            formatAmount={moneyAmount}
-            onManualAssetRecord={onManualAssetRecord}
-            onManualAssetRecordDelete={onManualAssetRecordDelete}
-            onReadOnlyAction={onReadOnlyAction}
+            formatAmount={formatAssetAmount}
+            onEditRecord={onEditRecord}
+            onDeleteRecord={onDeleteRecord}
           />
         ) : (
           <AssetSourceHoldings
+            key={source.id}
             source={source}
-            model={holdings}
-            hideSmallCryptoHoldings={hideSmallCryptoHoldings}
-            holdingsDetailExpanded={holdingsDetailExpanded}
-            onSmallHoldingFilterChange={setHideSmallCryptoHoldings}
-            onHoldingsDetailOpenChange={setHoldingsDetailExpanded}
             onShowCandlesticks={setCandlestickHolding}
             assetScopeHref={assetScopeHref}
             profitColorScheme={profitColorScheme}
             showSensitiveInfo={showSensitiveInfo}
-            formatAmount={moneyAmount}
+            formatAmount={formatAssetAmount}
             formatDisplayMoney={formatDisplayMoney}
             formatDisplayPrice={formatDisplayPrice}
           />

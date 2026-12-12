@@ -6,11 +6,10 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 
-import { LockedComputer } from "@/ui/locked-computer/locked-computer";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
-import { VibeDotIcon } from "@/ui/vibe/vibe-dot-icon";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { VibeVerificationCode, type VibeVerificationCodeHandle } from "@/ui/vibe/vibe-verification-code";
@@ -33,321 +32,23 @@ function recoveryRetryAt(response: Response): number {
   return Number.isFinite(date) ? date : Date.now() + 300_000;
 }
 
-const LOCKED_FLOW_DURATION = "12s";
-const LOCKED_FLOW_BEGIN = "0s";
-const LOCKED_FLOW_SOURCE_ACTIVE = 0.06;
-const LOCKED_FLOW_SYNC_ACTIVE = 0.3;
-const LOCKED_FLOW_VALUE_ACTIVE = 0.56;
-const LOCKED_FLOW_DASHBOARD_ACTIVE = 0.82;
-const LOCKED_FLOW_FADE_DURATION = 0.03;
-const LOCKED_FLOW_DIM_START = 0.92;
-const LOCKED_FLOW_MASK_HOLD = 0.949;
-const LOCKED_FLOW_RESET = 0.95;
+function LoginVisual() {
+  const stage = useRef<HTMLDivElement>(null);
+  const [computer, setComputer] = useState<ReactNode>(null);
 
-const LOCKED_FLOW_SOURCES = [
-  {
-    id: "source-1",
-    label: "Longbridge",
-    tone: "signal",
-    y: 72,
-    route: "M148 88H160C184 88 184 212 212 212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-  {
-    id: "source-2",
-    label: "Binance",
-    tone: "signal",
-    y: 134,
-    route: "M148 150H170C190 150 190 212 212 212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-  {
-    id: "source-3",
-    label: "OKX",
-    tone: "signal",
-    y: 196,
-    route: "M148 212H212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-  {
-    id: "source-4",
-    label: "Bitget",
-    tone: "signal",
-    y: 258,
-    route: "M148 274H170C190 274 190 212 212 212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-  {
-    id: "source-5",
-    label: "Web3",
-    tone: "signal",
-    y: 320,
-    route: "M148 336H160C184 336 184 212 212 212",
-    start: LOCKED_FLOW_SOURCE_ACTIVE,
-    end: LOCKED_FLOW_SYNC_ACTIVE,
-  },
-] as const;
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry.contentRect.width) return;
+      observer.disconnect();
+      void import("./locked-computer/locked-computer")
+        .then(({ LockedComputer }) => setComputer(<LockedComputer />))
+        .catch(error => console.error("登录插图加载失败", error));
+    });
+    observer.observe(stage.current!);
+    return () => observer.disconnect();
+  }, []);
 
-const LOCKED_FLOW_CONTINUATION = [
-  {
-    id: "sync-value",
-    tone: "signal",
-    route: "M276 212H328",
-    start: 0.4,
-    end: LOCKED_FLOW_VALUE_ACTIVE,
-  },
-  {
-    id: "value-dashboard",
-    tone: "signal",
-    route: "M392 212H436",
-    start: 0.64,
-    end: LOCKED_FLOW_DASHBOARD_ACTIVE,
-  },
-] as const;
-
-const LOCKED_FLOW_ROUTES = [...LOCKED_FLOW_SOURCES, ...LOCKED_FLOW_CONTINUATION];
-
-interface LockedFlowOpacityProps {
-  activeAt: number;
-  inactiveOpacity: number;
-  reducedMotion: boolean;
-}
-
-function LockedFlowOpacity({
-  activeAt,
-  inactiveOpacity,
-  reducedMotion,
-}: LockedFlowOpacityProps) {
-  if (reducedMotion) {
-    return null;
-  }
-
-  const fullyActiveAt = activeAt + LOCKED_FLOW_FADE_DURATION;
-
-  return (
-    <animate
-      attributeName="opacity"
-      begin={LOCKED_FLOW_BEGIN}
-      calcMode="linear"
-      dur={LOCKED_FLOW_DURATION}
-      keyTimes={`0;${activeAt};${fullyActiveAt};${LOCKED_FLOW_DIM_START};${LOCKED_FLOW_RESET};1`}
-      repeatCount="indefinite"
-      values={`${inactiveOpacity};${inactiveOpacity};1;1;${inactiveOpacity};${inactiveOpacity}`}
-    />
-  );
-}
-
-interface LockedFlowRouteProps {
-  reducedMotion: boolean;
-  route: (typeof LOCKED_FLOW_ROUTES)[number];
-}
-
-function LockedFlowRoute({ reducedMotion, route }: LockedFlowRouteProps) {
-  const maskId = `locked-flow-mask-${route.id}`;
-  const motionKeyTimes = `0;${route.start};${route.end};${LOCKED_FLOW_RESET};1`;
-
-  return (
-    <g className={`locked-flow-route locked-flow-route--${route.tone}`}>
-      <path className="locked-flow-route-base" d={route.route} />
-      {reducedMotion ? null : (
-        <>
-          <path
-            className="locked-flow-route-active"
-            d={route.route}
-            mask={`url(#${maskId})`}
-          >
-            <animate
-              attributeName="opacity"
-              begin={LOCKED_FLOW_BEGIN}
-              calcMode="linear"
-              dur={LOCKED_FLOW_DURATION}
-              keyTimes={`0;${LOCKED_FLOW_DIM_START};${LOCKED_FLOW_RESET};1`}
-              repeatCount="indefinite"
-              values="0.92;0.92;0;0"
-            />
-          </path>
-          <circle className="locked-flow-route-runner" r="3.5">
-            <animate
-              attributeName="opacity"
-              begin={LOCKED_FLOW_BEGIN}
-              calcMode="discrete"
-              dur={LOCKED_FLOW_DURATION}
-              keyTimes={motionKeyTimes}
-              repeatCount="indefinite"
-              values="0;1;0;0;0"
-            />
-            <animateMotion
-              begin={LOCKED_FLOW_BEGIN}
-              calcMode="linear"
-              dur={LOCKED_FLOW_DURATION}
-              keyPoints="0;0;1;1;1"
-              keyTimes={motionKeyTimes}
-              path={route.route}
-              repeatCount="indefinite"
-            />
-          </circle>
-        </>
-      )}
-    </g>
-  );
-}
-
-function LockedProductFlow() {
-  const reducedMotion = true;
-
-  return (
-    <LockedComputer reducedMotion={reducedMotion}>
-      <defs>
-        {reducedMotion
-          ? null
-          : LOCKED_FLOW_ROUTES.map((route) => (
-              <mask
-                height="580"
-                id={`locked-flow-mask-${route.id}`}
-                key={route.id}
-                maskUnits="userSpaceOnUse"
-                width="680"
-                x="0"
-                y="0"
-              >
-                <path
-                  className="locked-flow-route-reveal"
-                  d={route.route}
-                  pathLength="1"
-                >
-                  <animate
-                    attributeName="stroke-dashoffset"
-                    begin={LOCKED_FLOW_BEGIN}
-                    calcMode="linear"
-                    dur={LOCKED_FLOW_DURATION}
-                    keyTimes={`0;${route.start};${route.end};${LOCKED_FLOW_MASK_HOLD};${LOCKED_FLOW_RESET};1`}
-                    repeatCount="indefinite"
-                    values="1;1;0;0;1;1"
-                  />
-                </path>
-              </mask>
-            ))}
-      </defs>
-      <g className="locked-flow-screen">
-        {LOCKED_FLOW_SOURCES.map((source, index) => {
-          const centerY = source.y + 16;
-          return (
-            <g
-              className={`locked-flow-source locked-flow-source--${index + 1}`}
-              key={source.label}
-            >
-              <LockedFlowOpacity
-                activeAt={source.start}
-                inactiveOpacity={0.54}
-                reducedMotion={reducedMotion}
-              />
-              <rect height="32" rx="3" width="96" x="52" y={source.y} />
-              <text dominantBaseline="middle" textAnchor="middle" x="100" y={centerY}>
-                {source.label}
-              </text>
-            </g>
-          );
-        })}
-        {LOCKED_FLOW_SOURCES.map((route) => (
-          <LockedFlowRoute
-            key={route.id}
-            reducedMotion={reducedMotion}
-            route={route}
-          />
-        ))}
-        {LOCKED_FLOW_CONTINUATION.map((route) => (
-          <LockedFlowRoute
-            key={route.id}
-            reducedMotion={reducedMotion}
-            route={route}
-          />
-        ))}
-
-        <g className="locked-flow-stage locked-flow-stage--sync">
-          <LockedFlowOpacity
-            activeAt={LOCKED_FLOW_SYNC_ACTIVE}
-            inactiveOpacity={0.5}
-            reducedMotion={reducedMotion}
-          />
-          <rect height="76" rx="4" width="64" x="212" y="174" />
-          <text dominantBaseline="middle" textAnchor="middle" x="244" y="212">
-            SYNC
-          </text>
-        </g>
-
-        <g className="locked-flow-stage locked-flow-stage--value">
-          <LockedFlowOpacity
-            activeAt={LOCKED_FLOW_VALUE_ACTIVE}
-            inactiveOpacity={0.5}
-            reducedMotion={reducedMotion}
-          />
-          <rect height="76" rx="4" width="64" x="328" y="174" />
-          <text dominantBaseline="middle" textAnchor="middle" x="360" y="212">
-            VALUE
-          </text>
-        </g>
-
-        <g className="locked-flow-stage locked-flow-stage--dashboard">
-          <LockedFlowOpacity
-            activeAt={LOCKED_FLOW_DASHBOARD_ACTIVE}
-            inactiveOpacity={0.5}
-            reducedMotion={reducedMotion}
-          />
-          <text className="locked-flow-dashboard-label" x="436" y="142">
-            READ ONLY
-          </text>
-          <rect height="134" rx="4" width="184" x="436" y="154" />
-          <circle cx="458" cy="182" r="10" />
-          <path d="M476 176H526M476 186H518" />
-          <path d="M448 212H608" />
-          <path d="M448 226H520M448 238H510" />
-          <rect height="5" width="8" x="450" y="252" />
-          <rect height="5" width="8" x="468" y="252" />
-          <rect height="5" width="8" x="486" y="252" />
-          <rect height="5" width="8" x="450" y="266" />
-          <rect height="5" width="8" x="468" y="266" />
-          <rect height="5" width="8" x="486" y="266" />
-          <circle cx="550" cy="232" r="3" />
-          <circle cx="568" cy="232" r="3" />
-          <circle cx="586" cy="232" r="3" />
-          <circle
-            className="locked-flow-dashboard-point-base"
-            cx="606"
-            cy="232"
-            r="3"
-          />
-          <circle className="locked-flow-dashboard-point" cx="606" cy="232" r="3">
-            <LockedFlowOpacity
-              activeAt={LOCKED_FLOW_DASHBOARD_ACTIVE}
-              inactiveOpacity={0}
-              reducedMotion={reducedMotion}
-            />
-          </circle>
-          <rect height="12" width="12" x="544" y="252" />
-          <rect height="12" width="12" x="568" y="252" />
-          <rect height="12" width="12" x="592" y="252" />
-          <path className="locked-flow-dashboard-chart" d="M546 196L560 182L574 192L594 170" />
-          <circle
-            className="locked-flow-dashboard-point-base"
-            cx="594"
-            cy="170"
-            r="3"
-          />
-          <circle className="locked-flow-dashboard-point" cx="594" cy="170" r="3">
-            <LockedFlowOpacity
-              activeAt={LOCKED_FLOW_DASHBOARD_ACTIVE}
-              inactiveOpacity={0}
-              reducedMotion={reducedMotion}
-            />
-          </circle>
-        </g>
-      </g>
-    </LockedComputer>
-  );
+  return <div className="login-visual-stage" ref={stage}>{computer}</div>;
 }
 
 export function OwnerLogin({
@@ -520,7 +221,7 @@ export function OwnerLogin({
           {!locked ? (
             <div className="login-actions first-run-actions">
               <VibeLink className="login-enter" href="/setup" variant="primary">
-                <VibeDotIcon name="key" />
+                <VibeIcon name="key" />
                 <span>设置 Passkey</span>
                 <VibeIcon name="arrow-right" />
               </VibeLink>
@@ -536,9 +237,9 @@ export function OwnerLogin({
                   onClick={login}
                   variant="primary"
                 >
-                  <VibeDotIcon name="key" />
+                  <VibeIcon name="key" still={state === "pending"} />
                   <span>{state === "pending" ? "正在验证…" : "使用 Passkey 登录"}</span>
-                  <VibeIcon name="arrow-right" />
+                  <VibeIcon name="arrow-right" still={state === "pending"} />
                 </VibeButton>
               ) : null}
               {recoveryConfigured && !ownerProvisioned ? (
@@ -548,7 +249,7 @@ export function OwnerLogin({
                   onClick={showRecoveryTotp}
                   variant="primary"
                 >
-                  <VibeDotIcon name="key" />
+                  <VibeIcon name="key" />
                   <span>使用 TOTP 登录</span>
                   <VibeIcon name="arrow-right" />
                 </VibeButton>
@@ -618,9 +319,7 @@ export function OwnerLogin({
           </VibeLink>
         </div>
       </div>
-      <div className="login-visual-stage">
-        <LockedProductFlow />
-      </div>
+      <LoginVisual />
     </section>
   );
 }

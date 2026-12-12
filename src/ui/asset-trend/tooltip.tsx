@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useState,
-  type ComponentProps,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -10,18 +9,19 @@ import {
   Tooltip,
   useActiveTooltipCoordinate,
   usePlotArea,
-  type TooltipContentProps,
 } from "recharts";
 
-import { marketBenchmarkLabel, type MarketBenchmarkSymbol } from "@/domain/market-benchmark";
+import { marketBenchmarkLabel } from "@/domain/market-benchmark";
 import { formatShanghaiFullDayLabel } from "@/ui/shanghai-date-time";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeLiveCounter } from "@/ui/vibe/vibe-live-counter";
 
 import {
-  assetLabel,
+  benchmarkAssetLabel,
   percentage,
+  type AssetTrendBenchmark,
   type AssetTrendChartPoint,
+  type AssetTrendChartProps,
   type AssetTrendEvent,
   type BenchmarkChartDatum,
   type ChartDatum,
@@ -49,7 +49,7 @@ type TrendTooltipRow = {
 
 type TrendTooltipSizer = Pick<TrendTooltipRow, "text" | "marker">;
 
-export function trendTooltipSizing(points: TrendTooltipRow[][]): TrendTooltipSizer[][] {
+function trendTooltipSizing(points: TrendTooltipRow[][]): TrendTooltipSizer[][] {
   const rows: Map<string, TrendTooltipSizer>[] = [];
   for (const point of points) {
     point.forEach(({ text, unit, marker }, index) => {
@@ -109,10 +109,18 @@ function TrendChartCursor() {
   );
 }
 
-export function TrendChartTooltip(props: ComponentProps<typeof Tooltip>) {
+export function renderTrendTooltip<Point>(
+  data: Point[],
+  rowsForPoint: (point: Point) => TrendTooltipRow[],
+) {
+  const sizing = trendTooltipSizing(data.map(rowsForPoint));
   return (
     <Tooltip
-      {...props}
+      content={({ active, payload }) => {
+        const point = payload?.[0]?.payload as Point | undefined;
+        if (!active || point === undefined) return null;
+        return <TrendTooltipSurface rows={rowsForPoint(point)} sizing={sizing} />;
+      }}
       cursor={<TrendChartCursor />}
       filterNull={false}
       offset={TREND_TOOLTIP_OFFSET}
@@ -127,9 +135,9 @@ function hasTrendRecord(point: AssetTrendChartPoint): boolean {
   return point.observed || point.manualRecordDay === point.day;
 }
 
-export function TrendTooltipSurface({ rows, sizing }: {
+export function TrendTooltipSurface({ rows, sizing = trendTooltipSizing([rows]) }: {
   rows: TrendTooltipRow[];
-  sizing: TrendTooltipSizer[][];
+  sizing?: TrendTooltipSizer[][];
 }) {
   return (
     <div className="asset-trend-tooltip">
@@ -210,21 +218,14 @@ function unavailableTrendLabel(
   return isReturn ? "暂无收益率" : "暂无资产估值";
 }
 
+type TooltipOptions = Pick<
+  AssetTrendChartProps,
+  "currency" | "currentDay" | "formatAmount" | "isSensitiveHidden" | "showCurrency"
+>;
+
 export function trendTooltipRows(
   point: ChartDatum,
-  {
-    currency,
-    currentDay,
-    formatAmount,
-    isSensitiveHidden,
-    showCurrency,
-  }: {
-    currency: string;
-    currentDay: string;
-    formatAmount(value: string): string;
-    isSensitiveHidden: boolean;
-    showCurrency: boolean;
-  },
+  { currency, currentDay, formatAmount, isSensitiveHidden = false, showCurrency = true }: TooltipOptions,
 ): TrendTooltipRow[] {
   const inferred = point.inferred === true;
   const primaryAmount = point.amount ?? point.tooltipReference?.amount ?? null;
@@ -301,27 +302,13 @@ function benchmarkTooltipReturnRow(
 
 export function benchmarkTooltipRows(
   point: BenchmarkChartDatum,
-  {
-    assetScopeLabel,
-    currency,
-    currentDay,
-    enabledSymbols,
-    formatAmount,
-    isSensitiveHidden,
-    returnComparison,
-  }: {
-    assetScopeLabel: string;
-    currency: string;
-    currentDay: string;
-    enabledSymbols: MarketBenchmarkSymbol[];
-    formatAmount(value: string): string;
-    isSensitiveHidden: boolean;
-    returnComparison?: boolean;
-  },
+  { currency, currentDay, formatAmount, isSensitiveHidden = false }: TooltipOptions,
+  benchmark: AssetTrendBenchmark,
 ): TrendTooltipRow[] {
+  const { enabledSymbols, returnComparison } = benchmark;
   const hasRecord = hasTrendRecord(point);
   const amount = point.amount ?? point.tooltipReference?.amount ?? null;
-  const assetsLabel = returnComparison ? `${assetScopeLabel}收益率` : assetLabel(assetScopeLabel);
+  const assetsLabel = benchmarkAssetLabel(benchmark);
   const unavailable = !returnComparison && amount !== null
     ? "暂无对比值"
     : unavailableTrendLabel(point, currentDay, returnComparison === true);
@@ -356,18 +343,4 @@ export function benchmarkTooltipRows(
     );
   rows.push(...fundingEventRows(point.events, formatAmount, isSensitiveHidden));
   return rows;
-}
-
-export function TrendTooltip<Point>({
-  active,
-  payload,
-  rowsForPoint,
-  sizing,
-}: TooltipContentProps & {
-  rowsForPoint(point: Point): TrendTooltipRow[];
-  sizing: TrendTooltipSizer[][];
-}) {
-  const point = payload?.[0]?.payload as Point | undefined;
-  if (!active || point === undefined) return null;
-  return <TrendTooltipSurface rows={rowsForPoint(point)} sizing={sizing} />;
 }

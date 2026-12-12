@@ -1,15 +1,11 @@
 import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 
 import {
-  analyzeInvestmentBook,
-  INVESTMENT_BOOKS,
-  type InvestmentBookState,
+  type prepareBookSummary,
+  resolveBookSummary,
 } from "@/domain/investment-books";
-import { analyzeCurrentInvestmentPerformance } from "@/domain/investment-performance";
 import { type ReportingCurrency } from "@/domain/valuation";
-import type { DailyAssetTrendObservation, ManualAssetRecord } from "@/server/ports";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
-import { VibeLink } from "@/ui/vibe/vibe-button";
 
 import { MetricValue } from "./presentation";
 import type { OverviewSource } from "./sources-model";
@@ -17,45 +13,32 @@ import type { OverviewSource } from "./sources-model";
 export function OverviewBooks({
   investmentBooks,
   liveSources,
-  trendObservations,
-  manualRecords,
-  currentDay,
   showSensitiveInfo,
   profitColorScheme,
   currency,
-  analysis,
-  demoMode,
 }: {
-  investmentBooks?: InvestmentBookState | null;
+  investmentBooks?: ReturnType<typeof prepareBookSummary>[];
   liveSources: OverviewSource[];
-  trendObservations: DailyAssetTrendObservation[];
-  manualRecords: ManualAssetRecord[];
-  currentDay: string;
   showSensitiveInfo: boolean;
   profitColorScheme: ProfitColorScheme;
   currency: ReportingCurrency;
-  analysis: ReturnType<typeof analyzeCurrentInvestmentPerformance>;
-  demoMode: boolean;
 }) {
-  // 本金与收益都不可用时，整块降级为一行，避免首屏中段重复显示「数据不足」。
-  const summaryCompact =
-    analysis.cumulativeNetInvestment === null && analysis.investmentProfit === null;
-
-  return investmentBooks ? (
+  if (!investmentBooks) {
+    return (
+      <section className="daily-overview__summary" data-compact="true" aria-label="本金与收益摘要">
+        <p className="daily-overview__summary-label">本金与收益</p>
+        <MetricValue currency={currency} hidden={!showSensitiveInfo} value={null} />
+      </section>
+    );
+  }
+  return (
     <section className="daily-overview__books" aria-label="投资账本">
       <div className="daily-overview__books-grid">
-        {INVESTMENT_BOOKS.map((book) => {
-          const result = analyzeInvestmentBook({
-            state: investmentBooks,
-            bookId: book.id,
-            sources: liveSources,
-            observations: trendObservations,
-            manualRecords,
-            currentDay,
-          });
-          const summary = result.summary;
+        {investmentBooks.map((entry) => {
+          const result = resolveBookSummary(entry, liveSources);
+          const { book, summary } = result;
           const hasBookValues =
-            summary !== null &&
+            summary != null &&
             [summary.total, summary.netInvestment, summary.profit].some((value) => value !== null);
           return (
             <article key={book.id} className="daily-overview__book">
@@ -116,49 +99,6 @@ export function OverviewBooks({
           );
         })}
       </div>
-    </section>
-  ) : (
-    <section
-      className="daily-overview__summary"
-      data-compact={summaryCompact ? "true" : undefined}
-      aria-label="本金与收益摘要"
-    >
-      {summaryCompact ? (
-        <>
-          <p className="daily-overview__summary-label">本金与收益</p>
-          <MetricValue currency={currency} hidden={!showSensitiveInfo} value={null} />
-        </>
-      ) : null}
-      {summaryCompact ? null : (
-        <article data-testid="overview-net-investment">
-          <p>累计净投入</p>
-          <MetricValue
-            currency={currency}
-            hidden={!showSensitiveInfo}
-            value={analysis.cumulativeNetInvestment}
-          />
-          {currency !== "USD" ? <span>按当前汇率折算</span> : null}
-        </article>
-      )}
-      {summaryCompact ? null : (
-        <article data-testid="overview-investment-profit">
-          <p>组合投资盈亏</p>
-          <MetricValue
-            currency={currency}
-            hidden={!showSensitiveInfo}
-            signed
-            value={analysis.investmentProfit}
-          />
-          {currency !== "USD" ? <span>按当前汇率折算</span> : null}
-        </article>
-      )}
-      {demoMode ? null : (
-        <div className="daily-overview__summary-actions">
-          <VibeLink href="/performance" variant="text">
-            查看投资账本
-          </VibeLink>
-        </div>
-      )}
     </section>
   );
 }

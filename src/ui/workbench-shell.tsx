@@ -4,7 +4,6 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   type ReactNode,
-  useCallback,
   useEffect,
   useState,
 } from "react";
@@ -27,60 +26,12 @@ import {
 
 const PRIMARY_DESTINATIONS = WORKBENCH_DESTINATIONS;
 type WorkbenchDestination = (typeof PRIMARY_DESTINATIONS)[number];
-type WorkbenchNavigationIconName = WorkbenchDestination["icon"];
 
 function isCurrentDestination(pathname: string, href: string) {
   if (href === "/assets" && pathname.startsWith("/asset-sources")) return true;
   return href === "/"
     ? pathname === href
     : pathname === href || pathname.startsWith(`${href}/`);
-}
-
-function WorkbenchNavigationIcon({
-  name,
-}: {
-  name: WorkbenchNavigationIconName;
-}) {
-  const paths = {
-    overview: (
-      <>
-        <rect height="6.5" rx="1" width="6.5" x="3.75" y="3.75" />
-        <rect height="6.5" rx="1" width="6.5" x="13.75" y="3.75" />
-        <rect height="6.5" rx="1" width="6.5" x="3.75" y="13.75" />
-        <rect height="6.5" rx="1" width="6.5" x="13.75" y="13.75" />
-      </>
-    ),
-    holdings: (
-      <>
-        <path d="M4 7.5h16v11.75H4z" />
-        <path d="M4 10h16" />
-        <circle cx="16" cy="14.25" r="1" />
-      </>
-    ),
-    performance: (
-      <>
-        <path d="m4 18.5 5.5-5.5 4 3.5L20 8.5" />
-        <path d="M15 8.5h5v5" />
-      </>
-    ),
-    security: <path d="M12 3.5 19 6.5v5.25c0 4.25-2.75 7.75-7 8.75-4.25-1-7-4.5-7-8.75V6.5z" />,
-  } satisfies Record<WorkbenchNavigationIconName, ReactNode>;
-
-  return (
-    <svg
-      aria-hidden="true"
-      className="workbench-navigation-icon"
-      fill="none"
-      focusable="false"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.5"
-      viewBox="0 0 24 24"
-    >
-      {paths[name]}
-    </svg>
-  );
 }
 
 function WorkbenchDestinationLinks({
@@ -94,7 +45,7 @@ function WorkbenchDestinationLinks({
   mobile?: boolean;
   compact?: boolean;
   pendingHref?: string | null;
-  onNavigate?: (href: string, pending: boolean) => void;
+  onNavigate: (href: string) => void;
 }) {
   const pathname = usePathname();
 
@@ -113,11 +64,11 @@ function WorkbenchDestinationLinks({
           key={href}
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-            onNavigate?.(href, true);
+            onNavigate(href);
           }}
           variant="text"
         >
-          <WorkbenchNavigationIcon name={icon} />
+          <VibeIcon name={icon} className="workbench-navigation-icon" still={pending} />
           <span className="workbench-navigation-link__label">{mobile ? shortLabel : label}</span>
         </VibeLink>;
         return compact ? <VibeTooltip key={href} label={label} side="right">{link}</VibeTooltip> : link;
@@ -147,23 +98,15 @@ function WorkbenchPrivacyToggle() {
   );
 }
 
-function WorkbenchUtilities({
-  commandMenu,
-  refreshEnabled,
-}: {
-  commandMenu: boolean;
-  refreshEnabled: boolean;
-}) {
+function WorkbenchUtilities({ refreshEnabled }: { refreshEnabled: boolean }) {
   return (
     <div className="workbench-utilities" data-testid="workbench-utilities">
       <div className="workbench-utility-group">
         <div className="workbench-utility-group__controls workbench-utility-primary">
           <WorkbenchPrivacyToggle />
-          {commandMenu ? (
-            <div className="workbench-command">
-              <CommandMenu refreshEnabled={refreshEnabled} />
-            </div>
-          ) : null}
+          <div className="workbench-command">
+            <CommandMenu refreshEnabled={refreshEnabled} />
+          </div>
         </div>
       </div>
       <div className="workbench-utility-group">
@@ -178,12 +121,10 @@ function WorkbenchUtilities({
 
 export function WorkbenchShell({
   children,
-  commandMenu = true,
   refreshRegistration,
   refreshEnabled,
 }: {
   children: ReactNode;
-  commandMenu?: boolean;
   refreshRegistration?: AssetRefreshRegistration;
   refreshEnabled: boolean;
 }) {
@@ -193,19 +134,15 @@ export function WorkbenchShell({
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   // App Router 无加载反馈；点击侧栏后保持该反馈，直到 pathname 真正变化或超时兜底。
-  const setNavigationPending = useCallback((href: string, pending: boolean) => {
-    setPendingHref(pending ? href : null);
-  }, []);
-
   useEffect(() => {
     if (pendingHref === null) return;
     if (pathname === pendingHref) {
-      setNavigationPending(pendingHref, false);
+      setPendingHref(null);
       return;
     }
-    const timer = window.setTimeout(() => setNavigationPending(pendingHref, false), 8000);
+    const timer = window.setTimeout(() => setPendingHref(null), 8000);
     return () => window.clearTimeout(timer);
-  }, [pendingHref, pathname, setNavigationPending]);
+  }, [pendingHref, pathname]);
 
   useEffect(() => {
     if (refreshRegistration !== undefined) register(refreshRegistration);
@@ -239,6 +176,7 @@ export function WorkbenchShell({
             </span>
           </VibeLink>
           <VibeToggle
+            data-kubai-trigger=""
             aria-label="侧边栏紧凑模式"
             aria-expanded={!sidebarCollapsed}
             aria-controls="workbench-sidebar"
@@ -277,7 +215,7 @@ export function WorkbenchShell({
               destinations={PRIMARY_DESTINATIONS.slice(0, 3)}
               compact={sidebarCollapsed}
               pendingHref={pendingHref}
-              onNavigate={setNavigationPending}
+              onNavigate={setPendingHref}
             />
           </div>
         </nav>
@@ -286,13 +224,10 @@ export function WorkbenchShell({
             destinations={[PRIMARY_DESTINATIONS[3]]}
             compact={sidebarCollapsed}
             pendingHref={pendingHref}
-            onNavigate={setNavigationPending}
+            onNavigate={setPendingHref}
           />
         </nav>
-        <WorkbenchUtilities
-          commandMenu={commandMenu}
-          refreshEnabled={refreshEnabled}
-        />
+        <WorkbenchUtilities refreshEnabled={refreshEnabled} />
       </aside>
       <div className="workbench-shell-content">
         <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
@@ -307,7 +242,7 @@ export function WorkbenchShell({
         <WorkbenchDestinationLinks
           mobile
           pendingHref={pendingHref}
-          onNavigate={setNavigationPending}
+          onNavigate={setPendingHref}
         />
       </nav>
     </div>

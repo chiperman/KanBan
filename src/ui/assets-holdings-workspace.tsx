@@ -5,11 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { longbridgeReferenceRates } from "@/domain/investment-performance";
-import {
-  decimalCompare,
-  decimalMultiply,
-  decimalSubtract,
-} from "@/domain/decimal";
+import { decimalCompare } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
   compareNullableDecimalDescending,
@@ -17,11 +13,8 @@ import {
   sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
-import type {
-  AssetHolding,
-  AssetSourceSummary,
-  ManualAssetRecord,
-} from "@/server/ports";
+import type { AssetHolding } from "@/server/ports";
+import type { WorkbenchSource } from "@/domain/asset-sources";
 import {
   assetHoldingDisplayName,
   assetHoldingKey,
@@ -32,14 +25,15 @@ import {
   formatAssetQuantity,
   formatAssetUnitPrice,
 } from "@/ui/asset-price-display";
-import { holdingTodayProfit } from "@/ui/asset-source-card/holding-detail-model";
+import { createHoldingSearch } from "@/ui/asset-holding-display";
+import { holdingFloatingProfit, holdingTodayProfit } from "@/ui/asset-source-card/holding-detail-model";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { signedAmount } from "@/ui/signed-amount";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { VibeButton, VibeLink, VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 import {
-  VibeField,
+  VibeSearchField,
   VibeSelect,
   type VibeSelectOption,
 } from "@/ui/vibe/vibe-field";
@@ -55,20 +49,12 @@ import { useAssetSourceFilter } from "@/ui/use-asset-source-filter";
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
 import { CURRENCY_OPTIONS } from "@/ui/reporting-currency-options";
 
-type WorkspaceSource = Omit<
-  AssetSourceSummary,
-  "credentialReference" | "permissions"
-> & {
-  hidden?: boolean;
-  manualRecords: ManualAssetRecord[];
-};
-
 type AssetClassFilter = "all" | "securities" | "crypto" | "cash" | "other";
 type ValuationFilter = "all" | "valued" | "attention";
 
 type HoldingObservation = {
   holding: AssetHolding;
-  source: WorkspaceSource;
+  source: WorkbenchSource;
   sourceRates: ReturnType<typeof sourceReportingConversionRates>;
   marketValue: string | null;
 };
@@ -105,25 +91,11 @@ function HoldingValue({ value, unit }: { value: string; unit?: string }) {
   );
 }
 
-function holdingFloatingProfit(holding: AssetHolding): string | null {
-  if (
-    holding.currentPrice === null ||
-    holding.costPrice === null ||
-    holding.currentPrice.currency !== holding.currency
-  ) {
-    return null;
-  }
-  return decimalMultiply(
-    decimalSubtract(holding.currentPrice.amount, holding.costPrice),
-    holding.quantity,
-  );
-}
-
 function displayPrice(
   value: string,
   fromCurrency: string,
   reportingCurrency: ReportingCurrency,
-  rates: WorkspaceSource["snapshot"]["exchangeRates"],
+  rates: WorkbenchSource["snapshot"]["exchangeRates"],
   assetClass: AssetHolding["assetClass"],
 ): ReactNode {
   const converted = convertCurrencyAmount(
@@ -140,7 +112,7 @@ function displayPrice(
 function holdingMarketValue(
   holding: AssetHolding,
   reportingCurrency: ReportingCurrency,
-  rates: WorkspaceSource["snapshot"]["exchangeRates"],
+  rates: WorkbenchSource["snapshot"]["exchangeRates"],
 ): string | null {
   const value = holding.sourceMarketValue ??
     (holding.marketValue === null
@@ -205,7 +177,7 @@ export function AssetsHoldingsWorkspace({
   sources,
   profitColorScheme,
 }: {
-  sources: WorkspaceSource[];
+  sources: WorkbenchSource[];
   profitColorScheme: ProfitColorScheme;
 }) {
   const {
@@ -248,38 +220,26 @@ export function AssetsHoldingsWorkspace({
       }),
     [currency, liveSources, reportingRates],
   );
-  const filteredObservations = useMemo(
-    () =>
-      observations
-        .filter(({ holding, source }) => {
-          const query = searchQuery.trim().toLocaleLowerCase();
-          return query === "" || [
-            source.label, source.displayName, assetHoldingDisplayName(holding),
-            holding.symbol, holding.sourceAsset, holding.sourceAccount, holding.sourceProduct,
-          ].some((value) => value?.toLocaleLowerCase().includes(query));
-        })
-        .filter((item) => sourceId === "all" || item.source.id === sourceId)
-        .filter(
-          (item) =>
-            assetClass === "all" || item.holding.assetClass === assetClass,
-        )
-        .filter(({ holding, marketValue }) => {
-          if (valuation === "all") return true;
-          const needsAttention =
-            marketValue === null ||
-            holding.valuation.status !== "valued" ||
-            holding.quoteEvidence?.freshness === "retained";
-          return valuation === "attention" ? needsAttention : !needsAttention;
-        })
-        .toSorted((left, right) => compareNullableDecimalDescending(left.marketValue, right.marketValue)),
-    [
-      assetClass,
-      observations,
-      searchQuery,
-      sourceId,
-      valuation,
-    ],
+  const sortedObservations = useMemo(
+    () => observations
+      .filter(({ source, holding, marketValue }) => {
+        if (sourceId !== "all" && source.id !== sourceId) return false;
+        if (assetClass !== "all" && holding.assetClass !== assetClass) return false;
+        if (valuation === "all") return true;
+        const needsAttention =
+          marketValue === null ||
+          holding.valuation.status !== "valued" ||
+          holding.quoteEvidence?.freshness === "retained";
+        return valuation === "attention" ? needsAttention : !needsAttention;
+      })
+      .sort((left, right) => compareNullableDecimalDescending(left.marketValue, right.marketValue)),
+    [assetClass, observations, sourceId, valuation],
   );
+  const filteredObservations = useMemo(() => {
+    if (!searchQuery.trim()) return sortedObservations;
+    const matches = createHoldingSearch(searchQuery);
+    return sortedObservations.filter(({ holding, source }) => matches(holding, source));
+  }, [sortedObservations, searchQuery]);
 
   return (
     <section
@@ -324,11 +284,10 @@ export function AssetsHoldingsWorkspace({
         </header>
 
         <div className="assets-holdings__filters" aria-label="持仓筛选">
-          <VibeField
+          <VibeSearchField
             fieldId="assets-holdings-search"
             label="搜索全部持仓"
-            onChange={(event) => setSearchQuery(event.target.value)}
-            type="search"
+            onValueChange={setSearchQuery}
             value={searchQuery}
           />
           <VibeSelect

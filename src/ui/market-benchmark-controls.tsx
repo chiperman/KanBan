@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import {
   MARKET_BENCHMARKS,
+  marketBenchmarkLabel,
   type MarketBenchmarkSymbol,
 } from "@/domain/market-benchmark";
 import { retryMarketBenchmarkCandles, type MarketBenchmarkDataState } from "@/ui/market-benchmark";
@@ -57,8 +58,10 @@ export function MarketBenchmarkControls({
   const stateTitle = returnComparison
     ? comparisonReady ? "区间收益率" : returnLabel
     : comparisonReady ? "资产变化率" : "资产金额";
+  const retryable = enabledSymbols.length > 0 && (dataState.kind === "failed" || dataState.kind === "missing");
+  let tone: "error" | "warning" | "muted" = "muted";
   let stateDescription: string | undefined;
-  if (enabledSymbols.length === 0) {
+  if (dataState.kind === "idle") {
     stateDescription = returnComparison
       ? undefined
       : "未选指数，选择至少一个指数即可查看市场对比。";
@@ -71,8 +74,16 @@ export function MarketBenchmarkControls({
   } else if (dataState.kind === "unavailable") {
     stateDescription = "接入长桥行情后可对比。";
   } else if (dataState.kind === "failed") {
+    tone = "error";
     stateDescription = "指数加载失败。";
+  } else if (dataState.kind === "missing") {
+    tone = "warning";
+    const names = dataState.symbols.map(marketBenchmarkLabel).join("、");
+    stateDescription = dataState.symbols.length < enabledSymbols.length
+      ? `${names} 暂无行情，取消勾选后可对比其他指数。`
+      : `${names} 暂无行情。`;
   } else {
+    tone = "warning";
     stateDescription = dataState.comparison.reason!;
   }
 
@@ -115,9 +126,9 @@ export function MarketBenchmarkControls({
         ))}
       </ToggleGroup>
       {!returnComparison || stateDescription ? (
-        <BenchmarkState title={stateTitle} tone={enabledSymbols.length > 0 && dataState.kind === "failed" ? "error" : enabledSymbols.length > 0 && dataState.kind === "ready" && !comparisonReady ? "warning" : "muted"}>
+        <BenchmarkState title={stateTitle} tone={tone}>
           {stateDescription}
-          {enabledSymbols.length > 0 && dataState.kind === "failed" ? (
+          {retryable ? (
             <VibeButton onClick={retryMarketBenchmarkCandles} type="button" variant="text">重试</VibeButton>
           ) : null}
         </BenchmarkState>

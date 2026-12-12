@@ -124,7 +124,7 @@ export function createTestServices(): TestServices {
     clock,
   );
   const assetSourceDetails = new InMemoryAssetSourceDetails(assetSources, manualAssetRecords, dailyAssetSnapshots);
-  const investmentBooks = new InMemoryInvestmentBooks(assetSources, investmentCashflows, assetSourceDetails, manualAssetRecords);
+  const investmentBooks = new InMemoryInvestmentBooks(assetSources, investmentCashflows, assetSourceDetails, manualAssetRecords, dailyAssetSnapshots);
   const assetSourceLifecycle = new InMemoryAssetSourceLifecycle(
     assetSources,
     assetCards,

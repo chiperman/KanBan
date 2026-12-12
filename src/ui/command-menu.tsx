@@ -1,37 +1,36 @@
 "use client";
 
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
+import { COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
+import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
-import { VibeIcon } from "@/ui/vibe/vibe-icon";
+import { VibeIcon, type VibeIconName } from "@/ui/vibe/vibe-icon";
 import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
-
-interface NavigationTarget {
-  id: string;
-  label: string;
-}
 
 interface WorkbenchCommand {
   id: string;
   label: string;
   keywords: string;
+  icon: VibeIconName;
   action(): void;
 }
 
-function navigationTargets(): NavigationTarget[] {
-  return [...document.querySelectorAll<HTMLElement>("[data-command-target]")]
-    .flatMap((element) => {
-      const id = element.dataset.commandTarget;
-      const label = element.dataset.commandLabel;
-      return id && label ? [{ id, label }] : [];
-    });
+function commandHref(href: string) {
+  const destination = new URL(href, window.location.origin);
+  if (destination.pathname !== "/performance" || window.location.pathname !== destination.pathname) return href;
+  const params = new URLSearchParams(window.location.search);
+  for (const key of ["book", "recordFilter"]) {
+    const value = params.get(key);
+    if (value) destination.searchParams.set(key, value);
+  }
+  return destination.pathname + destination.search;
 }
 
 export function CommandMenu({
@@ -40,8 +39,7 @@ export function CommandMenu({
   const router = useRouter();
   const refresh = useAssetRefresh();
   const [open, setOpen] = useState(false);
-  const [targets, setTargets] = useState<NavigationTarget[]>([]);
-  const menuId = useId();
+  const { showSensitiveInfo, toggleSensitiveInfo } = useWorkbenchDisplayPreferences();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -56,7 +54,6 @@ export function CommandMenu({
   function show(invoker = document.activeElement) {
     invokerRef.current = invoker instanceof HTMLElement ? invoker : null;
     returnFocusRef.current = true;
-    setTargets(navigationTargets());
     setOpen(true);
   }
 
@@ -74,44 +71,38 @@ export function CommandMenu({
   useShortcut("meta+k", toggleShortcut, shortcutOptions);
   useShortcut("ctrl+k", toggleShortcut, shortcutOptions);
 
-  const commands = useMemo<WorkbenchCommand[]>(() => {
-    const navigation = [
-      ...[...WORKBENCH_DESTINATIONS, { href: "/settings?view=data", label: "数据与维护" }].map(({ href, label }) => ({
+  const groups = useMemo(() => {
+    function link(destination: typeof WORKBENCH_DESTINATIONS[number] | typeof COMMAND_SHORTCUTS[number]): WorkbenchCommand {
+      const { href, label, keywords } = destination;
+      return {
         id: `workbench:${href}`,
-        label: `前往${label}`,
-        keywords: `${label} 前往 跳转 导航 工作台`,
+        label,
+        icon: "icon" in destination ? destination.icon : "arrow-right",
+        keywords: `前往${label} ${keywords} 跳转 导航 工作台`,
         action() {
           close(false);
-          router.push(href);
+          if (href.startsWith(window.location.pathname + window.location.search + "#")) {
+            window.location.assign(href);
+          } else {
+            router.push(commandHref(href));
+          }
         },
-      })),
-      ...targets.map((target) => ({
-        id: `navigate:${target.id}`,
-        label: `跳转到 ${target.label}`,
-        keywords: `${target.label} 跳转 导航 卡片`,
-        action() {
-          close(false);
-          requestAnimationFrame(() => {
-            const element = document.querySelector<HTMLElement>(
-              `[data-command-target="${CSS.escape(target.id)}"]`,
-            );
-            if (!element) return;
-            const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            element.scrollIntoView({
-              behavior: reducedMotion ? "auto" : "smooth",
-              block: "center",
-            });
-            element.focus({ preventScroll: true });
-            element.dataset.commandHighlight = "true";
-            window.setTimeout(() => delete element.dataset.commandHighlight, 900);
-          });
-        },
-      })),
-    ];
-    const actions: WorkbenchCommand[] = [];
+      };
+    }
+    const actions: WorkbenchCommand[] = [{
+      id: "privacy",
+      icon: showSensitiveInfo ? "eye-off" : "eye",
+      label: showSensitiveInfo ? "隐藏关键信息" : "显示关键信息",
+      keywords: "隐私 金额 遮罩",
+      action() {
+        close();
+        toggleSensitiveInfo();
+      },
+    }];
     if (refreshEnabled && refresh.canRefresh) {
       actions.push({
         id: "refresh",
+        icon: "refresh",
         label: "立即刷新资产",
         keywords: "立即 刷新 同步 资产 refresh",
         action() {
@@ -122,6 +113,7 @@ export function CommandMenu({
     }
     actions.push({
       id: "lock",
+      icon: "lock",
       label: "立即锁定敏感内容",
       keywords: "立即 锁定 退出 敏感内容 lock",
       action() {
@@ -129,8 +121,12 @@ export function CommandMenu({
         window.dispatchEvent(new Event(OWNER_LOCK_EVENT));
       },
     });
-    return [...navigation, ...actions];
-  }, [refresh, refreshEnabled, router, targets]);
+    return [
+      { label: "主导航", items: WORKBENCH_DESTINATIONS.map(link) },
+      { label: "常用操作", items: actions },
+      { label: "页面快捷入口", items: COMMAND_SHORTCUTS.map(link) },
+    ];
+  }, [refresh, refreshEnabled, router, showSensitiveInfo, toggleSensitiveInfo]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => next ? show(triggerRef.current) : close()}>
@@ -169,42 +165,50 @@ export function CommandMenu({
           return invoker?.isConnected && !invoker.matches(":disabled") ? invoker : triggerRef.current;
         }}
       >
-        <header className="command-menu-head">
-          <DialogTitle className="command-menu-eyebrow">快捷命令</DialogTitle>
-          <DialogClose render={<VibeButtonSurface variant="text">关闭</VibeButtonSurface>}>关闭</DialogClose>
-        </header>
+        <DialogTitle className="command-menu-title">快捷命令</DialogTitle>
         <Command
           className="command-menu-command"
           loop
           autoHighlight
-          filter={(item, query) =>
-            `${item.label} ${item.keywords?.join(" ") ?? ""}`.toLocaleLowerCase("zh-CN")
-              .includes(query.trim().toLocaleLowerCase("zh-CN"))
-          }
+          filter={(item, query) => {
+            const text = `${item.label} ${item.keywords?.join(" ") ?? ""}`.toLocaleLowerCase("zh-CN");
+            return query.trim().toLocaleLowerCase("zh-CN").split(/\s+/).every(word => text.includes(word));
+          }}
           announcement={(change) => change.type === "results" && change.count > 0 ? `${change.count} 条命令` : null}
         >
           <div className="command-menu-search">
-            <label className="vibe-field__label" htmlFor={`${menuId}-search`}>搜索命令</label>
+            <VibeIcon name="search" />
             <CommandInput
               ref={searchRef}
-              id={`${menuId}-search`}
+              aria-label="搜索命令"
+              placeholder="搜索页面或操作"
               className="vibe-field__input"
               render={<input type="search" />}
               autoComplete="off"
             />
+            <DialogClose render={<VibeButtonSurface variant="text">关闭</VibeButtonSurface>} />
           </div>
           <div className="command-menu-results">
             <CommandList className="command-menu-list" aria-label="命令">
-              {commands.map((command) => (
-                <CommandItem
-                  key={command.id}
-                  value={command.id}
-                  label={command.label}
-                  keywords={[command.keywords]}
-                  className="command-menu-item"
-                  onSelect={command.action}
-                  render={<VibeButtonSurface variant="text" type="button" tabIndex={-1}>{command.label}</VibeButtonSurface>}
-                />
+              {groups.map(group => (
+                <CommandGroup key={group.label} aria-label={group.label} className="command-menu-group">
+                  {group.items.map(command => (
+                    <CommandItem
+                      key={command.id}
+                      value={command.id}
+                      label={command.label}
+                      keywords={[command.keywords]}
+                      className="command-menu-item"
+                      onSelect={command.action}
+                      render={
+                        <VibeButtonSurface variant="text" type="button" tabIndex={-1}>
+                          <VibeIcon name={command.icon} />
+                          {command.label}
+                        </VibeButtonSurface>
+                      }
+                    />
+                  ))}
+                </CommandGroup>
               ))}
             </CommandList>
             <CommandEmpty className="command-menu-empty">无匹配命令</CommandEmpty>

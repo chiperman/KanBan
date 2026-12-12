@@ -66,6 +66,7 @@ export class DashboardSchema {
         amount TEXT NOT NULL,
         currency TEXT NOT NULL CHECK (currency IN ('USD', 'CNY', 'HKD')),
         recorded_at TEXT NOT NULL,
+        note TEXT,
         PRIMARY KEY (source_id, day)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS asset_cards (

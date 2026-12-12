@@ -25,19 +25,17 @@ import {
 
 export function PluginMarketplace({
   initialStatus,
-  initialCatalog = null,
   demoMode = false,
 }: {
   initialStatus: PluginManagementStatus;
-  initialCatalog?: PluginCatalogStatus | null;
   demoMode?: boolean;
 }) {
   const [status, setStatus] = useState(initialStatus),
-    [catalog, setCatalog] = useState<PluginCatalogStatus | null>(initialCatalog);
+    [catalog, setCatalog] = useState<PluginCatalogStatus | null>(null);
   const [catalogError, setCatalogError] = useState(""),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
-  const [checking, setChecking] = useState(!demoMode && initialCatalog === null),
+  const [checking, setChecking] = useState(!demoMode),
     [pending, setPending] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [githubOpen, setGithubOpen] = useState(false);

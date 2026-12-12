@@ -2,7 +2,7 @@
 
 import { Toggle } from "@ui-sdk/react/toggle";
 
-import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
 import {
   ART, CABLE, CABLE_WIDTH, FRONT, GLASS, KEYS, KEYBOARD_TOP, MONITOR_SIDE, MONITOR_TOP,
@@ -26,39 +26,100 @@ function Solid({ paths, dark = false }: { paths: SolidPaths; dark?: boolean }) {
   );
 }
 
-export function LockedComputer({ children, reducedMotion }: {
-  children: ReactNode;
-  reducedMotion: boolean;
-}) {
+const LOCKED_FLOW_SOURCES = [
+  { label: "Longbridge", y: 72, route: "M148 88H160C184 88 184 212 212 212" },
+  { label: "Binance", y: 134, route: "M148 150H170C190 150 190 212 212 212" },
+  { label: "OKX", y: 196, route: "M148 212H212" },
+  { label: "Bitget", y: 258, route: "M148 274H170C190 274 190 212 212 212" },
+  { label: "Web3", y: 320, route: "M148 336H160C184 336 184 212 212 212" },
+];
+
+const LOCKED_FLOW_ROUTES = [
+  ...LOCKED_FLOW_SOURCES.map(({ route }) => route),
+  "M276 212H328",
+  "M392 212H436",
+];
+
+function LockedProductFlow() {
+  return (
+    <g className="locked-flow-screen">
+      {LOCKED_FLOW_SOURCES.map(({ label, y }, index) => (
+        <g className={`locked-flow-source locked-flow-source--${index + 1}`} key={label}>
+          <rect height="32" rx="3" width="96" x="52" y={y} />
+          <text dominantBaseline="middle" textAnchor="middle" x="100" y={y + 16}>
+            {label}
+          </text>
+        </g>
+      ))}
+      {LOCKED_FLOW_ROUTES.map((route) => (
+        <g className="locked-flow-route locked-flow-route--signal" key={route}>
+          <path className="locked-flow-route-base" d={route} />
+        </g>
+      ))}
+
+      <g className="locked-flow-stage locked-flow-stage--sync">
+        <rect height="76" rx="4" width="64" x="212" y="174" />
+        <text dominantBaseline="middle" textAnchor="middle" x="244" y="212">
+          SYNC
+        </text>
+      </g>
+
+      <g className="locked-flow-stage locked-flow-stage--value">
+        <rect height="76" rx="4" width="64" x="328" y="174" />
+        <text dominantBaseline="middle" textAnchor="middle" x="360" y="212">
+          VALUE
+        </text>
+      </g>
+
+      <g className="locked-flow-stage locked-flow-stage--dashboard">
+        <text className="locked-flow-dashboard-label" x="436" y="142">
+          READ ONLY
+        </text>
+        <rect height="134" rx="4" width="184" x="436" y="154" />
+        <circle cx="458" cy="182" r="10" />
+        <path d="M476 176H526M476 186H518" />
+        <path d="M448 212H608" />
+        <path d="M448 226H520M448 238H510" />
+        <rect height="5" width="8" x="450" y="252" />
+        <rect height="5" width="8" x="468" y="252" />
+        <rect height="5" width="8" x="486" y="252" />
+        <rect height="5" width="8" x="450" y="266" />
+        <rect height="5" width="8" x="468" y="266" />
+        <rect height="5" width="8" x="486" y="266" />
+        <circle cx="550" cy="232" r="3" />
+        <circle cx="568" cy="232" r="3" />
+        <circle cx="586" cy="232" r="3" />
+        <circle
+          className="locked-flow-dashboard-point-base"
+          cx="606"
+          cy="232"
+          r="3"
+        />
+        <circle className="locked-flow-dashboard-point" cx="606" cy="232" r="3" />
+        <rect height="12" width="12" x="544" y="252" />
+        <rect height="12" width="12" x="568" y="252" />
+        <rect height="12" width="12" x="592" y="252" />
+        <path className="locked-flow-dashboard-chart" d="M546 196L560 182L574 192L594 170" />
+        <circle
+          className="locked-flow-dashboard-point-base"
+          cx="594"
+          cy="170"
+          r="3"
+        />
+        <circle className="locked-flow-dashboard-point" cx="594" cy="170" r="3" />
+      </g>
+    </g>
+  );
+}
+
+export function LockedComputer() {
   const [powered, setPowered] = useState(true);
-  const svgRef = useRef<SVGSVGElement>(null);
   const pressedKey = useRef<SVGGElement | null>(null);
   const keyPressedAt = useRef(0);
   const keyReleaseTimers = useRef(new Map<SVGGElement, ReturnType<typeof setTimeout>>());
   const id = useId();
   const screenId = `${id}-screen`;
   const scanlineId = `${id}-scanlines`;
-
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    let visible = false;
-    const update = () => {
-      if (powered && visible && !document.hidden && !reducedMotion) svg.unpauseAnimations();
-      else svg.pauseAnimations();
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      update();
-    });
-    observer.observe(svg);
-    document.addEventListener("visibilitychange", update);
-    update();
-    return () => {
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", update);
-    };
-  }, [powered, reducedMotion]);
 
   useEffect(() => {
     const timers = keyReleaseTimers.current;
@@ -115,7 +176,6 @@ export function LockedComputer({ children, reducedMotion }: {
         onPointerCancel={releaseKey}
         onPointerDown={pressKey}
         onPointerUp={releaseKey}
-        ref={svgRef}
         role="img"
         viewBox="0 0 680 600"
       >
@@ -180,17 +240,9 @@ export function LockedComputer({ children, reducedMotion }: {
           <path className="locked-computer-glass" d={SCREEN_OUTLINE} />
           <g clipPath={`url(#${screenId})`}>
             <g className="locked-computer-picture">
-              <g transform={SCREEN_CONTENT}>{children}</g>
+              <g transform={SCREEN_CONTENT}><LockedProductFlow /></g>
               <g className="locked-computer-scanlines" aria-hidden="true">
                 <path className="locked-computer-raster" d={SCREEN_OUTLINE} fill={`url(#${scanlineId})`} />
-                {reducedMotion ? null : (
-                  <g className="locked-computer-sweep">
-                    <rect className="locked-computer-scanline" x="-103" y="-184" width="206" height="1.4">
-                      <animateTransform attributeName="transform" type="translate" from="0 0" to="0 124" dur="7s" repeatCount="indefinite" />
-                      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.04;0.96;1" dur="7s" repeatCount="indefinite" />
-                    </rect>
-                  </g>
-                )}
               </g>
             </g>
           </g>

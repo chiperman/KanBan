@@ -1,7 +1,7 @@
-"use client";
-
 import type { DailyAssetTrendObservation } from "@/server/ports";
-import { DataHealthDiagnostics, diagnoseSources, type DataHealthSource } from "@/ui/data-health-diagnostics";
+import { assetRefreshSource } from "@/server/workbench-pages";
+import { DataHealthDiagnostics } from "@/ui/data-health-diagnostics";
+import { buildHistoryCoverage, diagnoseSources, type DataHealthSource } from "@/ui/data-checks-model";
 import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { AssetSourceRecoveryAction } from "@/ui/asset-source-recovery";
@@ -11,8 +11,7 @@ export function DataChecksSettings({ currentDay, history, sources }: {
   history: DailyAssetTrendObservation[];
   sources: DataHealthSource[];
 }) {
-  const diagnostics = diagnoseSources(sources);
-  const attention = diagnostics.filter(({ reasons }) => reasons.length > 0);
+  const attention = diagnoseSources(sources);
   const reasons = attention.flatMap(({ reasons }) => reasons);
   const tone = reasons.some(reason => reason.tone === "error")
     ? "error"
@@ -36,7 +35,7 @@ export function DataChecksSettings({ currentDay, history, sources }: {
                 <div className="data-checks__source-action">
                   <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>{name}</VibeEntityLink>
                   {reasons.some(reason => reason.recovery)
-                    ? <AssetSourceRecoveryAction source={{ ...source, displayName: name }} /> : null}
+                    ? <AssetSourceRecoveryAction source={assetRefreshSource(source)} /> : null}
                 </div>
                 <ul className="data-checks__issue-reasons">
                   {reasons.map(reason => (
@@ -50,7 +49,11 @@ export function DataChecksSettings({ currentDay, history, sources }: {
           </ul>
         ) : null}
       </section>
-      <DataHealthDiagnostics currentDay={currentDay} history={history} sources={sources} />
+      <DataHealthDiagnostics
+        currentDay={currentDay}
+        coverage={buildHistoryCoverage(history, sources)}
+        sources={sources.map(({ id, kind, label, displayName }) => ({ id, kind, label, displayName }))}
+      />
     </div>
   );
 }

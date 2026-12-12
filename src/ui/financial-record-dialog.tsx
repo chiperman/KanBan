@@ -19,6 +19,7 @@ type SaveState =
 export interface FinancialRecordDialogProps {
   title: string;
   titleId: string;
+  initialFocus?: string;
   ariaLabel?: string;
   description?: ReactNode;
   children: ReactNode;
@@ -29,11 +30,13 @@ export interface FinancialRecordDialogProps {
   disabled?: boolean;
   dirty?: boolean;
   button?: string;
+  secondaryAction?: ReactNode;
 }
 
 export function FinancialRecordDialog({
   title,
   titleId,
+  initialFocus,
   ariaLabel,
   description,
   children,
@@ -44,6 +47,7 @@ export function FinancialRecordDialog({
   disabled = false,
   dirty = false,
   button = "保存",
+  secondaryAction,
 }: FinancialRecordDialogProps) {
   const router = useRouter();
   const requestRef = useRef<AbortController | null>(null);
@@ -66,6 +70,10 @@ export function FinancialRecordDialog({
     stateRef.current = next;
     setState(next);
   }
+
+  useEffect(() => {
+    if (stateRef.current.status === "rejected") updateState({ status: "idle" });
+  }, [checkHref]);
 
   function finishRequest(controller: AbortController) {
     if (requestRef.current !== controller) return false;
@@ -109,6 +117,7 @@ export function FinancialRecordDialog({
       aria-label={resolvingConflict ? undefined : ariaLabel}
       title={resolvingConflict ? "选择资产金额" : title}
       titleId={titleId}
+      initialFocus={initialFocus}
       description={resolvingConflict
         ? conflicts.length === 1
           ? "这一天已有不同的资产总额，请选择采用哪一个。"
@@ -124,6 +133,7 @@ export function FinancialRecordDialog({
       }}
       actions={(requestClose) => (
         <>
+          {!resolvingConflict && !needsCheck && !pending ? secondaryAction : null}
           {!resolvingConflict ? (
             <VibeButton key="cancel" type="button" variant="text" disabled={pending} onClick={requestClose}>
               取消

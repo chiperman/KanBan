@@ -6,7 +6,6 @@ const INITIAL_TIME_ZONE = "Asia/Shanghai";
 
 interface LocalClockProps {
   initialTime: string;
-  compact?: boolean;
 }
 
 function formatTime(formatter: Intl.DateTimeFormat, value: Date): string {
@@ -25,7 +24,7 @@ function formatTimeZoneLabel(timeZone: string): string {
   return location.replaceAll("_", " ").toUpperCase();
 }
 
-export function LocalClock({ initialTime, compact = false }: LocalClockProps) {
+export function LocalClock({ initialTime }: LocalClockProps) {
   const [now, setNow] = useState(() => new Date(initialTime));
   const [timeZone, setTimeZone] = useState(INITIAL_TIME_ZONE);
   const formatter = useMemo(
@@ -55,7 +54,7 @@ export function LocalClock({ initialTime, compact = false }: LocalClockProps) {
 
   return (
     <time
-      className={compact ? "header-time" : "locked-clock"}
+      className="header-time"
       dateTime={now.toISOString()}
       data-testid="local-time"
       data-time-zone={timeZone}

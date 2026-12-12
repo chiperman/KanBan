@@ -26,7 +26,6 @@ export async function POST(request: Request) {
     const capturedAt = services.clock.now().toISOString();
     switch (body.action) {
       case "save":
-        if (body.record?.kind === "valuation" && !body.record?.replacesId) throw new InvestmentBookCommandError("资产金额请使用更新资产入口");
         await store.saveBookRecord(book.id, body.record, capturedAt);
         break;
       case "void":
@@ -48,7 +47,7 @@ export async function POST(request: Request) {
         await store.resolveLegacyCashflow(book.id, body.cashflowId, body.recordId);
         break;
       case "asset": {
-        if (book.automatic) throw new InvestmentBookCommandError("本账资产通过自动同步更新");
+        if (book.automatic) throw new InvestmentBookCommandError("请通过当天资产金额记录整本账的总额");
         if (typeof body.sourceId !== "string") throw new InvestmentBookCommandError("资产来源无效");
         await store.saveBookAsset(body.sourceId, body, capturedAt, body.valuationChoices);
         break;
@@ -60,7 +59,7 @@ export async function POST(request: Request) {
     if (isInvestmentBookValuationConflict(error)) {
       return Response.json({ error: error.message, valuationConflicts: error.conflicts }, { status: 409 });
     }
-    const rejected = error instanceof InvestmentBookCommandError;
+    const rejected = InvestmentBookCommandError.is(error);
     return Response.json(
       { error: rejected ? error.message : "尚未确认账本保存结果，请先核对最新记录" },
       { status: rejected ? 400 : 500 },

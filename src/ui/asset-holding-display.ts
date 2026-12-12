@@ -1,3 +1,4 @@
+import { assetSourceDisplayName, type AssetSourceDisplayIdentity } from "@/domain/asset-source-display-name";
 import type { AssetHolding } from "@/server/ports";
 
 const HOLDING_PRODUCT_LABELS: Record<string, string> = {
@@ -48,4 +49,16 @@ export function assetHoldingDisplayName(holding: AssetHolding): string {
     return `${productLabel} #${holding.providerPositionId}`;
   }
   return productLabel ? `${holding.symbol}（${productLabel}）` : name;
+}
+
+export function createHoldingSearch(query: string) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return (holding: AssetHolding, source: AssetSourceDisplayIdentity) => {
+    const text = [
+      assetSourceDisplayName(source), source.label,
+      assetHoldingDisplayName(holding), holding.name, holding.symbol,
+      holding.sourceAsset, holding.sourceAccount, holding.sourceProduct,
+    ].join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  };
 }

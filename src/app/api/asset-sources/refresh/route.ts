@@ -1,27 +1,16 @@
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
-import { getServices } from "@/server/composition";
+import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import type { AssetRefreshIntent } from "@/server/ports";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+export const GET = withOwner(async (services) => {
   return Response.json(await readAssetRefreshState(services), {
     headers: { "Cache-Control": "no-store" },
   });
-}
+});
 
-export async function POST(request: Request) {
-  const originError = rejectCrossOrigin(request);
-  if (originError) return originError;
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+export const POST = ownerWrite(async (services, request) => {
   const body = (await request.json().catch(() => null)) as {
     sourceIds?: unknown;
     intent?: unknown;
@@ -81,7 +70,7 @@ export async function POST(request: Request) {
       : {}),
   });
   return Response.json(report);
-}
+});
 
 function parseIntent(value: unknown): AssetRefreshIntent | null {
   if (value === null || typeof value !== "object") return null;

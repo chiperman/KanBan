@@ -1,4 +1,4 @@
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
+import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import { timingSafeEqual } from "node:crypto";
 import {
   createTotpSecret,
@@ -8,36 +8,19 @@ import {
   validateTotpSecret,
   withOwnerRecoveryCredentialLock,
 } from "@/server/auth/recovery";
-import { getServices } from "@/server/composition";
 
 export const dynamic = "force-dynamic";
 
-async function ownerServices() {
-  const services = getServices();
-  return (await services.auth.currentSession()) === null ? null : services;
-}
-
-export async function GET() {
-  const services = await ownerServices();
-  if (!services) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+export const GET = withOwner(() => {
   const secret = createTotpSecret();
   const label = encodeURIComponent("Personal Asset Dashboard:owner");
   return Response.json({
     secret,
     provisioningUri: `otpauth://totp/${label}?secret=${secret}&issuer=Personal%20Asset%20Dashboard`,
   });
-}
+});
 
-export async function POST(request: Request) {
-  const originError = rejectCrossOrigin(request);
-  if (originError) return originError;
-  const services = await ownerServices();
-  if (!services) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
-
+export const POST = ownerWrite(async (services, request) => {
   let secret: string;
   let body: Record<string, unknown>;
   try {
@@ -84,4 +67,4 @@ export async function POST(request: Request) {
     );
     return Response.json({ ok: true });
   });
-}
+});

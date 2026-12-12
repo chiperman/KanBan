@@ -1,4 +1,8 @@
+import "./product-layout/locked-home.css"
 import Image from "next/image"
+import { INVESTMENT_BOOKS, automaticBookValues, prepareBookSummary } from "@/domain/investment-books"
+import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend"
+import { prepareOverviewTrend } from "@/ui/daily-overview/model"
 
 import { shanghaiDay } from "@/domain/daily-asset-snapshots"
 import { createDemoDashboardData } from "@/domain/demo-dashboard"
@@ -13,15 +17,13 @@ import { AssetRefreshReset } from "@/ui/asset-refresh-provider"
 import { LocalClock } from "@/ui/local-clock"
 import { OwnerLogin } from "@/ui/owner-login"
 import { DEFAULT_PROFIT_COLOR_SCHEME } from "@/ui/profit-color-scheme"
-import { SessionGuard } from "@/ui/session-guard"
 import { ThemeSwitcher } from "@/ui/theme-switcher"
-import { WorkbenchShell } from "@/ui/workbench-shell"
 import { WorkbenchPage } from "@/ui/workbench-page"
 import {
   WorkbenchDisplayPreferencesProvider,
 } from "@/ui/workbench-display-preferences"
 import { VibeLink } from "@/ui/vibe/vibe-button"
-import { assetRefreshRegistration, readProfitColorScheme } from "@/server/workbench-pages"
+import { assetRefreshRegistration, readProfitColorScheme, workbenchSource } from "@/server/workbench-pages"
 
 export const dynamic = "force-dynamic"
 
@@ -36,6 +38,9 @@ export default async function AssetDashboardPage({
   if (demoMode) {
     const now = new Date()
     const demo = createDemoDashboardData(now)
+    const scoped = scopeAssetObservations({
+      observations: demo.dailyAssetTrendObservations, sources: demo.assetSources, manualRecords: demo.manualRecords,
+    })
 
     return (
       <div className="page page-dashboard page-demo" data-testid="demo-mode-dashboard">
@@ -59,7 +64,7 @@ export default async function AssetDashboardPage({
               <span className="header-system demo-mode-indicator">
                 演示数据
               </span>
-              <LocalClock initialTime={now.toISOString()} compact />
+              <LocalClock initialTime={now.toISOString()} />
             </div>
             <div className="page-header__actions" aria-label="页面操作">
               <VibeLink href="/settings?view=plugins&mode=demo" variant="outline">
@@ -80,14 +85,12 @@ export default async function AssetDashboardPage({
         <main id="main-content">
           <WorkbenchDisplayPreferencesProvider persist={false}>
             <DailyOverviewWorkspace
-              cashflows={[]}
               currentDay={demo.currentDay}
               currentObservedAt={now.toISOString()}
               demoMode
-              manualRecords={demo.manualRecords}
               profitColorScheme={DEFAULT_PROFIT_COLOR_SCHEME}
               sources={demo.assetSources}
-              trendObservations={demo.dailyAssetTrendObservations}
+              history={prepareOverviewTrend(projectTotalAssetTrendObservations(scoped), demo.currentDay)}
             />
           </WorkbenchDisplayPreferencesProvider>
         </main>
@@ -96,11 +99,11 @@ export default async function AssetDashboardPage({
   }
 
   const services = getServices()
-  const session = await services.auth.currentSession()
-  const ownerProvisioned = (await services.ownerCredentials.get()) !== null
-  const recoveryConfigured = (await services.ownerRecoveryCredentials.get()) !== null
-
-  if (session === null) {
+  if (await services.auth.currentSession() === null) {
+    const [owner, recovery] = await Promise.all([
+      services.ownerCredentials.get(),
+      services.ownerRecoveryCredentials.get(),
+    ])
     return (
       <div className="page page-locked">
         <AssetRefreshReset />
@@ -112,10 +115,10 @@ export default async function AssetDashboardPage({
           <ThemeSwitcher />
         </header>
         <main id="main-content" className="login-main">
-          <OwnerLogin ownerProvisioned={ownerProvisioned} recoveryConfigured={recoveryConfigured} />
+          <OwnerLogin ownerProvisioned={owner !== null} recoveryConfigured={recovery !== null} />
         </main>
         <footer className="locked-footer">
-          <LocalClock initialTime={new Date().toISOString()} compact />
+          <LocalClock initialTime={new Date().toISOString()} />
         </footer>
       </div>
     )
@@ -124,46 +127,46 @@ export default async function AssetDashboardPage({
   const now = services.clock.now()
   const [
     storedSources,
-    cashflows,
     dailyAssetTrendObservations,
     investmentBooks,
     manualRecords,
     importedSourceHistory,
     fullRefreshState,
+    profitColorScheme,
   ] = await Promise.all([
     services.assetSources.list(),
-    services.investmentCashflows.list(),
     services.dailyAssetSnapshots.listTrendObservations(),
     services.investmentBooks.readInvestmentBooks(),
     services.manualAssetRecords.list(),
     services.dailyAssetSnapshots.listImportedSourceHistoryObservations(),
     readAssetRefreshState(services),
+    readProfitColorScheme(),
   ])
-  const assetSources = storedSources.map(
-    ({ credentialReference: _credentialReference, permissions: _permissions, ...source }) => source,
-  )
-  const profitColorScheme = await readProfitColorScheme()
+  const assetSources = storedSources.map(workbenchSource)
+  const currentDay = shanghaiDay(now)
+  const scoped = scopeAssetObservations({
+    observations: dailyAssetTrendObservations, sources: assetSources, manualRecords, members: investmentBooks.members,
+  })
+  const summaries = INVESTMENT_BOOKS.map(({ id }) => prepareBookSummary({
+    state: investmentBooks, bookId: id, sources: assetSources, manualRecords, currentDay,
+    automaticValues: automaticBookValues(id, investmentBooks.members, scoped),
+  }))
+  const history = prepareOverviewTrend(projectTotalAssetTrendObservations(scoped, importedSourceHistory), currentDay)
 
   return (
-    <SessionGuard>
-      <WorkbenchShell
-        refreshEnabled
-        refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
-      >
-        <WorkbenchPage className="page-dashboard">
-          <DailyOverviewWorkspace
-              investmentBooks={investmentBooks}
-              manualRecords={manualRecords}
-              importedHistory={importedSourceHistory}
-              cashflows={cashflows}
-              currentObservedAt={now.toISOString()}
-              currentDay={shanghaiDay(now)}
-              profitColorScheme={profitColorScheme}
-              sources={assetSources}
-              trendObservations={dailyAssetTrendObservations}
-            />
-        </WorkbenchPage>
-      </WorkbenchShell>
-    </SessionGuard>
+    <WorkbenchPage
+      className="page-dashboard"
+      refreshEnabled
+      refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
+    >
+      <DailyOverviewWorkspace
+        investmentBooks={summaries}
+        history={history}
+        currentObservedAt={now.toISOString()}
+        currentDay={currentDay}
+        profitColorScheme={profitColorScheme}
+        sources={assetSources}
+      />
+    </WorkbenchPage>
   )
 }

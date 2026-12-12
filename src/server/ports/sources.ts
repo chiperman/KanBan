@@ -5,13 +5,11 @@ import type { AssetSourceSummary } from "@/domain/asset-sources";
 export type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { ManualAssetRecord, ManualAssetRecordInput, CreateManualAssetSourceInput } from "@/domain/manual-asset-records";
 export type { ManualAssetRecord, ManualAssetRecordInput, CreateManualAssetSourceInput } from "@/domain/manual-asset-records";
-import type { AssetSourceKind } from "../../domain/asset-source-kinds";
 import type {
   AssetPermission,
   AssetSnapshot,
   ManualAssetClass,
 } from "./assets";
-import type { AssetSourceSyncState } from "./source-sync-state";
 
 export type { AssetSourceKind } from "../../domain/asset-source-kinds";
 

@@ -40,32 +40,6 @@
   margin: 0;
 }
 
-.locked-clock {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--vibe-space-2);
-  color: var(--secondary);
-  font-family: var(--f-mono);
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.locked-clock > span {
-  font-size: var(--vibe-type-caption);
-  letter-spacing: 0.1em;
-}
-
-.locked-clock > strong {
-  color: var(--display);
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-title);
-  font-variation-settings: normal;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 1;
-}
-
 .page-locked .login-main {
   display: grid;
   width: min(100%, 1120px);
@@ -85,17 +59,6 @@
   border: 0;
   background: transparent;
   animation: none;
-}
-
-@keyframes login-gate-enter {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .page-locked .login-gate {
-    animation: none;
-  }
 }
 
 .page-locked .login-auth-column {
@@ -144,6 +107,11 @@
   width: 100%;
   min-height: var(--vibe-space-12);
   gap: var(--vibe-space-3);
+}
+
+.login-enter > .vibe-icon:first-child {
+  width: var(--vibe-space-6);
+  height: var(--vibe-space-6);
 }
 
 .login-alternatives {
@@ -361,10 +329,6 @@
   opacity: 0.1;
 }
 
-.locked-computer-sweep {
-  opacity: 0.16;
-}
-
 .locked-computer-key {
   transition: none;
   touch-action: manipulation;
@@ -440,11 +404,6 @@
   stroke: none;
 }
 
-.locked-flow-screen .locked-flow-route-runner {
-  fill: currentColor;
-  stroke: none;
-}
-
 .locked-flow-screen text {
   fill: currentColor;
   font-family: var(--f-mono);
@@ -466,43 +425,15 @@
   color: var(--success);
 }
 
-.locked-flow-route--error {
-  color: var(--error);
-}
-
-.locked-flow-route--neutral {
-  color: var(--display);
-}
-
-.locked-flow-screen .locked-flow-route-base,
-.locked-flow-screen .locked-flow-route-active {
+.locked-flow-screen .locked-flow-route-base {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1;
   stroke-dasharray: 2 4;
   vector-effect: non-scaling-stroke;
-}
-
-.locked-flow-screen .locked-flow-route-base {
   stroke: var(--secondary);
   opacity: 0.48;
-}
-
-.locked-flow-screen .locked-flow-route-active {
-  stroke: currentColor;
-  opacity: 0.92;
-}
-
-/* 遮罩亮度值：white=显示 / black=隐藏。这是 SVG <mask> 的 luminance，不是可见描边；
-   切勿改成 var(--display)——亮色主题下会变为黑色使遮罩隐藏、路线揭示动画消失。例外见 docs/design-system/foundations.md 的点阵语言。 */
-.locked-flow-route-reveal {
-  fill: none;
-  stroke: var(--mask-ink);
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  stroke-linecap: round;
-  stroke-width: 6;
 }
 
 .locked-flow-stage {
@@ -550,11 +481,6 @@
   .locked-flow-route-base {
     stroke: currentColor;
     opacity: 0.82;
-  }
-
-  .locked-flow-route-active,
-  .locked-flow-route-runner {
-    display: none;
   }
 }
 

@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
-  buildTotalValuation,
+  longbridgeReportingExchangeRatesForSources,
+  reportingRateObservations,
+  sumAvailableSourceTotals,
+  valueSourceSnapshot,
   convertCurrencyAmount,
 } from "@/domain/valuation";
 import type {
@@ -85,32 +88,6 @@ function hasUnsupportedSecurities(sources: AssetSourceSummary[]): boolean {
         (source.kind !== "longbridge" ||
           settlementMarketForSymbol(holding.symbol) === null),
     ),
-  );
-}
-
-function sourceTotals(
-  source: AssetSourceSummary,
-  rateSources: AssetSourceSummary[],
-): Record<"USD" | "CNY" | "HKD", string | null> {
-  return {
-    USD: buildTotalValuation([source], "USD", "source", rateSources).amount,
-    CNY: buildTotalValuation([source], "CNY", "source", rateSources).amount,
-    HKD: buildTotalValuation([source], "HKD", "source", rateSources).amount,
-  };
-}
-
-function sourceIsComplete(
-  source: AssetSourceSummary,
-  rateSources: AssetSourceSummary[],
-): boolean {
-  const usd = buildTotalValuation([source], "USD", "source", rateSources);
-  const hkd = buildTotalValuation([source], "HKD", "source", rateSources);
-  return (
-    source.sync.status === "current" &&
-    !usd.incomplete &&
-    !hkd.incomplete &&
-    usd.amount !== null &&
-    hkd.amount !== null
   );
 }
 
@@ -554,7 +531,9 @@ export class MarketCloseFormalDailySettlement
         diagnostics: revalued.diagnostics,
       }];
     });
-    const valuationSources = revaluedCaptures.map((capture) => capture.source);
+    const reportingRates = longbridgeReportingExchangeRatesForSources(
+      revaluedCaptures.map(capture => capture.source),
+    );
     const formalSources: FormalSettlementSource[] = [];
     const holdings: FormalSettlementHolding[] = [];
     const valuationDiagnostics: string[] = [];
@@ -564,8 +543,9 @@ export class MarketCloseFormalDailySettlement
         ...(capture.captureDiagnostic === null ? [] : [capture.captureDiagnostic]),
         ...capture.diagnostics,
       ]);
-      const complete =
-        sourceDiagnostic === null && sourceIsComplete(source, valuationSources);
+      const valuation = valueSourceSnapshot(source, reportingRates);
+      const complete = sourceDiagnostic === null && source.sync.status === "current" &&
+        !valuation.hasValueGap && valuation.total.USD !== null && valuation.total.HKD !== null;
       formalSources.push({
         sourceId: source.id,
         label: source.label,
@@ -573,10 +553,10 @@ export class MarketCloseFormalDailySettlement
         capturedAt: source.snapshot.syncedAt,
         status: complete ? "complete" : "incomplete",
         diagnostic: sourceDiagnostic,
-        total: sourceTotals(source, valuationSources),
+        total: valuation.total,
       });
       holdings.push(
-        ...activeSourceHoldings(source).map((holding) =>
+        ...valuation.holdings.map((holding) =>
           settlementHolding(
             source,
             holding,
@@ -586,26 +566,9 @@ export class MarketCloseFormalDailySettlement
       );
       if (!complete) valuationDiagnostics.push(`${source.label} 估值不完整`);
     }
-    for (const capture of captures.filter((capture) => capture.snapshot === null)) {
-      formalSources.push({
-        sourceId: capture.source.id,
-        label: capture.source.label,
-        kind: capture.source.kind,
-        capturedAt: null,
-        status: "incomplete",
-        diagnostic: capture.diagnostic,
-        total: { USD: null, CNY: null, HKD: null },
-      });
-    }
-    const complete =
-      formalSources.length === sources.length &&
-      formalSources.every((source) => source.status === "complete");
-    const usd = buildTotalValuation(valuationSources, "USD", "source");
-    const cny = buildTotalValuation(valuationSources, "CNY", "source");
-    const hkd = buildTotalValuation(valuationSources, "HKD", "source");
-    const status = complete && !usd.incomplete && !cny.incomplete && !hkd.incomplete
-      ? "complete"
-      : "incomplete";
+    const complete = formalSources.length === sources.length &&
+      formalSources.every(source => source.status === "complete" && source.total.CNY !== null);
+    const status = complete ? "complete" : "incomplete";
     const diagnostics = formatDiagnostics([
       ...valuationDiagnostics,
       ...(status === "complete" ? [] : ["存在未完整折算或来源证据"]),
@@ -615,12 +578,8 @@ export class MarketCloseFormalDailySettlement
       capturedAt: attemptedAt,
       status,
       diagnostic: diagnostics,
-      total: {
-        USD: usd.amount,
-        CNY: cny.amount,
-        HKD: hkd.amount,
-      },
-      exchangeRates: usd.exchangeRateObservations,
+      total: sumAvailableSourceTotals(formalSources),
+      exchangeRates: reportingRateObservations(reportingRates),
       sources: formalSources,
       holdings,
     });

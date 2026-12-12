@@ -1,7 +1,7 @@
 "use client";
 
 import { Pagination, PaginationNext, PaginationPrevious } from "@ui-sdk/react/pagination";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { VibeButton, VibeButtonSurface } from "./vibe-button";
 import { VibeField } from "./vibe-field";
 import { VibeIcon } from "./vibe-icon";
@@ -17,9 +17,13 @@ interface TablePaginationControls {
   setPageInput(value: string): void;
 }
 
-export function useTablePagination<T>(items: readonly T[], scope = "", initialItemIndex = -1) {
-  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  const initialPage = initialItemIndex >= 0 && initialItemIndex < items.length
+export function useTablePagination<T>(items: readonly T[] | null, scope = "", initialItemIndex = -1) {
+  const list = useRef<HTMLElement | null>(null);
+  const requestedPage = useRef<number | null>(null);
+  const active = items !== null;
+  const total = items?.length ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const initialPage = initialItemIndex >= 0 && initialItemIndex < total
     ? Math.floor(initialItemIndex / PAGE_SIZE) + 1
     : 1;
   const [state, setState] = useState({ scope, page: initialPage, input: null as string | null });
@@ -27,17 +31,31 @@ export function useTablePagination<T>(items: readonly T[], scope = "", initialIt
   const pageInput = state.scope === scope && state.page === currentPage ? state.input : null;
 
   useEffect(() => {
-    if (state.scope === scope && state.page === currentPage) return;
+    if (!active || (state.scope === scope && state.page === currentPage)) return;
     setState({ scope, page: currentPage, input: null });
-  }, [currentPage, scope, state.page, state.scope]);
+  }, [active, currentPage, scope, state.page, state.scope]);
+
+  useLayoutEffect(() => {
+    const requested = requestedPage.current;
+    requestedPage.current = null;
+    const target = list.current;
+    if (!target || requested !== currentPage) return;
+    const { top } = target.getBoundingClientRect();
+    const startVisible = top >= 0 && top < window.innerHeight;
+    const focus = document.activeElement?.getBoundingClientRect();
+    if (startVisible && focus && focus.top >= 0 && focus.bottom <= window.innerHeight) return;
+    target.focus({ preventScroll: true });
+    if (!startVisible) target.scrollIntoView({ block: "start", inline: "nearest" });
+  }, [currentPage, scope]);
 
   const controls: TablePaginationControls = {
     currentPage,
     pageCount,
-    total: items.length,
+    total,
     pageInput,
     changePage(page) {
       if (Number.isInteger(page) && page >= 1 && page <= pageCount) {
+        if (page !== currentPage) requestedPage.current = page;
         setState({ scope, page, input: null });
       }
     },
@@ -46,7 +64,12 @@ export function useTablePagination<T>(items: readonly T[], scope = "", initialIt
     },
   };
   return {
-    visibleItems: items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    listProps: {
+      ref: (element: HTMLElement | null) => { list.current = element; },
+      tabIndex: -1,
+      "data-vibe-paginated": "",
+    },
+    visibleItems: items?.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE) ?? [],
     controls,
   };
 }
@@ -74,7 +97,7 @@ export function VibeTablePagination({
       <div className="vibe-table-pagination__actions">
         <PaginationPrevious
           aria-label="上一页"
-          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-left" /></VibeButtonSurface>}
+          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-left" still={currentPage === 1} /></VibeButtonSurface>}
         />
         <form className="vibe-table-pagination__jump" onSubmit={event => {
           event.preventDefault();
@@ -86,7 +109,7 @@ export function VibeTablePagination({
         </form>
         <PaginationNext
           aria-label="下一页"
-          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-right" /></VibeButtonSurface>}
+          render={<VibeButtonSurface variant="outline" shape="square"><VibeIcon name="arrow-right" still={currentPage === pageCount} /></VibeButtonSurface>}
         />
       </div>
     </Pagination>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeInvestmentBook, migrateInvestmentBooks, validateInvestmentBookState } from "./investment-books";
+import { scopeAssetObservations } from "./total-asset-trend";
+import { automaticBookValues, analyzeInvestmentBook, migrateInvestmentBooks, validateInvestmentBookState } from "./investment-books";
 import type { AssetSourceSummary, DailyAssetTrendObservation, InvestmentCashflow } from "@/server/ports";
 import type { SourceInvestmentHistory } from "./source-investment-history";
 
@@ -38,7 +39,12 @@ test("历史本金只算一次，历史截止前整账金额替换自动观测�
   const observations = [{
     day: "2026-10-11", sources: [{ sourceId: "lb", complete: true, total: { USD: "999" } }],
   }] as DailyAssetTrendObservation[];
-  const result = analyzeInvestmentBook({ state, bookId: "us-stocks", sources, observations, manualRecords: [], currentDay: "2026-10-18" });
+  const result = analyzeInvestmentBook({
+    state, bookId: "us-stocks", sources, manualRecords: [], currentDay: "2026-10-18",
+    automaticValues: automaticBookValues("us-stocks", state.members, scopeAssetObservations({
+      sources, observations, manualRecords: [], members: state.members,
+    })),
+  });
   assert.equal(result.points.find(row => row.day === "2026-10-11")?.total, "110");
   assert.equal(result.current?.total, "120");
   assert.equal(result.current?.netInvestment, "100");
@@ -59,7 +65,7 @@ test("资金早于资产估值时，账本起点取资金日期但不生成资�
   imported.records[2].day = "2026-10-18";
   imported.reconciliation.asOf = "2026-10-18";
   const state = migrateInvestmentBooks({ sources, histories: [imported], sourceRecords: [], cashflows: [] });
-  const result = analyzeInvestmentBook({ state, bookId: "us-stocks", sources, observations: [], manualRecords: [], currentDay: "2026-10-18" });
+  const result = analyzeInvestmentBook({ state, bookId: "us-stocks", sources, automaticValues: [], manualRecords: [], currentDay: "2026-10-18" });
   assert.equal(result.firstRecordDay, "2026-10-01");
   assert.equal(result.firstTrendDay, "2026-10-01");
   assert.deepEqual(result.points.map(row => row.day), ["2026-10-11", "2026-10-18"]);
@@ -84,13 +90,15 @@ test("资产估值早于资金记录时，全部区间保留更早的真实估�
     state,
     bookId: "us-stocks",
     sources,
-    observations: [{
-      day: "2026-09-01",
-      capturedAt: at,
-      complete: true,
-      total: { USD: "120", CNY: null },
-      sources: [{ sourceId: "lb", label: "lb", kind: "longbridge", capturedAt: at, complete: true, total: { USD: "120", CNY: null } }],
-    }],
+    automaticValues: automaticBookValues("us-stocks", state.members, scopeAssetObservations({
+      sources, members: state.members, manualRecords: [], observations: [{
+        day: "2026-09-01",
+        capturedAt: at,
+        complete: true,
+        total: { USD: "120", CNY: null },
+        sources: [{ sourceId: "lb", label: "lb", kind: "longbridge", capturedAt: at, complete: true, total: { USD: "120", CNY: null } }],
+      }],
+    })),
     manualRecords: [],
     currentDay: "2026-10-18",
   });
@@ -106,25 +114,25 @@ test("截止日保留历史与自动金额差异供核对，次日接自动资�
   imported.records[2].day = "2026-10-18";
   imported.reconciliation.asOf = "2026-10-18";
   const state = migrateInvestmentBooks({ sources, histories: [imported], sourceRecords: [], cashflows: [] });
-  const today = analyzeInvestmentBook({ state, bookId: "crypto", sources, observations: [], manualRecords: [], currentDay: "2026-10-18" });
+  const today = analyzeInvestmentBook({ state, bookId: "crypto", sources, automaticValues: [], manualRecords: [], currentDay: "2026-10-18" });
   assert.equal(today.current?.total, "110");
   assert.equal(today.current?.netInvestment, "100");
   assert.equal(today.current?.profit, "10");
   assert.deepEqual(today.historyComparison, { day: "2026-10-18", historicalTotal: "110", automaticTotal: "200", difference: "90" });
   for (const source of sources) source.snapshot.syncedAt = "2026-10-19T08:00:00.000Z";
-  const tomorrow = analyzeInvestmentBook({ state, bookId: "crypto", sources, observations: [], manualRecords: [], currentDay: "2026-10-19" });
+  const tomorrow = analyzeInvestmentBook({ state, bookId: "crypto", sources, automaticValues: [], manualRecords: [], currentDay: "2026-10-19" });
   assert.equal(tomorrow.current?.total, "200");
   assert.equal(tomorrow.current?.netInvestment, "100");
   assert.equal(state.records.filter(row => row.kind === "deposit").length, 1, "差额不会补造入金");
   assert.equal(state.records.length, 4, "分析不改写原件");
   sources[0].sync.status = "expired";
-  assert.equal(analyzeInvestmentBook({ state, bookId: "crypto", sources, observations: [], manualRecords: [], currentDay: "2026-10-19" }).current?.total, null);
+  assert.equal(analyzeInvestmentBook({ state, bookId: "crypto", sources, automaticValues: [], manualRecords: [], currentDay: "2026-10-19" }).current?.total, null);
 });
 
 test("虚拟货币合并多个账户，未补历史本金不猜分摊；资金进出不改变余额", () => {
   const sources = [source("exchange", "binance", "100"), source("wallet", "evm-watch-ethereum", "50")];
   const state = migrateInvestmentBooks({ sources, histories: [], sourceRecords: [], cashflows: [] });
-  const analyze = () => analyzeInvestmentBook({ state, bookId: "crypto", sources, observations: [], manualRecords: [], currentDay: "2026-10-18" });
+  const analyze = () => analyzeInvestmentBook({ state, bookId: "crypto", sources, automaticValues: [], manualRecords: [], currentDay: "2026-10-18" });
   assert.equal(analyze().current?.total, "150");
   assert.equal(analyze().current?.netInvestment, null);
   state.records.push(
@@ -152,7 +160,7 @@ test("A股沿用周度手动余额，导入重叠日只算一个总额，待归�
     { id: "old-value", sourceId: "a", day: "2026-10-11", kind: "valuation", amount: "999", currency: "CNY", recordedAt: at },
   ] });
   assert.ok(state.records.find(row => row.id === "old-value")?.voidedAt, "旧值保留供审计");
-  const analyze = () => analyzeInvestmentBook({ state, bookId: "a-shares", sources: [manual], observations: [], manualRecords: [
+  const analyze = () => analyzeInvestmentBook({ state, bookId: "a-shares", sources: [manual], automaticValues: [], manualRecords: [
     { sourceId: "a", day: "2026-10-11", amount: "999", currency: "CNY", recordedAt: at },
     { sourceId: "a", day: "2026-10-18", amount: "130", currency: "CNY", recordedAt: at },
   ], currentDay: "2026-10-19" });
@@ -171,7 +179,7 @@ test("账本资金记录顺序变化不影响收益", () => {
     { id: "deposit", bookId: "a-shares", day: "2026-10-10", kind: "deposit", amount: "50", currency: "CNY", note: "", recordedAt: at, origin: "manual", originKey: "manual:deposit" },
     { id: "opening", bookId: "a-shares", day: "2026-10-01", kind: "opening", amount: "100", currency: "CNY", note: "", recordedAt: at, origin: "manual", originKey: "manual:opening" },
   );
-  const result = analyzeInvestmentBook({ state, bookId: "a-shares", sources: [manual], observations: [], manualRecords: [], currentDay: "2026-10-18" });
+  const result = analyzeInvestmentBook({ state, bookId: "a-shares", sources: [manual], automaticValues: [], manualRecords: [], currentDay: "2026-10-18" });
   assert.equal(result.current?.netInvestment, "150");
   assert.equal(result.current?.profit, "0");
 });

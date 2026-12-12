@@ -465,20 +465,14 @@
   overflow-wrap: anywhere;
 }
 
-.daily-overview__summary,
-.daily-overview__summary-item,
-.daily-overview__summary > article {
+.daily-overview__summary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--vibe-space-2) var(--vibe-space-4);
-}
-
-.daily-overview__summary {
   gap: var(--vibe-space-4) var(--vibe-space-8);
 }
 
-.daily-overview__summary :is(p, .daily-overview__summary-item > span) {
+.daily-overview__summary p {
   margin: 0;
   color: var(--secondary);
   font-size: var(--vibe-type-body-sm);
@@ -487,10 +481,6 @@
 .daily-overview__summary .vibe-metric {
   margin: 0;
   font-size: var(--vibe-type-subheading);
-}
-
-.daily-overview__summary-actions {
-  margin-inline-start: auto;
 }
 
 .daily-overview__getting-started {
@@ -607,10 +597,6 @@
   .daily-overview__change {
     justify-content: flex-start;
     gap: var(--vibe-space-1) var(--vibe-space-3);
-  }
-
-  .daily-overview__summary-actions {
-    margin-inline-start: 0;
   }
 }
 

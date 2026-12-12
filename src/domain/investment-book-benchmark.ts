@@ -1,4 +1,5 @@
-import { decimalAdd, decimalCompare, decimalDivide, decimalMultiply, decimalSubtract } from "@/domain/decimal";
+import { createDailyCashflowTotals } from "@/domain/investment-cashflows";
+import { decimalAdd, decimalCompare, decimalDivide, decimalSubtract } from "@/domain/decimal";
 import type { BookPoint, BookRecord } from "@/domain/investment-books";
 import {
   createMarketBenchmarkPriceLookup,
@@ -40,17 +41,13 @@ export function buildInvestmentBookBenchmarkComparison(input: {
     decimalCompare(point.total, "0") > 0 && symbols.every(symbol => closeAt(symbol, point.day) !== null));
   if (!baseline) return unavailable("缺少已确认本金与资金归属的资产记录，或指数历史未覆盖所选区间。");
   const baselineCloses = new Map(symbols.map(symbol => [symbol, closeAt(symbol, baseline.day)!]));
-  const flows = input.records.filter(record => !record.voidedAt &&
-    (record.kind === "deposit" || record.kind === "withdrawal") && record.day > baseline.day);
-  const signed = (record: BookRecord) => record.kind === "withdrawal" ? decimalSubtract("0", record.amount) : record.amount;
+  const totals = createDailyCashflowTotals(input.records.filter(record => !record.voidedAt), baseline.day, "closing");
   const results: MarketBenchmarkComparison["points"] = points.filter(point => point.day >= baseline.day).map(point => {
-    const span = Date.parse(point.day) - Date.parse(baseline.day);
-    const periodFlows = flows.filter(flow => flow.day <= point.day);
-    const denominator = decimalAdd(baseline.total!, ...periodFlows.map(flow =>
-      decimalMultiply(signed(flow), decimalDivide(String(Date.parse(point.day) - Date.parse(flow.day)), String(span)))));
-    const profit = point.total === null ? null : decimalSubtract(decimalSubtract(point.total, baseline.total!), decimalAdd(...periodFlows.map(signed)));
-    const assets = point.netInvestment === null || profit === null ? null : span === 0 ? "0" :
-      decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
+    const flows = totals(point.day);
+    const profit = point.total === null ? null : decimalSubtract(decimalSubtract(point.total, baseline.total!), flows.net);
+    const denominator = flows.weighted === null ? null : decimalAdd(baseline.total!, flows.weighted);
+    const assets = point.netInvestment === null || profit === null ? null : point.day === baseline.day ? "0" :
+      denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
     const result: MarketBenchmarkComparison["points"][number] = { day: point.day, assets, ".SPX.US": null, ".NDX.US": null };
     for (const symbol of symbols) {
       const close = closeAt(symbol, point.day);

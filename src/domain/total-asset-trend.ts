@@ -1,10 +1,9 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
-import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import type { BookMember } from "@/domain/investment-books";
+import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
+import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
 import { convertCurrencyAmount } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
-import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 
 type TrendSource = Pick<AssetSourceSummary,
   "id" | "kind" | "label" | "hasManualRecord"
@@ -15,41 +14,30 @@ type TrendSource = Pick<AssetSourceSummary,
  * 来源范围采用观测时保存的集合及已确认日期，不从当前连接状态或首次采集日推断。
  * 只在内存中恢复手工余额及历史折算，使用当日已存汇率，不写回历史观测或当日基准。
  */
-export function projectTotalAssetTrendObservations(input: {
+export function scopeAssetObservations(input: {
   observations: DailyAssetTrendObservation[];
   sources: TrendSource[];
   manualRecords: ManualAssetRecord[];
-  importedHistory?: ImportedAssetSourceHistoryObservation[];
   members?: BookMember[];
-}): DailyAssetTrendObservation[] {
+}) {
+  if (!input.observations.length) return [];
   const sourcesById = new Map(input.sources.map(source => [source.id, source]));
   const membersById = new Map((input.members ?? []).map(member => [member.sourceId, member]));
   // 无范围证据的旧记录保守要求已知来源；持久化会冻结该集合，后续接入不追溯扩张。
   const legacyScope = input.sources.filter(hasManualAssetRecord).map(source => source.id);
-  const recordsBySource = new Map<string, ManualAssetRecord[]>();
-  for (const record of input.manualRecords.toSorted((a, b) => b.day.localeCompare(a.day))) {
-    const records = recordsBySource.get(record.sourceId) ?? [];
-    records.push(record);
-    recordsBySource.set(record.sourceId, records);
-  }
-  const officialByDay = new Map((input.importedHistory ?? [])
-    .filter(row => row.kind === "longbridge" && row.complete &&
-      (row.status ?? "complete") === "complete")
-    .map(row => [`${row.sourceId}:${row.day}`, row]));
-
+  const recordOn = indexManualRecords(input.manualRecords);
+  const datedMembers = (input.members ?? []).filter(member => member.confirmed &&
+    (member.fromDay !== null || member.toDay !== null) && sourcesById.has(member.sourceId))
+    .map(member => member.sourceId);
   return input.observations.map(observation => {
     const expected = new Set([
       ...(observation.sourceScope ?? legacyScope),
       // 明确的日期更正也能指出旧观测漏了来源，不能把漏项当零。
-      ...(input.members ?? []).filter(member => member.confirmed &&
-        (member.fromDay !== null || member.toDay !== null) && sourcesById.has(member.sourceId))
-        .map(member => member.sourceId),
+      ...datedMembers,
       ...observation.sources.map(row => row.sourceId),
     ].filter(sourceId => {
       const member = membersById.get(sourceId);
-      return !member?.confirmed ||
-        ((member.fromDay === null || member.fromDay <= observation.day) &&
-         (member.toDay === null || observation.day < member.toDay));
+      return !member?.confirmed || isBookMemberOnDay(member, observation.day);
     }));
     const byId = new Map(observation.sources
       .filter(row => expected.has(row.sourceId))
@@ -60,7 +48,7 @@ export function projectTotalAssetTrendObservations(input: {
         (row && { id: row.sourceId, kind: row.kind, label: row.label });
       if (!source) continue;
       if (source.kind !== "manual") continue;
-      const record = recordsBySource.get(source.id)?.find(row => row.day <= observation.day);
+      const record = recordOn(source.id, observation.day);
       if (!record) {
         byId.delete(source.id);
         continue;
@@ -87,6 +75,22 @@ export function projectTotalAssetTrendObservations(input: {
         total,
       });
     }
+    return { observation, expected, byId };
+  });
+}
+
+export type ScopedObservations = ReturnType<typeof scopeAssetObservations>;
+
+export function projectTotalAssetTrendObservations(
+  observations: ScopedObservations,
+  importedHistory: ImportedAssetSourceHistoryObservation[] = [],
+): DailyAssetTrendObservation[] {
+  const officialByDay = new Map(importedHistory
+    .filter(row => row.kind === "longbridge" && row.complete &&
+      (row.status ?? "complete") === "complete")
+    .map(row => [`${row.sourceId}:${row.day}`, row]));
+
+  return observations.map(({ observation, expected, byId }) => {
     const rows = [...byId.values()].map(row => {
       const official = officialByDay.get(`${row.sourceId}:${observation.day}`);
       // 官方历史的美元完整性独立于缺失的其他币种，必须与已校准分量匹配。
@@ -107,7 +111,7 @@ export function projectTotalAssetTrendObservations(input: {
       }
       return row;
     });
-    const covered = expected.size > 0 && [...expected].every(sourceId => byId.has(sourceId));
+    const covered = expected.size > 0 && byId.size === expected.size;
     const sum = (currency: "USD" | "CNY" | "HKD") => {
       if (!covered || rows.some(row => !row.complete || row.status === "incomplete" ||
           row.total[currency] == null)) return null;
@@ -130,11 +134,9 @@ export function projectTotalAssetTrendObservations(input: {
 
 /** 折算币种的有效性独立判断；其他币种缺失不撤销本币种的完整覆盖。 */
 export function totalAssetTrendStatus(
-  observation: DailyAssetTrendObservation,
+  observation: Pick<DailyAssetTrendObservation, "total" | "status">,
   currency: "USD" | "CNY" | "HKD",
 ): "complete" | "incomplete" | "expired" {
-  if (observation.sources.some(source => source.status === "expired")) {
-    return "expired";
-  }
+  if (observation.status === "expired") return "expired";
   return observation.total[currency] == null ? "incomplete" : "complete";
 }

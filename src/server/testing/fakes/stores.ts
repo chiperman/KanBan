@@ -415,6 +415,9 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
       throw new Error("只有手工资产记录可以编辑今日总额");
     }
     const record: ManualAssetRecord = { sourceId, ...input, recordedAt: capturedAt };
+    const note = input.note ?? this.records.find(row => row.sourceId === sourceId && row.day === input.day)?.note;
+    if (note) record.note = note;
+    else delete record.note;
     this.records = [
       ...this.records.filter(
         (record) => record.sourceId !== sourceId || record.day !== input.day,

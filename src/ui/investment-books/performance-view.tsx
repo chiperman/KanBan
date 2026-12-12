@@ -2,7 +2,7 @@ import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { decimalMultiply } from "@/domain/decimal";
 import {
   createInvestmentBookIntervalAnalyzer,
-  type InvestmentBookState,
+  type BookViewState,
 } from "@/domain/investment-books";
 import { type MarketBenchmarkSymbol } from "@/domain/market-benchmark";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
@@ -15,15 +15,16 @@ import { VibeMetric } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useMemo } from "react";
 
-import { buildBookChartPoints, buildBookFundingEvents } from "./model";
+import { buildBookChartPoints, buildBookFundingEvents, buildBookRange } from "./model";
 import { bookMoney, type InvestmentBookSource } from "./shared";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
-import type { BookAnalysis, buildBookRange } from "./model";
+import type { BookAnalysis } from "./model";
 
-type PerformanceViewProps = ReturnType<typeof buildBookRange> & {
+type PerformanceViewProps = {
   analysis: BookAnalysis;
-  state: InvestmentBookState;
+  historyComparison: BookAnalysis["historyComparison"];
+  state: BookViewState;
   sources: InvestmentBookSource[];
   showSensitiveInfo: boolean;
   enabledSymbols: MarketBenchmarkSymbol[];
@@ -36,6 +37,7 @@ type PerformanceViewProps = ReturnType<typeof buildBookRange> & {
 
 export function BookPerformanceView({
   analysis,
+  historyComparison,
   state,
   sources,
   showSensitiveInfo,
@@ -45,12 +47,12 @@ export function BookPerformanceView({
   currentDay,
   curve,
   setCurve,
-  days,
-  selectedDays,
-  isInterval,
-  startDay,
-  endDay,
 }: PerformanceViewProps) {
+  const { preset, customRange } = trendRange;
+  const { days, isInterval, startDay, endDay } = useMemo(
+    () => buildBookRange({ analysis, currentDay, trendRange: { preset, customRange } }),
+    [analysis, currentDay, preset, customRange],
+  );
   const bookId = analysis.book.id;
   const current = analysis.summary;
   const firstValuationDay = analysis.points.find((point) => point.total !== null)?.day;
@@ -63,8 +65,10 @@ export function BookPerformanceView({
   const interval = useMemo(() => analyzeInterval(endDay), [analyzeInterval, endDay]);
   const fundingEvents = useMemo(() => buildBookFundingEvents(analysis), [analysis]);
   const selectedPoints = useMemo(
-    () => analysis.points.filter((point) => selectedDays.has(point.day)),
-    [analysis.points, selectedDays],
+    () => !days.length ? [] : isInterval
+      ? analysis.points.filter(point => point.day >= startDay && point.day <= endDay)
+      : analysis.points,
+    [analysis.points, days.length, isInterval, startDay, endDay],
   );
   const benchmarkVisible = curve === "return" && showSensitiveInfo;
   const benchmarkDataState = useInvestmentBookBenchmarkComparison({
@@ -147,17 +151,17 @@ export function BookPerformanceView({
           计算区间收益需选择至少两个日期。
         </VibeNotice>
       ) : null}
-      {showSensitiveInfo && analysis.historyComparison ? (
+      {showSensitiveInfo && historyComparison ? (
         <VibeDisclosure className="daily-trend-details investment-books__reconciliation" summary={<>
             <span className="investment-books__reconciliation-label">
-              <time dateTime={analysis.historyComparison.day}>
-                {analysis.historyComparison.day}
+              <time dateTime={historyComparison.day}>
+                {historyComparison.day}
               </time>
               <span>历史与同步差额</span>
             </span>
             <span className="investment-books__reconciliation-amount">
               <AssetFinancialValue unit={analysis.book.currency}>
-                {bookMoney(analysis.historyComparison.difference)}
+                {bookMoney(historyComparison.difference)}
               </AssetFinancialValue>
             </span>
           </>}>
@@ -167,7 +171,7 @@ export function BookPerformanceView({
                 <dt>历史总额</dt>
                 <dd>
                   <AssetFinancialValue unit={analysis.book.currency}>
-                    {bookMoney(analysis.historyComparison.historicalTotal)}
+                    {bookMoney(historyComparison.historicalTotal)}
                   </AssetFinancialValue>
                 </dd>
               </div>
@@ -175,7 +179,7 @@ export function BookPerformanceView({
                 <dt>自动汇总</dt>
                 <dd>
                   <AssetFinancialValue unit={analysis.book.currency}>
-                    {bookMoney(analysis.historyComparison.automaticTotal)}
+                    {bookMoney(historyComparison.automaticTotal)}
                   </AssetFinancialValue>
                 </dd>
               </div>
@@ -183,8 +187,8 @@ export function BookPerformanceView({
             <p>
               请核对采集时间和来源范围。
               {bookId === "crypto"
-                ? "有导入资产记录的日期优先采用历史总额，其余日期采用当天完整自动汇总；"
-                : "历史截止日及以前采用历史总额，之后接自动汇总；"}
+                ? "默认按日采用导入总额或完整的自动同步金额，手动选择优先。"
+                : "默认在历史截止日后接入自动同步，手动选择优先。"}
               差额不会补成入金，两份金额不会相加。
             </p>
           </div>
@@ -255,7 +259,10 @@ export function BookPerformanceView({
       <VibeDisclosure className="daily-trend-details" summary="计算口径">
         <div className="daily-trend-details-content">
           <p>
-            全部日期的累计指标统一截至最近完整估值日，不混入之后的资金。首条真实估值前的总资产曲线按期初本金与累计出入金推算，仅用于视觉衔接，不参与收益计算；其余趋势缺口保持为空。选择其他区间后，指标严格按所选起止日计算；缺少端点估值时留空。
+            累计指标截至最近完整估值日。总资产图在首次估值前按累计资金推算。{analysis.book.automatic
+              ? "数据不完整时，图中沿用此前的金额。可在记账记录中补录当天总额。"
+              : "两次记录之间沿用上次的资产金额。"}
+            推算和沿用的金额只供查看。区间收益需要起止日都有完整估值。
           </p>
           <p>
             区间收益 = 期末资产 − 起点资产 −
@@ -270,11 +277,11 @@ export function BookPerformanceView({
           </p>
           <p>
             {bookId === "crypto"
-              ? "有导入资产记录（含更正）的日期优先采用历史整本账总额，其余日期采用当天最新完整自动同步，不跨日补值；"
+              ? "默认采用导入总额或当天最新完整同步金额。手动记录优先，可按日切回自动同步。"
               : bookId === "a-shares"
-                ? "导入历史与手工资产按日期合并，同日金额不一致时采用核对后选择的总额，历史空白日期可补录；"
-                : "导入历史截止日及以前采用历史整本账总额，之后采用自动同步；"}
-            同一天只计一个总额。缺少资产或汇率时留空。
+                ? "导入历史与手工资产按日期合并，同日金额不一致时采用核对后选择的总额，历史空白日期可补录。"
+                : "默认在导入历史截止日后接入自动同步。手动记录优先，可按日切回自动同步。"}
+            同一天只计一个总额。
           </p>
           <p>
             虚拟货币合并交易所、钱包和手动补充来源。账内互转不增加本金；三本账之间转账需分别记录一笔出金、一笔入金。

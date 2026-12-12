@@ -6,6 +6,7 @@ export interface ManualAssetRecordInput {
   /** 按 Asia/Shanghai 解释的自然日，格式 YYYY-MM-DD。 */
   day: string;
   amount: string;
+  note?: string;
   currency: "USD" | "CNY" | "HKD";
 }
 
@@ -13,6 +14,38 @@ export interface ManualAssetRecord extends ManualAssetRecordInput {
   sourceId: string;
   /** 本次新增或编辑的实际保存时间。 */
   recordedAt: string;
+}
+
+export function createManualRecordLookup<T extends { day: string }>(records: readonly T[]) {
+  const byDay = new Map<string, T>();
+  for (const record of records) {
+    if (!byDay.has(record.day)) byDay.set(record.day, record);
+  }
+  let days: string[] | undefined;
+  return (day: string): T | undefined => {
+    const exact = byDay.get(day);
+    if (exact) return exact;
+    days ??= [...byDay.keys()].sort();
+    let lower = 0;
+    let upper = days.length;
+    while (lower < upper) {
+      const middle = Math.floor((lower + upper) / 2);
+      if (days[middle] <= day) lower = middle + 1;
+      else upper = middle;
+    }
+    return lower === 0 ? undefined : byDay.get(days[lower - 1]);
+  };
+}
+
+export function indexManualRecords(records: readonly ManualAssetRecord[]) {
+  const bySource = new Map<string, ManualAssetRecord[]>();
+  for (const record of records) {
+    const group = bySource.get(record.sourceId);
+    if (group) group.push(record);
+    else bySource.set(record.sourceId, [record]);
+  }
+  const lookups = new Map([...bySource].map(([id, rows]) => [id, createManualRecordLookup(rows)]));
+  return (sourceId: string, day: string) => lookups.get(sourceId)?.(day);
 }
 
 export interface CreateManualAssetSourceInput {
@@ -110,6 +143,14 @@ export function parseManualAssetClass(
   throw new InvalidManualAssetRecordError("手工资产类别无效");
 }
 
+export function manualAssetNote(value: unknown): { note?: string } {
+  if (value === undefined) return {};
+  if (typeof value !== "string" || value.trim().length > 1000) {
+    throw new InvalidManualAssetRecordError("备注须为 1000 字以内的文本");
+  }
+  return { note: value.trim() };
+}
+
 export function parseManualAssetRecordInput(
   value: unknown,
 ): ManualAssetRecordInput {
@@ -119,6 +160,7 @@ export function parseManualAssetRecordInput(
   return {
     day: parseManualAssetRecordDay(value.day),
     amount: parseManualAssetRecordAmount(value.amount),
+    ...manualAssetNote(value.note),
     currency: normalizeCurrency(value.currency),
   };
 }
@@ -137,16 +179,13 @@ export function parseCreateManualAssetSourceInput(
 export function defaultManualAssetRecordCurrency(
   records: readonly ManualAssetRecord[] | undefined,
 ): ManualAssetRecord["currency"] {
-  const latestFirst = records?.toSorted((left, right) => right.day.localeCompare(left.day)) ?? [];
+  if (!records?.length) return "CNY";
   const counts = new Map<ManualAssetRecord["currency"], number>();
-  for (const record of latestFirst) {
-    counts.set(record.currency, (counts.get(record.currency) ?? 0) + 1);
+  for (const { currency } of records) counts.set(currency, (counts.get(currency) ?? 0) + 1);
+  let preferred = records[0];
+  for (const record of records) {
+    const difference = counts.get(record.currency)! - counts.get(preferred.currency)!;
+    if (difference > 0 || (difference === 0 && record.day > preferred.day)) preferred = record;
   }
-  return latestFirst.reduce<ManualAssetRecord["currency"]>(
-    (preferred, record) =>
-      (counts.get(record.currency) ?? 0) > (counts.get(preferred) ?? 0)
-        ? record.currency
-        : preferred,
-    latestFirst[0]?.currency ?? "CNY",
-  );
+  return preferred.currency;
 }

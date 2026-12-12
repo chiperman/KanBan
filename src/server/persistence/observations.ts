@@ -30,12 +30,6 @@ export function manualDailySource(
   };
 }
 
-export function latestManualAssetRecord(
-  records: ManualAssetRecord[],
-): ManualAssetRecord | null {
-  return records.toSorted((left, right) => right.day.localeCompare(left.day))[0] ?? null;
-}
-
 export function applyLatestManualAssetRecord(
   source: AssetSourceSummary,
   record: ManualAssetRecord | null,

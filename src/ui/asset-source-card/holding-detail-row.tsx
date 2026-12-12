@@ -28,113 +28,13 @@ function HoldingSensitiveValue({
   );
 }
 
-function displayDirection(
-  value: string,
-  showSensitiveInfo: boolean,
-): "positive" | "negative" | "neutral" {
-  if (!showSensitiveInfo) return "neutral";
-  return profitDirection(value);
-}
-
-function HoldingProfitSummaryCell({
-  currency,
-  profit,
-  kind,
-  profitColorScheme,
-  showSensitiveInfo,
-  formatDisplayMoney,
-}: {
-  currency: string;
-  profit: { amount: string; percent: string } | null;
-  kind: "today" | "position";
-  profitColorScheme: ProfitColorScheme;
-  showSensitiveInfo: boolean;
-  formatDisplayMoney: (value: string, currency: string) => string | null;
-}) {
-  const displayedAmount = profit === null
-    ? null
-    : formatDisplayMoney(profit.amount, currency);
-  return (
-    <td
-      className={`holding-profit-summary holding-profit-summary--${kind} profit-color-value`}
-      data-profit-color-scheme={profitColorScheme}
-      data-profit-direction={
-        profit === null
-          ? "neutral"
-          : displayDirection(profit.amount, showSensitiveInfo)
-      }
-    >
-      <div className="holding-value-pair">
-        <strong>
-          {profit === null
-            ? "—"
-            : displayedAmount === null
-              ? "无法折算"
-              : <HoldingSensitiveValue
-                  showSensitiveInfo={showSensitiveInfo}
-                  value={signedDisplayAmount(profit.amount, displayedAmount)}
-                />}
-        </strong>
-        <span>
-          {profit === null
-            ? "—"
-            : <HoldingSensitiveValue
-                showSensitiveInfo={showSensitiveInfo}
-                value={`${signedAmount(profit.percent, amount)}%`}
-              />}
-        </span>
-      </div>
-    </td>
-  );
-}
-
-function HoldingMarketValueQuantityCell({
-  holding,
-  quoteUnavailable,
-  showSensitiveInfo,
-  formatDisplayMoney,
-}: {
-  holding: AssetHolding;
-  quoteUnavailable: boolean;
-  showSensitiveInfo: boolean;
-  formatDisplayMoney: (value: string, currency: string) => string | null;
-}) {
-  const displayedMarketValue = holding.marketValue === null
-    ? null
-    : formatDisplayMoney(holding.marketValue, holding.currency);
-  return (
-    <td className="holding-market-value-summary">
-      <div className="holding-value-pair">
-        <strong className={holding.marketValue === null ? "holding-value-unavailable" : undefined}>
-          {holding.marketValue === null
-            ? quoteUnavailable
-              ? "持仓行情未接入"
-              : "未估值"
-            : displayedMarketValue === null
-              ? "无法折算"
-              : <HoldingSensitiveValue showSensitiveInfo={showSensitiveInfo} value={displayedMarketValue} />}
-        </strong>
-        <span>
-          <HoldingSensitiveValue financial={false} showSensitiveInfo={showSensitiveInfo} value={amount(holding.quantity)} />
-        </span>
-      </div>
-    </td>
-  );
-}
-
-function HoldingCostPrice({
-  holding,
-  showSensitiveInfo,
-  formatDisplayPrice,
-}: {
+type PriceProps = {
   holding: AssetHolding;
   showSensitiveInfo: boolean;
-  formatDisplayPrice: (
-    value: string,
-    currency: string,
-    assetClass: AssetHolding["assetClass"],
-  ) => string | null;
-}) {
+  formatDisplayPrice: (value: string, currency: string, assetClass: AssetHolding["assetClass"]) => string | null;
+};
+
+function HoldingCostPrice({ holding, showSensitiveInfo, formatDisplayPrice }: PriceProps) {
   if (holding.costPrice === null) return "—";
   const price = formatDisplayPrice(
     holding.costPrice,
@@ -152,21 +52,8 @@ function HoldingCostPrice({
   );
 }
 
-function HoldingCurrentPrice({
-  holding,
-  quoteUnavailable,
-  showSensitiveInfo,
-  formatDisplayPrice,
-}: {
-  holding: AssetHolding;
-  quoteUnavailable: boolean;
-  showSensitiveInfo: boolean;
-  formatDisplayPrice: (
-    value: string,
-    currency: string,
-    assetClass: AssetHolding["assetClass"],
-  ) => string | null;
-}) {
+function HoldingCurrentPrice({ holding, showSensitiveInfo, formatDisplayPrice }: PriceProps) {
+  const quoteUnavailable = holding.valuation.status === "quote-unavailable";
   const formattedCurrentPrice = holding.currentPrice
     ? formatDisplayPrice(
       holding.currentPrice.amount,
@@ -198,42 +85,6 @@ function HoldingCurrentPrice({
   );
 }
 
-function HoldingCurrentCostPriceCell({
-  holding,
-  quoteUnavailable,
-  showSensitiveInfo,
-  formatDisplayPrice,
-}: {
-  holding: AssetHolding;
-  quoteUnavailable: boolean;
-  showSensitiveInfo: boolean;
-  formatDisplayPrice: (
-    value: string,
-    currency: string,
-    assetClass: AssetHolding["assetClass"],
-  ) => string | null;
-}) {
-  return (
-    <td className="holding-current-cost-price">
-      <div className="holding-value-pair holding-price-pair">
-        <HoldingCurrentPrice
-          formatDisplayPrice={formatDisplayPrice}
-          holding={holding}
-          quoteUnavailable={quoteUnavailable}
-          showSensitiveInfo={showSensitiveInfo}
-        />
-        <span className="holding-cost-price">
-          <HoldingCostPrice
-            formatDisplayPrice={formatDisplayPrice}
-            holding={holding}
-            showSensitiveInfo={showSensitiveInfo}
-          />
-        </span>
-      </div>
-    </td>
-  );
-}
-
 export function HoldingDetailRow({
   holding,
   onShowCandlesticks,
@@ -243,24 +94,78 @@ export function HoldingDetailRow({
   showSensitiveInfo,
   formatDisplayMoney,
   formatDisplayPrice,
-}: {
-  holding: AssetHolding;
+}: PriceProps & {
   onShowCandlesticks?: (holding: AssetHolding) => void;
   profitColorScheme: ProfitColorScheme;
   showPlatformProfit: boolean;
   compactProfitColumns: boolean;
-  showSensitiveInfo: boolean;
   formatDisplayMoney: (value: string, currency: string) => string | null;
-  formatDisplayPrice: (
-    value: string,
-    currency: string,
-    assetClass: AssetHolding["assetClass"],
-  ) => string | null;
 }) {
   const quoteUnavailable = holding.valuation.status === "quote-unavailable";
   const valuationDetail = holdingValuationDetail(holding);
-  const profit = holdingProfit(holding);
-  const todayProfit = holdingTodayProfit(holding);
+  const prices = { holding, formatDisplayPrice, showSensitiveInfo };
+  const currentPrice = <HoldingCurrentPrice {...prices} />;
+  const costPrice = <HoldingCostPrice {...prices} />;
+  const quantity = (
+    <HoldingSensitiveValue financial={false} showSensitiveInfo={showSensitiveInfo} value={amount(holding.quantity)} />
+  );
+
+  function money(value: string, signed = false) {
+    const displayed = formatDisplayMoney(value, holding.currency);
+    if (displayed === null) return "无法折算";
+    return (
+      <HoldingSensitiveValue
+        showSensitiveInfo={showSensitiveInfo}
+        value={signed ? signedDisplayAmount(value, displayed) : displayed}
+      />
+    );
+  }
+  const marketValue = holding.marketValue !== null
+    ? money(holding.marketValue)
+    : quoteUnavailable ? "持仓行情未接入" : "未估值";
+
+  function profitCells(kind: "today" | "position") {
+    const profit = kind === "today" ? holdingTodayProfit(holding) : holdingProfit(holding);
+    const direction = (key: "amount" | "percent") =>
+      profit && showSensitiveInfo ? profitDirection(profit[key]) : "neutral";
+    const value = profit ? money(profit.amount, true) : "—";
+    const percent = profit ? (
+      <HoldingSensitiveValue showSensitiveInfo={showSensitiveInfo} value={`${signedAmount(profit.percent, amount)}%`} />
+    ) : "—";
+    if (compactProfitColumns) {
+      return (
+        <td
+          className={`holding-profit-summary holding-profit-summary--${kind} profit-color-value`}
+          data-profit-color-scheme={profitColorScheme}
+          data-profit-direction={direction("amount")}
+        >
+          <div className="holding-value-pair">
+            <strong>{value}</strong>
+            <span>{percent}</span>
+          </div>
+        </td>
+      );
+    }
+    return (
+      <>
+        <td
+          className="holding-profit profit-color-value"
+          data-profit-color-scheme={profitColorScheme}
+          data-profit-direction={direction("amount")}
+        >
+          {value}
+        </td>
+        <td
+          className="holding-profit profit-color-value"
+          data-profit-color-scheme={profitColorScheme}
+          data-profit-direction={direction("percent")}
+        >
+          {percent}
+        </td>
+      </>
+    );
+  }
+
   return (
     <tr
       className={holding.valuation.status === "unvalued" ? "is-unvalued" : undefined}
@@ -287,118 +192,34 @@ export function HoldingDetailRow({
       </td>
       {compactProfitColumns ? (
         <>
-          <HoldingMarketValueQuantityCell
-            formatDisplayMoney={formatDisplayMoney}
-            holding={holding}
-            quoteUnavailable={quoteUnavailable}
-            showSensitiveInfo={showSensitiveInfo}
-          />
-          <HoldingCurrentCostPriceCell
-            formatDisplayPrice={formatDisplayPrice}
-            holding={holding}
-            quoteUnavailable={quoteUnavailable}
-            showSensitiveInfo={showSensitiveInfo}
-          />
-          <HoldingProfitSummaryCell
-            currency={holding.currency}
-            formatDisplayMoney={formatDisplayMoney}
-            kind="today"
-            profit={todayProfit}
-            profitColorScheme={profitColorScheme}
-            showSensitiveInfo={showSensitiveInfo}
-          />
-          <HoldingProfitSummaryCell
-            currency={holding.currency}
-            formatDisplayMoney={formatDisplayMoney}
-            kind="position"
-            profit={profit}
-            profitColorScheme={profitColorScheme}
-            showSensitiveInfo={showSensitiveInfo}
-          />
+          <td className="holding-market-value-summary">
+            <div className="holding-value-pair">
+              <strong className={holding.marketValue === null ? "holding-value-unavailable" : undefined}>
+                {marketValue}
+              </strong>
+              <span>{quantity}</span>
+            </div>
+          </td>
+          <td className="holding-current-cost-price">
+            <div className="holding-value-pair holding-price-pair">
+              {currentPrice}
+              <span className="holding-cost-price">{costPrice}</span>
+            </div>
+          </td>
+          {profitCells("today")}
         </>
       ) : (
         <>
-          <td>
-            <HoldingSensitiveValue financial={false} showSensitiveInfo={showSensitiveInfo} value={amount(holding.quantity)} />
-          </td>
-          <td className="holding-current-price-cell">
-            <HoldingCurrentPrice
-              formatDisplayPrice={formatDisplayPrice}
-              holding={holding}
-              quoteUnavailable={quoteUnavailable}
-              showSensitiveInfo={showSensitiveInfo}
-            />
-          </td>
-          <td>
-            {holding.marketValue === null
-              ? quoteUnavailable
-                ? "持仓行情未接入"
-                : "未估值"
-              : (() => {
-                  const value = formatDisplayMoney(holding.marketValue, holding.currency);
-                  return value === null
-                    ? "无法折算"
-                    : <HoldingSensitiveValue showSensitiveInfo={showSensitiveInfo} value={value} />;
-                })()}
-          </td>
-          <td>
-            <HoldingCostPrice
-              formatDisplayPrice={formatDisplayPrice}
-              holding={holding}
-              showSensitiveInfo={showSensitiveInfo}
-            />
-          </td>
+          <td>{quantity}</td>
+          <td className="holding-current-price-cell">{currentPrice}</td>
+          <td>{marketValue}</td>
+          <td>{costPrice}</td>
           {showPlatformProfit ? (
-            <td>
-              {holding.platformProfit === null
-                ? "—"
-                : (() => {
-                    const value = formatDisplayMoney(holding.platformProfit, holding.currency);
-                    return value === null
-                      ? "无法折算"
-                      : <HoldingSensitiveValue showSensitiveInfo={showSensitiveInfo} value={value} />;
-                  })()}
-            </td>
+            <td>{holding.platformProfit === null ? "—" : money(holding.platformProfit)}</td>
           ) : null}
-          <td
-            className="holding-profit profit-color-value"
-            data-profit-color-scheme={profitColorScheme}
-            data-profit-direction={
-              profit === null
-                ? "neutral"
-                : displayDirection(profit.amount, showSensitiveInfo)
-            }
-          >
-            {profit === null
-              ? "—"
-              : (() => {
-                  const displayed = formatDisplayMoney(profit.amount, holding.currency);
-                  return displayed === null
-                    ? "无法折算"
-                    : <HoldingSensitiveValue
-                        showSensitiveInfo={showSensitiveInfo}
-                        value={signedDisplayAmount(profit.amount, displayed)}
-                      />;
-                })()}
-          </td>
-          <td
-            className="holding-profit profit-color-value"
-            data-profit-color-scheme={profitColorScheme}
-            data-profit-direction={
-              profit === null
-                ? "neutral"
-                : displayDirection(profit.percent, showSensitiveInfo)
-            }
-          >
-            {profit === null
-              ? "—"
-              : <HoldingSensitiveValue
-                  showSensitiveInfo={showSensitiveInfo}
-                  value={`${signedAmount(profit.percent, amount)}%`}
-                />}
-          </td>
         </>
       )}
+      {profitCells("position")}
     </tr>
   );
 }

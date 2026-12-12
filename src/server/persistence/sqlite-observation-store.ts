@@ -6,6 +6,51 @@ import { manualDailySource } from "@/server/persistence/observations";
 import type { SqliteDashboardReadModel } from "@/server/persistence/sqlite-read-model";
 import type { AssetSourceSummary, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation, ManualAssetRecord } from "@/server/ports";
 
+function observationValues(
+  { capturedAt, complete, status, total }: Pick<DailyAssetSnapshot, "capturedAt" | "complete" | "status" | "total">,
+  defaultStatus = complete ? "complete" : "incomplete",
+) {
+  return [
+    capturedAt,
+    Number(complete),
+    status ?? defaultStatus,
+    total.USD,
+    total.CNY,
+    total.HKD ?? null,
+  ];
+}
+
+function snapshotValues(snapshot: DailyAssetSnapshot) {
+  return [...observationValues(snapshot), JSON.stringify(snapshot.exchangeRates ?? [])];
+}
+
+const insertTrend = `
+  INSERT INTO daily_asset_trend_observations (
+    day, captured_at, complete, status, total_usd, total_cny, total_hkd,
+    exchange_rates_json, source_scope_json
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
+const sourceColumns = `(
+  day, source_id, label, kind, captured_at, complete, status, total_usd, total_cny,
+  total_hkd, asset_class_totals_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+const sourceInserts = {
+  baseline: `INSERT OR IGNORE INTO daily_asset_source_snapshots ${sourceColumns}`,
+  trend: `INSERT INTO daily_asset_source_trend_observations ${sourceColumns}
+    ON CONFLICT(day, source_id) DO UPDATE SET
+      label = excluded.label,
+      kind = excluded.kind,
+      captured_at = excluded.captured_at,
+      complete = excluded.complete,
+      status = excluded.status,
+      total_usd = excluded.total_usd,
+      total_cny = excluded.total_cny,
+      total_hkd = excluded.total_hkd,
+      asset_class_totals_json = excluded.asset_class_totals_json`,
+};
+
 /** 观测写入共用拥有者的连接；调用方负责事务，不在模块内部开启嵌套事务。 */
 export class SqliteObservationStore {
   constructor(
@@ -28,40 +73,24 @@ export class SqliteObservationStore {
           exchange_rates_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `)
-      .run(
-        snapshot.day,
-        snapshot.capturedAt,
-        Number(snapshot.complete),
-        snapshot.status ?? (snapshot.complete ? "complete" : "incomplete"),
-        snapshot.total.USD,
-        snapshot.total.CNY,
-        snapshot.total.HKD ?? null,
-        JSON.stringify(snapshot.exchangeRates ?? []),
-      ).changes > 0;
-    if (!inserted) return false;
-    this.insertBaselineSources(snapshot);
-    return true;
+      .run(snapshot.day, ...snapshotValues(snapshot)).changes > 0;
+    if (inserted) this.writeSources("baseline", snapshot.day, snapshot.sources);
+    return inserted;
   }
 
-  private insertBaselineSources(snapshot: DailyAssetSnapshot): void {
-    const statement = this.database.prepare(`
-      INSERT OR IGNORE INTO daily_asset_source_snapshots (
-        day, source_id, label, kind, captured_at, complete, status, total_usd, total_cny,
-        total_hkd, asset_class_totals_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const source of snapshot.sources) {
+  private writeSources(
+    target: keyof typeof sourceInserts,
+    day: string,
+    sources: DailyAssetSourceSnapshot[],
+  ): void {
+    const statement = this.database.prepare(sourceInserts[target]);
+    for (const source of sources) {
       statement.run(
-        snapshot.day,
+        day,
         source.sourceId,
         source.label,
         source.kind,
-        source.capturedAt,
-        Number(source.complete),
-        source.status ?? (source.complete ? "complete" : "incomplete"),
-        source.total.USD,
-        source.total.CNY,
-        source.total.HKD ?? null,
+        ...observationValues(source),
         source.assetClassTotals === undefined
           ? null
           : JSON.stringify(source.assetClassTotals),
@@ -77,31 +106,18 @@ export class SqliteObservationStore {
           total_hkd = ?, exchange_rates_json = ?
         WHERE day = ?
       `)
-      .run(
-        snapshot.capturedAt,
-        Number(snapshot.complete),
-        snapshot.status ?? (snapshot.complete ? "complete" : "incomplete"),
-        snapshot.total.USD,
-        snapshot.total.CNY,
-        snapshot.total.HKD ?? null,
-        JSON.stringify(snapshot.exchangeRates ?? []),
-        snapshot.day,
-      );
+      .run(...snapshotValues(snapshot), snapshot.day);
     this.database
       .prepare("DELETE FROM daily_asset_source_snapshots WHERE day = ?")
       .run(snapshot.day);
-    this.insertBaselineSources(snapshot);
+    this.writeSources("baseline", snapshot.day, snapshot.sources);
   }
 
   upsertTrend(
     snapshot: DailyAssetTrendObservation,
   ): void {
     this.database
-      .prepare(`
-        INSERT INTO daily_asset_trend_observations (
-          day, captured_at, complete, status, total_usd, total_cny, total_hkd,
-          exchange_rates_json, source_scope_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      .prepare(`${insertTrend}
         ON CONFLICT(day) DO UPDATE SET
           captured_at = excluded.captured_at,
           complete = excluded.complete,
@@ -114,93 +130,14 @@ export class SqliteObservationStore {
       `)
       .run(
         snapshot.day,
-        snapshot.capturedAt,
-        Number(snapshot.complete),
-        snapshot.status ?? (snapshot.complete ? "complete" : "incomplete"),
-        snapshot.total.USD,
-        snapshot.total.CNY,
-        snapshot.total.HKD ?? null,
-        JSON.stringify(snapshot.exchangeRates ?? []),
+        ...snapshotValues(snapshot),
         JSON.stringify(snapshot.sourceScope ?? this.knownSourceScope(snapshot.sources.map(source => source.sourceId))),
       );
     this.database
       .prepare("DELETE FROM daily_asset_source_trend_observations WHERE day = ?")
       .run(snapshot.day);
-    const statement = this.database.prepare(`
-      INSERT INTO daily_asset_source_trend_observations (
-        day, source_id, label, kind, captured_at, complete, status, total_usd, total_cny,
-        total_hkd, asset_class_totals_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(day, source_id) DO UPDATE SET
-        label = excluded.label,
-        kind = excluded.kind,
-        captured_at = excluded.captured_at,
-        complete = excluded.complete,
-        status = excluded.status,
-        total_usd = excluded.total_usd,
-        total_cny = excluded.total_cny,
-        total_hkd = excluded.total_hkd,
-        asset_class_totals_json = excluded.asset_class_totals_json
-    `);
-    for (const source of snapshot.sources) {
-      statement.run(
-        snapshot.day,
-        source.sourceId,
-        source.label,
-        source.kind,
-        source.capturedAt,
-        Number(source.complete),
-        source.status ?? (source.complete ? "complete" : "incomplete"),
-        source.total.USD,
-        source.total.CNY,
-        source.total.HKD ?? null,
-        source.assetClassTotals === undefined
-          ? null
-          : JSON.stringify(source.assetClassTotals),
-      );
-    }
+    this.writeSources("trend", snapshot.day, snapshot.sources);
     this.recalculateTrend(snapshot.day);
-  }
-
-  private upsertSource(
-    table:
-      | "daily_asset_source_snapshots"
-      | "daily_asset_source_trend_observations",
-    day: string,
-    source: DailyAssetSourceSnapshot,
-  ): void {
-    this.database
-      .prepare(`
-        INSERT INTO ${table} (
-          day, source_id, label, kind, captured_at, complete, status, total_usd, total_cny,
-          total_hkd, asset_class_totals_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(day, source_id) DO UPDATE SET
-          label = excluded.label,
-          kind = excluded.kind,
-          captured_at = excluded.captured_at,
-          complete = excluded.complete,
-          status = excluded.status,
-          total_usd = excluded.total_usd,
-          total_cny = excluded.total_cny,
-          total_hkd = excluded.total_hkd,
-          asset_class_totals_json = excluded.asset_class_totals_json
-      `)
-      .run(
-        day,
-        source.sourceId,
-        source.label,
-        source.kind,
-        source.capturedAt,
-        Number(source.complete),
-        source.status ?? (source.complete ? "complete" : "incomplete"),
-        source.total.USD,
-        source.total.CNY,
-        source.total.HKD ?? null,
-        source.assetClassTotals === undefined
-          ? null
-          : JSON.stringify(source.assetClassTotals),
-      );
   }
 
   insertImportedHistory(
@@ -218,12 +155,7 @@ export class SqliteObservationStore {
         observation.day,
         observation.label,
         observation.kind,
-        observation.capturedAt,
-        Number(observation.complete),
-        observation.status ?? (observation.complete ? "complete" : "incomplete"),
-        observation.total.USD,
-        observation.total.CNY,
-        observation.total.HKD ?? null,
+        ...observationValues(observation),
       );
   }
 
@@ -232,48 +164,19 @@ export class SqliteObservationStore {
     record: ManualAssetRecord,
     capturedAt: string,
   ): void {
-    const isCurrentDay = record.day === shanghaiDay(capturedAt);
-    const currentObservation = isCurrentDay
-      ? buildDailyAssetSnapshot(this.readModel.listSourcesSync(), capturedAt, new Set())
-      : null;
-    const historicalObservation = isCurrentDay ? null : this.readModel.listDailyObservationsSync(
-      "daily_asset_trend_observations", "daily_asset_source_trend_observations", record.day,
-    )[0];
-    const manualSource = currentObservation?.sources.find(
-      (item) => item.sourceId === source.id,
-    ) ?? manualDailySource(source, record, historicalObservation?.exchangeRates ?? []);
-
-    if (currentObservation !== null) {
-      this.record(currentObservation, true);
+    if (record.day === shanghaiDay(capturedAt)) {
+      this.record(buildDailyAssetSnapshot(this.readModel.listSourcesSync(), capturedAt, new Set()), true);
       return;
     }
 
-    const hasTrend = this.database
-      .prepare("SELECT day FROM daily_asset_trend_observations WHERE day = ?")
-      .get(record.day) !== undefined;
-    if (!hasTrend) {
-      this.database
-        .prepare(`
-          INSERT INTO daily_asset_trend_observations (
-            day, captured_at, complete, status, total_usd, total_cny, total_hkd,
-            exchange_rates_json, source_scope_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          record.day,
-          manualSource.capturedAt,
-          Number(manualSource.complete),
-          manualSource.status ?? "incomplete",
-          manualSource.total.USD,
-          manualSource.total.CNY,
-          manualSource.total.HKD ?? null,
-          "[]",
-          JSON.stringify(this.knownSourceScope([source.id])),
-        );
-      this.upsertSource(
-        "daily_asset_source_trend_observations",
+    const existing = this.readModel.listDailyAssetTrendObservationsSync(record.day)[0];
+    const manualSource = manualDailySource(source, record, existing?.exchangeRates);
+    if (!existing) {
+      this.database.prepare(insertTrend).run(
         record.day,
-        manualSource,
+        ...observationValues(manualSource, "incomplete"),
+        "[]",
+        JSON.stringify(this.knownSourceScope([source.id])),
       );
     } else {
       // 补记资产明确了该日存在此来源；删除金额时仍保留范围，避免缺失被算成零。
@@ -281,13 +184,9 @@ export class SqliteObservationStore {
         SET source_scope_json = (SELECT json_group_array(value) FROM (
           SELECT value FROM json_each(source_scope_json) UNION SELECT ?
         )) WHERE day = ?`).run(source.id, record.day);
-      this.upsertSource(
-        "daily_asset_source_trend_observations",
-        record.day,
-        manualSource,
-      );
-      this.recalculateTrend(record.day);
     }
+    this.writeSources("trend", record.day, [manualSource]);
+    if (existing) this.recalculateTrend(record.day);
   }
 
   recalculate(
@@ -309,9 +208,10 @@ export class SqliteObservationStore {
       return values.length > 0 ? decimalAdd(...values) : null;
     };
     const totalUsd = totals("total_usd");
+    const totalHkd = totals("total_hkd");
     const complete =
       totalUsd !== null &&
-      totals("total_hkd") !== null &&
+      totalHkd !== null &&
       sources.every((source) => source.complete === 1 &&
         source.total_usd !== null && source.total_cny !== null && source.total_hkd !== null);
     const status = sources.some((source) => source.status === "expired")
@@ -330,7 +230,7 @@ export class SqliteObservationStore {
         status,
         totalUsd,
         totals("total_cny"),
-        totals("total_hkd"),
+        totalHkd,
         day,
       );
   }
@@ -343,9 +243,7 @@ export class SqliteObservationStore {
   }
 
   record(snapshot: DailyAssetTrendObservation, createBaseline: boolean): void {
-    const existing = this.readModel.listDailyObservationsSync(
-      "daily_asset_trend_observations", "daily_asset_source_trend_observations", snapshot.day,
-    )[0];
+    const existing = this.readModel.listDailyAssetTrendObservationsSync(snapshot.day)[0];
     const merged = mergeDailyTrendObservation(existing, snapshot);
     if (createBaseline && merged.complete && merged.status === "complete") {
       const baseline = this.database.prepare("SELECT status FROM daily_asset_snapshots WHERE day = ?")

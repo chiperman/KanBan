@@ -4,6 +4,7 @@ import { startRegistration } from "@simplewebauthn/browser";
 import { useRef, useState } from "react";
 
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 
 type SetupState = "idle" | "pending" | "done" | "failed" | "cancelled" | "unconfirmed" | "unsupported";
@@ -94,9 +95,7 @@ export function SetupPasskey() {
           variant="primary"
         >
           <span>返回所有者登录</span>
-          <span className="provision-primary-arrow" aria-hidden="true">
-            →
-          </span>
+          <VibeIcon name="arrow-right" />
         </VibeLink>
       </div>
     );
@@ -147,9 +146,7 @@ export function SetupPasskey() {
                   ? "重试预置"
                   : "创建所有者 Passkey"}
             </span>
-            <span className="provision-primary-arrow" aria-hidden="true">
-              →
-            </span>
+            <VibeIcon name="arrow-right" still={state === "pending"} />
           </VibeButton>
           {state === "failed" ? (
             <VibeLink className="setup-secondary-action" href="/" variant="text">

@@ -1,6 +1,5 @@
 import {
   decimalAdd,
-  decimalCompare,
   decimalDivide,
   decimalMultiply,
 } from "@/domain/decimal";
@@ -11,7 +10,7 @@ import { positiveDecimal } from "../../sdk/value-guards";
 import { compareSourceHoldingValue, effectiveUsdtUsdQuote } from "../../sdk/valuation-policy";
 import type { BitgetPosition } from "./bitget-positions";
 
-const { record, list, text, nonNegativeDecimal: decimal } = createJsonDecoder("Bitget");
+const { list, text, nonNegativeDecimal: decimal } = createJsonDecoder("Bitget");
 const positive = positiveDecimal;
 
 function scopeLabel(scope: AssetHolding["sourceAccount"]): string {

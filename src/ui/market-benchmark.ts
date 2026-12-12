@@ -3,9 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 import {
-  buildMarketBenchmarkComparison,
+  hasMarketBenchmarkPrices,
   MARKET_BENCHMARKS,
-  type MarketBenchmarkAssetPoint,
   type MarketBenchmarkCandlestick,
   type MarketBenchmarkComparison,
   type MarketBenchmarkSymbol,
@@ -30,6 +29,8 @@ type MarketBenchmarkCandlesState =
 
 export type MarketBenchmarkDataState =
   | Exclude<MarketBenchmarkCandlesState, { kind: "ready" }>
+  | { kind: "idle" }
+  | { kind: "missing"; symbols: MarketBenchmarkSymbol[] }
   | { comparison: MarketBenchmarkComparison; kind: "ready" };
 
 type BenchmarkSource = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "lifecycle">;
@@ -76,7 +77,7 @@ function readCandles(cache: CandlesCache): Promise<MarketBenchmarkCandlesState> 
       signal.throwIfAborted();
       if (!isMarketBenchmarkCandles(body?.candles)) return { kind: "failed" };
       const state = { candles: body.candles, kind: "ready" } as const;
-      if (MARKET_BENCHMARKS.every(({ symbol }) => state.candles[symbol].length > 0)) {
+      if (MARKET_BENCHMARKS.every(({ symbol }) => hasMarketBenchmarkPrices(state.candles[symbol]))) {
         cache.state = state;
       }
       return state;
@@ -152,28 +153,6 @@ function useMarketBenchmarkCandles(visible: boolean, sources: readonly Benchmark
   return state.value;
 }
 
-/** 读取固定市场指数，并按调用方给出的当前资产区间生成同起点对比。 */
-export function useMarketBenchmarkComparison(input: {
-  enabledSymbols: MarketBenchmarkSymbol[];
-  points: MarketBenchmarkAssetPoint[];
-  sources: readonly BenchmarkSource[];
-  visible: boolean;
-}): MarketBenchmarkDataState {
-  const candlesState = useMarketBenchmarkCandles(input.visible, input.sources);
-
-  return useMemo(() => {
-    if (candlesState.kind !== "ready") return candlesState;
-    return {
-      comparison: buildMarketBenchmarkComparison({
-        candles: candlesState.candles,
-        enabledSymbols: input.enabledSymbols,
-        points: input.points,
-      }),
-      kind: "ready",
-    };
-  }, [candlesState, input.enabledSymbols, input.points]);
-}
-
 export function useInvestmentBookBenchmarkComparison(input: {
   enabledSymbols: MarketBenchmarkSymbol[];
   points: BookPoint[];
@@ -181,9 +160,13 @@ export function useInvestmentBookBenchmarkComparison(input: {
   sources: readonly BenchmarkSource[];
   visible: boolean;
 }): MarketBenchmarkDataState {
-  const candlesState = useMarketBenchmarkCandles(input.visible, input.sources);
+  const visible = input.visible && input.enabledSymbols.length > 0;
+  const candlesState = useMarketBenchmarkCandles(visible, input.sources);
   return useMemo(() => {
+    if (!visible) return { kind: "idle" };
     if (candlesState.kind !== "ready") return candlesState;
+    const missing = input.enabledSymbols.filter(symbol => !hasMarketBenchmarkPrices(candlesState.candles[symbol]));
+    if (missing.length) return { kind: "missing", symbols: missing };
     return {
       kind: "ready",
       comparison: buildInvestmentBookBenchmarkComparison({
@@ -193,5 +176,5 @@ export function useInvestmentBookBenchmarkComparison(input: {
         records: input.records,
       }),
     };
-  }, [candlesState, input.enabledSymbols, input.points, input.records]);
+  }, [visible, candlesState, input.enabledSymbols, input.points, input.records]);
 }

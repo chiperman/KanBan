@@ -4,7 +4,7 @@ import type {
 } from "@/domain/plugin-management";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
-import { VibeField } from "@/ui/vibe/vibe-field";
+import { VibeSearchField } from "@/ui/vibe/vibe-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -94,14 +94,13 @@ export function PluginCatalogBrowser({
       {catalog?.notice ? <VibeNotice tone="info" role="status">{catalog.notice}</VibeNotice> : null}
       <div className="plugin-marketplace__toolbar">
         <div className="plugin-marketplace__toolbar-row">
-          <VibeField
+          <VibeSearchField
             ref={searchInput}
             fieldId="plugin-marketplace-search"
             label="搜索插件"
-            aria-label="搜索插件"
-            type="search"
+            hideLabel
             value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
+            onValueChange={setQuery}
             placeholder="搜索插件名称、用途或开发者"
           />
           {toolbarActions}

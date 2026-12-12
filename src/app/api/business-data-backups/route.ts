@@ -1,5 +1,4 @@
-import { getServices } from "@/server/composition";
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
+import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import { MAX_BACKUP_CONTENTS_BYTES } from "@/server/backup/business-data-backup";
 import type { AppServices } from "@/server/app-services";
 
@@ -37,11 +36,7 @@ async function handleImport(request: Request, services: AppServices) {
   );
 }
 
-export async function GET() {
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+export const GET = withOwner(async (services) => {
   try {
     return Response.json(
       { backups: await services.businessDataBackups.listBackups() },
@@ -50,16 +45,9 @@ export async function GET() {
   } catch (error) {
     return backupError(error);
   }
-}
+});
 
-export async function POST(request: Request) {
-  const originError = rejectCrossOrigin(request);
-  if (originError) return originError;
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
-
+export const POST = ownerWrite(async (services, request) => {
   const contentType = request.headers.get("content-type") ?? "";
   try {
     if (contentType.startsWith("multipart/form-data")) {
@@ -86,4 +74,4 @@ export async function POST(request: Request) {
   } catch (error) {
     return backupError(error);
   }
-}
+});

@@ -5,6 +5,7 @@ import {
 } from "@/server/auth/canonical-origin";
 import { SetupPasskey } from "@/ui/setup-passkey";
 import { VibeLink } from "@/ui/vibe/vibe-button";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,7 @@ export default async function SetupPage({
           <div className="setup-actions">
             <VibeLink className="provision-primary" href="/" variant="primary">
               返回所有者登录
-              <span className="provision-primary-arrow" aria-hidden="true">→</span>
+              <VibeIcon name="arrow-right" />
             </VibeLink>
           </div>
         </main>

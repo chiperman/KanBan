@@ -1,29 +1,13 @@
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
-import { getServices } from "@/server/composition";
+import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import type { ExternalServiceConfigurationInput } from "@/server/ports";
 
 export const dynamic = "force-dynamic";
 
-async function ownerServices() {
-  const services = getServices();
-  return (await services.auth.currentSession()) === null ? null : services;
-}
-
-export async function GET() {
-  const services = await ownerServices();
-  if (!services) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+export const GET = withOwner(async (services) => {
   return Response.json(await services.externalServices.status());
-}
+});
 
-export async function PUT(request: Request) {
-  const originError = rejectCrossOrigin(request);
-  if (originError) return originError;
-  const services = await ownerServices();
-  if (!services) {
-    return Response.json({ error: "需要所有者身份" }, { status: 401 });
-  }
+export const PUT = ownerWrite(async (services, request) => {
   const body = (await request.json().catch(() => null)) as Record<
     string,
     unknown
@@ -50,4 +34,4 @@ export async function PUT(request: Request) {
       { status: 400 },
     );
   }
-}
+});

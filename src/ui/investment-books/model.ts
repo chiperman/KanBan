@@ -1,16 +1,22 @@
+import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
+import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
+import { isBookMemberOnDay } from "@/domain/source-investment-book";
+import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { decimalAdd, decimalCompare, decimalMultiply } from "@/domain/decimal";
 import type {
-  analyzeInvestmentBook,
+  analyzeInvestmentBook, BookRecord,
+  projectInvestmentBook,
   createInvestmentBookIntervalAnalyzer,
 } from "@/domain/investment-books";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import type { AssetTrendEvent } from "@/ui/asset-trend-chart";
 import { longbridgeOriginalFundingAmount } from "@/ui/investment-book-record-amount";
 
-import { labels } from "./shared";
+import { labels, type InvestmentBookSource } from "./shared";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
 
+export type BookLedger = ReturnType<typeof projectInvestmentBook>;
 export type BookAnalysis = ReturnType<typeof analyzeInvestmentBook>;
 
 export function buildBookRange({
@@ -28,13 +34,11 @@ export function buildBookRange({
     analysis.firstTrendDay ?? undefined,
     trendRange.customRange,
   );
-  const selectedDays = new Set(days);
   const isInterval = trendRange.preset !== "all";
   const startDay = days[0] ?? currentDay;
   const endDay = days.at(-1) ?? currentDay;
   return {
     days,
-    selectedDays,
     isInterval,
     startDay,
     endDay,
@@ -64,29 +68,25 @@ export function buildBookFundingEvents(analysis: BookAnalysis) {
  * visual capital line. It is deliberately kept out of BookAnalysis so it
  * cannot affect profit, return, summaries, or benchmark comparisons.
  */
+function orderedFunding(records: BookRecord[]) {
+  return records.filter(row => row.kind !== "valuation").sort((a, b) =>
+    a.day.localeCompare(b.day) || a.recordedAt.localeCompare(b.recordedAt) || a.id.localeCompare(b.id));
+}
+
 function buildBookInferredTotals(analysis: BookAnalysis, days: readonly string[]) {
   const firstValuationDay = analysis.points.find((point) => point.total !== null)?.day;
-  const rows = analysis.records
-    .filter((row) => row.kind === "opening" || row.kind === "deposit" || row.kind === "withdrawal")
-    .toSorted(
-      (a, b) =>
-        a.day.localeCompare(b.day) ||
-        a.recordedAt.localeCompare(b.recordedAt) ||
-        a.id.localeCompare(b.id),
-    );
+  const rows = orderedFunding(analysis.records);
   if (!rows.length || !analysis.fundingProjectionAvailable) return new Map<string, string>();
 
   const totals = new Map<string, string>();
   let total = "0";
   let rowIndex = 0;
   let hasFunding = false;
-  const signedAmount = (row: (typeof rows)[number]) =>
-    row.kind === "withdrawal" ? `-${row.amount}` : row.amount;
 
   for (const day of days) {
     if (firstValuationDay && day >= firstValuationDay) break;
     while (rowIndex < rows.length && rows[rowIndex].day <= day) {
-      total = decimalAdd(total, signedAmount(rows[rowIndex]));
+      total = decimalAdd(total, signedFundingAmount(rows[rowIndex]));
       hasFunding = true;
       rowIndex += 1;
     }
@@ -110,11 +110,16 @@ export function buildBookChartPoints({
   fundingEvents: ReturnType<typeof buildBookFundingEvents>;
 }) {
   const pointMap = new Map(analysis.points.map((row) => [row.day, row]));
-  const inferredTotals = buildBookInferredTotals(analysis, days);
+  const inferredTotals = curve === "total" ? buildBookInferredTotals(analysis, days) : null;
+  const manualOn = curve === "total" && !analysis.book.automatic ? createManualRecordLookup(analysis.points) : null;
   const points = days.map((day) => {
     const row = pointMap.get(day);
-    const inferred = curve === "total" && row?.total == null && inferredTotals.has(day);
-    let amount = row?.total ?? (inferred ? inferredTotals.get(day)! : null);
+    const previous = !row && manualOn?.(day);
+    const manual = previous && previous.total !== null && analysis.members.every(member =>
+      isBookMemberOnDay(member, previous.day) === isBookMemberOnDay(member, day)) ? previous : null;
+    const estimate = curve === "total" ? row?.estimate : undefined;
+    const inferred = row?.total == null && estimate === undefined && inferredTotals?.has(day);
+    let amount = row?.total ?? estimate ?? manual?.total ?? inferredTotals?.get(day) ?? null;
     if (curve === "return") {
       const periodReturn = isInterval
         ? days.length > 1 &&
@@ -132,45 +137,58 @@ export function buildBookChartPoints({
       amount,
       events: fundingEvents.get(day),
       inferred: inferred || undefined,
-      observed: !!row && !inferred,
-      status: inferred || amount == null ? ("incomplete" as const) : ("complete" as const),
+      manualRecordDay: manual?.day,
+      observed: !!row && !inferred && estimate === undefined,
+      status: estimate !== undefined ? "expired" as const
+        : inferred || amount == null ? "incomplete" as const : "complete" as const,
     };
   });
 
   return points;
 }
 
-export function buildBookDepositTotals(analysis: BookAnalysis, unassignedLegacyCount: number) {
+export function buildBookDepositTotals(analysis: BookLedger, unassignedLegacyCount: number) {
   const totals = new Map<string, string | null>();
   let total = unassignedLegacyCount > 0 ? null : (analysis.opening?.amount ?? null);
-  const funds = analysis.records
-    .filter((row) => row.kind === "deposit" || row.kind === "withdrawal")
-    .toSorted(
-      (a, b) =>
-        a.day.localeCompare(b.day) ||
-        a.recordedAt.localeCompare(b.recordedAt) ||
-        a.id.localeCompare(b.id),
-    );
-  for (const row of funds) {
+  for (const row of orderedFunding(analysis.records)) {
+    if (row.kind === "opening") continue;
     if (row.currency !== analysis.book.currency) total = null;
     else if (total !== null)
-      total = decimalAdd(total, row.kind === "withdrawal" ? `-${row.amount}` : row.amount);
+      total = decimalAdd(total, signedFundingAmount(row));
     if (row.kind === "deposit")
       totals.set(row.id, analysis.opening && row.day >= analysis.opening.day ? total : null);
   }
   return totals;
 }
 
-export function buildBookTimeline(analysis: BookAnalysis) {
+export function buildBookTimeline(analysis: BookLedger, manualRecords: ManualAssetRecord[], sources: InvestmentBookSource[]) {
+  const notes = new Map<string, string>();
+  if (!analysis.book.automatic) {
+    const members = new Map(analysis.members.map(member => [member.sourceId, member]));
+    const names = new Map(sources.map(source => [source.id, assetSourceDisplayName(source)]));
+    for (const { day, sourceId, note } of manualRecords) {
+      if (!note) continue;
+      const member = members.get(sourceId);
+      if (!member?.confirmed || !isBookMemberOnDay(member, day)) continue;
+      const name = names.get(sourceId);
+      const text = name && members.size > 1 ? `${name}，${note}` : note;
+      const previous = notes.get(day);
+      notes.set(day, previous ? `${previous}\n${text}` : text);
+    }
+  }
   const timeline = [
-    ...analysis.points.map((point) => ({
+    ...analysis.valuations.map((point) => ({
       key: `asset:${point.day}`,
       day: point.day,
       label: "资产金额",
       kind: "valuation" as const,
-      amount: point.total,
+      amount: point.amount ?? point.estimate ?? null,
       basis: point.basis,
-      record: analysis.records.find((row) => row.kind === "valuation" && row.day === point.day),
+      assetAction: point.assetAction,
+      record: point.record,
+      note: notes.has(point.day)
+        ? [point.record?.note, notes.get(point.day)].filter(Boolean).join("\n")
+        : point.record?.note ?? "",
     })),
     ...analysis.records
       .filter((row) => row.kind !== "valuation")
@@ -191,6 +209,7 @@ export function buildBookTimeline(analysis: BookAnalysis) {
                 ? "旧资金原件"
                 : "手动记录",
         record: row,
+        note: row.note,
       })),
   ].toSorted((a, b) => b.day.localeCompare(a.day) || a.key.localeCompare(b.key));
 

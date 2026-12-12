@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  applyLongbridgeRealtimeQuote,
+  applyLongbridgeRealtimeQuotes,
+  type ReceivedQuote,
   longbridgeQuoteTime,
   longbridgeQuotePeriod,
   type LongbridgeRealtimeQuote,
@@ -20,7 +21,6 @@ export type LongbridgeRealtimeState =
   | "unavailable";
 
 type RealtimeSource = Pick<AssetSourceSummary, "id" | "kind" | "lifecycle" | "snapshot">;
-export type ReceivedQuote = { quote: LongbridgeRealtimeQuote; observedAt: string };
 type QuoteBatch = { key: string; quotes: Map<string, ReceivedQuote> };
 const EMPTY_QUOTES: ReadonlyMap<string, ReceivedQuote> = new Map();
 // 给 1.2 秒金额动画留出播放与停顿时间。
@@ -168,23 +168,20 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
 
   const liveSources = useMemo(() => {
     if (batch.key !== subscriptionKey || batch.quotes.size === 0) return sources;
-    return sources.map((source) => {
-      if (source.kind !== "longbridge" || source.lifecycle === "disconnected") return source;
-      return [...batch.quotes.values()].reduce(
-        (current, { quote, observedAt }) => applyLongbridgeRealtimeQuote(current, quote, observedAt),
-        source,
-      );
-    });
+    return sources.map(source => source.lifecycle === "disconnected"
+      ? source : applyLongbridgeRealtimeQuotes(source, batch.quotes));
   }, [batch, sources, subscriptionKey]);
+
+  const retry = useCallback(() => {
+    setState("connecting");
+    setRetryKey((current) => current + 1);
+  }, []);
 
   return {
     active: subscriptionKey !== "",
     liveSources,
     quotes: batch.key === subscriptionKey ? batch.quotes as ReadonlyMap<string, ReceivedQuote> : EMPTY_QUOTES,
     state,
-    retry: () => {
-      setState("connecting");
-      setRetryKey((current) => current + 1);
-    },
+    retry,
   };
 }

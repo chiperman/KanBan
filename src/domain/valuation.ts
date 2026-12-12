@@ -3,9 +3,7 @@ import {
   decimalCompare,
   decimalDivide,
   decimalMultiply,
-  decimalSubtract,
-  decimalToFixed,
-  decimalTruncateToFixed,
+  decimalAllocateRounded,
 } from "@/domain/decimal";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import {
@@ -39,7 +37,7 @@ export type DistributionDimension = "class" | "source" | "currency";
 export interface ValuationGroup {
   key: string;
   label: string;
-  amount: string | null;
+  amount: string;
 }
 
 export interface ValuationReconciliationIssue {
@@ -174,12 +172,6 @@ function coverageHasKnownValueGap(
   );
 }
 
-function coverageNeedsTotalWarning(
-  coverage: NonNullable<AssetSnapshot["coverage"]>,
-): boolean {
-  return coverageHasKnownValueGap(coverage);
-}
-
 function rateFor(
   rates: AssetExchangeRate[],
   from: string,
@@ -310,117 +302,125 @@ function addGroup(groups: Map<string, ValuationGroup>, key: string, label: strin
   });
 }
 
+const classLabels = {
+  securities: "证券",
+  crypto: "加密资产",
+  cash: "现金",
+  other: "其他投资资产",
+  unclassified: "待分类",
+};
+const classOrder = Object.keys(classLabels);
+
+export function reportingRateObservations(reportingRates: AssetExchangeRate[]): AssetExchangeRate[] {
+  return (["CNY", "HKD"] as const).flatMap(quoteCurrency => {
+    const observation = rateFor(reportingRates, "USD", quoteCurrency);
+    if (!observation) return [];
+    const { rate, inverse } = observation;
+    return [{
+      ...rate,
+      baseCurrency: "USD",
+      quoteCurrency,
+      rate: inverse ? decimalDivide("1", rate.rate) : rate.rate,
+    }];
+  });
+}
+
+export function sourceValuationInputs(source: ValuationSource, reportingRates: AssetExchangeRate[]) {
+  const holdings = activeSourceHoldings(source);
+  const { coverage } = source.snapshot;
+  const gap = coverage && coverage.status !== "complete" && coverageHasKnownValueGap(coverage)
+    ? coverage.status : null;
+  let unvaluedCount = 0;
+  if (!coverage?.totalIsAuthoritative) {
+    for (const holding of holdings) {
+      if (holdingMakesTotalIncomplete(holding)) unvaluedCount++;
+    }
+    if (source.includedAssetKeys?.length) {
+      const included = includedAssetKeySet(source);
+      const active = new Set(holdings.map(holding => holding.sourceAsset));
+      for (const { sourceAsset } of unrecognizedEvmTokenCandidates(source)) {
+        if (included.has(sourceAsset) && !active.has(sourceAsset)) unvaluedCount++;
+      }
+    }
+  }
+  const rates = sourceReportingConversionRates(source, reportingRates);
+  const total = portfolioSourceTotal(source);
+  const amountIn = (currency: ReportingCurrency, conversionRates = rates) =>
+    convertCurrencyAmount(total.amount, total.currency, currency, conversionRates);
+  const hasValueGap = gap !== null || unvaluedCount > 0;
+  return { holdings, rates, gap, unvaluedCount, hasValueGap, amountIn };
+}
+
+export function valueSourceSnapshot(source: ValuationSource, reportingRates: AssetExchangeRate[]) {
+  const { holdings, hasValueGap, amountIn } = sourceValuationInputs(source, reportingRates);
+  const amount = (currency: ReportingCurrency) => {
+    const value = amountIn(currency);
+    return value === null ? null : decimalAdd(value);
+  };
+  return {
+    holdings,
+    hasValueGap,
+    total: { USD: amount("USD"), CNY: amount("CNY"), HKD: amount("HKD") },
+  };
+}
+
+export function sumAvailableSourceTotals(sources: { total: Partial<Record<ReportingCurrency, string | null>> }[]) {
+  const sum = (currency: ReportingCurrency) => {
+    const values = sources.flatMap(source => source.total[currency] ?? []);
+    return values.length > 0 ? decimalAdd(...values) : null;
+  };
+  return { USD: sum("USD"), CNY: sum("CNY"), HKD: sum("HKD") };
+}
+
 export function buildTotalValuation(
   sources: ValuationSource[],
   currency: ReportingCurrency,
   dimension: DistributionDimension,
   rateSources: ValuationSource[] = sources,
 ): TotalValuation {
-  const recordedSources = sources.filter(hasManualAssetRecord);
-  const recordedRateSources = rateSources.filter(hasManualAssetRecord);
-  const reportingRates = longbridgeReportingExchangeRatesForSources(
-    recordedRateSources,
-  );
-  const displayRate = (quoteCurrency: "CNY" | "HKD") => {
-    const observation = rateFor(reportingRates, "USD", quoteCurrency);
-    return observation
-      ? {
-          ...observation.rate,
-          baseCurrency: "USD",
-          quoteCurrency,
-          rate: observation.inverse
-            ? decimalDivide("1", observation.rate.rate)
-            : observation.rate.rate,
-        }
-      : null;
-  };
-  const exchangeRateObservations = (["CNY", "HKD"] as const).flatMap(
-    (quoteCurrency) => {
-      const observation = displayRate(quoteCurrency);
-      return observation === null ? [] : [observation];
-    },
-  );
-  const conversion = currency === "USD" ? null : displayRate(currency);
-  let totalInReportingCurrency = "0";
-  let incomplete = false;
+  const reportingRates = longbridgeReportingExchangeRatesForSources(rateSources);
+  const exchangeRateObservations = reportingRateObservations(reportingRates);
+  const conversion = exchangeRateObservations.find(rate => rate.quoteCurrency === currency) ?? null;
+  let totalInReportingCurrency: string | null = null;
+  let missingConversion = false;
   let unvaluedCount = 0;
   let expiredCount = 0;
-  let convertedSourceCount = 0;
   let aggregateOnlySourceCount = 0;
-  const sourceTotals = new Map<string, string>();
+  const grouped = new Map<string, ValuationGroup>();
   const coverageIssues: ValuationCoverageIssue[] = [];
+  const reconciliationIssues: ValuationReconciliationIssue[] = [];
 
-  for (const source of recordedSources) {
-    const activeHoldings = activeSourceHoldings(source);
-    if (source.sync.status === "expired") expiredCount += 1;
-    if (
-      source.snapshot.coverage?.products.some(
-        ({ capability, freshness }) =>
-          capability === "aggregate-only" && freshness === "current",
-      )
-    ) {
-      aggregateOnlySourceCount += 1;
+  for (const source of sources) {
+    if (!hasManualAssetRecord(source)) continue;
+    const { holdings, rates, gap, unvaluedCount: missing, amountIn } = sourceValuationInputs(source, reportingRates);
+    if (source.sync.status === "expired") expiredCount++;
+    if (source.snapshot.coverage?.products.some(({ capability, freshness }) =>
+      capability === "aggregate-only" && freshness === "current")) {
+      aggregateOnlySourceCount++;
     }
-    if (
-      source.snapshot.coverage !== undefined &&
-      source.snapshot.coverage.status !== "complete"
-    ) {
-      if (coverageNeedsTotalWarning(source.snapshot.coverage)) {
-        coverageIssues.push({
-          sourceId: source.id,
-          sourceLabel: assetSourceDisplayName(source),
-          status: source.snapshot.coverage.status,
-        });
-      }
-      if (coverageHasKnownValueGap(source.snapshot.coverage)) {
-        incomplete = true;
-      }
+    if (gap) {
+      coverageIssues.push({ sourceId: source.id, sourceLabel: assetSourceDisplayName(source), status: gap });
     }
-    const sourceRates = sourceReportingConversionRates(source, reportingRates);
-    const portfolioTotal = portfolioSourceTotal(source);
-    const total = convertCurrencyAmount(
-      portfolioTotal.amount,
-      portfolioTotal.currency,
-      currency,
-      sourceRates,
-    );
-    if (total === null) {
-      incomplete = true;
-    } else {
-      convertedSourceCount += 1;
-      totalInReportingCurrency = decimalAdd(totalInReportingCurrency, total);
-      sourceTotals.set(source.id, total);
-    }
-    if (source.snapshot.coverage?.totalIsAuthoritative !== true) {
-      unvaluedCount += activeHoldings.filter(
-        holdingMakesTotalIncomplete,
-      ).length;
-      const activeAssetKeys = new Set(
-        activeHoldings.flatMap(({ sourceAsset }) =>
-          sourceAsset === undefined ? [] : [sourceAsset],
-        ),
-      );
-      const includedAssetKeys = includedAssetKeySet(source);
-      unvaluedCount += unrecognizedEvmTokenCandidates(source).filter(
-        ({ sourceAsset }) =>
-          includedAssetKeys.has(sourceAsset) &&
-          !activeAssetKeys.has(sourceAsset),
-      ).length;
-    }
-  }
-  incomplete ||= unvaluedCount > 0;
+    unvaluedCount += missing;
+    const total = amountIn(currency);
+    if (total === null) missingConversion = true;
+    else totalInReportingCurrency = decimalAdd(totalInReportingCurrency ?? "0", total);
 
-  const groupsInReportingCurrency = new Map<string, ValuationGroup>();
-  const reconciliationIssuesInReportingCurrency: ValuationReconciliationIssue[] = [];
-  for (const source of recordedSources) {
-    const activeHoldings = activeSourceHoldings(source);
-    const sourceTotal = sourceTotals.get(source.id);
-    const sourceRates = sourceReportingConversionRates(source, reportingRates);
-    const quoteUnavailableCount = activeHoldings.filter(
-      (holding) => holding.valuation.status === "quote-unavailable",
-    ).length;
+    let quoteUnavailableCount = 0;
+    for (const holding of holdings) {
+      if (holding.valuation.status === "quote-unavailable") quoteUnavailableCount++;
+      if (dimension === "source" || source.kind === "manual" || !holding.sourceMarketValue) continue;
+      const value = holding.sourceMarketValue;
+      const amount = convertCurrencyAmount(value.amount, value.currency, currency, rates);
+      if (amount === null) continue;
+      if (dimension === "class") {
+        addGroup(grouped, holding.assetClass, classLabels[holding.assetClass], amount);
+      } else {
+        addGroup(grouped, holding.currency, holding.currency, amount);
+      }
+    }
     if (quoteUnavailableCount > 0) {
-      reconciliationIssuesInReportingCurrency.push({
+      reconciliationIssues.push({
         kind: "quote-unavailable",
         sourceId: source.id,
         sourceLabel: assetSourceDisplayName(source),
@@ -429,143 +429,33 @@ export function buildTotalValuation(
         quoteUnavailableCount,
       });
     }
-    if (dimension === "source" && sourceTotal) {
-      addGroup(
-        groupsInReportingCurrency,
-        source.id,
-        assetSourceDisplayName(source),
-        sourceTotal,
-      );
-    }
-    if (source.kind === "manual") {
-      if (sourceTotal && dimension === "class") {
-        const assetClass = source.manualAssetClass ?? "unclassified";
-        addGroup(
-          groupsInReportingCurrency,
-          assetClass,
-          assetClass === "securities"
-            ? "证券"
-            : assetClass === "crypto"
-              ? "加密资产"
-              : assetClass === "cash"
-                ? "现金"
-                : assetClass === "other"
-                  ? "其他投资资产"
-                  : "待分类",
-          sourceTotal,
-        );
-      } else if (sourceTotal && dimension === "currency") {
-        addGroup(
-          groupsInReportingCurrency,
-          source.snapshot.total.currency,
-          source.snapshot.total.currency,
-          sourceTotal,
-        );
-      }
-      continue;
-    }
-
-    for (const holding of activeHoldings) {
-      if (holding.sourceMarketValue === null) continue;
-      const amount = convertCurrencyAmount(
-        holding.sourceMarketValue.amount,
-        holding.sourceMarketValue.currency,
-        currency,
-        sourceRates,
-      );
-      if (amount === null) {
-        continue;
-      }
-      if (dimension === "source") continue;
+    if (total === null) continue;
+    if (dimension === "source") {
+      addGroup(grouped, source.id, assetSourceDisplayName(source), total);
+    } else if (source.kind === "manual") {
       if (dimension === "class") {
-        addGroup(
-          groupsInReportingCurrency,
-          holding.assetClass,
-          holding.assetClass === "securities"
-            ? "证券"
-            : holding.assetClass === "crypto"
-              ? "加密资产"
-              : "现金",
-          amount,
-        );
+        const key = source.manualAssetClass ?? "unclassified";
+        addGroup(grouped, key, classLabels[key], total);
       } else {
-        addGroup(
-          groupsInReportingCurrency,
-          holding.currency,
-          holding.currency,
-          amount,
-        );
+        const key = source.snapshot.total.currency;
+        addGroup(grouped, key, key, total);
       }
     }
   }
 
-  const displayAmount =
-    recordedSources.length === 0 || convertedSourceCount === 0
-      ? null
-      : totalInReportingCurrency;
-  let groups = [...groupsInReportingCurrency.values()];
+  const groups = [...grouped.values()];
   if (dimension === "class") {
-    const rank = (key: string) =>
-      key === "securities"
-        ? 0
-        : key === "crypto"
-          ? 1
-          : key === "cash"
-            ? 2
-            : key === "other"
-              ? 3
-              : key === "unclassified"
-                ? 4
-                : 5;
-    groups.sort((left, right) => rank(left.key) - rank(right.key));
+    groups.sort((a, b) => classOrder.indexOf(a.key) - classOrder.indexOf(b.key));
   }
-  if (
-    groups.length > 0 &&
-    groups.every((group) => group.amount !== null)
-  ) {
-    const roundedTotal = decimalToFixed(
-      decimalAdd(...groups.map((group) => group.amount!)),
-      2,
-    );
-    const allocations = groups.map((group, index) => {
-      const truncated = decimalTruncateToFixed(group.amount!, 2);
-      return {
-        index,
-        amount: truncated,
-        remainder: decimalSubtract(group.amount!, truncated),
-      };
-    });
-    const allocated = decimalAdd(...allocations.map((item) => item.amount));
-    let difference = decimalSubtract(roundedTotal, allocated);
-    const direction = decimalCompare(difference, "0");
-    if (direction !== 0) {
-      allocations.sort((left, right) => {
-        const order = decimalCompare(left.remainder, right.remainder);
-        return direction > 0 ? -order : order;
-      });
-      const step = direction > 0 ? "0.01" : "-0.01";
-      let cursor = 0;
-      while (decimalCompare(difference, "0") !== 0) {
-        const target = allocations[cursor % allocations.length];
-        target.amount = decimalAdd(target.amount, step);
-        difference = decimalSubtract(difference, step);
-        cursor += 1;
-      }
-    }
-    allocations.sort((left, right) => left.index - right.index);
-    groups = groups.map((group, index) => ({
-      ...group,
-      amount: allocations[index].amount,
-    }));
-  }
-  groups = groups.toSorted((left, right) =>
-    compareNullableDecimalDescending(left.amount, right.amount),
-  );
-  const reconciliationIssues = reconciliationIssuesInReportingCurrency;
+  const amounts = decimalAllocateRounded(groups.map(group => group.amount), 2);
+  groups.forEach((group, index) => {
+    group.amount = amounts[index];
+  });
+  groups.sort((left, right) => decimalCompare(right.amount, left.amount));
   return {
-    amount: displayAmount,
+    amount: totalInReportingCurrency,
     currency,
-    incomplete,
+    incomplete: missingConversion || coverageIssues.length > 0 || unvaluedCount > 0,
     unvaluedCount,
     expiredCount,
     conversion,

@@ -17,25 +17,28 @@ import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
 import type { OverviewSource } from "./sources-model";
 
-function latestCompletedPriorObservation(
-  observations: DailyAssetTrendObservation[],
-  currentDay: string,
-  currency: ReportingCurrency,
-): DailyAssetTrendObservation | null {
-  return (
-    observations
-      .filter(
-        (observation) =>
-          observation.day < currentDay &&
-          totalAssetTrendStatus(observation, currency) === "complete",
-      )
-      .toSorted(
-        (left, right) =>
-          right.day.localeCompare(left.day) || right.capturedAt.localeCompare(left.capturedAt),
-      )
-      .at(0) ?? null
-  );
+export function prepareOverviewTrend(observations: DailyAssetTrendObservation[], currentDay: string) {
+  function endpoints(currency: ReportingCurrency) {
+    let prior: DailyAssetTrendObservation | null = null;
+    let today: DailyAssetTrendObservation | null = null;
+    let firstDay: string | undefined;
+    for (const row of observations) {
+      if (row.total[currency] == null) continue;
+      if (!firstDay || row.day < firstDay) firstDay = row.day;
+      if (totalAssetTrendStatus(row, currency) !== "complete") continue;
+      if (row.day === currentDay && (!today || row.capturedAt > today.capturedAt)) today = row;
+      if (row.day < currentDay && (!prior || row.day > prior.day ||
+          (row.day === prior.day && row.capturedAt > prior.capturedAt))) prior = row;
+    }
+    return { prior, today, firstDay };
+  }
+  return {
+    USD: endpoints("USD"), CNY: endpoints("CNY"), HKD: endpoints("HKD"),
+    points: observations.map(({ day, status, total }) => ({ day, status, total })),
+  };
 }
+
+export type OverviewTrend = ReturnType<typeof prepareOverviewTrend>;
 
 function daysBetweenShanghaiDays(startDay: string, endDay: string): number {
   const start = Date.parse(`${startDay}T00:00:00.000Z`);
@@ -43,13 +46,15 @@ function daysBetweenShanghaiDays(startDay: string, endDay: string): number {
   return Math.round((end - start) / 86_400_000);
 }
 
-export function buildOverviewTotals({
+export function buildOverviewTotal({
+  currency,
   currentObservedAt,
   longbridgeRates,
   recordedSources,
   usdValuation,
   usdValuationComplete,
 }: {
+  currency: ReportingCurrency;
   currentObservedAt: string;
   longbridgeRates: ReturnType<typeof longbridgeReferenceRates>;
   recordedSources: OverviewSource[];
@@ -63,50 +68,27 @@ export function buildOverviewTotals({
     recordedSources.every(
       (source) => source.lifecycle !== "disconnected" && source.sync.status === "current",
     );
-  return (["USD", "CNY", "HKD"] as const).reduce(
-    (totals, reportingCurrency) => {
-      const amount =
-        usdValuation.amount === null
-          ? null
-          : reportingCurrency === "USD"
-            ? usdValuation.amount
-            : convertCurrencyAmount(usdValuation.amount, "USD", reportingCurrency, longbridgeRates);
-      totals[reportingCurrency] =
-        amount === null
-          ? null
-          : {
-              amount,
-              complete,
-              observedAt: currentObservedAt,
-            };
-      return totals;
-    },
-    {} as Record<ReportingCurrency, PortfolioObservation | null>,
-  );
+  if (usdValuation.amount === null) return null;
+  const amount = currency === "USD"
+    ? usdValuation.amount
+    : convertCurrencyAmount(usdValuation.amount, "USD", currency, longbridgeRates);
+  return amount === null ? null : { amount, complete, observedAt: currentObservedAt };
 }
 
 export function compareOverviewObservations({
   currency,
   currentDay,
   current,
-  totalTrendObservations,
+  history,
   recordedSources,
 }: {
   currency: ReportingCurrency;
   currentDay: string;
   current: PortfolioObservation | null;
-  totalTrendObservations: DailyAssetTrendObservation[];
+  history: OverviewTrend;
   recordedSources: OverviewSource[];
 }) {
-  const recordedTodayObservation =
-    totalTrendObservations
-      .filter(
-        (observation) =>
-          observation.day === currentDay &&
-          totalAssetTrendStatus(observation, currency) === "complete",
-      )
-      .toSorted((left, right) => right.capturedAt.localeCompare(left.capturedAt))
-      .at(0) ?? null;
+  const { today: recordedTodayObservation, prior: priorObservation } = history[currency];
   const recordedTodayTotal = recordedTodayObservation?.total[currency] ?? null;
   const changeEndpoint = current?.complete
     ? current
@@ -118,11 +100,6 @@ export function compareOverviewObservations({
         }
       : null;
   const usesRecordedTodayObservation = !current?.complete && changeEndpoint !== null;
-  const priorObservation = latestCompletedPriorObservation(
-    totalTrendObservations,
-    currentDay,
-    currency,
-  );
   const daysSincePriorObservation =
     priorObservation === null ? null : daysBetweenShanghaiDays(priorObservation.day, currentDay);
   const intervalFallback = daysSincePriorObservation !== null && daysSincePriorObservation > 1;
@@ -165,7 +142,7 @@ export function buildOverviewTrend({
   currentValuationComplete,
   priorObservation,
   retainsPriorSourceValues,
-  totalTrendObservations,
+  history,
   trendRange,
 }: {
   currency: ReportingCurrency;
@@ -174,7 +151,7 @@ export function buildOverviewTrend({
   currentValuationComplete: boolean;
   priorObservation: DailyAssetTrendObservation | null;
   retainsPriorSourceValues: boolean;
-  totalTrendObservations: DailyAssetTrendObservation[];
+  history: OverviewTrend;
   trendRange: Pick<AssetTrendRangeSelection, "preset" | "customRange">;
 }) {
   const priorAmount = priorObservation?.total[currency];
@@ -188,14 +165,10 @@ export function buildOverviewTrend({
     : priorObservation !== null && priorAmount != null
       ? { amount: priorAmount, status: "complete", day: priorObservation.day }
       : undefined;
-  const firstTrendDay = totalTrendObservations
-    .filter((observation) => observation.total[currency] != null)
-    .map((observation) => observation.day)
-    .toSorted()
-    .at(0) ?? (tooltipReference ? currentDay : undefined);
+  const firstTrendDay = history[currency].firstDay ?? (tooltipReference ? currentDay : undefined);
   const days = rangeDays(trendRange.preset, currentDay, firstTrendDay, trendRange.customRange);
   const observationsByDay = new Map(
-    totalTrendObservations.map((observation) => [observation.day, observation]),
+    history.points.map((observation) => [observation.day, observation]),
   );
   const points = days.map((day) => {
     const observation = observationsByDay.get(day);

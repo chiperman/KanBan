@@ -1,7 +1,8 @@
 import { createDemoOfficialIntegrationsData } from "@/domain/demo-official-integrations";
 import { AssetRefreshReset } from "@/ui/asset-refresh-provider";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
-import { OfficialIntegrations } from "@/ui/official-integrations";
+import { PluginMarketplace } from "@/ui/plugin-marketplace";
+import "../product-layout/plugin-marketplace.css";
 import { BackgroundCollectionSettings } from "@/ui/background-collection-settings";
 import { WorkspaceViewNavigation } from "@/ui/workspace-view-navigation";
 import { AutomaticDailySettlementSettings } from "@/ui/automatic-daily-settlement-settings";
@@ -20,9 +21,8 @@ import { BusinessDataBackupSettings } from "@/ui/business-data-backup-settings";
 import { OwnerPasskeySettings } from "@/ui/owner-passkey-settings";
 import { ProfitColorSettings } from "@/ui/profit-color-settings";
 import { ExternalServiceSettings } from "@/ui/external-service-settings";
-import { SessionGuard } from "@/ui/session-guard";
 import { TrendAppearanceSettings } from "@/ui/trend-appearance-settings";
-import { WorkbenchShell } from "@/ui/workbench-shell";
+import { SETTINGS_SECTIONS } from "@/ui/workbench-navigation";
 import { WorkbenchPage } from "@/ui/workbench-page";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
@@ -59,7 +59,7 @@ export default async function SettingsPage({
               <ThemeSwitcher persist={false} />
             </>}
           />
-          <OfficialIntegrations initialStatus={demo.status} demoMode />
+          <PluginMarketplace initialStatus={demo.status} demoMode />
         </main>
       </div>
     );
@@ -85,82 +85,78 @@ export default async function SettingsPage({
   ]);
 
   return (
-    <SessionGuard>
-      <WorkbenchShell
-        refreshEnabled={view === "data"}
-        refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
+    <WorkbenchPage
+      className="page-settings"
+      mainClassName={`settings-main settings-main--${view}`}
+      refreshEnabled={view === "data"}
+      refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
+    >
+      <WorkbenchPageHeader
+        title="设置"
+      />
+      <WorkspaceViewNavigation label="设置分类" current={view === "preferences" ? "/settings" : `/settings?view=${view}`} items={[
+        { href: "/settings", label: "偏好" },
+        ...SETTINGS_SECTIONS,
+      ]} />
+      {view === "preferences" ? <>
+      <section
+        className="settings-section"
+        aria-label="显示偏好"
       >
-        <WorkbenchPage className="page-settings" mainClassName={`settings-main settings-main--${view}`}>
-            <WorkbenchPageHeader
-              title="设置"
-            />
-            <WorkspaceViewNavigation label="设置分类" current={view === "preferences" ? "/settings" : `/settings?view=${view}`} items={[
-              { href: "/settings", label: "偏好" },
-              { href: "/settings?view=security", label: "安全" },
-              { href: "/settings?view=data", label: "数据与维护" },
-              { href: "/settings?view=plugins", label: "插件市场" },
-            ]} />
-            {view === "preferences" ? <>
-            <section
-              className="settings-section"
-              aria-label="显示偏好"
-            >
-              <ProfitColorSettings initialScheme={initialProfitColorScheme} />
-              <TrendAppearanceSettings />
-            </section>
-            </> : view === "security" ? <>
-            <section
-              className="settings-section security-settings"
-              aria-labelledby="owner-security-title"
-            >
-              <h2 id="owner-security-title">登录保护</h2>
-              <OwnerPasskeySettings
-                boundAt={ownerPasskeyBoundAt}
-                configured={ownerPasskeyConfigured}
-                recoveryConfigured={recoveryConfigured}
-              />
-            </section>
-            </> : view === "plugins" ? (services.pluginManagement ? <OfficialIntegrations initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
-              {sourceCleanupPending ? <VibeNotice role="status" tone="warning">来源数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
-              <section id="asset-sources" className="data-maintenance-section" aria-labelledby="asset-sources-title">
-                <h2 id="asset-sources-title">资产来源</h2>
-                <div className="settings-sources">
-                  <VibeLink href="/asset-sources/new" variant="outline">新增来源</VibeLink>
-                  {storedSources.length === 0 ? <p>尚未接入资产来源</p> : (
-                    <ul className="settings-sources__list">
-                      {storedSources.map((source) => {
-                        const status = sourceSummaryStatus(source);
-                        return (
-                          <li key={source.id}>
-                            <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>{assetSourceDisplayName(source)}</VibeEntityLink>
-                            <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              </section>
-              <section className="data-maintenance-section" aria-labelledby="collection-settlement-title">
-                <h2 id="collection-settlement-title">自动采集与日结</h2>
-                <div className="data-maintenance-section__content">
-                  <BackgroundCollectionSettings status={collection} />
-                  {scheduler ? <AutomaticDailySettlementSettings execution={execution} scheduler={scheduler} backgroundActive={collection?.health === "running"} /> : null}
-                </div>
-              </section>
-              <section className="data-maintenance-section" aria-labelledby="data-checks-title">
-                <h2 id="data-checks-title">数据检查</h2>
-                <DataChecksSettings
-                  currentDay={shanghaiDay(services.clock.now())}
-                  history={history}
-                  sources={storedSources.map(({ credentialReference: _credential, ...source }) => source)}
-                />
-              </section>
-              {externalServiceStatus ? <ExternalServiceSettings initialStatus={externalServiceStatus} /> : null}
-              <BusinessDataBackupSettings />
-            </div>}
-        </WorkbenchPage>
-      </WorkbenchShell>
-    </SessionGuard>
+        <ProfitColorSettings initialScheme={initialProfitColorScheme} />
+        <TrendAppearanceSettings />
+      </section>
+      </> : view === "security" ? <>
+      <section
+        className="settings-section security-settings"
+        aria-labelledby="owner-security-title"
+      >
+        <h2 id="owner-security-title">登录保护</h2>
+        <OwnerPasskeySettings
+          boundAt={ownerPasskeyBoundAt}
+          configured={ownerPasskeyConfigured}
+          recoveryConfigured={recoveryConfigured}
+        />
+      </section>
+      </> : view === "plugins" ? (services.pluginManagement ? <PluginMarketplace initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
+        {sourceCleanupPending ? <VibeNotice role="status" tone="warning">来源数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
+        <section id="asset-sources" className="data-maintenance-section" aria-labelledby="asset-sources-title">
+          <h2 id="asset-sources-title">资产来源</h2>
+          <div className="settings-sources">
+            <VibeLink href="/asset-sources/new" variant="outline">新增来源</VibeLink>
+            {storedSources.length === 0 ? <p>尚未接入资产来源</p> : (
+              <ul className="settings-sources__list">
+                {storedSources.map((source) => {
+                  const status = sourceSummaryStatus(source);
+                  return (
+                    <li key={source.id}>
+                      <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>{assetSourceDisplayName(source)}</VibeEntityLink>
+                      <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
+        <section className="data-maintenance-section" aria-labelledby="collection-settlement-title">
+          <h2 id="collection-settlement-title">自动采集与日结</h2>
+          <div className="data-maintenance-section__content">
+            <BackgroundCollectionSettings status={collection} />
+            {scheduler ? <AutomaticDailySettlementSettings execution={execution} scheduler={scheduler} backgroundActive={collection?.health === "running"} /> : null}
+          </div>
+        </section>
+        <section className="data-maintenance-section" aria-labelledby="data-checks-title">
+          <h2 id="data-checks-title">数据检查</h2>
+          <DataChecksSettings
+            currentDay={shanghaiDay(services.clock.now())}
+            history={history}
+            sources={storedSources.map(({ credentialReference: _credential, ...source }) => source)}
+          />
+        </section>
+        {externalServiceStatus ? <ExternalServiceSettings initialStatus={externalServiceStatus} /> : null}
+        <BusinessDataBackupSettings />
+      </div>}
+    </WorkbenchPage>
   );
 }

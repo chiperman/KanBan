@@ -6,11 +6,11 @@ import {
   type PageSearchParams,
 } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
+import { evmPreferenceGroups } from "@/ui/evm-token-preference-model";
 import { EvmTokenPreferenceSettings } from "@/ui/evm-token-preference-settings";
-import { SessionGuard } from "@/ui/session-guard";
 import { VibeLink } from "@/ui/vibe/vibe-button";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
-import { WorkbenchShell } from "@/ui/workbench-shell";
+import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
 
@@ -37,38 +37,25 @@ export default async function AssetSourceSettingsPage({
   const name = assetSourceDisplayName(source);
 
   return (
-    <SessionGuard>
-      <WorkbenchShell refreshEnabled={false}>
-        <div className="page page-workbench-destination">
-          <a className="skip-link" href="#main-content">
-            跳到主要内容
-          </a>
-          <main id="main-content">
-            <WorkbenchPageHeader
-              actions={(
-                <VibeLink
-                  href={`/asset-sources/${encodeURIComponent(source.id)}`}
-                  variant="outline"
-                >
-                  返回来源详情
-                </VibeLink>
-              )}
-              title="管理资产范围"
-            />
-            <EvmTokenPreferenceSettings
-              key={source.id}
-              sources={[{
-                id: source.id,
-                kind: source.kind,
-                name,
-                snapshot: source.snapshot,
-                ignoredAssetKeys: source.ignoredAssetKeys,
-                includedAssetKeys: source.includedAssetKeys,
-              }]}
-            />
-          </main>
-        </div>
-      </WorkbenchShell>
-    </SessionGuard>
+    <WorkbenchPage>
+      <WorkbenchPageHeader
+        actions={(
+          <VibeLink
+            href={`/asset-sources/${encodeURIComponent(source.id)}`}
+            variant="outline"
+          >
+            返回来源详情
+          </VibeLink>
+        )}
+        title="管理资产范围"
+      />
+      <EvmTokenPreferenceSettings
+        key={source.id}
+        sourceId={source.id}
+        name={name}
+        network={source.kind === "evm-watch-bsc" ? "BSC" : "ETH"}
+        assets={evmPreferenceGroups(source)}
+      />
+    </WorkbenchPage>
   );
 }

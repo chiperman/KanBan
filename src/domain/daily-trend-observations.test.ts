@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  assetClassTrendObservation,
   buildDailyAssetSnapshot,
   sourceTrendClassTotals,
 } from "@/domain/daily-asset-snapshots";
@@ -149,7 +148,7 @@ test("总资产趋势只由自动来源决定过期与不完整状态", () => {
   );
 });
 
-test("每日快照按来源分类记录趋势，不为旧历史或不完整观测伪造端点", () => {
+test("每日快照按来源记录分类金额，保留过期观测的状态", () => {
   const snapshot = buildDailyAssetSnapshot([
     valuedSource({
       id: "证券来源",
@@ -165,28 +164,25 @@ test("每日快照按来源分类记录趋势，不为旧历史或不完整观�
     }),
   ], CAPTURED_AT);
 
-  assert.deepEqual(assetClassTrendObservation(snapshot, "securities"), {
+  assert.deepEqual(snapshot.sources[0].assetClassTotals?.securities, {
     complete: true,
     status: "complete",
     total: { USD: "100", CNY: "720", HKD: "780" },
   });
-  assert.deepEqual(assetClassTrendObservation(snapshot, "crypto"), {
+  assert.deepEqual(snapshot.sources[1].assetClassTotals?.crypto, {
     complete: true,
     status: "complete",
     total: { USD: "50", CNY: "360", HKD: "390" },
   });
 
-  const oldSnapshot = structuredClone(snapshot);
-  delete oldSnapshot.sources[0].assetClassTotals;
-  assert.equal(assetClassTrendObservation(oldSnapshot, "securities"), null);
+  const zero = { USD: "0", CNY: "0", HKD: "0" };
+  assert.deepEqual(snapshot.sources[0].assetClassTotals?.crypto.total, zero);
+  assert.deepEqual(snapshot.sources[1].assetClassTotals?.securities.total, zero);
 
-  const expiredSnapshot = structuredClone(snapshot);
-  expiredSnapshot.sources[0].assetClassTotals!.securities = {
-    complete: false,
-    status: "expired",
-    total: { USD: "100", CNY: "720", HKD: "780" },
-  };
-  assert.deepEqual(assetClassTrendObservation(expiredSnapshot, "securities"), {
+  const expired = sourceTrendClassTotals(snapshot.sources[0], {
+    ...snapshot.sources[0], complete: false, status: "expired",
+  });
+  assert.deepEqual(expired.securities, {
     complete: false,
     status: "expired",
     total: { USD: "100", CNY: "720", HKD: "780" },

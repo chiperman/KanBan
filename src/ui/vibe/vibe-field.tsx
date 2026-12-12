@@ -1,6 +1,6 @@
 "use client";
 
-import { Input } from "@ui-sdk/react/input";
+import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type {
   InputHTMLAttributes,
@@ -18,6 +18,8 @@ import {
 import { useMemo, useRef, useState } from "react";
 
 import { restoreFocusAfterOutsidePress } from "@/ui/vibe/restore-focus-after-outside-press";
+import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { useCloseOnFieldDisabled } from "@/ui/vibe/use-close-on-field-disabled";
 
 interface VibeFieldProps
@@ -41,6 +43,48 @@ export function VibeField({ fieldId, label, density = "regular", ref, ...inputPr
       <span className="vibe-field__label">{label}</span>
       <Input ref={ref} className="vibe-field__input" id={fieldId} {...inputProps} />
     </label>
+  );
+}
+
+export function VibeSearchField({
+  fieldId,
+  label,
+  hideLabel = false,
+  placeholder,
+  ref,
+  value,
+  onValueChange,
+}: {
+  fieldId: string;
+  label: string;
+  hideLabel?: boolean;
+  placeholder?: string;
+  ref?: Ref<HTMLInputElement>;
+  value: string;
+  onValueChange(value: string): void;
+}) {
+  return (
+    <div className="vibe-field vibe-field--compact" data-testid={`vibe-field-${fieldId}`} data-vibe-component="field">
+      {hideLabel ? null : <label className="vibe-field__label" htmlFor={fieldId}>{label}</label>}
+      <InputGroup className="vibe-search">
+        <VibeIcon name="search" />
+        <Input
+          ref={ref}
+          className="vibe-field__input"
+          id={fieldId}
+          type="search"
+          autoComplete="off"
+          aria-label={hideLabel ? label : undefined}
+          placeholder={placeholder}
+          value={value}
+          onValueChange={onValueChange}
+        />
+        <InputClear
+          aria-label="清空搜索"
+          render={<VibeButtonSurface variant="text" shape="square"><VibeIcon name="close" /></VibeButtonSurface>}
+        />
+      </InputGroup>
+    </div>
   );
 }
 

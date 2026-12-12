@@ -68,10 +68,6 @@
   margin: 0;
 }
 
-.plugin-marketplace__toolbar-row > .vibe-field > .vibe-field__label {
-  display: none;
-}
-
 .plugin-marketplace__actions,
 .plugin-marketplace__versions {
   display: flex;

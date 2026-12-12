@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { type BookRecord } from "@/domain/investment-books";
@@ -9,14 +9,28 @@ import { ManualAssetRecordCheck } from "@/ui/manual-asset-record-dialog";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
+import { VibeSearchField } from "@/ui/vibe/vibe-field";
+import { VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
 
+import { buildBookDepositTotals, type BookLedger } from "./model";
 import { bookMoney, type InvestmentBookSource } from "./shared";
+import type { useBookRecords } from "./use-book-records";
 
-import type { BookAnalysis, buildBookTimeline } from "./model";
+function RecordNote({ record, note }: { record?: BookRecord; note: string }) {
+  const imported = record?.origin === "import" && record.kind !== "opening" && record.note === note
+    ? /^([^·\n]+) · ([^·\n]+) · 原始记录 ([^·\n]+)$/.exec(note)
+    : null;
+  if (!imported) return <p>{note}</p>;
 
-export type BookRecordFilter = "all" | "funds" | "valuations";
-type TimelineRow = ReturnType<typeof buildBookTimeline>[number];
+  const [, provider, account, id] = imported;
+  return (
+    <dl>
+      <div><dt>来源</dt><dd>{provider}</dd></div>
+      <div><dt>账户</dt><dd>{account}</dd></div>
+      <div><dt>原始记录</dt><dd>{id}</dd></div>
+    </dl>
+  );
+}
 
 export function BookRecordsView({
   analysis,
@@ -25,58 +39,54 @@ export function BookRecordsView({
   initialRecordDay,
   checkSource,
   manualRecords,
-  recordFilter,
-  setRecordFilter,
-  filteredTimeline,
-  recordPagination,
-  checkedRowKey,
-  recordCheckMessage,
-  depositTotals,
-  setDialog,
-  setEditing,
+  list,
+  unassignedLegacyCount,
+  onImport,
+  onEdit,
   setVoiding,
-  setAssetDay,
+  onUpdateAsset,
 }: {
-  analysis: BookAnalysis;
+  analysis: BookLedger;
   showSensitiveInfo: boolean;
   checkSourceId?: string;
   initialRecordDay?: string;
   checkSource?: InvestmentBookSource;
   manualRecords: ManualAssetRecord[];
-  recordFilter: BookRecordFilter;
-  setRecordFilter(value: BookRecordFilter): void;
-  filteredTimeline: TimelineRow[];
-  recordPagination: ReturnType<typeof useTablePagination<TimelineRow>>;
-  checkedRowKey?: string;
-  recordCheckMessage?: string;
-  depositTotals: Map<string, string | null>;
-  setDialog(value: "import" | "asset"): void;
-  setEditing(record: BookRecord): void;
+  list: ReturnType<typeof useBookRecords>;
+  unassignedLegacyCount: number;
+  onImport(): void;
+  onEdit(record: BookRecord): void;
   setVoiding(record: BookRecord): void;
-  setAssetDay(day: string): void;
+  onUpdateAsset(day: string): void;
 }) {
+  const { recordFilter, setRecordFilter, text, setText, recordPagination, checkedRowKey, check } = list;
+  const searching = text.trim() !== "";
+  const depositTotals = useMemo(
+    () => buildBookDepositTotals(analysis, unassignedLegacyCount),
+    [analysis, unassignedLegacyCount],
+  );
   const checkedRow = useRef<HTMLLIElement>(null);
   const focusedRowKey = useRef<string>(undefined);
   const currentPage = recordPagination.controls.currentPage;
 
   useEffect(() => {
     if (checkedRowKey === undefined) {
-      focusedRowKey.current = undefined;
+      if (!searching) focusedRowKey.current = undefined;
     } else if (checkedRow.current && focusedRowKey.current !== checkedRowKey) {
       focusedRowKey.current = checkedRowKey;
       checkedRow.current.focus();
     }
-  }, [checkedRowKey, currentPage]);
+  }, [checkedRowKey, currentPage, searching]);
 
   return (
     <section className="source-performance" aria-label="统一记账记录">
-      <header className="investment-books__section-heading">
-        <h2>记账记录</h2>
-        <VibeButton type="button" variant="outline" onClick={() => setDialog("import")}>
-          导入历史记账
-        </VibeButton>
-      </header>
-      {recordCheckMessage ? <VibeNotice tone="info" role="status">{recordCheckMessage}</VibeNotice> : null}
+      {check ? (
+        <VibeNotice tone="info" role="status" actions={check.reveal && (
+          <VibeButton type="button" variant="outline" onClick={check.reveal}>定位记录</VibeButton>
+        )}>
+          {check.message}
+        </VibeNotice>
+      ) : null}
       {checkSourceId && initialRecordDay ? (
         checkSource ? (
           <ManualAssetRecordCheck
@@ -98,24 +108,30 @@ export function BookRecordsView({
             ["funds", "出入金"],
             ["valuations", "资产估值"],
           ] as const).map(([value, label]) => (
-            <VibeRadio key={value} value={value} variant="outline" checkedVariant="primary">{label}</VibeRadio>
+            <VibeRadio key={value} value={value} variant="text" className="vibe-button--range">{label}</VibeRadio>
           ))}
         </VibeRadioGroup>
+        <VibeSearchField
+          hideLabel
+          fieldId="book-record-search"
+          label="搜索记账记录"
+          placeholder="搜索记录"
+          value={text}
+          onValueChange={setText}
+        />
+        <VibeButton type="button" variant="outline" onClick={onImport}>
+          导入历史记账
+        </VibeButton>
       </div>
-      {filteredTimeline.length === 0 ? (
+      {recordPagination.controls.total === 0 ? (
         <div className="investment-books__empty">
-          <p className="trend-note">
-            暂无
-            {recordFilter === "funds"
-              ? "出入金"
-              : recordFilter === "valuations"
-                ? "资产估值"
-                : "记账"}
-            记录。
+          <p className="trend-note" role="status">
+            {searching ? "没有匹配的记录。" : recordFilter === "funds" ? "暂无出入金记录。"
+              : recordFilter === "valuations" ? "暂无资产估值记录。" : "暂无记账记录。"}
           </p>
         </div>
       ) : null}
-      <ol className="manual-asset-history-list investment-books__record-list">
+      <ol className="investment-books__record-list" {...recordPagination.listProps}>
         {recordPagination.visibleItems.map((row) => (
           <li
             key={row.key}
@@ -125,10 +141,8 @@ export function BookRecordsView({
           >
             <div className="investment-books__record-identity">
               <time dateTime={row.day}>{row.day}</time>
-              <span>
-                {row.label}
-                <small className="investment-books__basis">{row.basis}</small>
-              </span>
+              <span>{row.label}</span>
+              <small>{row.basis}</small>
             </div>
             <strong className="investment-books__record-amount">
               <InvestmentBookRecordAmount
@@ -152,14 +166,28 @@ export function BookRecordsView({
                 </small>
               ) : null}
             </strong>
-            <div className="source-performance__record-actions">
-              {row.record ? (
+            {row.note ? (
+              <VibeDisclosure className="daily-trend-details investment-books__record-note" summary="备注">
+                {showSensitiveInfo ? <RecordNote record={row.record} note={row.note} /> : <p>••••••</p>}
+              </VibeDisclosure>
+            ) : null}
+            <div className="investment-books__record-actions">
+              {"assetAction" in row && row.assetAction ? (
+                <VibeButton
+                  type="button"
+                  variant="text"
+                  aria-label={`${row.assetAction === "更新资产" ? "更新" : row.assetAction} ${row.day} 资产金额`}
+                  onClick={() => onUpdateAsset(row.day)}
+                >
+                  {row.assetAction}
+                </VibeButton>
+              ) : row.record ? (
                 <>
                   {row.record.currency === analysis.book.currency ? (
                     <VibeButton
                       type="button"
                       variant="text"
-                      onClick={() => setEditing(row.record!)}
+                      onClick={() => onEdit(row.record!)}
                       aria-label={`更正 ${row.day} ${row.label}`}
                     >
                       更正
@@ -175,24 +203,8 @@ export function BookRecordsView({
                     作废
                   </VibeButton>
                 </>
-              ) : row.basis === "手动资产金额" ? (
-                <VibeButton
-                  type="button"
-                  variant="text"
-                  onClick={() => {
-                    setAssetDay(row.day);
-                    setDialog("asset");
-                  }}
-                >
-                  更新资产
-                </VibeButton>
               ) : null}
             </div>
-            {row.record?.note ? (
-              <VibeDisclosure className="investment-books__record-note" summary="备注">
-                <p>{showSensitiveInfo ? row.record.note : "••••••"}</p>
-              </VibeDisclosure>
-            ) : null}
           </li>
         ))}
       </ol>
