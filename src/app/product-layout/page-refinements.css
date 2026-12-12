@@ -240,11 +240,6 @@
   min-width: var(--vibe-control-height);
 }
 
-.investment-books .investment-books__member-list > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-}
-
 .investment-books__record-list > li > strong {
   text-align: end;
   font-variant-numeric: tabular-nums;
@@ -342,11 +337,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .investment-books .investment-books__member-list > li {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--vibe-space-2) var(--vibe-space-3);
-  }
-
   .investment-books__record-filters {
     width: 100%;
   }
@@ -375,11 +365,6 @@
   .investment-books__record-list .source-performance__record-actions,
   .investment-books__record-note {
     flex: 1 1 100%;
-  }
-
-  .investment-books__member-list > li > div,
-  .investment-books__member-list > li > span {
-    grid-column: 1 / -1;
   }
 }
 

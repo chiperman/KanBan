@@ -466,7 +466,6 @@
 }
 
 .daily-overview__summary,
-.daily-overview__summary-item,
 .daily-overview__summary > article {
   display: flex;
   flex-wrap: wrap;

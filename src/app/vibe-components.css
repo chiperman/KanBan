@@ -1186,15 +1186,6 @@ textarea.vibe-field__input {
   position: relative;
 }
 
-.vibe-dialog__eyebrow {
-  margin: 0 0 6px;
-  color: var(--muted);
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-micro);
-  letter-spacing: normal;
-  text-transform: uppercase;
-}
-
 .vibe-dialog__header h2 {
   margin: 0;
   color: var(--display);
@@ -1341,13 +1332,6 @@ body:has(.page-locked)::before {
   align-items: center;
   gap: 8px;
   margin-top: 8px;
-}
-
-
-
-.card-grid {
-  align-items: stretch;
-  grid-auto-rows: auto;
 }
 
 
@@ -1556,28 +1540,6 @@ body:has(.page-locked)::before {
   color: var(--error);
 }
 
-.dashboard-control-deck[data-vibe-module="control-deck"] {
-  gap: 12px;
-  padding: 40px 0 0;
-}
-
-.dashboard-control-deck[data-vibe-module="control-deck"]::before {
-  color: var(--muted);
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-micro);
-}
-
-.dashboard-control-deck .asset-refresh-controls {
-  display: grid;
-  justify-items: end;
-  gap: 6px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
 .asset-refresh-controls .asset-refresh-status {
   min-height: 0;
   padding: 0;
@@ -1623,12 +1585,6 @@ body:has(.page-locked)::before {
   border-radius: var(--r-pill);
   background: var(--warning);
   content: "";
-}
-
-@media (max-width: 639px) {
-  .dashboard-control-deck .asset-refresh-controls {
-    justify-items: start;
-  }
 }
 
 .vibe-choice {
@@ -1677,14 +1633,6 @@ body:has(.page-locked)::before {
 .vibe-choice-control:focus-visible {
   outline: 0.5px solid var(--display);
   outline-offset: 2px;
-}
-
-.vibe-dialog.source-dialog {
-  width: min(calc(100% - 48px), 720px);
-}
-
-.source-dialog-back {
-  margin: 0 0 8px;
 }
 
 .source-provider-list,
@@ -1746,13 +1694,6 @@ body:has(.page-locked)::before {
   color: var(--primary);
   font-family: var(--f-mono);
   font-size: var(--vibe-type-caption);
-}
-
-.vibe-button.danger-button {
-  border-color: var(--accent);
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--accent-text);
 }
 
 .command-menu-trigger.vibe-button {
@@ -1829,30 +1770,6 @@ body:has(.page-locked)::before {
 
   .page-setup .setup-panel.vibe-auth-surface {
     padding: 48px 22px 32px;
-  }
-
-  .vibe-dialog.source-dialog {
-    width: 100%;
-    margin-block: auto 0;
-    height: 100dvh;
-    max-height: 100dvh;
-    border: 0;
-    border-radius: 0;
-  }
-
-  .source-dialog .vibe-dialog__header,
-  .source-dialog .vibe-dialog__footer {
-    position: sticky;
-    z-index: 2;
-    background: var(--surface);
-  }
-
-  .source-dialog .vibe-dialog__header {
-    top: 0;
-  }
-
-  .source-dialog .vibe-dialog__footer {
-    bottom: 0;
   }
 }
 
