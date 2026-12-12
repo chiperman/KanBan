@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { compareObservationTimes } from "@/domain/asset-history";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { fullRefreshLeaseMs } from "@/server/refresh/asset-refresh-state";
 import type { LongbridgeSdkRenewal } from "@/server/asset-sources/longbridge-keychain-sdk";
@@ -11,7 +12,7 @@ const SDK_CHECK_INTERVAL_MS = 24 * 60 * 60_000;
 function sourceNeedsRetry(source: AssetSourceSummary, attemptedAt: string): boolean {
   return source.kind !== "manual" && source.lifecycle !== "disconnected" &&
     source.credentialReference !== null &&
-    (source.sync.status === "expired" || source.sync.lastAttemptAt < attemptedAt);
+    (source.sync.status === "expired" || compareObservationTimes(source.sync.lastAttemptAt, attemptedAt) < 0);
 }
 
 interface SdkAuthorizationState {
