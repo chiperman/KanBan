@@ -22,6 +22,7 @@ import { ProfitColorSettings } from "@/ui/profit-color-settings";
 import { ExternalServiceSettings } from "@/ui/external-service-settings";
 import { SessionGuard } from "@/ui/session-guard";
 import { TrendAppearanceSettings } from "@/ui/trend-appearance-settings";
+import { SETTINGS_SECTIONS } from "@/ui/workbench-navigation";
 import { WorkbenchShell } from "@/ui/workbench-shell";
 import { WorkbenchPage } from "@/ui/workbench-page";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
@@ -96,9 +97,7 @@ export default async function SettingsPage({
             />
             <WorkspaceViewNavigation label="设置分类" current={view === "preferences" ? "/settings" : `/settings?view=${view}`} items={[
               { href: "/settings", label: "偏好" },
-              { href: "/settings?view=security", label: "安全" },
-              { href: "/settings?view=data", label: "数据与维护" },
-              { href: "/settings?view=plugins", label: "插件市场" },
+              ...SETTINGS_SECTIONS,
             ]} />
             {view === "preferences" ? <>
             <section

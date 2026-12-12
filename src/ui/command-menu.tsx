@@ -6,17 +6,13 @@ import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
+import { COMMAND_DESTINATIONS } from "@/ui/workbench-navigation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
+import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
-
-interface NavigationTarget {
-  id: string;
-  label: string;
-}
 
 interface WorkbenchCommand {
   id: string;
@@ -25,13 +21,15 @@ interface WorkbenchCommand {
   action(): void;
 }
 
-function navigationTargets(): NavigationTarget[] {
-  return [...document.querySelectorAll<HTMLElement>("[data-command-target]")]
-    .flatMap((element) => {
-      const id = element.dataset.commandTarget;
-      const label = element.dataset.commandLabel;
-      return id && label ? [{ id, label }] : [];
-    });
+function commandHref(href: string) {
+  const destination = new URL(href, window.location.origin);
+  if (destination.pathname !== "/performance" || window.location.pathname !== destination.pathname) return href;
+  const params = new URLSearchParams(window.location.search);
+  for (const key of ["book", "recordFilter"]) {
+    const value = params.get(key);
+    if (value) destination.searchParams.set(key, value);
+  }
+  return destination.pathname + destination.search;
 }
 
 export function CommandMenu({
@@ -40,7 +38,7 @@ export function CommandMenu({
   const router = useRouter();
   const refresh = useAssetRefresh();
   const [open, setOpen] = useState(false);
-  const [targets, setTargets] = useState<NavigationTarget[]>([]);
+  const { showSensitiveInfo, toggleSensitiveInfo } = useWorkbenchDisplayPreferences();
   const menuId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -56,7 +54,6 @@ export function CommandMenu({
   function show(invoker = document.activeElement) {
     invokerRef.current = invoker instanceof HTMLElement ? invoker : null;
     returnFocusRef.current = true;
-    setTargets(navigationTargets());
     setOpen(true);
   }
 
@@ -75,40 +72,24 @@ export function CommandMenu({
   useShortcut("ctrl+k", toggleShortcut, shortcutOptions);
 
   const commands = useMemo<WorkbenchCommand[]>(() => {
-    const navigation = [
-      ...[...WORKBENCH_DESTINATIONS, { href: "/settings?view=data", label: "数据与维护" }].map(({ href, label }) => ({
-        id: `workbench:${href}`,
-        label: `前往${label}`,
-        keywords: `${label} 前往 跳转 导航 工作台`,
-        action() {
-          close(false);
-          router.push(href);
-        },
-      })),
-      ...targets.map((target) => ({
-        id: `navigate:${target.id}`,
-        label: `跳转到 ${target.label}`,
-        keywords: `${target.label} 跳转 导航 卡片`,
-        action() {
-          close(false);
-          requestAnimationFrame(() => {
-            const element = document.querySelector<HTMLElement>(
-              `[data-command-target="${CSS.escape(target.id)}"]`,
-            );
-            if (!element) return;
-            const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            element.scrollIntoView({
-              behavior: reducedMotion ? "auto" : "smooth",
-              block: "center",
-            });
-            element.focus({ preventScroll: true });
-            element.dataset.commandHighlight = "true";
-            window.setTimeout(() => delete element.dataset.commandHighlight, 900);
-          });
-        },
-      })),
-    ];
-    const actions: WorkbenchCommand[] = [];
+    const navigation = COMMAND_DESTINATIONS.map(({ href, label, keywords }) => ({
+      id: `workbench:${href}`,
+      label: `前往${label}`,
+      keywords: `${keywords} 跳转 导航 工作台`,
+      action() {
+        close(false);
+        router.push(commandHref(href));
+      },
+    }));
+    const actions: WorkbenchCommand[] = [{
+      id: "privacy",
+      label: showSensitiveInfo ? "隐藏关键信息" : "显示关键信息",
+      keywords: "隐私 金额 遮罩",
+      action() {
+        close();
+        toggleSensitiveInfo();
+      },
+    }];
     if (refreshEnabled && refresh.canRefresh) {
       actions.push({
         id: "refresh",
@@ -130,7 +111,7 @@ export function CommandMenu({
       },
     });
     return [...navigation, ...actions];
-  }, [refresh, refreshEnabled, router, targets]);
+  }, [refresh, refreshEnabled, router, showSensitiveInfo, toggleSensitiveInfo]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => next ? show(triggerRef.current) : close()}>
@@ -177,10 +158,10 @@ export function CommandMenu({
           className="command-menu-command"
           loop
           autoHighlight
-          filter={(item, query) =>
-            `${item.label} ${item.keywords?.join(" ") ?? ""}`.toLocaleLowerCase("zh-CN")
-              .includes(query.trim().toLocaleLowerCase("zh-CN"))
-          }
+          filter={(item, query) => {
+            const text = `${item.label} ${item.keywords?.join(" ") ?? ""}`.toLocaleLowerCase("zh-CN");
+            return query.trim().toLocaleLowerCase("zh-CN").split(/\s+/).every(word => text.includes(word));
+          }}
           announcement={(change) => change.type === "results" && change.count > 0 ? `${change.count} 条命令` : null}
         >
           <div className="command-menu-search">
