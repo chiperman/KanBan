@@ -34,28 +34,10 @@ export function shanghaiDay(value: Date | string): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-function sourceValue(
-  source: AssetSourceSummary,
-  currency: ReportingCurrency,
-  rateSources: AssetSourceSummary[],
-): string | null {
-  const valuation = buildTotalValuation(
-    [source],
-    currency,
-    "source",
-    rateSources,
-  );
-  const hasKnownValue = valuation.groups.some(
-    (group) => group.key === source.id && group.amount !== null,
-  );
-  const activeHoldings = activeSourceHoldings(source);
-  const onlyUnknownHoldings =
-    activeHoldings.length > 0 &&
-    activeHoldings.every(
-      holdingMakesTotalIncomplete,
-    ) &&
-    decimalCompare(source.snapshot.total.amount, "0") === 0;
-  return hasKnownValue && !onlyUnknownHoldings ? valuation.amount : null;
+function hasOnlyUnknownHoldings(source: AssetSourceSummary): boolean {
+  if (decimalCompare(source.snapshot.total.amount, "0") !== 0) return false;
+  const holdings = activeSourceHoldings(source);
+  return holdings.length > 0 && holdings.every(holdingMakesTotalIncomplete);
 }
 
 export function sourceTrendClass(
@@ -119,30 +101,23 @@ export function sourceTrendClassTotals(
 
 function sourceSnapshot(
   source: AssetSourceSummary,
-  capturedAt: string,
+  day: string,
   rateSources: AssetSourceSummary[],
   successfulSourceIds?: ReadonlySet<string>,
 ): DailyAssetSourceSnapshot {
   const observed = source.kind === "manual" || (
-    shanghaiDay(source.snapshot.syncedAt) === shanghaiDay(capturedAt) &&
+    shanghaiDay(source.snapshot.syncedAt) === day &&
     (successfulSourceIds === undefined || successfulSourceIds.has(source.id))
   );
-  const total = {
-    USD: observed ? sourceValue(source, "USD", rateSources) : null,
-    CNY: observed ? sourceValue(source, "CNY", rateSources) : null,
-    HKD: observed ? sourceValue(source, "HKD", rateSources) : null,
-  };
-  const valuation = buildTotalValuation(
-    [source],
-    "USD",
-    "source",
-    rateSources,
-  );
-  // 来源美元估值完整即可保留有效观测，其他报告币种的缺失独立判断。
-  const complete =
-    observed &&
-    !valuation.incomplete &&
-    total.USD !== null;
+  const total: DailyAssetSourceSnapshot["total"] = { USD: null, CNY: null, HKD: null };
+  let complete = false;
+  if (observed && !hasOnlyUnknownHoldings(source)) {
+    const usd = buildTotalValuation([source], "USD", "source", rateSources);
+    total.USD = usd.amount;
+    total.CNY = buildTotalValuation([source], "CNY", "source", rateSources).amount;
+    total.HKD = buildTotalValuation([source], "HKD", "source", rateSources).amount;
+    complete = !usd.incomplete && usd.amount !== null;
+  }
   // 历史观测的有效性不随后续同步失败而撤销；实时同步状态另行展示。
   const status = complete
       ? "complete" as const
@@ -167,6 +142,7 @@ export function buildDailyAssetSnapshot(
   capturedAt: string,
   successfulSourceIds?: ReadonlySet<string>,
 ): DailyAssetSnapshot {
+  const day = shanghaiDay(capturedAt);
   const recordedSources = sources.filter((source) =>
     source.lifecycle !== "disconnected" && hasManualAssetRecord(source),
   );
@@ -174,7 +150,7 @@ export function buildDailyAssetSnapshot(
     (source) => source.snapshot.exchangeRates,
   );
   const sourceSnapshots = recordedSources.map((source) =>
-    sourceSnapshot(source, capturedAt, recordedSources, successfulSourceIds),
+    sourceSnapshot(source, day, recordedSources, successfulSourceIds),
   );
   const sum = (currency: ReportingCurrency) => {
     const values = sourceSnapshots.flatMap((source) => source.total[currency] ?? []);
@@ -191,7 +167,7 @@ export function buildDailyAssetSnapshot(
     total.USD !== null &&
     total.HKD !== null;
   return {
-    day: shanghaiDay(capturedAt),
+    day,
     capturedAt,
     exchangeRates,
     sourceScope: recordedSources.map(source => source.id),
