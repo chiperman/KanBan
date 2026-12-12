@@ -88,24 +88,19 @@ export function createTimeWeightedSum(
     time: value.time,
     digits: value.digits * power(scale - value.scale),
   })).sort((a, b) => a.time - b.time);
-  const unit = power(DIVISION_PRECISION);
-
   return (end: number) => {
-    const span = BigInt(end - start);
     let net = 0n;
     let weighted = 0n;
     for (const flow of flows) {
       if (flow.time > end) break;
       net += flow.digits;
-      if (span > 0n) {
-        const weight = BigInt(end - flow.time) * unit / span;
-        weighted += flow.digits * weight;
-      }
+      weighted += flow.digits * BigInt(end - flow.time);
     }
     return {
       hasFlows: flows.length > 0 && flows[0].time <= end,
       net: stringify({ digits: net, scale }),
-      weighted: span > 0n ? stringify({ digits: weighted, scale: scale + DIVISION_PRECISION }) : null,
+      span: end > start ? String(end - start) : null,
+      weightedSum: stringify({ digits: weighted, scale }),
     };
   };
 }

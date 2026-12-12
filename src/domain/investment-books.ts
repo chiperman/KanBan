@@ -1,9 +1,9 @@
-import { decimalAdd, decimalCompare, decimalDivide, decimalSubtract, decimalToFixed } from "@/domain/decimal";
+import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
 import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
-import { createDailyCashflowTotals, createInvestmentPointCalculator, type InvestmentCashflow } from "@/domain/investment-cashflows";
+import { createDailyCashflowTotals, createInvestmentPointCalculator, modifiedDietzReturn, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { rangeDays } from "@/domain/investment-performance-trend";
@@ -374,11 +374,10 @@ export function createInvestmentBookIntervalAnalyzer(input: {
       (firstPendingFXDay === null || firstPendingFXDay > endDay);
     const flows = fundingComplete ? totals(endDay) : null;
     const netCashflow = flows?.net ?? null;
-    const profit = !flows || flows.weighted === null || start?.total == null || end?.total == null
+    const profit = !flows || flows.span === null || start?.total == null || end?.total == null
       ? null : decimalSubtract(decimalSubtract(end.total, start.total), flows.net);
-    const denominator = flows?.weighted == null || start?.total == null ? null : decimalAdd(start.total, flows.weighted);
-    const returnRatio = profit === null || denominator === null || decimalCompare(denominator, "0") <= 0
-      ? null : decimalDivide(profit, denominator);
+    const returnRatio = profit === null || !flows || start?.total == null
+      ? null : modifiedDietzReturn(start.total, profit, flows);
     return { total: end?.total ?? null, netCashflow, profit, returnRatio };
   };
 }
