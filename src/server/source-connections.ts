@@ -151,22 +151,7 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
   }
 
   async deleteData(sourceId: string): Promise<AssetSourceDeletionResult> {
-    const source = (await this.database.listSources()).find((item) => item.id === sourceId);
-    if (!source) throw new Error("资产来源不存在");
-    const account = source.kind === "longbridge" ? this.longbridgeArchive?.account(sourceId) ?? null : null;
-    const credentialReference = source.credentialReference !== null &&
-      !isLongbridgeExternalReference(source.credentialReference)
-      ? source.credentialReference
-      : null;
-    const cleanup = credentialReference !== null || account !== null
-      ? {
-        id: randomUUID(),
-        sourceId,
-        credentialReference,
-        longbridgeAccount: account,
-      }
-      : undefined;
-    await this.database.deleteAssetSourceData(sourceId, cleanup);
+    await this.database.deleteAssetSourceData(sourceId);
     return {
       cleanupPending: await this.retryPendingExternalCleanups(),
     };

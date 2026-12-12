@@ -51,11 +51,7 @@ export class SqliteDashboardDatabase
   }
 
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
-    const source = this.stores.readModel.sourceById(sourceId);
-    const bound = parseConnection(source?.credentialReference ?? null)?.account;
-    const daily = this.stores.metadata.get(`longbridge_daily_assets:${sourceId}`);
-    const pinned = this.stores.metadata.get(`longbridge_account:${sourceId}`);
-    return bound ?? (daily ? JSON.parse(daily).account : null) ?? (pinned ? JSON.parse(pinned) : null);
+    return this.stores.sourceConnections.longbridgeAccount(sourceId);
   }
 
   pinLongbridgeAccount(sourceId: string, account: LongbridgeAccountIdentity): void {
@@ -457,10 +453,10 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.sourceConnections.restore(sourceId, credentialReference));
   }
 
-  async deleteAssetSourceData(sourceId: string, cleanup?: AssetSourceExternalCleanup): Promise<string | null> {
+  async deleteAssetSourceData(sourceId: string): Promise<string | null> {
     return this.transaction(() => {
       const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
-      const reference = this.stores.sourceConnections.delete(sourceId, cleanup);
+      const reference = this.stores.sourceConnections.delete(sourceId);
       // 来源删除与独立账本状态必须在同一事务内收敛，避免提交后留下不存在的账本成员。
       this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
       this.clearRefreshCycleWhenNoAutomaticSources();

@@ -58,10 +58,7 @@ export interface AssetSourceDatabase {
   ): Promise<void>;
   disconnectAssetSource(sourceId: string): Promise<string | null>;
   restoreAssetSource(sourceId: string, credentialReference: string): Promise<void>;
-  deleteAssetSourceData(
-    sourceId: string,
-    cleanup?: AssetSourceExternalCleanup,
-  ): Promise<string | null>;
+  deleteAssetSourceData(sourceId: string): Promise<string | null>;
 }
 
 /** 每日基准、趋势与来源历史观测持久化所需的最小接口。 */
