@@ -44,7 +44,7 @@ export class SqliteMetadataStore {
 
   listByPrefix(prefix: string): Array<{ key: string; value: string }> {
     return this.database
-      .prepare("SELECT key, value FROM schema_metadata WHERE key LIKE ? ORDER BY key")
-      .all(`${prefix}%`) as Array<{ key: string; value: string }>;
+      .prepare("SELECT key, value FROM schema_metadata WHERE instr(key, ?) = 1 ORDER BY key")
+      .all(prefix) as Array<{ key: string; value: string }>;
   }
 }

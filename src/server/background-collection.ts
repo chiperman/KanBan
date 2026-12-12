@@ -40,6 +40,14 @@ export interface CollectionState {
   sdkAuthorization?: SdkAuthorizationState;
 }
 
+export function initialCollectionState(checkedAt: string, previous?: CollectionState): CollectionState {
+  return {
+    checkedAt, completedAt: previous?.completedAt ?? null, formalCheckedAt: previous?.formalCheckedAt ?? null,
+    sdkAuthorization: previous?.sdkAuthorization, report: null, reportAt: null, lastFullSuccessAt: null, error: null,
+    cycleAt: null, retryRound: 0, retryPrepared: false, retrySourceIds: [], nextRetryAt: null,
+  };
+}
+
 export interface BackgroundCollectionStore {
   readCollectionState(): Promise<CollectionState | null>;
   saveCollectionState(state: CollectionState, token: string, now: string): Promise<boolean>;
@@ -151,10 +159,7 @@ export class BackgroundAssetCollection {
     const token = randomUUID();
     const now = this.clock.now().toISOString();
     if (!await this.store.claimCollection(token, now)) return;
-    let state: CollectionState = {
-      checkedAt: now, completedAt: null, report: null, reportAt: null, lastFullSuccessAt: null, error: null,
-      cycleAt: null, retryRound: 0, retryPrepared: false, retrySourceIds: [], nextRetryAt: null, formalCheckedAt: null,
-    };
+    let state = initialCollectionState(now);
     const save = () => this.store.saveCollectionState(state, token, this.clock.now().toISOString());
     try {
       const previous = await this.store.readCollectionState();

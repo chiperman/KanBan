@@ -37,6 +37,7 @@ export class SqliteLongbridgeDailyAssets {
   }
 
   claim(token: string, now: string) { return this.stores.refreshState.claimLease(leaseKey, token, now, 60_000); }
+  revoke() { this.stores.refreshState.revokeLease(leaseKey); }
   release(token: string) { this.stores.refreshState.releaseLease(leaseKey, token); }
 
   save(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string) {

@@ -1,7 +1,7 @@
 import { parseConnection, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
-import type { BackgroundCollectionStore, CollectionState } from "@/server/background-collection";
+import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
 import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
@@ -116,6 +116,9 @@ export class SqliteDashboardDatabase
   };
 
   async readCollectionState(): Promise<CollectionState | null> {
+    return this.collectionState();
+  }
+  private collectionState(): CollectionState | null {
     const value = this.stores.metadata.get("background_collection_state");
     return value ? JSON.parse(value) as CollectionState : null;
   }
@@ -379,9 +382,20 @@ export class SqliteDashboardDatabase
     return this.transaction(() => {
       const result = review?.(this.readBusinessDataSync());
       this.stores.businessData.replace(state);
+      this.resetCollectionAfterReplacement();
       this.stores.transactions.assertIntegrity();
       return result;
     });
+  }
+
+  private resetCollectionAfterReplacement(): void {
+    const { refreshState, metadata } = this.stores;
+    refreshState.clear();
+    for (const { key } of metadata.listByPrefix(sourceRefreshLeaseKey(""))) refreshState.revokeLease(key);
+    refreshState.revokeLease("background_collection_lease");
+    this.longbridgeDailyAssets.revoke();
+    const previous = this.collectionState();
+    if (previous) metadata.set("background_collection_state", JSON.stringify(initialCollectionState(previous.checkedAt, previous)));
   }
 
   async createDailyAssetSnapshotIfAbsent(
