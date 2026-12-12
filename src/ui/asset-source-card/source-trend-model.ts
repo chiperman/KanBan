@@ -1,3 +1,4 @@
+import { createManualRecordLookup } from "@/domain/manual-asset-records";
 import {
   daysForTrendRange,
   sourceTrendObservationStatus,
@@ -39,34 +40,6 @@ function sourceHistoryFor(
   });
 }
 
-function latestManualRecordByDay(
-  records: readonly ManualTrendRecord[],
-): ManualTrendRecord[] {
-  return records
-    .map((record, index) => ({ record, index }))
-    .toSorted((left, right) => {
-      const dayComparison = left.record.day.localeCompare(right.record.day);
-      // Historical data should contain one record per day. Keep the former
-      // stable-sort behavior if a legacy duplicate is encountered.
-      return dayComparison || right.index - left.index;
-    })
-    .map(({ record }) => record);
-}
-
-function latestRecordOnOrBefore(
-  sortedRecords: readonly ManualTrendRecord[],
-  day: string,
-): ManualTrendRecord | undefined {
-  let lower = 0;
-  let upper = sortedRecords.length;
-  while (lower < upper) {
-    const middle = Math.floor((lower + upper) / 2);
-    if (sortedRecords[middle]!.day <= day) lower = middle + 1;
-    else upper = middle;
-  }
-  return lower === 0 ? undefined : sortedRecords[lower - 1];
-}
-
 export function assetSourceTrendModel({
   currentDay,
   history,
@@ -87,19 +60,10 @@ export function assetSourceTrendModel({
   trendRange: TrendRange;
 }): AssetSourceTrendModel {
   const sourceHistory = sourceHistoryFor(sourceId, history);
-  const firstSourceTrendDay = isManual
-    ? manualRecords.reduce<string | undefined>(
-      (earliest, record) =>
-        earliest === undefined || record.day < earliest ? record.day : earliest,
-      undefined,
-    )
-    : sourceHistory.reduce<string | undefined>(
-      (earliest, observation) =>
-        earliest === undefined || observation.day < earliest
-          ? observation.day
-          : earliest,
-      undefined,
-    );
+  const firstSourceTrendDay = (isManual ? manualRecords : sourceHistory).reduce<string | undefined>(
+    (earliest, row) => earliest === undefined || row.day < earliest ? row.day : earliest,
+    undefined,
+  );
   const sourceTrendDays = trendDays ?? daysForTrendRange(
     trendRange,
     currentDay,
@@ -111,12 +75,10 @@ export function assetSourceTrendModel({
   const trendSnapshotByDay = new Map(
     history.map((snapshot) => [snapshot.day, snapshot]),
   );
-  const sortedManualRecords = isManual
-    ? latestManualRecordByDay(manualRecords)
-    : [];
+  const recordOn = isManual ? createManualRecordLookup(manualRecords) : null;
   const points = sourceTrendDays.map((day) => {
-    if (isManual) {
-      const record = latestRecordOnOrBefore(sortedManualRecords, day);
+    if (recordOn) {
+      const record = recordOn(day);
       if (record === undefined) {
         return {
           day,

@@ -1,3 +1,4 @@
+import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { BookRecord } from "@/domain/investment-books";
 import { dailyAssetAmount, dailyAssetQuery, dailyAssetRecordId, type LongbridgeDailyAsset, type LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
@@ -67,7 +68,7 @@ export class SqliteLongbridgeDailyAssets {
     for (const row of rows) {
       sameAccount(config.account, row.account);
       dailyAssetAmount(row, now);
-      const members = roster.filter(member => (member.fromDay === null || member.fromDay <= row.day) && (member.toDay === null || row.day < member.toDay));
+      const members = roster.filter(member => isBookMemberOnDay(member, row.day));
       if (row.sourceId !== source.id || row.day < config.fromDay || members.length !== 1 ||
           members[0].sourceId !== source.id || !members[0].confirmed) throw new Error("长桥每日资产与账本来源范围不匹配");
     }

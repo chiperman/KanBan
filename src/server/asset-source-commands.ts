@@ -1,3 +1,4 @@
+import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import type { AssetSourceSummary } from "@/server/ports";
 import type { AppServices, AssetServices } from "@/server/app-services";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
@@ -97,8 +98,7 @@ export async function executeAssetSourcePatch(
       const member = state.members.find(row => row.sourceId === context.id);
       if (member?.bookId === "a-shares") {
         if (input.currency !== "CNY") throw new AssetSourceCommandError("A股账本使用 CNY 记账");
-        if (member.confirmed && (!member.fromDay || member.fromDay <= input.day) &&
-            (!member.toDay || input.day < member.toDay)) {
+        if (member.confirmed && isBookMemberOnDay(member, input.day)) {
           await context.services.investmentBooks.saveBookAsset(
             context.id, input, context.services.clock.now().toISOString(), body.valuationChoices,
           );

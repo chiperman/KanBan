@@ -2,7 +2,7 @@ import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { AssetExchangeRate, AssetHolding, AssetSnapshotCoverage } from "@/domain/assets";
 import type { Card } from "@/domain/asset-cards";
 import type { DailyAssetSourceSnapshot, DailyAssetTrendObservation } from "@/domain/asset-history";
-import type { ManualAssetRecord } from "@/domain/manual-asset-records";
+import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 
 const HISTORY_DAY_COUNT = 35;
@@ -253,7 +253,7 @@ function historyFor({
   currentObservedAt: string;
   manualRecords: ManualAssetRecord[];
 }): DailyAssetTrendObservation[] {
-  const sortedManualRecords = manualRecords.toSorted((a, b) => b.day.localeCompare(a.day));
+  const recordOn = indexManualRecords(manualRecords);
   const dailyChangeBySource = new Map([
     ["demo-longbridge", 680],
     ["demo-binance", -420],
@@ -292,7 +292,7 @@ function historyFor({
             Math.cos(daysBeforeToday * 0.43 + volatility.phase) *
             volatility.amplitude * 0.38;
         const manualRecord = source.kind === "manual"
-          ? sortedManualRecords.find(record => record.sourceId === source.id && record.day <= day)
+          ? recordOn(source.id, day)
           : null;
         if (source.kind === "manual" && !manualRecord) {
           throw new Error("演示手工来源缺少期初记录");

@@ -3,10 +3,10 @@ import { decimalCompare } from "@/domain/decimal";
 import {
   activeBookRecords,
   INVESTMENT_BOOKS,
-  type BookMember,
   type InvestmentBookId,
   type InvestmentBookState,
 } from "@/domain/investment-books";
+import type { BookMember } from "@/domain/source-investment-book";
 import type { InvestmentCashflow } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { bookRequest } from "@/ui/financial-record-requests";

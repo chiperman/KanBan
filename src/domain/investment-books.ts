@@ -1,11 +1,11 @@
 import { decimalAdd, decimalCompare, decimalDivide, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { sourceInvestmentBookId, type InvestmentBookId } from "@/domain/source-investment-book";
+import { isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId } from "@/domain/source-investment-book";
 import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/domain/asset-history";
 import { createDailyCashflowTotals, type InvestmentCashflow } from "@/domain/investment-cashflows";
-import type { ManualAssetRecord } from "@/domain/manual-asset-records";
+import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { projectTotalAssetTrendObservations } from "@/domain/total-asset-trend";
 
@@ -29,13 +29,6 @@ export type BookRecord = {
   originKey: string;
   voidedAt?: string;
   replacesId?: string;
-};
-export type BookMember = {
-  sourceId: string;
-  bookId: InvestmentBookId;
-  fromDay: string | null;
-  toDay: string | null;
-  confirmed: boolean;
 };
 export interface InvestmentBookState {
   version: 1;
@@ -92,57 +85,24 @@ export function investmentBook(id: unknown) {
 }
 export const sourceBookId = sourceInvestmentBookId;
 /** 手工账本按当天来源范围汇总余额；缺少任一必要来源时不能拿部分金额对账。 */
-function manualBookAssetAmounts(
-  state: InvestmentBookState,
-  bookId: InvestmentBookId,
+export function createManualBookBalance(
+  members: readonly BookMember[],
+  currency: ManualAssetRecord["currency"],
   records: readonly ManualAssetRecord[],
-  days: readonly string[],
-): Map<string, string | null> {
-  const members = state.members.filter(member => member.bookId === bookId);
-  const recordsBySource = new Map<string, Map<string, ManualAssetRecord>>();
-  for (const record of records) {
-    const byDay = recordsBySource.get(record.sourceId) ?? new Map<string, ManualAssetRecord>();
-    if (!byDay.has(record.day)) byDay.set(record.day, record);
-    recordsBySource.set(record.sourceId, byDay);
-  }
-  const timelines = new Map<string, ManualAssetRecord[]>();
-  for (const [sourceId, byDay] of recordsBySource) {
-    timelines.set(sourceId, [...byDay.values()].toSorted((left, right) => left.day.localeCompare(right.day)));
-  }
-  const indexes = new Map<string, number>();
-  const latest = new Map<string, ManualAssetRecord | undefined>();
-  const result = new Map<string, string | null>();
-  const currency = investmentBook(bookId).currency;
-  for (const day of [...new Set(days)].toSorted()) {
+) {
+  const recordOn = indexManualRecords(records);
+  return (day: string): string | null => {
+    const amounts: string[] = [];
     for (const member of members) {
-      const timeline = timelines.get(member.sourceId) ?? [];
-      let index = indexes.get(member.sourceId) ?? 0;
-      while (index < timeline.length && timeline[index].day <= day) {
-        latest.set(member.sourceId, timeline[index]);
-        index += 1;
-      }
-      indexes.set(member.sourceId, index);
+      if (!isBookMemberOnDay(member, day)) continue;
+      const record = recordOn(member.sourceId, day);
+      if (!member.confirmed || record?.currency !== currency) return null;
+      amounts.push(record.amount);
     }
-    const activeMembers = members.filter(member =>
-      (member.fromDay === null || member.fromDay <= day) &&
-      (member.toDay === null || day < member.toDay));
-    const rows = activeMembers.map(member => latest.get(member.sourceId));
-    result.set(day, activeMembers.length && activeMembers.every(member => member.confirmed) &&
-      rows.every(row => row?.currency === currency)
-      ? decimalAdd(...rows.map(row => row!.amount))
-      : null);
-  }
-  return result;
+    return amounts.length ? decimalAdd(...amounts) : null;
+  };
 }
 
-export function manualBookAssetAmount(
-  state: InvestmentBookState,
-  bookId: InvestmentBookId,
-  records: readonly ManualAssetRecord[],
-  day: string,
-): string | null {
-  return manualBookAssetAmounts(state, bookId, records, [day]).get(day) ?? null;
-}
 export function activeBookRecords(state: InvestmentBookState, bookId: InvestmentBookId) {
   return state.records.filter(row => row.bookId === bookId && !row.voidedAt);
 }
@@ -404,7 +364,7 @@ export function projectInvestmentBook(input: {
   const historyThrough = input.state.historyThroughDay[book.id];
   const values = new Map<string, BookValuation & { record?: BookRecord }>();
   const automaticValues = new Map<string, string | null>();
-  const required = (day: string) => members.filter(member => (member.fromDay === null || member.fromDay <= day) && (member.toDay === null || day < member.toDay));
+  const required = (day: string) => members.filter(member => isBookMemberOnDay(member, day));
   const observations = book.automatic ? projectTotalAssetTrendObservations({
     observations: input.observations,
     sources: input.sources,
@@ -437,10 +397,14 @@ export function projectInvestmentBook(input: {
     if (!historyThrough || input.currentDay > historyThrough || (book.id === "crypto" && amount !== null)) values.set(input.currentDay, { day: input.currentDay, amount, basis: "自动同步汇总（含手动补充来源）" });
   }
   if (!book.automatic) {
-    const days = [...new Set(input.manualRecords.filter(row => members.some(member => member.sourceId === row.sourceId)).map(row => row.day))];
-    const amounts = manualBookAssetAmounts(input.state, book.id, input.manualRecords, days);
+    const memberIds = new Set(members.map(member => member.sourceId));
+    const days = new Set<string>();
+    for (const record of input.manualRecords) {
+      if (memberIds.has(record.sourceId)) days.add(record.day);
+    }
+    const balanceOn = createManualBookBalance(members, book.currency, input.manualRecords);
     for (const day of days) {
-      values.set(day, { day, amount: amounts.get(day) ?? null, basis: "手动资产金额" });
+      values.set(day, { day, amount: balanceOn(day), basis: "手动资产金额" });
     }
   }
   // Canonical explicit totals replace the day's automatic/manual evidence; never add them together.

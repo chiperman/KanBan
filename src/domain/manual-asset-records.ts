@@ -15,6 +15,38 @@ export interface ManualAssetRecord extends ManualAssetRecordInput {
   recordedAt: string;
 }
 
+export function createManualRecordLookup<T extends { day: string }>(records: readonly T[]) {
+  const byDay = new Map<string, T>();
+  for (const record of records) {
+    if (!byDay.has(record.day)) byDay.set(record.day, record);
+  }
+  let days: string[] | undefined;
+  return (day: string): T | undefined => {
+    const exact = byDay.get(day);
+    if (exact) return exact;
+    days ??= [...byDay.keys()].sort();
+    let lower = 0;
+    let upper = days.length;
+    while (lower < upper) {
+      const middle = Math.floor((lower + upper) / 2);
+      if (days[middle] <= day) lower = middle + 1;
+      else upper = middle;
+    }
+    return lower === 0 ? undefined : byDay.get(days[lower - 1]);
+  };
+}
+
+export function indexManualRecords(records: readonly ManualAssetRecord[]) {
+  const bySource = new Map<string, ManualAssetRecord[]>();
+  for (const record of records) {
+    const group = bySource.get(record.sourceId);
+    if (group) group.push(record);
+    else bySource.set(record.sourceId, [record]);
+  }
+  const lookups = new Map([...bySource].map(([id, rows]) => [id, createManualRecordLookup(rows)]));
+  return (sourceId: string, day: string) => lookups.get(sourceId)?.(day);
+}
+
 export interface CreateManualAssetSourceInput {
   label: string;
 }

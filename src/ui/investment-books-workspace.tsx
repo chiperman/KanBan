@@ -6,11 +6,11 @@ import {
   analyzeInvestmentBook,
   projectInvestmentBook,
   INVESTMENT_BOOKS,
-  type BookMember,
   type BookRecord,
   type InvestmentBookId,
   type InvestmentBookState,
 } from "@/domain/investment-books";
+import type { BookMember } from "@/domain/source-investment-book";
 import {
   DEFAULT_MARKET_BENCHMARK_SYMBOLS,
   type MarketBenchmarkSymbol,

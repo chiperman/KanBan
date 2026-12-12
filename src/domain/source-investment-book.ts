@@ -2,6 +2,19 @@ import type { ManualAssetClass } from "@/domain/assets";
 
 export type InvestmentBookId = "us-stocks" | "a-shares" | "crypto";
 
+export type BookMember = {
+  sourceId: string;
+  bookId: InvestmentBookId;
+  fromDay: string | null;
+  toDay: string | null;
+  confirmed: boolean;
+};
+
+export function isBookMemberOnDay(member: BookMember, day: string): boolean {
+  return (member.fromDay === null || member.fromDay <= day) &&
+    (member.toDay === null || day < member.toDay);
+}
+
 export interface SourceBookIdentity {
   kind: string;
   manualAssetClass?: ManualAssetClass;
