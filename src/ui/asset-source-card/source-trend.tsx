@@ -4,11 +4,10 @@ import { useMemo } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ReportingCurrency } from "@/domain/valuation";
-import type { DailyAssetTrendObservation } from "@/server/ports";
 import { AssetTrendPanel, type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
-import { assetSourceTrendModel } from "./source-trend-model";
+import { assetSourceTrendModel, type SourceTrendEntry } from "./source-trend-model";
 import type { AssetSourceView } from "./types";
 
 export function AssetSourceTrend({
@@ -20,7 +19,7 @@ export function AssetSourceTrend({
   formatAmount,
 }: {
   source: AssetSourceView;
-  history: DailyAssetTrendObservation[];
+  history: SourceTrendEntry[];
   reportingCurrency: ReportingCurrency;
   range: AssetTrendRange;
   showSensitiveInfo: boolean;
@@ -36,9 +35,8 @@ export function AssetSourceTrend({
     trendHistory,
     manualRecords: manualRecords ?? [],
     reportingCurrency: trendCurrency,
-    sourceId,
     trendDays: rangeDays(preset, currentDay, firstDay, customRange),
-  }), [history, isManual, manualRecords, trendHistory, trendCurrency, sourceId, preset, currentDay, firstDay, customRange]);
+  }), [history, isManual, manualRecords, trendHistory, trendCurrency, preset, currentDay, firstDay, customRange]);
   return (
     <section
       className="asset-trend source-trend"

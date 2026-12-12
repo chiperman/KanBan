@@ -13,7 +13,6 @@ import type { AssetTrendRange } from "@/ui/asset-trend-panel";
 import type {
   AssetExchangeRate,
   AssetHolding,
-  DailyAssetTrendObservation,
   ManualAssetRecord,
 } from "@/server/ports";
 import { assetHoldingDisplayName } from "@/ui/asset-product-coverage";
@@ -25,6 +24,7 @@ import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { AssetSourceHeader } from "@/ui/asset-source-card/source-header";
 import { AssetSourceTotal } from "@/ui/asset-source-card/source-total";
 import { AssetSourceTrend } from "@/ui/asset-source-card/source-trend";
+import type { SourceTrendEntry } from "@/ui/asset-source-card/source-trend-model";
 import { ManualAssetHistory } from "@/ui/asset-source-card/manual-asset-history";
 import { AssetSourceHoldings } from "@/ui/asset-source-card/source-holdings";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
@@ -51,7 +51,7 @@ export function AssetSourceCard({
   trendRange: AssetTrendRange | null;
   totalAnimationKey?: string;
   source: AssetSourceView;
-  history: DailyAssetTrendObservation[];
+  history: SourceTrendEntry[];
   reportingExchangeRates: AssetExchangeRate[];
   reportingCurrency: ReportingCurrency;
   onEditRecord: (record: ManualAssetRecord) => void;

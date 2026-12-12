@@ -21,10 +21,10 @@ import {
 import type {
   AssetExchangeRate,
   AssetPermission,
-  DailyAssetTrendObservation,
   ManualAssetRecord,
 } from "@/server/ports";
 import { AssetSourceCard } from "@/ui/asset-source-card";
+import type { SourceTrendEntry } from "@/ui/asset-source-card/source-trend-model";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
 import { LongbridgeRealtimeNotice, LongbridgeRealtimeStatus } from "@/ui/longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
@@ -362,7 +362,7 @@ export function AssetSourceDetail({
   initialCustomRange?: InvestmentPerformanceCustomRange | null;
   firstDay?: string;
   currentDay: string;
-  history: DailyAssetTrendObservation[];
+  history: SourceTrendEntry[];
   profitColorScheme: ProfitColorScheme;
   reportingExchangeRates: AssetExchangeRate[];
   source: DetailSource;

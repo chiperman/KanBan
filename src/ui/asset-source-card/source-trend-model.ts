@@ -1,4 +1,4 @@
-import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
+import { sourceTrendObservationStatus, type TrendObservationStatus } from "@/domain/daily-trend-observations";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { historicalRecordTotals, type ReportingCurrency } from "@/domain/valuation";
 import type { DailyAssetTrendObservation } from "@/server/ports";
@@ -7,34 +7,47 @@ import type { AssetSourceView } from "./types";
 
 type ManualTrendRecord = Pick<ManualAssetRecord, "day" | "amount" | "currency">;
 
+export type SourceTrendEntry = {
+  day: string;
+  status?: TrendObservationStatus;
+  total: DailyAssetTrendObservation["total"];
+};
+
+export function prepareSourceTrend(
+  sourceId: string,
+  history: readonly DailyAssetTrendObservation[],
+  manualRecords: readonly ManualAssetRecord[],
+): SourceTrendEntry[] {
+  const records = new Map<string, ManualAssetRecord>();
+  for (const record of manualRecords) if (record.sourceId === sourceId) records.set(record.day, record);
+  const entries: SourceTrendEntry[] = [];
+  for (const { day, sources, exchangeRates } of history) {
+    const source = sources.find(row => row.sourceId === sourceId);
+    const record = records.get(day);
+    const total = record ? historicalRecordTotals(record, exchangeRates, source?.total) : source?.total;
+    if (total) entries.push({ day, total, status: source && sourceTrendObservationStatus(source) });
+  }
+  return entries;
+}
+
 export function assetSourceTrendModel({
   history,
   isManual,
   manualRecords,
   trendHistory,
   reportingCurrency,
-  sourceId,
   trendDays,
 }: {
-  history: readonly DailyAssetTrendObservation[];
+  history: readonly SourceTrendEntry[];
   isManual: boolean;
   manualRecords: readonly ManualTrendRecord[];
   trendHistory?: AssetSourceView["trendHistory"];
   reportingCurrency: ReportingCurrency;
-  sourceId: string;
   trendDays: readonly string[];
 }) {
-  const sourceByDay = new Map<string, DailyAssetTrendObservation["sources"][number]>();
-  const ratesByDay = isManual ? new Map<string, DailyAssetTrendObservation["exchangeRates"]>() : null;
-  for (const snapshot of history) {
-    const source = snapshot.sources.find(row => row.sourceId === sourceId);
-    if (source) sourceByDay.set(snapshot.day, source);
-    ratesByDay?.set(snapshot.day, snapshot.exchangeRates);
-  }
+  const sourceByDay = new Map(history.map(row => [row.day, row]));
   const recordOn = isManual ? createManualRecordLookup(manualRecords) : null;
   const bookOn = trendHistory && createManualRecordLookup(trendHistory.records);
-  let lastRecord: ManualTrendRecord | undefined;
-  let lastAmount: string | null = null;
   const points = trendDays.map((day): AssetTrendChartPoint => {
     if (recordOn) {
       const own = recordOn(day);
@@ -48,18 +61,15 @@ export function assetSourceTrendModel({
           status: "incomplete",
         };
       }
-      if (record !== lastRecord) {
-        lastRecord = record;
-        lastAmount = record.currency === reportingCurrency
-          ? record.amount
-          : historicalRecordTotals(record, ratesByDay?.get(record.day), sourceByDay.get(record.day)?.total)[reportingCurrency];
-      }
+      const amount = record.currency === reportingCurrency
+        ? record.amount
+        : sourceByDay.get(record.day)?.total[reportingCurrency] ?? null;
       return {
         day,
-        amount: lastAmount,
+        amount,
         manualRecordDay: record.day,
         observed: record.day === day,
-        status: lastAmount === null ? "incomplete" : "complete",
+        status: amount === null ? "incomplete" : "complete",
       };
     }
     const observation = sourceByDay.get(day);
@@ -67,9 +77,7 @@ export function assetSourceTrendModel({
       day,
       amount: observation?.total[reportingCurrency] ?? null,
       observed: observation !== undefined,
-      status: observation === undefined
-        ? "incomplete"
-        : sourceTrendObservationStatus(observation),
+      status: observation?.status ?? "incomplete",
     };
   });
   let missing = 0;
@@ -78,7 +86,7 @@ export function assetSourceTrendModel({
   for (const point of points) {
     if (!isManual && !point.observed) missing++;
     else if (point.amount === null) {
-      if (sourceByDay.has(point.day)) unavailable++;
+      if (sourceByDay.get(point.day)?.status) unavailable++;
     } else if (point.status !== "complete") abnormal++;
   }
   const limits = [

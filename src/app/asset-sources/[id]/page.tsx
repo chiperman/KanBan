@@ -13,6 +13,7 @@ import { getServices } from "@/server/composition";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import { assetRefreshRegistration, readProfitColorScheme } from "@/server/workbench-pages";
 import { AssetSourceDetail } from "@/ui/asset-source-detail";
+import { prepareSourceTrend } from "@/ui/asset-source-card/source-trend-model";
 import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
@@ -78,7 +79,7 @@ export default async function AssetSourceDetailPage({
         initialCustomRange={customRange}
         firstDay={firstDay}
         currentDay={currentDay}
-        history={history}
+        history={prepareSourceTrend(id, history, manualRecords)}
         profitColorScheme={profitColorScheme}
         reportingExchangeRates={overview ? longbridgeReferenceRates(sources) : []}
         source={manual && overview ? { ...source, manualRecords, trendHistory } : source}
