@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { buildDailyAssetSnapshot, dailyTotals, mergeDailyTrendObservation, shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { buildDailyAssetSnapshot, dailyTotals, manualDailySource, mergeDailyTrendObservation, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { manualDailySource } from "@/server/persistence/observations";
 import type { SqliteDashboardReadModel } from "@/server/persistence/sqlite-read-model";
 import type { AssetSourceSummary, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation, ManualAssetRecord } from "@/server/ports";
 

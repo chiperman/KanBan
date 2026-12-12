@@ -1,6 +1,6 @@
 import { decimalCompare } from "@/domain/decimal";
 import type { AssetExchangeRate } from "@/domain/assets";
-import { hasManualAssetRecord } from "@/domain/manual-asset-records";
+import { hasManualAssetRecord, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
   historicalRecordTotals,
@@ -109,6 +109,30 @@ export function sourceTrendClassTotals(
           : zero(),
     ]),
   ) as Record<AssetTrendClass, DailyAssetClassTotal>;
+}
+
+export function manualDailySource(
+  source: SourceTrendIdentity & { label: string },
+  record: ManualAssetRecord,
+  exchangeRates?: AssetExchangeRate[],
+  previous?: DailyAssetSourceSnapshot,
+): DailyAssetSourceSnapshot {
+  const total = historicalRecordTotals(record, exchangeRates, previous?.total);
+  if (previous?.kind === "manual" && previous.capturedAt === record.recordedAt &&
+      previous.complete && previous.status === "complete" && previous.total.USD === total.USD &&
+      previous.total.CNY === total.CNY && previous.total.HKD === total.HKD) return previous;
+
+  const observation: DailyAssetSourceSnapshot = {
+    sourceId: record.sourceId,
+    kind: "manual",
+    label: previous?.label ?? source.label,
+    capturedAt: record.recordedAt,
+    complete: true,
+    status: "complete",
+    total,
+  };
+  observation.assetClassTotals = sourceTrendClassTotals(source, observation);
+  return observation;
 }
 
 function sourceSnapshot(

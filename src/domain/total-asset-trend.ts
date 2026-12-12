@@ -1,13 +1,13 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
-import { withDailyConversions } from "@/domain/daily-asset-snapshots";
+import { manualDailySource, withDailyConversions } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { bookScopeChangeDays, isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
-import { historicalRecordTotals, type ReportingCurrency } from "@/domain/valuation";
+import type { ReportingCurrency } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import { compareObservationTimes, type DailyAssetTrendObservation, type ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 
 type TrendSource = Pick<AssetSourceSummary,
-  "id" | "kind" | "label" | "hasManualRecord"
+  "id" | "kind" | "label" | "hasManualRecord" | "manualAssetClass"
 >;
 
 /**
@@ -45,27 +45,14 @@ export function scopeAssetObservations(input: {
       .map(row => [row.sourceId, row]));
     for (const sourceId of expected) {
       const row = byId.get(sourceId);
-      const source = sourcesById.get(sourceId) ??
-        (row && { id: row.sourceId, kind: row.kind, label: row.label });
-      if (!source) continue;
-      if (source.kind !== "manual") continue;
-      const record = recordOn(source.id, observation.day);
+      const source = sourcesById.get(sourceId) ?? row;
+      if (source?.kind !== "manual") continue;
+      const record = recordOn(sourceId, observation.day);
       if (!record) {
-        byId.delete(source.id);
+        byId.delete(sourceId);
         continue;
       }
-      const previous = byId.get(source.id);
-      const total = historicalRecordTotals(record, observation.exchangeRates, previous?.total);
-      byId.set(source.id, {
-        ...previous,
-        sourceId: source.id,
-        kind: source.kind,
-        label: previous?.label ?? source.label,
-        capturedAt: previous?.capturedAt ?? record.recordedAt,
-        complete: true,
-        status: "complete",
-        total,
-      });
+      byId.set(sourceId, manualDailySource(source, record, observation.exchangeRates, row));
     }
     return { observation, expected, byId };
   });
