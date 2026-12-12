@@ -153,6 +153,13 @@
   width: 100%;
 }
 
+.vibe-date-field__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vibe-space-1);
+  margin-block-start: var(--vibe-space-3);
+}
+
 .vibe-date-field__input-shell {
   position: relative;
 }

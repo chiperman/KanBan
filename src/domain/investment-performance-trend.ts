@@ -64,6 +64,18 @@ function dayAtMonthOffset(day: string, offset: number): string {
   ).toISOString().slice(0, 10);
 }
 
+export function calendarTrendRange(
+  preset: "month-to-date" | "year-to-date" | "previous-month" | "previous-year",
+  currentDay: string,
+): InvestmentPerformanceCustomRange {
+  const startOfPeriod = (day: string) => preset === "month-to-date" || preset === "previous-month"
+    ? `${day.slice(0, 7)}-01` : `${day.slice(0, 4)}-01-01`;
+  const endDay = preset === "previous-month" || preset === "previous-year"
+    ? new Date(Date.parse(startOfPeriod(currentDay)) - DAY_MS).toISOString().slice(0, 10)
+    : currentDay;
+  return { startDay: startOfPeriod(endDay), endDay };
+}
+
 export function trendRangeBounds(
   preset: InvestmentPerformanceIntervalPreset,
   currentDay: string,
@@ -77,13 +89,12 @@ export function trendRangeBounds(
   if (preset === "all") {
     return firstTrendDay && firstTrendDay <= currentDay ? { startDay: firstTrendDay, endDay: currentDay } : null;
   }
+  if (preset === "month-to-date" || preset === "year-to-date") {
+    return calendarTrendRange(preset, currentDay);
+  }
   const startDay = preset === "7d"
     ? new Date(Date.parse(currentDay) - 6 * DAY_MS).toISOString().slice(0, 10)
-    : preset === "month-to-date"
-      ? `${currentDay.slice(0, 7)}-01`
-      : preset === "year-to-date"
-        ? `${currentDay.slice(0, 4)}-01-01`
-        : dayAtMonthOffset(currentDay, preset === "1m" ? -1 : preset === "6m" ? -6 : -12);
+    : dayAtMonthOffset(currentDay, preset === "1m" ? -1 : preset === "6m" ? -6 : -12);
   return { startDay, endDay: currentDay };
 }
 

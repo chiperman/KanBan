@@ -2,6 +2,7 @@
 
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import {
+  calendarTrendRange,
   trendRangeBounds,
   type InvestmentPerformanceCustomRange,
   type InvestmentPerformanceIntervalPreset,
@@ -20,6 +21,13 @@ const RANGE_OPTIONS = [
   { value: "6m", label: "半年" },
   { value: "1y", label: "1年" },
   { value: "all", label: "全部" },
+] as const;
+
+const CALENDAR_RANGES = [
+  { value: "month-to-date", label: "本月" },
+  { value: "previous-month", label: "上月" },
+  { value: "year-to-date", label: "本年" },
+  { value: "previous-year", label: "去年" },
 ] as const;
 
 export type AssetTrendRangeSelection = {
@@ -167,7 +175,16 @@ export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: 
         <VibeButton type="submit" variant="primary" disabled={!validRange || range.pending}>应用区间</VibeButton>
       </>}
     >
-      <VibeDateRangeField fieldId={`range-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`} max={range.currentDay} value={draft} onValueChange={setDraft} />
+      <VibeDateRangeField
+        fieldId={`range-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`}
+        max={range.currentDay}
+        value={draft}
+        onValueChange={setDraft}
+        presets={CALENDAR_RANGES.map(({ value, label }) => {
+          const { startDay, endDay } = calendarTrendRange(value, range.currentDay);
+          return { label, value: [startDay, endDay] };
+        })}
+      />
     </VibeDialog> : null}
   </>;
 }

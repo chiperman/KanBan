@@ -15,6 +15,7 @@ import {
   DatePicker,
   DatePickerContent,
   DatePickerInput,
+  DatePickerPreset,
   DatePickerTrigger,
 } from "@ui-sdk/react/date-picker";
 import { useRef, useState, type KeyboardEvent } from "react";
@@ -23,6 +24,7 @@ import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { restoreFocusAfterOutsidePress } from "@/ui/vibe/restore-focus-after-outside-press";
 import { useCloseOnFieldDisabled } from "@/ui/vibe/use-close-on-field-disabled";
 import { useNarrowViewport } from "@/ui/vibe/use-narrow-viewport";
+import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 
 const calendarSettings = {
@@ -198,7 +200,8 @@ export function VibeDateField({
   );
 }
 
-export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
+export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange }: {
+  presets: { label: string; value: [string, string] }[];
   fieldId: string;
   max: string;
   value: [startDay: string, endDay: string];
@@ -290,7 +293,7 @@ export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
       }}
       onValueChange={(next, details) => {
         if (Array.isArray(next)) onValueChange(next);
-        if (details.reason === "input-commit") {
+        if (details.reason === "input-commit" || details.reason === "preset-press") {
           if (narrow) setCalendarOpen(false);
           else controller.close();
         }
@@ -351,6 +354,15 @@ export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
         })}
       </div>
       <p className="vibe-date-field__hint" id={hintId}>输入 YYYY-MM-DD 后按 Enter，或从日历选择。</p>
+      <div className="vibe-date-field__presets">
+        {presets.map(preset => (
+          <DatePickerPreset
+            key={preset.label}
+            value={preset.value}
+            render={<VibeButtonSurface variant="text" size="compact" className="vibe-button--range">{preset.label}</VibeButtonSurface>}
+          />
+        ))}
+      </div>
       {narrow ? inlineOpen && (
         <Calendar
           {...calendarSettings}
