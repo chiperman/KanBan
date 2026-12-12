@@ -123,19 +123,23 @@ export class SourceIsolatedAssetSynchronization
     ));
     const attemptedAt = input.attemptedAt ?? this.clock.now().toISOString();
 
-    const outcomes = await Promise.all(
+    const results = await Promise.allSettled(
       sources.map((source) => this.refreshSource(source, input.mode, attemptedAt)),
     );
+    const outcomes = results.map(result => result.status === "fulfilled" ? result.value : "failure");
+    if (!this.sources.refreshGuard && input.mode === "all" && sources.length > 0) {
+      await this.observationRecorder.record(sources, outcomes, attemptedAt);
+    }
+    if (input.isFullBatch) await this.fullRefreshState.finish(attemptedAt);
+    const rejected = results.find(result => result.status === "rejected");
+    if (rejected) throw rejected.reason;
+
     const successCount = outcomes.filter((outcome) => outcome === "success").length;
     const failureCount = outcomes.filter((outcome) => outcome === "failure").length;
     const supersededCount = outcomes.filter(
       (outcome) => outcome === "superseded",
     ).length;
 
-    if (!this.sources.refreshGuard && input.mode === "all" && sources.length > 0) {
-      await this.observationRecorder.record(sources, outcomes, attemptedAt);
-    }
-    if (input.isFullBatch) await this.fullRefreshState.finish(attemptedAt);
     await this.clearCycleWhenNoRefreshableSources();
     if (input.mode === "all" && sources.some(source => source.kind === "longbridge")) await this.dailyAssetHistory?.run();
     const currentSources = new Map((await this.sources.list()).map(source => [source.id, source]));
