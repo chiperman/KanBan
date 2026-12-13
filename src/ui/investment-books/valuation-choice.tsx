@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Input } from "@ui-sdk/react/input";
 import type { BookRecord, BookValuation } from "@/domain/investment-books";
 import { parseSourceInvestmentRecordAmount } from "@/domain/source-investment-records";
-import { formatAssetAmount, formatAssetQuantity } from "@/ui/asset-price-display";
+import { formatAssetAmount, formatRecordedAmount } from "@/ui/asset-price-display";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { VibeRadioControl } from "@/ui/vibe/vibe-choice-control";
 import { VibeRadioGroup } from "@/ui/vibe/vibe-radio";
@@ -43,8 +43,7 @@ export function ValuationChoice({ automatic, manual, currency, amount, source, o
     else if (manual && source === "automatic") error = "切回自动同步时，请保留手动金额。";
   }
   useEffect(() => input.current?.setCustomValidity(error), [error]);
-  const formatted = !amount || error || editing ? amount
-    : amount.split(".")[1]?.length > 2 ? formatAssetQuantity(amount) : formatAssetAmount(amount);
+  const formatted = !amount || error || editing ? amount : formatRecordedAmount(amount);
   return (
     <div className="book-valuation">
       <span className="vibe-field__label">采用金额</span>

@@ -144,6 +144,7 @@ export function BookRecordsView({
                 currency={row.record?.currency ?? analysis.book.currency}
                 record={row.record}
                 masked={!showSensitiveInfo}
+                checking={row.key === checkedRowKey}
               />
               {row.kind === "deposit" ? (
                 <small className="investment-books__basis investment-books__record-total">
