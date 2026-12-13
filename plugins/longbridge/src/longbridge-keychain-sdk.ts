@@ -73,24 +73,22 @@ export interface LongbridgeSdkAssets {
   exchangeRates: unknown[];
 }
 
-/** 原生 addon 已归一化的报价 DTO，不是官方 SDK 对象。 */
-export interface LongbridgeNativeQuote {
-  symbol: string;
+export interface LongbridgeQuotePoint {
   lastDone: string;
+  /** SDK 返回 Unix 秒，CLI 的 RFC3339 时间保留到报价选择时再解析。 */
+  timestamp: number | string;
+}
+
+export interface LongbridgeNativeQuote extends LongbridgeQuotePoint {
+  symbol: string;
   prevClose: string | null;
-  timestamp: number;
   /** 原生 SDK 原样传递的交易状态枚举；未知枚举保持原值。 */
   tradeStatus?: string;
   /** Longbridge 仅在可由请求规则直接判断时标注延迟。 */
   delivery?: "delayed" | "unknown";
-  preMarketQuote?: LongbridgeNativePrePostQuote | null;
-  postMarketQuote?: LongbridgeNativePrePostQuote | null;
-  overnightQuote?: LongbridgeNativePrePostQuote | null;
-}
-
-export interface LongbridgeNativePrePostQuote {
-  lastDone: string;
-  timestamp: number;
+  preMarketQuote?: LongbridgeQuotePoint | null;
+  postMarketQuote?: LongbridgeQuotePoint | null;
+  overnightQuote?: LongbridgeQuotePoint | null;
 }
 
 export interface LongbridgeSdkDailyCandle {

@@ -26,6 +26,7 @@ import type {
 import {
   LongbridgeKeychainSdk,
   type LongbridgeNativeQuote,
+  type LongbridgeQuotePoint,
 } from "./longbridge-keychain-sdk";
 import {
   decimalAdd,
@@ -83,11 +84,8 @@ function optionalUnixSecondsIso(value: unknown, field: string): string | null {
 }
 
 function safeQuoteTimestamp(value: unknown): string | null {
-  try {
-    return optionalUnixSecondsIso(value, "quote.timestamp");
-  } catch {
-    return null;
-  }
+  const time = longbridgeQuoteTime(value);
+  return time === null ? null : new Date(time).toISOString();
 }
 
 function hasNewerQuote(previous: string | null | undefined, incoming: string | null | undefined) {
@@ -126,7 +124,7 @@ interface KnownLongbridgeQuoteCandidate extends LongbridgeQuoteSelection {
 
 function longbridgeQuoteCandidate(
   session: Exclude<LongbridgeQuoteSession, "unknown">,
-  quote: { lastDone: string; timestamp: number } | null | undefined,
+  quote: LongbridgeQuotePoint | null | undefined,
   delivery: "delayed" | "unknown",
   tradeStatus: string | null,
 ): KnownLongbridgeQuoteCandidate | null {

@@ -39,10 +39,11 @@ function positions(value: unknown, field: "stock_info" | "fund_info", identity: 
   });
 }
 
-function quoteTimestamp(value: unknown): number {
-  const milliseconds = longbridgeQuoteTime(value);
-  if (milliseconds === null) throw new Error("长桥 CLI 行情时间格式无效");
-  return Math.floor(milliseconds / 1_000);
+function quoteTimestamp(value: unknown): number | string {
+  if ((typeof value !== "number" && typeof value !== "string") || longbridgeQuoteTime(value) === null) {
+    throw new Error("长桥 CLI 行情时间格式无效");
+  }
+  return value;
 }
 
 function quote(value: unknown): LongbridgeNativeQuote {
