@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readRefreshSource } from "@/server/refresh/asset-refresh-state";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
@@ -274,11 +275,10 @@ export class ReadOnlyFormalSettlementSourceCapture
     const controller = new AbortController();
     const assertCurrent = async () => {
       controller.signal.throwIfAborted();
-      if (guard && !await guard.owns(lease())) throw new Error("来源读取租约失效");
       if (this.assetSources) {
-        const current = (await this.assetSources.list()).find(source => source.id === input.source.id);
-        if (!current || current.lifecycle === "disconnected" || current.kind !== input.source.kind ||
-            current.accountId !== input.source.accountId || current.credentialReference !== credentialReference) throw new Error("来源连接已变化");
+        const current = await readRefreshSource(this.assetSources, input.source, lease);
+        if (current === "lease-lost") throw new Error("来源读取租约失效");
+        if (current === "source-changed") throw new Error("来源连接已变化");
       }
     };
     let timeout: ReturnType<typeof setTimeout> | undefined;

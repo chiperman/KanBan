@@ -32,6 +32,15 @@ export interface AssetSourceSummary {
 
 export type WorkbenchSource = Omit<AssetSourceSummary, "credentialReference" | "permissions">;
 
+export function matchesSourceConnection(
+  current: AssetSourceSummary,
+  expected: AssetSourceSummary,
+): boolean {
+  return current.lifecycle !== "disconnected" &&
+    current.id === expected.id && current.kind === expected.kind &&
+    current.accountId === expected.accountId && current.credentialReference === expected.credentialReference;
+}
+
 export function hasSourceCredential(source: { credentialReference?: string | null }): boolean {
   return Boolean(source.credentialReference?.trim());
 }

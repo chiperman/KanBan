@@ -59,9 +59,9 @@ test("正式日结来源租约的时间沿用应用时钟", async () => {
         leaseTimes.push(input.now);
         return true;
       },
-      async owns(input) {
+      async readOwned(input) {
         leaseTimes.push(input.now);
-        return true;
+        return input.sourceId === value.id ? value : undefined;
       },
       async commit() { return true; },
       async release(input) {

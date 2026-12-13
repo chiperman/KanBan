@@ -21,6 +21,7 @@ import type {
   SecretStore,
 } from "@/server/ports";
 import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
+import { readRefreshSource } from "./asset-refresh-state";
 
 export type SourceRefreshOutcome = "success" | "failure" | "superseded";
 
@@ -43,6 +44,10 @@ export class SourceRefreshExecutor {
     const token = randomUUID();
     const lease = () => ({ sourceId: source.id, token, now: this.clock.now().toISOString() });
     if (guard && !await guard.claim({ ...lease(), leaseMs: this.sourceTimeoutMs + 5_000 })) return "superseded";
+    const currentVersion = async () => {
+      const current = await readRefreshSource(this.sources, source, lease);
+      return typeof current === "string" || current.credentialReference === null ? null : current;
+    };
     const save = async (next: AssetSourceSummary, recordObservation: boolean) => {
       if (guard) return guard.commit({ ...lease(), source: next, recordObservation });
       await this.sources.update(next);
@@ -81,7 +86,7 @@ export class SourceRefreshExecutor {
               persistCredentials: async (value) => {
                 signal.throwIfAborted();
                 if (usesKeychainReference) return;
-                if ((guard && !await guard.owns(lease())) || await this.currentVersion(source) === null) {
+                if (await currentVersion() === null) {
                   throw new DOMException("Source was replaced", "AbortError");
                 }
                 signal.throwIfAborted();
@@ -96,8 +101,8 @@ export class SourceRefreshExecutor {
           attemptController.abort();
         }
         const durationMs = Math.max(0, Math.round(performance.now() - attemptStartedAt));
-        const current = await this.currentVersion(source);
-        if (current === null || (guard && !await guard.owns(lease()))) return "superseded";
+        const current = await currentVersion();
+        if (current === null) return "superseded";
         const diagnostic = result === undefined
           ? diagnoseAssetSyncError(failure, stage, durationMs) : null;
         const record: AssetSyncAttempt = {
@@ -143,7 +148,7 @@ export class SourceRefreshExecutor {
         if (delay >= remaining) return "failure";
         try { await abortableSyncDelay(delay, controller.signal); }
         catch { return "failure"; }
-        if ((guard && !await guard.owns(lease())) || await this.currentVersion(source) === null) return "superseded";
+        if (await currentVersion() === null) return "superseded";
       }
       return "failure";
     } finally {
@@ -151,18 +156,5 @@ export class SourceRefreshExecutor {
       controller.abort();
       if (guard) await guard.release(lease());
     }
-  }
-
-  private async currentVersion(source: AssetSourceSummary): Promise<AssetSourceSummary | null> {
-    const current = (await this.sources.list()).find((candidate) => candidate.id === source.id);
-    if (
-      current === undefined ||
-      current.kind !== source.kind ||
-      current.accountId !== source.accountId ||
-      current.lifecycle === "disconnected" ||
-      current.credentialReference === null ||
-      current.credentialReference !== source.credentialReference
-    ) return null;
-    return current;
   }
 }

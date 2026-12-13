@@ -3,7 +3,7 @@ import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
 import { compareObservationTimes } from "@/domain/asset-history";
-import { isRefreshableAssetSource } from "@/domain/asset-sources";
+import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
 import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { BookMemberChange, InvestmentBookId, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
@@ -88,15 +88,15 @@ export class SqliteDashboardDatabase
         sourceRefreshLeaseKey(input.sourceId), input.token, input.now, input.leaseMs,
       );
     })),
-    owns: (input) => Promise.resolve(this.stores.refreshState.ownsLease(
-      sourceRefreshLeaseKey(input.sourceId), input.token, input.now,
-    )),
+    readOwned: (input) => Promise.resolve(this.stores.transactions.read(() => {
+      if (!this.stores.refreshState.ownsLease(sourceRefreshLeaseKey(input.sourceId), input.token, input.now)) return "lease-lost";
+      return this.stores.readModel.sourceById(input.sourceId);
+    })),
     commit: (input) => Promise.resolve(this.transaction(() => {
       if (!this.stores.refreshState.ownsLease(sourceRefreshLeaseKey(input.sourceId), input.token, input.now)) return false;
       const current = this.stores.readModel.sourceById(input.sourceId);
       const next = input.source;
-      if (!current || current.id !== next.id || current.lifecycle === "disconnected" || current.kind !== next.kind ||
-          current.accountId !== next.accountId || current.credentialReference !== next.credentialReference) return false;
+      if (!current || !matchesSourceConnection(current, next)) return false;
       const upToDate = compareObservationTimes(next.snapshot.syncedAt, current.snapshot.syncedAt) >= 0 &&
         compareObservationTimes(next.sync.lastAttemptAt, current.sync.lastAttemptAt) >= 0;
       if (!upToDate) return false;

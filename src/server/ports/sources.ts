@@ -219,7 +219,7 @@ export interface SourceRefreshLease {
 
 export interface AssetSourceRefreshGuard {
   claim(input: SourceRefreshLease & { leaseMs: number }): Promise<boolean>;
-  owns(input: SourceRefreshLease): Promise<boolean>;
+  readOwned(input: SourceRefreshLease): Promise<AssetSourceSummary | "lease-lost" | undefined>;
   commit(input: SourceRefreshLease & {
     source: AssetSourceSummary;
     recordObservation: boolean;

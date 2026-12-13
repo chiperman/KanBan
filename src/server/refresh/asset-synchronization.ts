@@ -139,8 +139,9 @@ export class SourceIsolatedAssetSynchronization
       (outcome) => outcome === "superseded",
     ).length;
 
-    await this.clearCycleWhenNoRefreshableSources();
-    const currentSources = new Map((await this.sources.list()).map(source => [source.id, source]));
+    const latest = await this.sources.list();
+    if (!latest.some(isRefreshableAssetSource)) await this.fullRefreshState.clear();
+    const currentSources = new Map(latest.map(source => [source.id, source]));
 
     return {
       successCount,
@@ -186,10 +187,5 @@ export class SourceIsolatedAssetSynchronization
     attemptedAt: string,
   ): Promise<SourceRefreshOutcome> {
     return this.sourceRefreshExecutor.execute(source, mode, attemptedAt);
-  }
-
-  private async clearCycleWhenNoRefreshableSources(): Promise<void> {
-    if ((await this.sources.list()).some(isRefreshableAssetSource)) return;
-    await this.fullRefreshState.clear();
   }
 }
