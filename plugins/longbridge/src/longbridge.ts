@@ -89,9 +89,21 @@ function safeQuoteTimestamp(value: unknown): string | null {
   }
 }
 
-function previousClose(quote: LongbridgeNativeQuote | undefined, currency: string) {
-  const amount = longbridgeQuotePrice(quote?.prevClose);
-  return amount === null ? null : { amount, currency };
+function hasNewerQuote(previous: string | null | undefined, incoming: string | null | undefined) {
+  if (!previous) return false;
+  const time = longbridgeQuoteTime(previous);
+  return time !== null && time > (longbridgeQuoteTime(incoming) ?? 0);
+}
+
+function latestQuotesBySymbol(quotes: readonly LongbridgeNativeQuote[]) {
+  const latest = new Map<string, LongbridgeQuoteSelection & { prevClose: string | null }>();
+  for (const quote of quotes) {
+    if (isLongbridgeUsOptionSymbol(quote.symbol)) continue;
+    const selected = selectLongbridgeQuote(quote);
+    if (!selected || hasNewerQuote(latest.get(quote.symbol)?.quotedAt, selected.quotedAt)) continue;
+    latest.set(quote.symbol, { ...selected, prevClose: longbridgeQuotePrice(quote.prevClose) });
+  }
+  return latest;
 }
 
 type LongbridgeQuoteSession = Exclude<
@@ -328,9 +340,7 @@ export function mapLongbridgeSnapshot(input: {
   const account = listFromPage(input.accountPages[0] ?? {}).at(0);
   if (!account) throw new Error("长桥账户预览为空");
   const accountCurrency = text(account.currency, "currency");
-  const quotes = new Map(
-    (input.quotes ?? []).map((quote) => [quote.symbol, quote]),
-  );
+  const quotes = latestQuotesBySymbol(input.quotes ?? []);
   const exchangeRates = mapLongbridgeExchangeRates(
     input.exchangeRates ?? [],
     input.syncedAt,
@@ -341,10 +351,7 @@ export function mapLongbridgeSnapshot(input: {
       const symbol = text(item.symbol, "symbol");
       const quantity = text(item.quantity ?? item.holding_units, "quantity");
       const nativePrice = optionalText(item.current_net_asset_value);
-      const quote = quotes.get(symbol);
-      const selectedQuote = quote && !isLongbridgeUsOptionSymbol(symbol)
-        ? selectLongbridgeQuote(quote)
-        : null;
+      const selectedQuote = quotes.get(symbol);
       const price = nativePrice ?? selectedQuote?.price ?? null;
       const currency = text(item.currency, "currency");
       const marketValue =
@@ -383,7 +390,7 @@ export function mapLongbridgeSnapshot(input: {
         ...(nativePrice === null && selectedQuote
           ? { quoteEvidence: quoteEvidence(selectedQuote, input.syncedAt) }
           : {}),
-        previousClose: previousClose(quote, currency),
+        previousClose: selectedQuote?.prevClose ? { amount: selectedQuote.prevClose, currency } : null,
         marketValue,
         sourceMarketValue:
           sourceAmount === null
@@ -974,17 +981,14 @@ export function snapshotWithQuotes(
   quotes: LongbridgeNativeQuote[],
   syncedAt: string,
 ): AssetSnapshot {
-  const bySymbol = new Map(quotes.map((quote) => [quote.symbol, quote]));
+  const bySymbol = latestQuotesBySymbol(quotes);
   return revalueLongbridgeSnapshot({
     ...revalueLongbridgeSnapshot(snapshot),
     syncedAt,
     holdings: snapshot.holdings.map((holding) => {
       if (!isLongbridgeQuoteHolding(holding)) return holding;
-      const quote = bySymbol.get(holding.symbol);
-      const selectedQuote = quote && !isLongbridgeUsOptionSymbol(holding.symbol)
-        ? selectLongbridgeQuote(quote)
-        : null;
-      if (!quote || !selectedQuote) {
+      const selectedQuote = bySymbol.get(holding.symbol);
+      if (!selectedQuote || hasNewerQuote(holding.quoteEvidence?.quotedAt, selectedQuote.quotedAt)) {
         return holding.quoteEvidence === undefined
           ? holding
           : {
@@ -1004,7 +1008,7 @@ export function snapshotWithQuotes(
         ...holding,
         currentPrice: { amount: selectedQuote.price, currency: holding.currency },
         quoteEvidence: quoteEvidence(selectedQuote, syncedAt),
-        previousClose: previousClose(quote, holding.currency),
+        previousClose: selectedQuote.prevClose ? { amount: selectedQuote.prevClose, currency: holding.currency } : null,
         marketValue,
         sourceMarketValue:
           sourceAmount === null
@@ -1034,23 +1038,23 @@ export function snapshotRetainingMissingQuotes(
   snapshot: AssetSnapshot,
   previous: AssetSnapshot,
 ): AssetSnapshot {
-  const previousBySymbol = new Map(
-    previous.holdings.map((holding) => [holding.symbol, holding]),
-  );
+  const key = (holding: AssetHolding) => JSON.stringify([holding.symbol, holding.currency]);
+  const previousQuotes = new Map<string, AssetHolding>();
+  for (const holding of previous.holdings) {
+    if (!holding.quoteEvidence || holding.quoteEvidence.freshness === "unavailable" ||
+        holding.currentPrice?.currency !== holding.currency || !isLongbridgeQuoteHolding(holding)) continue;
+    const id = key(holding);
+    if (!hasNewerQuote(previousQuotes.get(id)?.quoteEvidence?.quotedAt, holding.quoteEvidence.quotedAt)) {
+      previousQuotes.set(id, holding);
+    }
+  }
   return revalueLongbridgeSnapshot({
     ...revalueLongbridgeSnapshot(snapshot),
     holdings: snapshot.holdings.map((holding) => {
-      if (holding.currentPrice !== null || holding.quoteEvidence !== undefined) {
-        return holding;
-      }
-      const retained = previousBySymbol.get(holding.symbol);
-      if (
-        retained?.currentPrice === null ||
-        retained?.currentPrice === undefined ||
-        retained.quoteEvidence === undefined
-      ) {
-        return holding;
-      }
+      if (!isLongbridgeQuoteHolding(holding) || (holding.currentPrice && !holding.quoteEvidence)) return holding;
+      const retained = previousQuotes.get(key(holding));
+      if (!retained?.currentPrice || !retained.quoteEvidence) return holding;
+      if (holding.currentPrice && !hasNewerQuote(retained.quoteEvidence.quotedAt, holding.quoteEvidence?.quotedAt)) return holding;
       const marketValue = multiplyDecimal(
         holding.quantity,
         retained.currentPrice.amount,
@@ -1068,7 +1072,7 @@ export function snapshotRetainingMissingQuotes(
           ...retained.quoteEvidence,
           freshness: "retained",
         },
-        previousClose: retained.previousClose ?? holding.previousClose,
+        previousClose: retained.previousClose?.currency === holding.currency ? retained.previousClose : null,
         marketValue,
         sourceMarketValue:
           sourceAmount === null
