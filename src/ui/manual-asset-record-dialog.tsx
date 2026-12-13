@@ -5,6 +5,7 @@ import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
 import { FinancialRecordDialog } from "@/ui/financial-record-dialog";
 import { VibeDateField } from "@/ui/vibe/vibe-date-field";
+import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { VibeSelectField } from "@/ui/vibe/vibe-field";
 import { VibeAmountField } from "@/ui/vibe/vibe-amount-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
@@ -22,6 +23,11 @@ export function ManualAssetRecordCheck({ sourceId, sourceName, day, records }: {
   return <div role="status"><VibeNotice tone="info">
     {sourceName}，{day}：{!showSensitiveInfo ? "金额已隐藏，请显示金额后核对。" : record ? <>
       已存资产总额 <AssetFinancialValue unit={record.currency}>{record.amount}</AssetFinancialValue>，保存于 {formatShanghaiDateTime(record.recordedAt)}。请与原窗口输入核对。
+      {record.note ? (
+        <VibeDisclosure className="manual-asset-record-note" summary="已存备注">
+          <p>{record.note}</p>
+        </VibeDisclosure>
+      ) : null}
     </> : "当前未查到该日的资产总额记录，请刷新后再核对。"}
   </VibeNotice></div>;
 }
