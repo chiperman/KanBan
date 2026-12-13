@@ -91,6 +91,9 @@ export function RecordDialog({
   const asset = !book.automatic && !record && kind === "valuation";
   const available = asset ? accountsOn(day) : [];
   const selected = available.some(row => row.value === sourceId);
+  const showAccounts = available.length > 1 || (available.length === 1 && !selected);
+  const targetUnavailable = pending && pending.sourceId !== sourceId &&
+    !available.some(row => row.value === pending.sourceId);
   const action = record ? "更正记录" : fixedDay ? (valuation?.amount == null ? "补录资产金额" : "修改资产金额")
     : kind === "opening" ? "设置期初本金" : "新增记录";
   const amountLabel = asset || bookAmount ? "资产总额" : kind === "deposit" || kind === "withdrawal" ? `${labels[kind]}金额` : labels[kind];
@@ -136,12 +139,14 @@ export function RecordDialog({
         </VibeButton>
       ) : null}
       confirmation={pending ? {
-        title: "放弃当前修改？",
-        description: "切换后将丢弃未保存的修改。",
+        title: targetUnavailable ? "无法切换账户" : "放弃当前修改？",
+        description: targetUnavailable ? "要切换的账户已不在当天账本范围内，当前输入已保留。" : "切换后将丢弃未保存的修改。",
         onCancel: () => setPending(null),
         actions: <>
           <VibeButton type="button" variant="text" onClick={() => setPending(null)}>继续编辑</VibeButton>
-          <VibeButton type="button" tone="danger" onClick={() => switchTo(pending)}>放弃并切换</VibeButton>
+          {!targetUnavailable ? (
+            <VibeButton type="button" tone="danger" onClick={() => switchTo(pending)}>放弃并切换</VibeButton>
+          ) : null}
         </>,
       } : undefined}
       submit={(signal, valuationChoices) => {
@@ -170,15 +175,17 @@ export function RecordDialog({
           </VibeRadioGroup>
         </div>
       ) : null}
-      {asset && available.length > 1 ? (
+      {showAccounts ? (
         <VibeSelectField fieldId="book-record-source" label="资产账户" value={sourceId}
           onValueChange={sourceId => request({ sourceId })}
           options={available} />
       ) : null}
-      {hidden ? (
+      {asset && !selected ? (
+        <VibeNotice tone="info" role="status">
+          {available.length ? "账户范围已变化，请重新选择资产账户。" : "所选日期没有可用的 A 股账户，请检查手工证券来源及其纳入日期。"}
+        </VibeNotice>
+      ) : hidden ? (
         <VibeNotice tone="info" role="status">请先显示关键信息，再查看或修改金额。</VibeNotice>
-      ) : asset && !selected ? (
-        <VibeNotice tone="info" role="status">所选日期没有可用的 A 股账户，请检查手工证券来源及其纳入日期。</VibeNotice>
       ) : <>
         {automatic ? (
           <ValuationChoice key={day} automatic={automatic} manual={amountRecord} currency={book.currency}
