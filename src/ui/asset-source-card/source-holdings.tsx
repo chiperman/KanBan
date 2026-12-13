@@ -5,10 +5,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 
 import type { AssetHolding } from "@/server/ports";
 import { supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
-import {
-  assetHoldingKey,
-  AssetProductCoverage,
-} from "@/ui/asset-product-coverage";
+import { AssetProductCoverage } from "@/ui/asset-product-coverage";
 import { createHoldingSearch } from "@/ui/asset-holding-display";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
@@ -27,6 +24,7 @@ import type { AssetSourceView } from "./types";
 
 export function AssetSourceHoldings({
   source,
+  holdingKeys,
   onShowCandlesticks,
   assetScopeHref,
   profitColorScheme,
@@ -36,7 +34,8 @@ export function AssetSourceHoldings({
   formatDisplayPrice,
 }: {
   source: AssetSourceView;
-  onShowCandlesticks?: (holding: AssetHolding) => void;
+  holdingKeys: ReadonlyMap<AssetHolding, string>;
+  onShowCandlesticks?: (key: string) => void;
   assetScopeHref?: string;
   profitColorScheme: ProfitColorScheme;
   showSensitiveInfo: boolean;
@@ -69,8 +68,8 @@ export function AssetSourceHoldings({
     valuationSegments,
     visibleHoldings,
   } = useMemo(
-    () => assetSourceHoldingsModel({ source, hideSmallCryptoHoldings }),
-    [source, hideSmallCryptoHoldings],
+    () => assetSourceHoldingsModel({ source, holdingKeys, hideSmallCryptoHoldings }),
+    [source, holdingKeys, hideSmallCryptoHoldings],
   );
   const query = search.trim();
   const results = useMemo(() => {
@@ -189,7 +188,8 @@ export function AssetSourceHoldings({
                 <tbody>
                   {pagination.visibleItems.map((holding) => (
                     <HoldingDetailRow
-                      key={assetHoldingKey(holding)}
+                      key={holdingKeys.get(holding)}
+                      holdingKey={holdingKeys.get(holding)!}
                       holding={holding}
                       onShowCandlesticks={
                         source.kind === "longbridge" &&

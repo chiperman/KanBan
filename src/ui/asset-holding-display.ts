@@ -27,6 +27,22 @@ const HOLDING_PRODUCT_LABELS: Record<string, string> = {
   "lista-slisbnb-withdrawal-request": "Lista slisBNB 提现申请",
 };
 
+export function assetHoldingKeys(sourceId: string, holdings: readonly AssetHolding[]) {
+  const counts = new Map<string, number>();
+  const keys = new Map<AssetHolding, string>();
+  for (const holding of holdings) {
+    const id = JSON.stringify([
+      sourceId, holding.sourceAccount, holding.sourceProduct, holding.providerPositionId,
+      holding.economicAssetKey, holding.sourceAsset, holding.symbol, holding.currency, holding.assetClass,
+    ]);
+    // 缺少独立仓位标识时按快照原序区分同名记录，展示排序和筛选不改变行身份。
+    const index = counts.get(id) ?? 0;
+    counts.set(id, index + 1);
+    keys.set(holding, `${id}:${index}`);
+  }
+  return keys;
+}
+
 export function assetHoldingDisplayName(holding: AssetHolding): string {
   const name = holding.name.replace(/\s+[·・]\s+/g, "，");
   if (

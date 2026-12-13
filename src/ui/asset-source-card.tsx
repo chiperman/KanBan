@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
 import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
@@ -15,7 +15,7 @@ import type {
   AssetHolding,
   ManualAssetRecord,
 } from "@/server/ports";
-import { assetHoldingDisplayName } from "@/ui/asset-product-coverage";
+import { assetHoldingDisplayName, assetHoldingKeys } from "@/ui/asset-holding-display";
 import { HoldingCandlestickChart } from "@/ui/holding-candlestick-chart";
 import type { ReceivedQuote } from "@/domain/longbridge-realtime";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
@@ -60,11 +60,13 @@ export function AssetSourceCard({
   profitColorScheme: ProfitColorScheme;
   showSensitiveInfo: boolean;
 }) {
-  const [candlestickHolding, setCandlestickHolding] = useState<AssetHolding | null>(null);
-  const chartHolding = candlestickHolding && source.snapshot.holdings.find((holding) => holding.symbol === candlestickHolding.symbol);
+  const [chartKey, setChartKey] = useState<string | null>(null);
+  const { holdings } = source.snapshot;
+  const holdingKeys = useMemo(() => assetHoldingKeys(source.id, holdings), [source.id, holdings]);
+  const chartHolding = chartKey && holdings.find(holding => holdingKeys.get(holding) === chartKey);
   useEffect(() => {
-    if (!showSensitiveInfo) setCandlestickHolding(null);
-  }, [showSensitiveInfo]);
+    if (chartKey && (!showSensitiveInfo || !chartHolding)) setChartKey(null);
+  }, [chartKey, chartHolding, showSensitiveInfo]);
   const isManual = assetSourceKindMetadata(source.kind)?.isManual ?? source.kind === "manual";
   const displayExchangeRates = sourceReportingConversionRates(
     source,
@@ -154,7 +156,8 @@ export function AssetSourceCard({
           <AssetSourceHoldings
             key={source.id}
             source={source}
-            onShowCandlesticks={setCandlestickHolding}
+            holdingKeys={holdingKeys}
+            onShowCandlesticks={setChartKey}
             assetScopeHref={assetScopeHref}
             profitColorScheme={profitColorScheme}
             showSensitiveInfo={showSensitiveInfo}
@@ -168,7 +171,7 @@ export function AssetSourceCard({
         <HoldingCandlestickChart
           holding={chartHolding}
           name={assetHoldingDisplayName(chartHolding)}
-          onClose={() => setCandlestickHolding(null)}
+          onClose={() => setChartKey(null)}
           onRetryRealtime={onRetryRealtime}
           profitColorScheme={profitColorScheme}
           realtimeQuote={realtimeQuotes?.get(chartHolding.symbol)?.quote}

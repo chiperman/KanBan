@@ -5,15 +5,17 @@ import {
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { compareNullableDecimalDescending } from "@/domain/valuation";
-import { assetHoldingKey } from "@/ui/asset-product-coverage";
+import type { AssetHolding } from "@/server/ports";
 
 import type { AssetSourceView } from "./types";
 
 export function assetSourceHoldingsModel({
   hideSmallCryptoHoldings,
+  holdingKeys,
   source,
 }: {
   hideSmallCryptoHoldings: boolean;
+  holdingKeys: ReadonlyMap<AssetHolding, string>;
   source: AssetSourceView;
 }) {
   const metadata = assetSourceKindMetadata(source.kind);
@@ -114,7 +116,7 @@ export function assetSourceHoldingsModel({
         ? `${quoteUnavailableCount} 项行情未接入`
         : "已全部估值",
     valuationSegments: visibleHoldings.map((holding) => ({
-      key: assetHoldingKey(holding),
+      key: holdingKeys.get(holding)!,
       tone:
         holding.valuation.status === "unvalued"
           ? "error" as const
