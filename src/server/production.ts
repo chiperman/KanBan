@@ -96,12 +96,14 @@ export function createProductionServices(
     fullRefreshState,
   );
   const sourceRefresher = new AssetSourcePluginManager(() => {
-    const longbridgePlugin = longbridgeRuntime.plugin;
+    const catalog = packages();
+    const longbridgePlugin = longbridgeRuntime.plugin(catalog.find(p => p.manifest.id === "longbridge"));
     return [
-    ...(longbridgePlugin ? [longbridgePlugin] : []),
-    ...packages().filter(p => p.manifest.id !== "longbridge" && p.manifest.capabilities.includes("assets.read"))
-      .map(pkg => stdioAssetSourcePlugin(pkg, prices, externalServices)),
-  ]; });
+      ...(longbridgePlugin ? [longbridgePlugin] : []),
+      ...catalog.filter(p => p.manifest.id !== "longbridge" && p.manifest.capabilities.includes("assets.read"))
+        .map(pkg => stdioAssetSourcePlugin(pkg, prices, externalServices)),
+    ];
+  });
   const assetSourceOnboarding = new AssetSourceOnboarding(
     () => sourceRefresher.providerAdapters(assetSourceConnections.connectPlugin.bind(assetSourceConnections)),
   );

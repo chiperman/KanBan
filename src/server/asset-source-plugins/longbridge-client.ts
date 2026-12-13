@@ -14,12 +14,10 @@ interface ConnectionStore {
 }
 const context = (signal = AbortSignal.timeout(60_000)) => ({ signal, persistCredentials: async () => { throw new Error("插件不能改写外部授权引用"); } });
 /** Only transport and explicitly allowed binding effects live in core; supplier code lives in the package. */
-export function longbridgePluginClient(packageInput: PluginPackage | undefined | (() => PluginPackage | undefined), store: ConnectionStore) {
+export function longbridgePluginClient(loadPackage: () => PluginPackage | undefined, store: ConnectionStore) {
  let worker: PluginSession | undefined, active: PluginPackage | undefined;
- const current = () => {
-   const pkg = typeof packageInput === "function" ? packageInput() : packageInput;
+ const selectPackage = (pkg: PluginPackage | undefined) => {
    if (pkg !== active || !pkg?.available()) { worker?.close(); worker = undefined; active = pkg; }
-   return pkg;
  };
  const createWorker = (pkg: PluginPackage) => new PluginSession(pkg, undefined, undefined, async (method, raw) => {
    if (method === "connection.state") return store.longbridgeConnectionState();
@@ -36,14 +34,15 @@ export function longbridgePluginClient(packageInput: PluginPackage | undefined |
    throw new Error("不支持插件请求的账户能力");
  });
  const invoke = async (method: string, params: unknown, signal?: AbortSignal, event?: (event: unknown) => void) => {
-   const pkg = current();
+   const pkg = loadPackage();
+   selectPackage(pkg);
    if (!pkg?.available()) throw new AssetSourcePluginUnavailableError();
    worker ??= createWorker(pkg);
    return worker.invoke(method, params, context(signal), 60_000, event);
  };
  const call = async <T>(method: string, args: unknown[], signal?: AbortSignal): Promise<T> => await invoke("extension.call", { method, input: { args } }, signal) as T;
- const plugin = (): AssetSourcePlugin | undefined => {
-   const pkg = current();
+ const plugin = (pkg: PluginPackage | undefined): AssetSourcePlugin | undefined => {
+   selectPackage(pkg);
    if (!pkg) return undefined;
    const invokeBound = (...args: Parameters<typeof invoke>) => {
      if (!pkg.available()) throw new AssetSourcePluginUnavailableError();
@@ -81,5 +80,5 @@ export function longbridgePluginClient(packageInput: PluginPackage | undefined |
      return { close: () => controller.abort() };
    },
  };
- return { client, get plugin() { return plugin(); }, close: () => worker?.close() };
+ return { client, plugin, close: () => worker?.close() };
 }

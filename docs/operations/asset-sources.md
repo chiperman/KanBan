@@ -43,7 +43,7 @@
 
 反向能力限定为 `prices.quote`（USDT/BTC）、资产读取期间的 `credentials.persist`，以及清单声明的 `configuration.read`（`coingecko.apiKey`、`rpc.ethereum`、`rpc.bsc`）。钱包仅声明自身链 RPC 与 CoinGecko key；服务配置仍由核心加密保存。参考价格与节点连通验证分别交由 CoinGecko 和双链包完成，设置保存仍沿用三个配置一起验证的现行合同。长桥另可读取仅长桥来源的连接状态、固定旧身份并记录所用通道，核心校验这些效果；插件没有任意数据库或核心端口调用权。
 
-可用的官方集成通过所有者认证的 `/api/asset-sources/plugins` 提供字段描述；主程序复用现有字段组件，支持必填的文本、密码、多行文本与选项，不接收集成脚本或 HTML。动态预览/确认位于 `/api/asset-sources/plugins/[pluginId]/preview` 和 `/confirm`，仍经过原有临时加密、公共预览投影与确认重验。主程序仅接受只读权限白名单，确认时账户、权限、范围与初始账本归属必须稳定；重新授权保留原来源 ID 与已保存的账本归属。
+可用的官方集成与已启用的第三方来源通过所有者认证的 `/api/asset-sources/plugins` 提供字段描述。每次请求从同一份目录中选择来源并逐个检查可用性，下次请求重新读取目录。主程序复用现有字段组件，支持必填的文本、密码、多行文本与选项，不接收集成脚本或 HTML。动态预览/确认位于 `/api/asset-sources/plugins/[pluginId]/preview` 和 `/confirm`，仍经过原有临时加密、公共预览投影与确认重验。主程序仅接受只读权限白名单，确认时账户、权限、范围与初始账本归属必须稳定；重新授权保留原来源 ID 与已保存的账本归属。
 
 ## 适配器导航
 
