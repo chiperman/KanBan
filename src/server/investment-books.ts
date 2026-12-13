@@ -1,5 +1,5 @@
 import {
-  activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
+  activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, prepareBookHistoryImport, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
   changesBookRecord, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyCashflowReview, legacyFundingKind,
   bookValuationMoveIssue, linkedFundingRecordIds, manualBookValuations, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
@@ -12,7 +12,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { manualAssetRecordChange, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
-import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
 import { decimalCompare } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { DailyAssetTrendObservation, InvestmentCashflow } from "@/server/ports";
@@ -337,13 +336,11 @@ export class InvestmentBookLedger {
     this.writeCommand(state);
   }
   import(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): void {
-    const history = parseInvestmentBookCommandInput(() => parseSourceInvestmentHistory(value));
-    const book = parseInvestmentBookCommandInput(() => investmentBook(bookId));
-    if (history.currency !== book.currency) throw new InvestmentBookCommandError("导入币种与账本不一致");
+    const { book, history, records } = parseInvestmentBookCommandInput(() => prepareBookHistoryImport(bookId, value));
     if (!isIsoInstant(capturedAt) || Date.parse(history.importedAt) > Date.parse(capturedAt)) throw new InvestmentBookCommandError("不能导入未来记录");
     const state = this.read();
     const prefix = bookHistoryPrefix(history);
-    const incoming = new Map(bookHistoryRecords(history, bookId).map(row => [row.id, row]));
+    const incoming = new Map(records.map(row => [row.id, row]));
     const valuations = new Map<string, BookRecord>();
     for (const row of state.records) {
       if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt &&

@@ -250,16 +250,21 @@ export function linkedFundingRecordIds(state: Pick<InvestmentBookState, "records
   return linked;
 }
 
-export function bookHistoryPrefix(history: Pick<SourceInvestmentHistory, "provider" | "accountId">): string {
-  return `history:${encodeURIComponent(history.provider)}:${encodeURIComponent(history.accountId)}`;
+function historyIdPart(value: string) {
+  if (!value.isWellFormed()) throw new InvalidInvestmentBookError("历史平台、账户或记录编号含有无效字符");
+  return encodeURIComponent(value);
 }
-export function bookHistoryRecords(history: SourceInvestmentHistory, bookId: InvestmentBookId): BookRecord[] {
+export function bookHistoryPrefix(history: Pick<SourceInvestmentHistory, "provider" | "accountId">): string {
+  return `history:${historyIdPart(history.provider)}:${historyIdPart(history.accountId)}`;
+}
+function bookHistoryRecords(history: SourceInvestmentHistory, bookId: InvestmentBookId): BookRecord[] {
   const prefix = bookHistoryPrefix(history);
   const opening = { ...history.openingInvestment, id: "opening", kind: "opening" as const };
   return [opening, ...history.records].map(row => {
     // 原始 ID 会编码冒号，独立前缀可避免外部 opening 与合成期初冲突。
-    const suffix = row.kind !== "opening" && row.id === "opening" ? "record:opening" : encodeURIComponent(row.id);
+    const suffix = row.kind !== "opening" && row.id === "opening" ? "record:opening" : historyIdPart(row.id);
     const id = `${prefix}:${suffix}`;
+    text(id);
     return {
       day: row.day, kind: row.kind, amount: decimalAdd("0", row.amount), id, bookId,
       currency: investmentBook(bookId).currency, origin: "import", originKey: id,
@@ -267,11 +272,18 @@ export function bookHistoryRecords(history: SourceInvestmentHistory, bookId: Inv
     };
   });
 }
+export function prepareBookHistoryImport(bookId: InvestmentBookId, value: unknown) {
+  const history = parseSourceInvestmentHistory(value);
+  const book = investmentBook(bookId);
+  if (history.currency !== book.currency) throw new InvalidInvestmentBookError("导入币种与账本不一致");
+  return { book, history, records: bookHistoryRecords(history, bookId) };
+}
 function assertDay(value: unknown): asserts value is string {
   if (!isCalendarDay(value)) throw new InvalidInvestmentBookError("账本日期无效");
 }
 function text(value: unknown): asserts value is string {
-  if (typeof value !== "string" || !value.trim() || value.length > 10000) throw new InvalidInvestmentBookError("账本标识无效");
+  if (typeof value !== "string" || !value.trim()) throw new InvalidInvestmentBookError("账本标识无效");
+  if (value.length > 10000) throw new InvalidInvestmentBookError("账本标识过长");
 }
 function validateCorrections(records: ReadonlyMap<string, BookRecord>) {
   const successors = new Map<string, BookRecord>();
