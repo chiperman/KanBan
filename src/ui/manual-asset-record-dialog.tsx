@@ -31,37 +31,45 @@ export function ManualAssetRecordDialog({sourceId,sourceName,currentDay,defaultC
   records: ManualAssetRecord[];
 }) {
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const [day,setDay]=useState(record?.day ?? currentDay);
   const [atOpen] = useState(records);
+  const [initial] = useState(() => ({ day: record?.day ?? currentDay, currency: record?.currency ?? defaultCurrency }));
+  const [date, setDate] = useState({ day: initial.day, cleared: false });
+  const day = date.cleared ? "" : date.day;
   const previous = useMemo(
     () => record ?? atOpen.find(row => row.sourceId === sourceId && row.day === day),
     [atOpen, day, record, sourceId],
   );
   const hidden = !!previous && !showSensitiveInfo;
-  const [amount,setAmount]=useState(record?.amount ?? "");
-  const checkBookId = day && member?.confirmed && isBookMemberOnDay(member, day) ? member.bookId : null;
-  const inAShares = checkBookId === "a-shares";
-  const [currency,setCurrency]=useState(record?.currency ?? (inAShares ? "CNY" : defaultCurrency));
-  const currencyMismatch = inAShares && currency !== "CNY";
+  const bookId = member?.confirmed && isBookMemberOnDay(member, date.day) ? member.bookId : null;
+  const checkBookId = day && bookId;
+  const inAShares = bookId === "a-shares";
+  const [selectedCurrency, setSelectedCurrency] = useState(initial.currency);
+  const currency = inAShares ? "CNY" : selectedCurrency;
+  const [amounts, setAmounts] = useState<Partial<Record<ManualAssetRecord["currency"], string>>>({});
+  const originalAmount = (unit: string) => record?.currency === unit ? record.amount : "";
+  const amount = amounts[currency] ?? originalAmount(currency);
+  const replacingCurrency = !!previous && previous.currency !== currency;
   const checkQuery = new URLSearchParams({ recordDay: day, recordFilter: "valuations", recordSource: sourceId });
   const checkHref = checkBookId
     ? `/performance?book=${checkBookId}&view=records&${checkQuery}`
     : `/asset-sources/${encodeURIComponent(sourceId)}?interval=custom&from=${encodeURIComponent(day)}&to=${encodeURIComponent(day)}&checkDay=${encodeURIComponent(day)}`;
-  const [initial] = useState(() => ({ day, amount, currency }));
-  const dirty = day !== initial.day || amount !== initial.amount || currency !== initial.currency;
+  const dirty = day !== initial.day || selectedCurrency !== initial.currency ||
+    Object.entries(amounts).some(([unit, value]) => value !== originalAmount(unit));
   return <FinancialRecordDialog ariaLabel={`记录 ${sourceName} 数据`} title={`${record ? "编辑记录" : "添加记录"}，${sourceName}`} titleId="investment-record-title"
-    dirty={dirty} disabled={!day || hidden || currencyMismatch} onClose={onClose} checkHref={checkHref} button="保存数据"
+    dirty={dirty} disabled={!day || hidden || (replacingCurrency && !amount.trim())} onClose={onClose} checkHref={checkHref} button="保存数据"
     submit={(signal, choices) => manualAssetRecordRequest(sourceId, {day,amount,currency,previous}, signal, choices)}>
     <VibeSelectField disabled fieldId="investment-record-kind" label="记录类型" value="valuation" onValueChange={() => {}} options={[{value:"valuation",label:"资产总额"}]} />
-    <VibeDateField disabled={record !== undefined} fieldId="investment-record-day" label="记录日期" max={currentDay} value={day} onValueChange={setDay} />
+    <VibeDateField disabled={record !== undefined} fieldId="investment-record-day" label="记录日期" max={currentDay} value={day}
+      onValueChange={value => setDate({ day: value || date.day, cleared: !value })} />
     {hidden ? (
       <VibeNotice tone="info" role="status">请先显示关键信息，再查看或修改金额。</VibeNotice>
     ) : <>
-      <VibeAmountField fieldId="investment-record-amount" label="资产总额" kind="balance" value={amount} onValueChange={setAmount} />
-      <VibeSelectField fieldId="investment-record-currency" label={currencyMismatch ? "币种（A 股账本需选择 CNY）" : "币种"}
-        disabled={inAShares && !currencyMismatch} value={currency} onValueChange={value=>setCurrency(value as typeof currency)} options={CURRENCY_OPTIONS} />
-      <p className="trend-note">{!record && previous
-        ? <>当天已记录 <AssetFinancialValue unit={previous.currency}>{previous.amount}</AssetFinancialValue>，保存后将更新这笔余额。</>
+      <VibeAmountField key={currency} fieldId="investment-record-amount" label="资产总额" kind="balance" value={amount}
+        onValueChange={value => setAmounts(current => ({ ...current, [currency]: value }))} />
+      <VibeSelectField<ManualAssetRecord["currency"]> fieldId="investment-record-currency" label="币种"
+        disabled={inAShares} value={currency} onValueChange={setSelectedCurrency} options={CURRENCY_OPTIONS} />
+      <p className="trend-note">{previous && (!record || replacingCurrency)
+        ? <>当天已记录 <AssetFinancialValue unit={previous.currency}>{previous.amount}</AssetFinancialValue>，{replacingCurrency && `请填写 ${currency} 金额，`}保存后将更新这笔余额。</>
         : "每天保留一条资产总额。最新记录会更新来源当前金额，入金和出金另行记录。"}</p>
     </>}
   </FinancialRecordDialog>;
