@@ -94,7 +94,7 @@ function createChartSession(sourceId: string, symbol: string) {
         const trend = (result.trend ?? []).filter((point) =>
           Number.isFinite(Date.parse(point.time)) && validNumber(point.price),
         ).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-        if (period === "five-day" ? trend.length < 2 : candles.length === 0) {
+        if (period === "five-day" ? trend.length === 0 : candles.length === 0) {
           throw new Error(period === "five-day" ? "长桥暂未返回可展示的近五日走势" : "长桥暂未返回可展示的 K 线数据");
         }
         // 请求期间的同秒成交和中间高低点都要保留，盘外报价不参与常规盘投影。

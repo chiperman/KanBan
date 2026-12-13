@@ -171,7 +171,8 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
     setSelection({ time: series[index].time, x: clamp(x, geometry.left, geometry.left + geometry.width), y: y <= geometry.priceBottom ? clamp(y, geometry.top, geometry.priceBottom) : null });
   }
 
-  const reference = showQuote ? Number(realtimeQuote.prev_close ?? NaN) : isTrend ? series[0].close : latest.open!;
+  const reference = showQuote ? Number(realtimeQuote.prev_close ?? NaN)
+    : !isTrend ? latest.open! : total > 1 ? series[0].close : NaN;
   const change = !Number.isFinite(reference) || reference === 0 ? null : (displayPrice - reference) / reference * 100;
   const direction = change === null || change === 0 ? "neutral" : change > 0 ? "positive" : "negative";
   const crossX = selection?.x ?? geometry.x(selectedIndex - start);
@@ -283,7 +284,12 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
             <g aria-hidden="true" className="holding-candlestick-chart__day-dividers">
               {days.slice(1).map((day) => <line key={day.day} x1={geometry.x(day.first) - geometry.step / 2} x2={geometry.x(day.first) - geometry.step / 2} y1={geometry.top} y2={geometry.bottom} />)}
             </g>
-            {days.map((day) => <path key={day.day} className="holding-candlestick-chart__trend" d={visible.slice(day.first, day.last + 1).map((entry, index) => `${index === 0 ? "M" : "L"}${geometry.x(day.first + index)},${geometry.y(entry.close)}`).join(" ")} />)}
+            {days.map(({ day, first, last }) => first === last
+              ? <circle key={day} cx={geometry.x(first)} cy={geometry.y(visible[first].close)} r={3} fill="var(--primary)" />
+              : <path key={day} className="holding-candlestick-chart__trend" d={visible.slice(first, last + 1).map((entry, index) =>
+                  `${index === 0 ? "M" : "L"}${geometry.x(first + index)},${geometry.y(entry.close)}`,
+                ).join(" ")} />
+            )}
           </> : visible.map((entry, index) => {
             const rising = entry.close >= entry.open!;
             const bodyWidth = Math.max(1, Math.min(14, geometry.step * 0.66));
