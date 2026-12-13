@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { longbridgeQuoteSession, longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import { longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
 import type { LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
-import { applyHoldingChartQuote, holdingCandleBucket, holdingChartQuote, type HoldingChartData } from "@/ui/holding-candlestick-live";
+import { applyHoldingChartQuote, holdingChartQuote, holdingQuotePeriod, type HoldingChartData } from "@/ui/holding-candlestick-live";
 import { HoldingCandlestickPlot } from "@/ui/holding-candlestick-plot";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
@@ -127,6 +127,7 @@ export function HoldingCandlestickChart({ currency, name, onClose, onRetryRealti
   const [loading, setLoading] = useState(true);
   const requestCurrent = useRef<() => Promise<void>>(async () => {});
   const boundaryAttempt = useRef({ session, key: "", at: 0 });
+  const boundaryTimer = useRef<number | null>(null);
   const previousConnection = useRef(realtimeState);
   const quote = holdingChartQuote(realtimeQuote, symbol);
 
@@ -180,23 +181,24 @@ export function HoldingCandlestickChart({ currency, name, onClose, onRetryRealti
   }, [quote, period, session]);
 
   const current = loaded?.session === session && loaded.period === period ? loaded.data : session.cache.get(period) ?? null;
+  const missingKey = current && quote ? holdingQuotePeriod(current, period, quote)?.missingKey : null;
+  useEffect(() => () => {
+    if (boundaryTimer.current !== null) window.clearTimeout(boundaryTimer.current);
+    boundaryTimer.current = null;
+  }, [missingKey, session]);
+
   useEffect(() => {
-    if (!quote || !current || document.visibilityState === "hidden" || longbridgeQuoteSession(quote.trade_session) !== "regular") return;
-    const time = longbridgeQuoteTime(quote.timestamp)!;
-    const last = period === "five-day" ? current.trend.at(-1) : current.candles.at(-1);
-    if (!last || time <= Date.parse(last.time)) return;
-    const bucket = holdingCandleBucket(symbol, period, time);
-    if (holdingCandleBucket(symbol, period, Date.parse(last.time)) === bucket) return;
-    const key = `${period}:${bucket}`;
+    if (!missingKey || boundaryTimer.current !== null || document.visibilityState === "hidden") return;
     const attempt = boundaryAttempt.current;
-    if (attempt.session === session && attempt.key === key && Date.now() - attempt.at < 5_000) return;
-    // 推送跨入缺失周期才补历史；失败后的重试也由后续行情触发，不设轮询。
-    const timer = window.setTimeout(() => {
-      boundaryAttempt.current = { session, key, at: Date.now() };
+    if (attempt.session === session && attempt.key === missingKey && Date.now() - attempt.at < 5_000) return;
+    // 同一缺失周期的后续推送不推迟首次补读，失败后等新行情触发重试。
+    boundaryTimer.current = window.setTimeout(() => {
+      boundaryTimer.current = null;
+      if (document.visibilityState === "hidden") return;
+      boundaryAttempt.current = { session, key: missingKey, at: Date.now() };
       void requestCurrent.current();
     }, 400);
-    return () => window.clearTimeout(timer);
-  }, [quote, current, period, session, symbol]);
+  }, [missingKey, quote, session]);
 
   useEffect(() => {
     const previous = previousConnection.current;

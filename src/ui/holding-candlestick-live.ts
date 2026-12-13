@@ -38,12 +38,23 @@ export function holdingChartQuote(quote: LongbridgeRealtimeQuote | undefined, sy
     longbridgeQuoteTime(quote.timestamp) !== null ? quote : null;
 }
 
+export function holdingQuotePeriod(data: HoldingChartData, period: LongbridgeHoldingCandlePeriod, quote: LongbridgeRealtimeQuote) {
+  const time = longbridgeQuoteTime(quote.timestamp);
+  if (time === null || longbridgeQuoteSession(quote.trade_session) !== "regular" || time < (data.quoteAt ?? 0)) return null;
+  const last = period === "five-day" ? data.trend.at(-1) : data.candles.at(-1);
+  if (!last) return null;
+  const lastTime = Date.parse(last.time);
+  if (!Number.isFinite(lastTime) || time < lastTime) return null;
+  const bucket = holdingCandleBucket(quote.symbol, period, time);
+  const missing = holdingCandleBucket(quote.symbol, period, lastTime) !== bucket;
+  return { time, last, missingKey: missing ? `${period}:${bucket}` : null };
+}
+
 /** 只投影已存在的当前周期；缺失周期交给历史接口，不用报价猜开盘和成交量。 */
 export function applyHoldingChartQuote(data: HoldingChartData, period: LongbridgeHoldingCandlePeriod, quote: LongbridgeRealtimeQuote): HoldingChartData {
-  const time = longbridgeQuoteTime(quote.timestamp);
-  if (time === null || longbridgeQuoteSession(quote.trade_session) !== "regular" || time < (data.quoteAt ?? 0)) return data;
-  const last = period === "five-day" ? data.trend.at(-1) : data.candles.at(-1);
-  if (!last || time < Date.parse(last.time) || holdingCandleBucket(quote.symbol, period, Date.parse(last.time)) !== holdingCandleBucket(quote.symbol, period, time)) return data;
+  const target = holdingQuotePeriod(data, period, quote);
+  if (!target || target.missingKey) return data;
+  const { time, last } = target;
   if (period === "five-day") return { ...data, quoteAt: time, trend: [...data.trend.slice(0, -1), { time: last.time, price: quote.last_done }] };
   const candle = data.candles.at(-1)!;
   const number = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? String(value)
