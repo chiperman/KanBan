@@ -128,11 +128,11 @@ interface RegisteredSource {
 
 export class AssetRefreshCoordinator {
   private sources = new Map<string, RegisteredSource>();
-  private attemptedAt: string | null = null;
+  private cycle: { attemptedAt: string | null; running?: boolean } = { attemptedAt: null };
   private visible = false;
   private focused = false;
   private timer: unknown = null;
-  private recoveryTimer: unknown = null;
+  private recoveryCheck: { timer: unknown } | null = null;
   private recovering = false;
   private fullRequest: Promise<void> | null = null;
   private fullRequestReport: AssetRefreshReport | null = null;
@@ -212,35 +212,36 @@ export class AssetRefreshCoordinator {
   }
 
   hydrate(state: { attemptedAt: string | null; inProgressAt?: string | null }): void {
-    const currentAttemptedAt = this.attemptedAt === null
-      ? Number.NaN
-      : Date.parse(this.attemptedAt);
-    const hydratedAttemptedAt = state.attemptedAt === null
-      ? Number.NaN
-      : Date.parse(state.attemptedAt);
-    if (!Number.isFinite(currentAttemptedAt) ||
-        hydratedAttemptedAt > currentAttemptedAt) {
-      this.attemptedAt = state.attemptedAt;
-    }
-    if (state.inProgressAt !== undefined && this.fullRequest === null) {
-      const recovering = state.inProgressAt !== null && this.canRefresh;
-      if (recovering) {
-        this.fullActivity = {
-          state: "refreshing",
-          message: "",
-          feedback: "silent",
-          intent: null,
-        };
-        this.lastIntent = null;
-      } else if (this.recovering) {
-        this.fullActivity = idleStatus();
-      }
-      this.recovering = recovering;
-      this.updateAggregate();
-      this.scheduleRecoveryCheck();
-    }
+    const running = state.inProgressAt === undefined ? undefined : state.inProgressAt !== null;
+    this.observeCycle(state.attemptedAt ?? state.inProgressAt ?? null, running);
+    if (!this.fullRequest) this.updateRecovery();
+    this.updateAggregate();
     this.scheduleNext();
     this.notify();
+  }
+
+  private observeCycle(attemptedAt: string | null, running?: boolean): void {
+    if (!attemptedAt) {
+      if (!this.canRefresh) this.cycle = { attemptedAt: null };
+      return;
+    }
+    const next = Date.parse(attemptedAt);
+    const previous = this.cycle.attemptedAt === null ? -Infinity : Date.parse(this.cycle.attemptedAt);
+    if (!Number.isFinite(next) || next < previous) return;
+    if (next > previous) this.cycle = { attemptedAt, running };
+    else if (running !== undefined && this.cycle.running !== false) this.cycle.running = running;
+  }
+
+  private updateRecovery(): void {
+    const recovering = this.cycle.running === true && this.canRefresh;
+    if (recovering) {
+      this.fullActivity = { ...idleStatus(), state: "refreshing" };
+      this.lastIntent = null;
+    } else if (this.recovering) {
+      this.fullActivity = idleStatus();
+    }
+    this.recovering = recovering;
+    this.scheduleRecoveryCheck();
   }
 
   setSources(sources: RefreshableAssetSource[]): void {
@@ -262,6 +263,7 @@ export class AssetRefreshCoordinator {
       next.set(source.id, entry);
     }
     this.sources = next;
+    if (this.recovering && !this.canRefresh) this.updateRecovery();
     this.updateAggregate();
     this.scheduleNext();
     this.notify();
@@ -286,7 +288,7 @@ export class AssetRefreshCoordinator {
   clear(): void {
     this.generation += 1;
     this.sources.clear();
-    this.attemptedAt = null;
+    this.cycle = { attemptedAt: null };
     this.clearTimer();
     this.clearRecoveryTimer();
     this.recovering = false;
@@ -313,7 +315,7 @@ export class AssetRefreshCoordinator {
     if (this.recovering) return Promise.resolve();
     const plan = planAssetRefresh({
       now: this.options.now(),
-      attemptedAt: this.attemptedAt,
+      attemptedAt: this.cycle.attemptedAt,
       canRefresh: this.canRefresh,
       visible: this.visible,
       focused: this.focused,
@@ -352,7 +354,10 @@ export class AssetRefreshCoordinator {
     };
     const setActivity = (status: AssetRefreshStatus) => {
       if (target) target.activity = status;
-      else this.fullActivity = status;
+      else {
+        this.fullActivity = status;
+        if (status.state !== "refreshing") this.updateRecovery();
+      }
     };
     setActivity(activity);
     this.lastIntent = intent;
@@ -364,20 +369,13 @@ export class AssetRefreshCoordinator {
         if (!isCurrent()) return;
         if (intent.reason !== "manual-source") {
           this.fullRequestReport = report;
-          if (report.attemptedAt !== undefined) {
-            this.attemptedAt = report.attemptedAt;
-          } else if (report.skipped === undefined) {
-            this.attemptedAt = startedAt;
+          if (report.attemptedAt || !report.skipped || report.skipped === "in-progress") {
+            this.observeCycle(report.attemptedAt ?? startedAt, report.skipped === "in-progress");
           }
         }
         if (report.skipped !== undefined) {
           setActivity(idleStatus());
           this.lastIntent = null;
-          if (report.skipped === "in-progress") {
-            this.recovering = true;
-            this.fullActivity = { ...activity, feedback: "silent" };
-            this.scheduleRecoveryCheck();
-          }
           this.updateAggregate();
           this.scheduleNext();
           this.notify();
@@ -415,9 +413,9 @@ export class AssetRefreshCoordinator {
       },
       () => {
         if (!isCurrent()) return;
-        if (intent.reason !== "manual-source") this.fullRequestReport = null;
-        if (intent.reason !== "manual-source") {
-          this.attemptedAt = startedAt;
+        if (!target) {
+          this.fullRequestReport = null;
+          if (!this.cycle.running) this.observeCycle(startedAt);
         }
         const terminal: AssetRefreshStatus = {
           state: "error",
@@ -470,7 +468,7 @@ export class AssetRefreshCoordinator {
     this.clearTimer();
     const plan = planAssetRefresh({
       now: this.options.now(),
-      attemptedAt: this.attemptedAt,
+      attemptedAt: this.cycle.attemptedAt,
       canRefresh: this.canRefresh,
       visible: this.visible,
       focused: this.focused,
@@ -492,27 +490,34 @@ export class AssetRefreshCoordinator {
   }
 
   private clearRecoveryTimer(): void {
-    if (this.recoveryTimer === null) return;
-    this.options.cancel(this.recoveryTimer);
-    this.recoveryTimer = null;
+    if (!this.recoveryCheck) return;
+    this.options.cancel(this.recoveryCheck.timer);
+    this.recoveryCheck = null;
   }
 
   private scheduleRecoveryCheck(): void {
-    this.clearRecoveryTimer();
     const readState = this.options.readState;
-    if (!this.recovering || !readState) return;
-    const generation = this.generation;
-    this.recoveryTimer = this.options.schedule(() => {
-      this.recoveryTimer = null;
-      void readState().then((state) => {
-        if (generation !== this.generation) return;
-        const recovering = this.recovering;
+    if (!this.recovering || !readState) return this.clearRecoveryTimer();
+    if (this.recoveryCheck) return;
+    const check = { timer: this.options.schedule(async () => {
+      if (this.recoveryCheck !== check) return;
+      const cycle = this.cycle;
+      try {
+        const state = await readState().catch(() => null);
+        if (!state || this.recoveryCheck !== check) return;
+        if (cycle === this.cycle && state.attemptedAt === null && state.inProgressAt === null) {
+          this.cycle = { attemptedAt: null };
+        }
         this.hydrate(state);
-        if (recovering && !this.recovering) this.options.onRecovered?.();
-      }).catch(() => {
-        if (generation === this.generation) this.scheduleRecoveryCheck();
-      });
-    }, 1_000);
+        if (!this.recovering) this.options.onRecovered?.();
+      } finally {
+        if (this.recoveryCheck === check) {
+          this.recoveryCheck = null;
+          this.scheduleRecoveryCheck();
+        }
+      }
+    }, 1_000) };
+    this.recoveryCheck = check;
   }
 
   private notify(): void {
