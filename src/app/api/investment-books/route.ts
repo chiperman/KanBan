@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       }
       case "resolve":
         if (typeof body.cashflowId !== "string" || (body.recordId !== null && typeof body.recordId !== "string")) throw new InvestmentBookCommandError("旧资金关联无效");
-        await store.resolveLegacyCashflow(book.id, body.cashflowId, body.recordId);
+        await store.resolveLegacyCashflow(book.id, body.cashflowId, body.recordId, body.previous);
         break;
       case "asset": {
         if (book.automatic) throw new InvestmentBookCommandError("请通过当天资产金额记录整本账的总额");

@@ -1,6 +1,7 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  createLegacyCashflowMatcher, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyFundingKind, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
+  dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyCashflowReview, legacyFundingKind,
+  linkedFundingRecordIds, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
@@ -356,15 +357,19 @@ export class InvestmentBookLedger {
     member.confirmed = true;
     this.writeCommand(state);
   }
-  resolveLegacy(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): void {
+  resolveLegacy(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown): void {
     const state = this.read();
     if (!state.unassignedLegacyIds.includes(cashflowId)) throw new InvestmentBookCommandError("旧资金记录不存在或已确认");
     const flow = this.readModel.listInvestmentCashflowsSync().find(row => row.id === cashflowId);
     if (!flow || flow.currency !== investmentBook(bookId).currency) throw new InvestmentBookCommandError("旧资金币种与账本不一致，请先核对");
+    const review = legacyCashflowReview(flow, state, bookId, linkedFundingRecordIds(state));
+    if (!isDeepStrictEqual(previous, review)) {
+      throw new InvestmentBookCommandError("旧资金或可关联流水已变化，请刷新后重新核对。");
+    }
     let row: BookRecord;
     if (recordId !== null) {
-      const match = activeBookRecords(state, bookId).find(row => row.id === recordId);
-      if (!match || !createLegacyCashflowMatcher(flow)(match)) throw new InvestmentBookCommandError("所选关联记录与旧资金事实不一致");
+      const match = review.candidates.find(row => row.id === recordId);
+      if (!match) throw new InvestmentBookCommandError("所选流水不可关联，请重新核对。");
       row = match;
     } else {
       const kind = legacyFundingKind(flow.kind);

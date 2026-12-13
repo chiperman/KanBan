@@ -69,7 +69,7 @@ export interface InvestmentBookStore {
   voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): Promise<void>;
   importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
   confirmBookMember(change: BookMemberChange, capturedAt: string): Promise<void>;
-  resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void>;
+  resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown): Promise<void>;
   removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]): Promise<void>;
 }
 export type BookValuationConflict = {
@@ -327,6 +327,15 @@ export function createLegacyCashflowMatcher(flow: InvestmentCashflow) {
     row.day === day && row.currency === flow.currency &&
     (row.kind === kind || (kind === "opening" && row.kind === "deposit")) &&
     decimalCompare(row.amount, flow.amount) === 0;
+}
+
+export function legacyCashflowReview(
+  flow: InvestmentCashflow, state: Pick<BookViewState, "records">, bookId: InvestmentBookId, linked: ReadonlySet<string>,
+) {
+  const { id, kind, occurredAt, amount, currency, note, createdAt, updatedAt } = flow;
+  const matches = createLegacyCashflowMatcher(flow);
+  const candidates = activeBookRecords(state, bookId).filter(row => !linked.has(row.id) && matches(row));
+  return { bookId, id, kind, occurredAt, amount, currency, note, createdAt, updatedAt, candidates };
 }
 
 /** Every legacy fact is either explicitly linked or awaiting review, never silently dropped. */

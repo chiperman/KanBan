@@ -101,7 +101,7 @@ export interface VibeSelectProps<Value extends string = string> {
   label: string;
   onValueChange(value: Value): void;
   options: readonly VibeSelectOption<Value>[];
-  value: Value;
+  value: Value | null;
   variant?: "field" | "compact" | "wide";
 }
 

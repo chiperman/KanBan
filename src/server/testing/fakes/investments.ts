@@ -125,8 +125,8 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
   confirmBookMember(change: BookMemberChange, capturedAt: string) {
     return this.run(ledger => ledger.confirmMember(change, capturedAt));
   }
-  resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null) {
-    return this.run(ledger => ledger.resolveLegacy(bookId, cashflowId, recordId));
+  resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown) {
+    return this.run(ledger => ledger.resolveLegacy(bookId, cashflowId, recordId, previous));
   }
   removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]) {
     return this.run(ledger => ledger.removeSourceData(sourceId, sourceRecordIds));

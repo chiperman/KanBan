@@ -157,8 +157,8 @@ export class SqliteDashboardDatabase
   async confirmBookMember(change: BookMemberChange, capturedAt: string): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.confirmMember(change, capturedAt));
   }
-  async resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.resolveLegacy(bookId, cashflowId, recordId));
+  async resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.resolveLegacy(bookId, cashflowId, recordId, previous));
   }
   private writeLegacyInvestment<T>(operation: () => T): T {
     return this.transaction(() => {

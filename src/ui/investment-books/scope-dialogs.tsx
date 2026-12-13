@@ -1,8 +1,7 @@
 import {
-  activeBookRecords,
-  createLegacyCashflowMatcher,
   investmentBook,
   INVESTMENT_BOOKS,
+  legacyCashflowReview,
   type InvestmentBookId,
   type BookViewState,
 } from "@/domain/investment-books";
@@ -116,15 +115,14 @@ export function ResolveDialog({
 }) {
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
   const [target, setTarget] = useState(bookId);
-  const [recordId, setRecordId] = useState("");
+  const [choice, setChoice] = useState<{ recordId: string; review: ReturnType<typeof legacyCashflowReview> } | null>(null);
   const books = INVESTMENT_BOOKS.filter(book => book.currency === flow.currency);
   const validTarget = books.some(book => book.id === target);
-  const linked = new Set(linkedRecordIds);
-  const matches = createLegacyCashflowMatcher(flow);
-  const matching = validTarget
-    ? activeBookRecords(state, target).filter(row => !linked.has(row.id) && matches(row))
-    : [];
-  const selectionExpired = recordId !== "" && !matching.some(row => row.id === recordId);
+  const review = legacyCashflowReview(flow, state, target, new Set(linkedRecordIds));
+  const matching = validTarget ? review.candidates : [];
+  const selectionExpired = choice !== null && (choice.review.candidates.length !== matching.length ||
+    matching.some((row, index) => row.id !== choice.review.candidates[index].id));
+  const recordId = selectionExpired ? null : choice?.recordId ?? (matching.length ? null : "");
   return (
     <ActionDialog
       checkBookId={target}
@@ -138,15 +136,16 @@ export function ResolveDialog({
           {showSensitiveInfo ? `，${flow.note ?? "无备注"}` : null}
         </>
       }
-      dirty={target !== bookId || recordId !== ""}
-      disabled={!validTarget || selectionExpired}
+      dirty={target !== bookId || choice !== null}
+      disabled={!validTarget || recordId === null}
       onClose={onClose}
       submit={(signal) =>
         bookRequest({
           action: "resolve",
           bookId: target,
           cashflowId: flow.id,
-          recordId: recordId || null,
+          recordId: recordId === "" ? null : recordId ?? undefined,
+          previous: choice?.review ?? review,
         }, signal)
       }
     >
@@ -157,7 +156,7 @@ export function ResolveDialog({
         value={target}
         onValueChange={(value) => {
           setTarget(value);
-          setRecordId("");
+          setChoice(null);
         }}
         options={books.map((book) => ({ value: book.id, label: book.name }))}
       />
@@ -166,7 +165,7 @@ export function ResolveDialog({
         label="计账方式"
         disabled={!validTarget}
         value={recordId}
-        onValueChange={setRecordId}
+        onValueChange={recordId => setChoice({ recordId, review })}
         options={[
           { value: "", label: "作为一笔独立资金计入" },
           ...matching.map((row, index) => {
@@ -187,8 +186,10 @@ export function ResolveDialog({
           {books.length ? `请选择以 ${flow.currency} 记账的账本。` : `没有以 ${flow.currency} 记账的账本，这笔旧资金仍待核对。`}
         </VibeNotice>
       ) : selectionExpired ? (
-        <VibeNotice tone="info" role="status">所选记录已不可用，请重新选择计账方式。</VibeNotice>
-      ) : <p className="trend-note">确认这笔资金是否已包含在导入历史内。原始记录始终保留。</p>}
+        <VibeNotice tone="info" role="status">可关联流水已变化，请重新选择计账方式。</VibeNotice>
+      ) : <p className="trend-note">{matching.length
+        ? "已有同日同额流水。若是同一笔，请选择关联，避免重复计入本金。"
+        : "确认这笔资金是否已包含在导入历史内。原始记录始终保留。"}</p>}
     </ActionDialog>
   );
 }
