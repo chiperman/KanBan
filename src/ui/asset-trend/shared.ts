@@ -54,6 +54,18 @@ export const TREND_CHART_COUNTER_AXIS_INSET = TREND_CHART_AXIS_INSET + 16;
 // Keep event shapes above the cursor and active dot.
 export const FUNDING_EVENT_Z_INDEX = 1300;
 
+export function missingRateLabel(day: string) {
+  return `缺少 ${day} 的汇率`;
+}
+
+export function trendRateMessages(days: ReadonlySet<string>, points: readonly AssetTrendChartPoint[], currency: string) {
+  if (!days.size) return {};
+  const reason = days.size === 1 ? missingRateLabel([...days][0]) : `${days.size} 个记录日缺少汇率`;
+  return points.some(point => point.amount !== null || point.tooltipReference)
+    ? { notice: reason }
+    : { emptyMessage: `${reason}，无法折算为 ${currency}` };
+}
+
 export function benchmarkAssetLabel({ assetScopeLabel, returnComparison }: AssetTrendBenchmark): string {
   if (returnComparison) return `${assetScopeLabel}收益率`;
   return assetScopeLabel.endsWith("资产") ? assetScopeLabel : `${assetScopeLabel}资产`;

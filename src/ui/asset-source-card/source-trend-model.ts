@@ -1,14 +1,10 @@
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { ReportingCurrency } from "@/domain/valuation";
-import type { AssetTrendChartPoint } from "@/ui/asset-trend-chart";
+import { missingRateLabel, trendRateMessages, type AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import type { AssetSourceView } from "./types";
 
 type ManualTrendRecord = Pick<ManualAssetRecord, "day" | "amount" | "currency">;
-
-function missingRateLabel(day: string) {
-  return `缺少 ${day} 的汇率`;
-}
 
 export function indexSourceTrend(
   history: readonly SourceTrendEntry[],
@@ -66,27 +62,25 @@ export function assetSourceTrendModel(
     const observation = sourceOn(day);
     const amount = observation?.total[reportingCurrency] ?? null;
     const status = observation?.status ?? "incomplete";
+    if (amount === null && status === "complete" && observation?.total.USD != null) {
+      missingRateDays.add(day);
+      return { day, amount, observed: true, status: "incomplete", unavailableLabel: missingRateLabel(day) };
+    }
     if (!observation) missing++;
     else if (amount === null) unavailable++;
     else if (status !== "complete") abnormal++;
     return { day, amount, observed: !!observation, status };
   });
-  if (recordOn) {
-    const notice = "手工记录";
-    if (!missingRateDays.size) return { points, notice };
-    const reason = missingRateDays.size === 1
-      ? missingRateLabel([...missingRateDays][0]) : `${missingRateDays.size} 个记录日缺少汇率`;
-    return points.some(point => point.amount !== null)
-      ? { points, notice: `${notice}，${reason}` }
-      : { points, notice, emptyMessage: `${reason}，无法折算为 ${reportingCurrency}` };
-  }
+  const { notice: rateNotice, emptyMessage } = trendRateMessages(missingRateDays, points, reportingCurrency);
   const limits = [
     abnormal && `${abnormal} 天不完整或过期`,
     unavailable && `${unavailable} 天未估值`,
   ].filter(Boolean).join("，");
   const notice = [
+    recordOn && "手工记录",
     missing && `缺少 ${missing} 天观测`,
     limits && `数据受限：${limits}`,
+    rateNotice,
   ].filter(Boolean).join("，");
-  return { points, notice };
+  return { points, notice, emptyMessage };
 }

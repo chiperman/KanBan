@@ -176,6 +176,7 @@ export function DailyOverviewWorkspace({
                   formatDay={formatShanghaiDayLabel}
                   isSensitiveHidden={!showSensitiveInfo}
                   points={trend.points}
+                  emptyMessage={trend.emptyMessage}
                 />
               </section>
             </section>

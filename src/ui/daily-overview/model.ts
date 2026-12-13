@@ -1,5 +1,5 @@
 import { decimalSubtract } from "@/domain/decimal";
-import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { hasCurrentAssetBalance, hasDailyAmount, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { PortfolioObservation } from "@/domain/investment-performance";
 import { rangeDays } from "@/domain/investment-performance-trend";
@@ -7,10 +7,14 @@ import type { BookMember } from "@/domain/source-investment-book";
 import { totalAssetTrendPoints, totalAssetTrendStatus } from "@/domain/total-asset-trend";
 import type { ReportingCurrency, TotalValuation } from "@/domain/valuation";
 import { compareObservationTimes, type DailyAssetTrendObservation } from "@/domain/asset-history";
-import type { AssetTrendChartPoint } from "@/ui/asset-trend/shared";
+import { missingRateLabel, trendRateMessages, type AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
+
+function hasValuedTotal(point: Pick<DailyAssetTrendObservation, "status" | "total">) {
+  return point.status !== "expired" && hasDailyAmount(point.total);
+}
 
 export function prepareOverviewTrend(
   observations: DailyAssetTrendObservation[], currentDay: string, members: BookMember[] = [],
@@ -19,7 +23,7 @@ export function prepareOverviewTrend(
   function endpoints(currency: ReportingCurrency) {
     let prior: DailyAssetTrendObservation | null = null;
     let today: DailyAssetTrendObservation | null = null;
-    const firstDay = points.find(point => point.total[currency] != null ||
+    const firstDay = points.find(point => point.total[currency] != null || hasValuedTotal(point) ||
       (point.day < currentDay && point.carry?.[currency] != null))?.day;
     for (const row of observations) {
       if (totalAssetTrendStatus(row, currency) !== "complete") continue;
@@ -146,6 +150,7 @@ export function buildOverviewTrend({
       : undefined;
   const firstTrendDay = firstDay ?? (tooltipReference ? currentDay : undefined);
   const days = rangeDays(trendRange.preset, currentDay, firstTrendDay, trendRange.customRange);
+  const missingRateDays = new Set<string>();
   let index = -1;
   const points = days.map((day): AssetTrendChartPoint => {
     while (history.points[index + 1]?.day <= day) index++;
@@ -156,6 +161,10 @@ export function buildOverviewTrend({
       ? (latest.carry ?? latest.total)[currency] : null;
     if (actual === null && estimate != null) {
       return { day, amount: estimate, observed: false, status: "expired" };
+    }
+    if (actual === null && observation && hasValuedTotal(observation) && !(day === currentDay && tooltipReference)) {
+      missingRateDays.add(day);
+      return { day, amount: null, observed: true, status: "incomplete", unavailableLabel: missingRateLabel(day) };
     }
     return {
       day,
@@ -168,5 +177,6 @@ export function buildOverviewTrend({
   return {
     firstDay: firstTrendDay,
     points,
+    emptyMessage: trendRateMessages(missingRateDays, points, currency).emptyMessage,
   };
 }
