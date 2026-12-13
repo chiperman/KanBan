@@ -119,7 +119,7 @@ export function buildOverviewSources({
     return [
       {
         id: source.id,
-        syncOnly: source.sync.error !== null && !incomplete,
+        syncOnly: health.tone === "error" && !incomplete,
         amount: sourceAmount,
         label: assetSourceDisplayName(source),
         status:
@@ -128,7 +128,7 @@ export function buildOverviewSources({
             : incomplete && health.tone === "success"
               ? "估值不完整"
               : health.label,
-        tone: source.sync.error !== null ? "error" : health.tone,
+        tone: health.tone,
       },
     ];
   });

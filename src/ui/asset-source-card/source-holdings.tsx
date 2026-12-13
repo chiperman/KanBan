@@ -49,6 +49,7 @@ export function AssetSourceHoldings({
   ) => string | null;
 }) {
   const searchId = useId();
+  const sync = sourceSyncStatus(source);
   const [search, setSearch] = useState("");
   const [hideSmallCryptoHoldings, setHideSmallCryptoHoldings] = useState(true);
   const [holdingsDetailExpanded, setHoldingsDetailExpanded] = useState(true);
@@ -259,9 +260,9 @@ export function AssetSourceHoldings({
             ) : null}
           </div>
         ) : null}
-        {source.sync.error ? (
+        {sync?.tone === "error" ? (
           <VibeNotice className="asset-sync-error" role="alert" tone="error">
-            {sourceSyncStatus(source)?.label}
+            {sync.label}
           </VibeNotice>
         ) : null}
       </div>

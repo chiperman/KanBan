@@ -400,7 +400,7 @@ export function AssetSourceDetail({
 
   const name = assetSourceDisplayName(source);
   const manual = source.kind === "manual";
-  const syncNotice = source.lifecycle !== "disconnected" ? sourceSyncStatus(source) : null;
+  const syncNotice = sourceSyncStatus(source);
   const trendRange: AssetTrendRange = {
     preset, customRange, currentDay, firstDay,
     pending: rangePending, onChange: navigateRange,
@@ -503,7 +503,7 @@ export function AssetSourceDetail({
                 {authorizationStatus(source)}
               </VibeStatusTag>
               {syncNotice ? <VibeNotice
-                actions={source.sync.error !== null ? (
+                actions={syncNotice.tone === "error" ? (
                   <AssetSourceRecoveryAction hideManageLink source={{ ...source, displayName: name }} />
                 ) : null}
                 tone={syncNotice.tone}

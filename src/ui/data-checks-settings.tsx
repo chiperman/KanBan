@@ -14,12 +14,16 @@ export function DataChecksSettings({ currentDay, history, members, sources }: {
   sources: DataHealthSource[];
 }) {
   const attention = diagnoseSources(sources);
+  const disconnected = sources.filter(source => source.lifecycle === "disconnected").length;
+  const active = sources.length - disconnected;
+  const summary = !sources.length ? "暂无来源" : attention.length ? `${attention.length} 个来源需关注`
+    : [active && `${active} 个来源正常`, disconnected && `${disconnected} 个来源已断开`].filter(Boolean).join("，");
   const reasons = attention.flatMap(({ reasons }) => reasons);
   const tone = reasons.some(reason => reason.tone === "error")
     ? "error"
     : reasons.some(reason => reason.tone === "warning")
       ? "warning"
-      : attention.length || sources.length === 0 ? "muted" : "success";
+      : attention.length || !active || disconnected ? "muted" : "success";
 
   return (
     <div className="data-maintenance-section__content data-checks">
@@ -27,7 +31,7 @@ export function DataChecksSettings({ currentDay, history, members, sources }: {
         <header className="data-maintenance-subheading">
           <h3 id="source-checks-title">同步与估值</h3>
           <VibeStatusTag tone={tone}>
-            {sources.length === 0 ? "暂无来源" : attention.length ? `${attention.length} 个来源需关注` : `${sources.length} 个来源正常`}
+            {summary}
           </VibeStatusTag>
         </header>
         {attention.length > 0 ? (

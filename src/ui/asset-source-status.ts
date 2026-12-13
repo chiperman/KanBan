@@ -62,8 +62,8 @@ export function sourceSummaryStatus(source: Pick<AssetSourceSummary, "kind" | "l
   if (source.kind === "manual") return source.hasManualRecord === false
     ? { label: "待记录", tone: "warning" as const }
     : { label: "手工记录", tone: "muted" as const };
-  const problem = sourceSyncStatus(source);
-  if (problem) return { label: source.sync.error !== null ? "同步失败" : "待更新", tone: problem.tone };
+  const tone = sourceSyncTone(source);
+  if (tone) return { label: tone === "error" ? "同步失败" : "待更新", tone };
   return { label: "已连接", tone: "success" as const };
 }
 
@@ -72,24 +72,20 @@ export type SourceSyncStatus = {
   tone: "error" | "warning";
 };
 
+export function sourceSyncTone(source: SourceWithSync): SourceSyncStatus["tone"] | null {
+  if (source.kind === "manual" || source.lifecycle === "disconnected") return null;
+  if (source.sync.error !== null) return "error";
+  return source.sync.status === "expired" ? "warning" : null;
+}
+
 export function sourceSyncStatus(
   source: SourceWithSync,
 ): SourceSyncStatus | null {
-  if (source.kind === "manual" || source.lifecycle === "disconnected") return null;
+  const tone = sourceSyncTone(source);
+  if (!tone) return null;
   const retained = Number.isFinite(Date.parse(source.sync.lastSuccessfulAt))
     ? `当前显示 ${formatShanghaiDateTime(source.sync.lastSuccessfulAt)} 的资产数据`
     : "保留已有资产数据，最近成功时间未知";
-  if (source.sync.error !== null) {
-    return {
-      label: `同步失败：${sourceSyncFailureReason(source)}。${retained}`,
-      tone: "error",
-    };
-  }
-  if (source.sync.status === "expired") {
-    return {
-      label: `资产待更新，${retained}`,
-      tone: "warning",
-    };
-  }
-  return null;
+  const label = tone === "error" ? `同步失败：${sourceSyncFailureReason(source)}。${retained}` : `资产待更新，${retained}`;
+  return { label, tone };
 }
