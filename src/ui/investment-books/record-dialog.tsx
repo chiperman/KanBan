@@ -57,13 +57,14 @@ export function RecordDialog({
     const manual = valuation?.record?.origin === "provider" ? undefined : valuation?.record;
     const saved = record ?? manual ?? (!book.automatic && kind === "valuation"
       ? manualRecords.find(row => row.sourceId === sourceId && row.day === day) : undefined);
-    const amount = saved?.amount ?? "";
+    const previousCurrency = saved && saved.currency !== book.currency ? saved.currency : null;
+    const amount = saved && !previousCurrency ? saved.amount : "";
     const note = saved?.note ?? "";
     const source: NonNullable<BookRecord["valuationSource"]> =
       valuation?.automatic && (!manual || manual.valuationSource === "automatic") ? "automatic" : "manual";
     return {
       id: crypto.randomUUID(), kind, day, sourceId, manual, amount, note, source,
-      original: { amount, note, source, record: valuation?.record },
+      original: { amount, note, hasSaved: !!saved, previousCurrency, source, record: valuation?.record },
     };
   }
   const [draft, setDraft] = useState(() => load({ kind: record?.kind ?? "valuation", day: startDay, sourceId: "" }));
@@ -93,7 +94,7 @@ export function RecordDialog({
     : kind === "opening" ? "设置期初本金" : "新增记录";
   const amountLabel = asset || bookAmount ? "资产总额" : kind === "deposit" || kind === "withdrawal" ? `${labels[kind]}金额` : labels[kind];
   const modified = amount !== original.amount || note !== original.note || draft.source !== original.source;
-  const hidden = !showSensitiveInfo && (bookAmount || !!replacing || (asset && !!original.amount));
+  const hidden = !showSensitiveInfo && (bookAmount || original.hasSaved);
   const checkQuery = asset
     ? new URLSearchParams({ recordFilter: "valuations", recordDay: day, recordSource: sourceId })
     : new URLSearchParams({ recordFilter: kind === "valuation" ? "valuations" : "funds", recordId: id });
@@ -124,7 +125,8 @@ export function RecordDialog({
       checkBookId={book.id}
       checkHref={`/performance?book=${book.id}&view=records&${checkQuery}`}
       dirty={modified || (kind !== "valuation" && day !== startDay)}
-      disabled={dateCleared || hidden || (asset && !selected) || (bookAmount && (!amount || !modified))}
+      disabled={dateCleared || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
+        (bookAmount && (!amount || !modified))}
       onClose={onClose}
       secondaryAction={fixedDay && !hidden && original.record ? (
         <VibeButton className="book-valuation__void" type="button" variant="text" tone="danger"
@@ -190,6 +192,7 @@ export function RecordDialog({
           value={note} onChange={event => setDraft({ ...draft, note: event.target.value })} />
         {!bookAmount ? <p className="trend-note">
           {kind === "opening" ? "填写起点当天已投入的本金。从零开始填 0，之后的出入金逐笔记录。"
+            : original.previousCurrency ? `原记录使用 ${original.previousCurrency}。请填写 ${book.currency} 金额，保存后将替换当天的来源余额。`
             : asset ? "填写持仓和现金合计。当天有出入金，请另记一笔。"
               : kind === "valuation" ? "更正当天资产总额，不改变本金。"
                 : "出入金只改变净投入。买卖、分红和同一本账内的互转无需记录。"}
