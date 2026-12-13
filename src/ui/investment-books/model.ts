@@ -123,17 +123,9 @@ export function buildBookChartPoints({
     const estimate = curve === "total" ? row?.estimate : undefined;
     const inferred = row?.total == null && estimate === undefined && inferredTotals?.has(day);
     let amount = row?.total ?? estimate ?? manual?.total ?? inferredTotals?.get(day) ?? null;
-    if (curve === "return") {
-      const periodReturn = isInterval
-        ? days.length > 1 &&
-          day === startDay &&
-          row?.total != null &&
-          row.netInvestment != null &&
-          decimalCompare(row.total, "0") > 0
-          ? "0"
-          : analyzeInterval(day).returnRatio
-        : (row?.returnRatio ?? null);
-      amount = periodReturn === null ? null : decimalMultiply(periodReturn, "100");
+    if (curve === "return" && row?.total != null) {
+      const ratio = isInterval ? analyzeInterval(day).returnRatio : row.returnRatio;
+      amount = ratio === null ? null : decimalMultiply(ratio, "100");
     }
     return {
       day,
@@ -147,6 +139,13 @@ export function buildBookChartPoints({
     };
   });
 
+  if (curve === "return" && isInterval && points.some(point => point.amount !== null)) {
+    const start = pointMap.get(startDay);
+    if (start?.total != null && start.netInvestment != null && decimalCompare(start.total, "0") > 0) {
+      points[0].amount = "0";
+      points[0].status = "complete";
+    }
+  }
   return points;
 }
 
