@@ -1,8 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import { buildDailyAssetSnapshot, dailyTotals, manualDailySource, mergeDailyTrendObservation, shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { buildDailyAssetSnapshot, dailyTotals, manualDailySource, mergeDailyTrendObservation } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import type { SqliteDashboardReadModel } from "@/server/persistence/sqlite-read-model";
-import type { AssetSourceSummary, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation, ManualAssetRecord } from "@/server/ports";
+import type { AssetSourceSummary, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/server/ports";
+import type { ManualTrendChange } from "./observations";
 
 function observationValues(
   { capturedAt, complete, status, total }: Pick<DailyAssetSnapshot, "capturedAt" | "complete" | "status" | "total">,
@@ -159,13 +160,8 @@ export class SqliteObservationStore {
       );
   }
 
-  private trendRates(day: string, sourceId?: string): DailyAssetSnapshot["exchangeRates"] {
-    const row = this.database.prepare(`
-      SELECT exchange_rates_json FROM daily_asset_trend_observations
-      WHERE day = ? AND (? IS NULL OR EXISTS (
-        SELECT 1 FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?
-      ))
-    `).get(day, sourceId ?? null, day, sourceId ?? null);
+  private trendRates(day: string): DailyAssetSnapshot["exchangeRates"] {
+    const row = this.database.prepare("SELECT exchange_rates_json FROM daily_asset_trend_observations WHERE day = ?").get(day);
     return row && JSON.parse(row.exchange_rates_json as string);
   }
 
@@ -174,48 +170,34 @@ export class SqliteObservationStore {
     this.record(buildDailyAssetSnapshot(sources, capturedAt, new Set([sourceId])), true);
   }
 
-  recordManual(
-    source: AssetSourceSummary,
-    record: ManualAssetRecord,
-    capturedAt: string,
-  ): void {
-    if (record.day === shanghaiDay(capturedAt)) {
-      this.recordSource(source.id, capturedAt);
+  updateManualTrend(source: AssetSourceSummary, { day, record }: ManualTrendChange) {
+    if (!record) {
+      const removed = this.database.prepare(
+        "DELETE FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?",
+      ).run(day, source.id);
+      if (removed.changes) this.recalculateTrend(day);
       return;
     }
 
-    const rates = this.trendRates(record.day);
+    const rates = this.trendRates(day);
+    // 只有原记录日可新建观测，沿用余额只能更新已有的观测。
+    if (!rates && day !== record.day) return;
     const manualSource = manualDailySource(source, record, rates);
     if (!rates) {
       this.database.prepare(insertTrend).run(
-        record.day,
+        day,
         ...observationValues({ capturedAt: manualSource.capturedAt, ...dailyTotals([manualSource]) }),
         "[]",
         JSON.stringify(this.knownSourceScope([source.id])),
       );
     } else {
-      // 补记资产明确了该日存在此来源；删除金额时仍保留范围，避免缺失被算成零。
       this.database.prepare(`UPDATE daily_asset_trend_observations
-        SET source_scope_json = (SELECT json_group_array(value) FROM (
-          SELECT value FROM json_each(source_scope_json) UNION SELECT ?
-        )) WHERE day = ?`).run(source.id, record.day);
+        SET source_scope_json = json_insert(source_scope_json, '$[#]', ?)
+        WHERE day = ? AND source_scope_json IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM json_each(source_scope_json) WHERE value = ?)`).run(source.id, day, source.id);
     }
-    this.writeSources("trend", record.day, [manualSource]);
-    if (rates) this.recalculateTrend(record.day);
-  }
-
-  updateExistingManualTrend(source: AssetSourceSummary, day: string, record: ManualAssetRecord | null) {
-    if (record) {
-      const rates = this.trendRates(day, source.id);
-      if (!rates) return;
-      this.writeSources("trend", day, [manualDailySource(source, record, rates)]);
-    } else {
-      const removed = this.database.prepare(
-        "DELETE FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?",
-      ).run(day, source.id);
-      if (!removed.changes) return;
-    }
-    this.recalculateTrend(day);
+    this.writeSources("trend", day, [manualSource]);
+    if (rates) this.recalculateTrend(day);
   }
 
   recalculate(

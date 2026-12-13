@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
-import { applyLatestManualAssetRecord } from "./observations";
+import { manualAssetUpdate, type ManualTrendChange } from "./observations";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
 import type { AssetSourceSummary, CreateManualAssetSourceInput, ManualAssetRecordInput } from "@/server/ports";
@@ -55,8 +54,15 @@ export class SqliteManualAssetSourceStore {
     );
   }
 
+  private applyChange(source: AssetSourceSummary, change: ManualTrendChange, capturedAt: string) {
+    const latest = this.readModel.latestManualRecord(source.id);
+    const { updated, recordedToday, changes } = manualAssetUpdate(source, change, latest, capturedAt);
+    this.data.writeManualDetails(updated);
+    if (recordedToday) this.observations.recordSource(source.id, capturedAt);
+    for (const edit of changes) this.observations.updateManualTrend(updated, edit);
+  }
+
   recordManual(sourceId: string, input: ManualAssetRecordInput, capturedAt: string): void {
-    const today = shanghaiDay(capturedAt);
     const source = this.readModel.sourceById(sourceId);
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") {
@@ -64,13 +70,7 @@ export class SqliteManualAssetSourceStore {
     }
     const record = { ...input, sourceId, recordedAt: capturedAt };
     this.manualRecords.upsert(record);
-    const latest = this.readModel.latestManualRecord(sourceId);
-    const updated = applyLatestManualAssetRecord(source, latest, capturedAt);
-    this.data.writeManualDetails(updated);
-    this.observations.recordManual(updated, record, capturedAt);
-    if (record.day < today && latest?.day === record.day) {
-      this.observations.updateExistingManualTrend(updated, today, latest);
-    }
+    this.applyChange(source, { day: record.day, record }, capturedAt);
   }
 
   deleteManualRecord(sourceId: string, day: string, previous: unknown, capturedAt: string): void {
@@ -83,11 +83,6 @@ export class SqliteManualAssetSourceStore {
     if (!this.manualRecords.delete(sourceId, day)) {
       throw new InvalidManualAssetRecordError("指定日期没有手工资产记录");
     }
-    const latest = this.readModel.latestManualRecord(sourceId);
-    const updated = applyLatestManualAssetRecord(source, latest, capturedAt);
-    this.data.writeManualDetails(updated);
-    const today = shanghaiDay(capturedAt);
-    if (day !== today) this.observations.updateExistingManualTrend(updated, day, null);
-    if (!latest || latest.day < day) this.observations.updateExistingManualTrend(updated, today, latest);
+    this.applyChange(source, { day, record: null }, capturedAt);
   }
 }
