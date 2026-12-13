@@ -5,8 +5,7 @@ import { marketBenchmarkLabel } from "@/domain/market-benchmark";
 import { CurveLine } from "./plot-parts";
 import {
   benchmarkAssetLabel,
-  percentage,
-  trendDomain,
+  trendScale,
   type AssetTrendChartProps,
   type BenchmarkChartDatum,
 } from "./shared";
@@ -38,8 +37,7 @@ export function benchmarkPlot(props: AssetTrendChartProps) {
     data,
     ariaLabel: `${assetsLabel}与市场价格指数趋势`,
     name: `我的${assetsLabel}`,
-    domain: trendDomain(Math.min(...values), Math.max(...values), 0.01),
-    formatValue: (value: number) => percentage(value),
+    ...trendScale(Math.min(...values), Math.max(...values), "ratio"),
     tooltip: renderTrendTooltip(data, (point) => benchmarkTooltipRows(point, props, benchmark)),
     end: last && { day: last.day, value: last.assets!, events: last.events },
     referenceLine: <ReferenceLine stroke="var(--line-2)" strokeWidth={1} y={0} />,

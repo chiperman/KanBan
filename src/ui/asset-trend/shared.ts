@@ -59,14 +59,31 @@ export function benchmarkAssetLabel({ assetScopeLabel, returnComparison }: Asset
   return assetScopeLabel.endsWith("资产") ? assetScopeLabel : `${assetScopeLabel}资产`;
 }
 
-export function trendDomain(minimum: number, maximum: number, minimumPadding: number): [number, number] {
+const standardTick = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function trendScale(minimum: number, maximum: number, unit: "amount" | "percent" | "ratio") {
+  const scale = unit === "ratio" ? 100 : 1;
   const padding = maximum === minimum
-    ? Math.max(Math.abs(maximum) * 0.1, minimumPadding)
+    ? Math.max(Math.abs(maximum) * 0.1, 1 / scale)
     : (maximum - minimum) * 0.08;
-  return [
+  const domain: [number, number] = [
     minimum >= 0 ? Math.max(0, minimum - padding) : minimum - padding,
     maximum + padding,
   ];
+  // 刻度是图表库生成的浮点数。按可见跨度多留一位小数，避免相邻刻度舍入成相同读数。
+  const span = (domain[1] - domain[0]) * scale;
+  const digits = Math.min(18, Math.ceil(Math.log10(10 / span)));
+  const formatter = digits > 2
+    ? new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: digits })
+    : standardTick;
+  function formatValue(value: number) {
+    const tick = value === 0 ? 0 : value * scale;
+    const text = digits <= 2 && tick !== 0 && Math.abs(tick) < 0.005
+      ? tick < 0 ? "-<0.01" : "<0.01"
+      : formatter.format(tick);
+    return unit === "amount" ? text : `${text}%`;
+  }
+  return { domain, formatValue };
 }
 
 export function percentage(value: number, signed = false): string {

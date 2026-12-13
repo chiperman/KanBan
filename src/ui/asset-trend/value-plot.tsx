@@ -1,7 +1,7 @@
 import { ReferenceLine } from "recharts";
 
 import { CurveLine, TrendExtentLabels } from "./plot-parts";
-import { trendDomain, type AssetTrendChartProps, type ChartDatum } from "./shared";
+import { trendScale, type AssetTrendChartProps, type ChartDatum } from "./shared";
 import { renderTrendTooltip, TrendTooltipSurface, trendTooltipRows } from "./tooltip";
 
 export function valuePlot(props: AssetTrendChartProps) {
@@ -55,9 +55,7 @@ export function valuePlot(props: AssetTrendChartProps) {
     data,
     minimal,
     ariaLabel,
-    domain: trendDomain(minimum, maximum, 1),
-    formatValue: (value: number) =>
-      currency === "%" ? `${formatAmount(String(value))}%` : formatAmount(String(value)),
+    ...trendScale(minimum, maximum, currency === "%" ? "percent" : "amount"),
     tooltip: renderTrendTooltip(data, tooltipRows),
     end: last && { day: last.day, value: last.value!, events: last.events },
     referenceLine: !minimal && today?.amount != null ? (
