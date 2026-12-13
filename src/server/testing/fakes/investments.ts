@@ -1,5 +1,5 @@
 import type { BookMemberChange, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
-import { sourceTrendEntries } from "@/domain/daily-trend-observations";
+import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
 import type { AssetExchangeRate } from "@/domain/assets";
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
 import { InvestmentBookLedger } from "@/server/investment-books";
@@ -38,10 +38,15 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
     for (const row of imported) {
       if (row.sourceId === query.sourceId && row.kind === "longbridge") byDay.set(row.day, row);
     }
+    const entries = records.length
+      ? manualSourceTrendEntries(records, history.map(({ day, exchangeRates }) => ({
+          day, total: byDay.get(day)?.total, rates: () => exchangeRates,
+        })))
+      : sourceTrendEntries(byDay, rates);
     return structuredClone({
       sources,
       manualRecords: records,
-      history: sourceTrendEntries(byDay, rates, records)
+      history: entries
         .filter(row => (!query.from || row.day >= query.from || row.day === openingDay) && (!query.to || row.day <= query.to)),
       firstDay: sources.find(source => source.id === query.sourceId)?.kind === "manual"
         ? records.at(-1)?.day

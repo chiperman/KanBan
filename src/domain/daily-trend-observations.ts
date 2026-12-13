@@ -1,6 +1,6 @@
 import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import type { AssetExchangeRate } from "@/domain/assets";
-import { hasDailyAmount, withDailyConversions } from "@/domain/daily-asset-snapshots";
+import { withDailyConversions } from "@/domain/daily-asset-snapshots";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { historicalRecordTotals } from "@/domain/valuation";
 
@@ -81,24 +81,34 @@ export type SourceTrendEntry = {
   total: DailyAssetSourceSnapshot["total"];
 };
 
+export function manualSourceTrendEntries(
+  records: readonly ManualAssetRecord[],
+  observations: readonly {
+    day: string;
+    total?: DailyAssetSourceSnapshot["total"];
+    rates(): AssetExchangeRate[] | undefined;
+  }[],
+): SourceTrendEntry[] {
+  const recordOn = createManualRecordLookup(records);
+  const entries: SourceTrendEntry[] = [];
+  for (const { day, total: saved, rates } of observations) {
+    const record = recordOn(day);
+    if (!record) continue;
+    const total = historicalRecordTotals(record, rates, saved);
+    entries.push({ day, total, status: "complete" });
+  }
+  return entries;
+}
+
 export function sourceTrendEntries(
   byDay: ReadonlyMap<string, DailyAssetSourceSnapshot>,
   rates: ReadonlyMap<string, AssetExchangeRate[]>,
-  records: readonly ManualAssetRecord[],
 ): SourceTrendEntry[] {
-  const recordOn = records.length ? createManualRecordLookup(records) : undefined;
   const entries: SourceTrendEntry[] = [];
-  for (const day of [...new Set([...byDay.keys(), ...rates.keys()])].sort()) {
-    const exchangeRates = rates.get(day);
-    const row = byDay.get(day);
-    const record = recordOn?.(day);
-    if (record) {
-      const total = historicalRecordTotals(record, exchangeRates, row?.total);
-      entries.push({ day, total, status: hasDailyAmount(total) ? "complete" : "incomplete" });
-    } else if (row && row.kind !== "manual") {
-      const source = withDailyConversions(row, { day, exchangeRates });
-      entries.push({ day, total: source.total, status: sourceTrendObservationStatus(source) });
-    }
+  for (const [day, row] of byDay) {
+    if (row.kind === "manual") continue;
+    const source = withDailyConversions(row, { day, exchangeRates: rates.get(day) });
+    entries.push({ day, total: source.total, status: sourceTrendObservationStatus(source) });
   }
-  return entries;
+  return entries.sort((a, b) => a.day.localeCompare(b.day));
 }

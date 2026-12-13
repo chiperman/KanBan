@@ -380,7 +380,7 @@ export function matchingRecordTotals(
 
 export function historicalRecordTotals(
   record: { currency: ReportingCurrency; amount: string | null },
-  rates: AssetExchangeRate[] | undefined,
+  rates: AssetExchangeRate[] | undefined | (() => AssetExchangeRate[] | undefined),
   previous?: DailyAssetSourceSnapshot["total"],
 ) {
   const matched = matchingRecordTotals(record, previous);
@@ -388,7 +388,7 @@ export function historicalRecordTotals(
   function amount(currency: ReportingCurrency) {
     if (matched?.[currency] != null) return matched[currency];
     if (record.amount === null || record.currency === currency) return record.amount;
-    selected ??= latestReportingRates(rates);
+    selected ??= latestReportingRates(typeof rates === "function" ? rates() : rates);
     return convertCurrencyAmount(record.amount, record.currency, currency, selected);
   }
   return { USD: amount("USD"), CNY: amount("CNY"), HKD: amount("HKD") };

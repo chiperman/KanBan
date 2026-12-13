@@ -1,6 +1,6 @@
 import type { AssetExchangeRate } from "@/domain/assets";
 import { hasAllDailyAmounts, hasDailyAmount } from "@/domain/daily-asset-snapshots";
-import { sourceTrendEntries } from "@/domain/daily-trend-observations";
+import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
 import { manualTrendOpeningDay, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { migrateDailyObservation } from "@/server/persistence/migrations";
 import type { SqliteRow } from "@/server/persistence/contracts";
@@ -21,16 +21,20 @@ function observationFilters(query?: AssetSourceDetailQuery, day?: string | reado
   return { where: conditions.length ? " WHERE " + conditions.join(" AND ") : "", args };
 }
 
+function observationTotal(row: SqliteRow) {
+  return {
+    USD: row.total_usd as string | null,
+    CNY: row.total_cny as string | null,
+    HKD: row.total_hkd as string | null,
+  };
+}
+
 function observationFields(row: SqliteRow) {
   return {
     capturedAt: row.captured_at as string,
     complete: row.complete === 1,
     status: row.status as "complete" | "incomplete" | "expired",
-    total: {
-      USD: row.total_usd as string | null,
-      CNY: row.total_cny as string | null,
-      HKD: row.total_hkd as string | null,
-    },
+    total: observationTotal(row),
   };
 }
 
@@ -76,46 +80,44 @@ export class SqliteObservationReadStore {
   }
 
   sourceTrend(query: AssetSourceDetailQuery, records: ManualAssetRecord[]) {
-    const opening = manualTrendOpeningDay(records, query.from);
+    const first = records.at(-1);
+    if (first) {
+      const opening = manualTrendOpeningDay(records, query.from);
+      const start = query.from && query.from > first.day ? query.from : first.day;
+      const rows = this.database.prepare(`
+        SELECT d.day, d.exchange_rates_json, s.total_usd, s.total_cny, s.total_hkd
+        FROM daily_asset_trend_observations d
+        LEFT JOIN daily_asset_source_trend_observations s ON s.day = d.day AND s.source_id = ?
+        WHERE (d.day >= ? ${query.to ? "AND d.day <= ?" : ""}) ${opening ? "OR d.day = ?" : ""}
+        ORDER BY d.day
+      `).all(query.sourceId, start, ...(query.to ? [query.to] : []), ...(opening ? [opening] : [])) as SqliteRow[];
+      return manualSourceTrendEntries(records, rows.map(row => ({
+        day: row.day as string,
+        total: observationTotal(row),
+        rates: () => JSON.parse(row.exchange_rates_json as string),
+      })));
+    }
     const { where, args } = observationFilters(query);
     const rows = this.database.prepare(`
       SELECT day, source_id, label, kind, captured_at, complete, status, total_usd, total_cny, total_hkd
       FROM daily_asset_source_trend_observations ${where}
-      ${opening ? "OR (source_id = ? AND day = ?)" : ""}
-    `).all(...args, ...(opening ? [query.sourceId, opening] : [])) as SqliteRow[];
+    `).all(...args) as SqliteRow[];
     const byDay = new Map<string, DailyAssetSourceSnapshot>(rows.map(row => [row.day as string, sourceFields(row)]));
     for (const row of this.listImportedSourceHistoryObservationsSync(query)) byDay.set(row.day, row);
 
+    const days: string[] = [];
+    for (const [day, { total }] of byDay) {
+      if (hasDailyAmount(total) && !hasAllDailyAmounts(total)) days.push(day);
+    }
     const rates = new Map<string, AssetExchangeRate[]>();
-    const filter = this.sourceRateDays(query, byDay, records, opening);
-    if (filter) {
+    if (days.length) {
+      const filter = observationFilters(undefined, days);
       const rows = this.database.prepare(`
         SELECT day, exchange_rates_json FROM daily_asset_trend_observations ${filter.where}
       `).all(...filter.args);
       for (const row of rows) rates.set(row.day as string, JSON.parse(row.exchange_rates_json as string));
     }
-    return sourceTrendEntries(byDay, rates, records);
-  }
-
-  private sourceRateDays(
-    query: AssetSourceDetailQuery,
-    byDay: ReadonlyMap<string, DailyAssetSourceSnapshot>,
-    records: readonly ManualAssetRecord[],
-    opening: string | undefined,
-  ) {
-    const firstRecord = records.at(-1);
-    if (firstRecord) {
-      const start = query.from && query.from > firstRecord.day ? query.from : firstRecord.day;
-      return {
-        where: `WHERE (day >= ? ${query.to ? "AND day <= ?" : ""}) ${opening ? "OR day = ?" : ""}`,
-        args: [start, ...(query.to ? [query.to] : []), ...(opening ? [opening] : [])],
-      };
-    }
-    const days: string[] = [];
-    for (const [day, { total }] of byDay) {
-      if (hasDailyAmount(total) && !hasAllDailyAmounts(total)) days.push(day);
-    }
-    return days.length ? observationFilters(undefined, days) : null;
+    return sourceTrendEntries(byDay, rates);
   }
 
   firstSourceObservationDay(sourceId: string): string | undefined {
