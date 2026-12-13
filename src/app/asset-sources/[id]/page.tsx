@@ -55,8 +55,8 @@ export default async function AssetSourceDetailPage({
 
   const { credentialReference: _credentialReference, ...source } = storedSource;
   const manual = source.kind === "manual";
-  const books = overview || manual ? await services.investmentBooks.readInvestmentBooks() : null;
-  const trendHistory = overview && manual && books
+  const books = await services.investmentBooks.readInvestmentBooks();
+  const trendHistory = overview && manual
     ? manualSourceBookAssetHistory({ state: books, source, currentDay }) : null;
   const firstDay = trendHistory && (!detail.firstDay || trendHistory.firstDay < detail.firstDay)
     ? trendHistory.firstDay : detail.firstDay;
@@ -73,7 +73,7 @@ export default async function AssetSourceDetailPage({
         initialUpdate={query?.action === "update"}
         checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
         defaultCurrency={defaultManualAssetRecordCurrency(manualRecords)}
-        member={books?.members.find(member => member.sourceId === id)}
+        member={books.members.find(member => member.sourceId === id)}
         initialPreset={effectivePreset}
         initialCustomRange={customRange}
         firstDay={firstDay}

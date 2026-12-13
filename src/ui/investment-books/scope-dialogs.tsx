@@ -2,6 +2,7 @@ import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   activeBookRecords,
   createLegacyCashflowMatcher,
+  investmentBook,
   INVESTMENT_BOOKS,
   type InvestmentBookId,
   type BookViewState,
@@ -11,6 +12,7 @@ import type { InvestmentCashflow } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { bookRequest } from "@/ui/financial-record-requests";
 import { VibeDateField } from "@/ui/vibe/vibe-date-field";
+import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeSelectField } from "@/ui/vibe/vibe-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -18,6 +20,26 @@ import { useState } from "react";
 
 import { ActionDialog } from "./action-dialog";
 import { labels } from "./shared";
+
+export function SourceBookRange({ member, currentDay }: { member: BookMember; currentDay: string }) {
+  const [editing, setEditing] = useState<BookMember | null>(null);
+  const { fromDay, toDay, confirmed } = member;
+  const range = !confirmed ? "范围待确认"
+    : fromDay && fromDay === toDay ? `${fromDay} 当天加入并退出，未计入`
+    : [fromDay && `${fromDay} 起计入`, toDay && `${toDay} 退出`].filter(Boolean).join("，") || "全部历史";
+  return (
+    <div className="asset-source-detail__management-row" id="source-book-range">
+      <div>
+        <h3>{investmentBook(member.bookId).name}账本</h3>
+        <p>{range}</p>
+      </div>
+      <VibeButton type="button" variant="outline" onClick={() => setEditing(member)}>
+        {confirmed ? "调整范围" : "确认范围"}
+      </VibeButton>
+      {editing ? <MemberDialog member={editing} currentDay={currentDay} onClose={() => setEditing(null)} /> : null}
+    </div>
+  );
+}
 
 export function MemberDialog({
   member,
@@ -30,30 +52,34 @@ export function MemberDialog({
 }) {
   const [fromDay, setFromDay] = useState(member.fromDay ?? "");
   const [toDay, setToDay] = useState(member.toDay ?? "");
-  const [initial] = useState(() => ({ fromDay, toDay }));
-  const validRange = fromDay !== "" && (toDay === "" || toDay >= fromDay);
+  const dirty = fromDay !== (member.fromDay ?? "") || toDay !== (member.toDay ?? "");
+  const openStart = member.confirmed && member.fromDay === null;
+  const validRange = (openStart || fromDay !== "") && (toDay === "" || toDay >= fromDay);
   return (
     <ActionDialog
       checkBookId={member.bookId}
-      title="确认来源范围"
-      description="接入接口不会被算成新增投资。请确认该账户从哪天起包含在整本账的资产总额里。"
-      dirty={fromDay !== initial.fromDay || toDay !== initial.toDay}
+      checkHref={`/asset-sources/${encodeURIComponent(member.sourceId)}?view=manage#source-book-range`}
+      title={member.confirmed ? "调整来源范围" : "确认来源范围"}
+      description={member.confirmed ? "保存后将按新日期重新汇总历史资产，保留原始记录和整账金额。"
+        : "请确认该账户从哪天起计入账本。接入账户不会记为入金。"}
+      dirty={dirty}
       onClose={onClose}
-      disabled={!validRange}
+      disabled={!validRange || (member.confirmed && !dirty)}
       submit={(signal) =>
         bookRequest({
           action: "member",
           bookId: member.bookId,
           sourceId: member.sourceId,
           previous: { fromDay: member.fromDay, toDay: member.toDay, confirmed: member.confirmed },
-          fromDay,
+          fromDay: fromDay || null,
           toDay: toDay || null,
         }, signal)
       }
     >
       <VibeDateField
         fieldId="book-member-from"
-        label="计入资产的起始日"
+        clearable={openStart}
+        label={openStart ? "计入资产的起始日（留空则不限起点）" : "计入资产的起始日"}
         max={currentDay}
         value={fromDay}
         onValueChange={setFromDay}
@@ -71,12 +97,7 @@ export function MemberDialog({
           退出日不能早于起始日。
         </VibeNotice>
       ) : null}
-      <p className="trend-note">
-        {member.fromDay === null
-          ? "现有来源此前默认全程计入；保存后将按指定起始日重新核算自动汇总。"
-          : "确认前暂停汇总，避免接入账户导致资产跳变被误认为收益。"}{" "}
-        导入历史的整本账总额保持原口径。
-      </p>
+      {!member.confirmed ? <p className="trend-note">确认前暂停汇总，导入的整账金额保持不变。</p> : null}
     </ActionDialog>
   );
 }

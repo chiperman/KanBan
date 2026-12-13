@@ -12,6 +12,7 @@ import { AssetSourceRecoveryAction } from "@/ui/asset-source-recovery";
 import { sourceSyncStatus } from "@/ui/asset-source-status";
 import { type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { ManualAssetRecordCheck, ManualAssetRecordDialog } from "@/ui/manual-asset-record-dialog";
+import { SourceBookRange } from "@/ui/investment-books/scope-dialogs";
 
 import { assetSourceDefaultDisplayName, assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import {
@@ -481,6 +482,7 @@ export function AssetSourceDetail({
                 />
               </Suspense>
             ) : null}
+            {member ? <SourceBookRange member={member} currentDay={currentDay} /> : null}
             <VibeDisclosure className="asset-source-detail__disclosure" summary="来源标识">
 <p>{source.label.replace(/\s+[·・]\s+/g, "，")}</p>
             </VibeDisclosure>
