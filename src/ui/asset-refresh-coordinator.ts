@@ -17,6 +17,26 @@ export interface RefreshableAssetSource {
   sync?: NonNullable<AssetRefreshReport["sourceResults"]>[number]["sync"];
 }
 
+type SourceSync = NonNullable<RefreshableAssetSource["sync"]>;
+
+function syncResult(sync: SourceSync) {
+  return sync.error !== null ? "error" : sync.status === "current" ? "success" : "idle";
+}
+
+function latestSync(current: SourceSync | undefined, incoming: SourceSync): SourceSync {
+  if (!current) return incoming;
+  const previous = Date.parse(current.lastAttemptAt);
+  const next = Date.parse(incoming.lastAttemptAt);
+  if (next < previous || !Number.isFinite(next)) return current;
+  // 同一批次的重试共用开始时间。成功后不会再发起该批次的下一次尝试。
+  if (next === previous && syncResult(current) === "success") return current;
+  return incoming;
+}
+
+function resultMessage(state: AssetRefreshCoordinatorState) {
+  return state === "partial" ? "部分来源刷新失败" : state === "error" ? "刷新失败" : "";
+}
+
 export interface AssetRefreshPlanInput {
   now: Date;
   attemptedAt: string | null;
@@ -146,12 +166,12 @@ export class AssetRefreshCoordinator {
     if (results.length === 0) return idleStatus();
     const failed = results.filter(result => result.state === "error").length;
     const succeeded = results.some(result => result.state === "success");
+    const state = failed ? succeeded ? "partial" : "error" : succeeded ? "success" : "idle";
     return {
       ...activity,
       feedback: results.some(result => result.feedback === "manual") ? "manual" : activity.feedback,
-      state: results.some(result => result.state === "refreshing") ? "refreshing"
-        : failed > 0 ? succeeded ? "partial" : "error"
-        : succeeded ? "success" : "idle",
+      state,
+      message: resultMessage(state),
     };
   }
 
@@ -233,14 +253,11 @@ export class AssetRefreshCoordinator {
         continue;
       }
       const oldSync = entry.source.sync;
-      const sync = oldSync && source.sync && Date.parse(oldSync.lastAttemptAt) >= Date.parse(source.sync.lastAttemptAt)
-        ? oldSync : source.sync;
+      const sync = source.sync ? latestSync(oldSync, source.sync) : oldSync;
       entry.source = { ...source, sync };
       if (sync && sync !== oldSync && entry.activity && entry.activity.state !== "refreshing") {
-        entry.activity = {
-          ...entry.activity,
-          state: sync.error !== null ? "error" : sync.status === "current" ? "success" : "idle",
-        };
+        const state = syncResult(sync);
+        entry.activity = { ...entry.activity, state, message: resultMessage(state) };
       }
       next.set(source.id, entry);
     }
@@ -373,11 +390,7 @@ export class AssetRefreshCoordinator {
             : "partial";
         const terminal: AssetRefreshStatus = {
           state: resultState,
-          message: report.failureCount === 0
-            ? ""
-            : resultState === "partial"
-              ? "部分来源刷新失败"
-              : "刷新失败",
+          message: resultMessage(resultState),
           feedback: activity.feedback,
           intent,
           ...(intent.reason === "manual-source" || !report.sourceResults ? {} : {
@@ -388,13 +401,11 @@ export class AssetRefreshCoordinator {
         for (const result of report.sourceResults ?? []) {
           const entry = targets.get(result.sourceId);
           if (!entry || this.sources.get(result.sourceId) !== entry || !isRefreshableAssetSource(entry.source)) continue;
-          if (result.sync) entry.source = { ...entry.source, sync: result.sync };
-          entry.activity = {
-            ...terminal,
-            sourceIds: undefined,
-            state: result.outcome === "superseded" ? "idle"
-              : result.outcome === "success" ? "success" : "error",
-          };
+          const sync = result.sync && latestSync(entry.source.sync, result.sync);
+          if (sync) entry.source = { ...entry.source, sync };
+          const state = result.outcome === "superseded" ? "idle"
+            : sync ? syncResult(sync) : result.outcome === "success" ? "success" : "error";
+          entry.activity = { state, message: resultMessage(state), feedback: activity.feedback, intent };
         }
         this.lastIntent = intent;
         this.updateAggregate();
