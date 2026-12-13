@@ -50,7 +50,7 @@ test("三本账事务记账、重复导入、更正作废审计、失败回滚�
     await assert.rejects(db.importBookHistory("a-shares", modified, at), /改写/);
     assert.deepEqual(await db.readInvestmentBooks(), imported);
     const old = imported.records.find(row => row.kind === "valuation")!;
-    await db.saveBookRecord("a-shares", { id: "correction", replacesId: old.id, day: old.day, kind: old.kind, amount: "112", currency: "CNY" }, at);
+    await db.saveBookRecord("a-shares", { id: "correction", replacesId: old.id, previous: old, day: old.day, kind: old.kind, amount: "112", currency: "CNY" }, at);
     const withdrawal = imported.records.find(row => row.id === "a-shares-out")!;
     await db.voidBookRecord("a-shares", withdrawal.id, withdrawal, at);
     const corrected = await db.readInvestmentBooks();
@@ -59,7 +59,8 @@ test("三本账事务记账、重复导入、更正作废审计、失败回滚�
     assert.equal(corrected.records.find(row => row.id === "correction")?.amount, "112");
     await db.importBookHistory("a-shares", history, at);
     assert.deepEqual(await db.readInvestmentBooks(), corrected, "再次导入不会复活更正前原件");
-    await assert.rejects(db.saveBookRecord("a-shares", { id: "invalid", replacesId: "a-shares", day: "2026-10-12", kind: "opening", amount: "1", currency: "CNY" }, at), /类型/);
+    const deposit = imported.records.find(row => row.id === "a-shares")!;
+    await assert.rejects(db.saveBookRecord("a-shares", { id: "invalid", replacesId: deposit.id, previous: deposit, day: "2026-10-12", kind: "opening", amount: "1", currency: "CNY" }, at), /类型/);
     assert.deepEqual(await db.readInvestmentBooks(), corrected, "失败操作整体回滚");
     const exported = await backup.exportBackup("after.json");
     await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date(at) }).restore("after.json", exported);
@@ -108,7 +109,7 @@ test("永久删除来源同步清理账本中的来源引用与导入原件", as
     const importedValuation = importedState.records.find(record => record.origin === "import" && record.kind === "valuation");
     assert.ok(importedValuation);
     await db.saveBookRecord("a-shares", {
-      id: "source-correction", replacesId: importedValuation.id, day: importedValuation.day,
+      id: "source-correction", replacesId: importedValuation.id, previous: importedValuation, day: importedValuation.day,
       kind: "valuation", amount: "111", currency: "CNY",
     }, at);
 

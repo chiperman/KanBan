@@ -193,14 +193,24 @@ export class InvestmentBookLedger {
         throw new InvestmentBookCommandError("请选择当天资产金额的来源");
     } else if (valuationSource !== undefined) throw new InvestmentBookCommandError("这条记录不能选择金额来源");
     const original = state.records.find(row => row.id === input.id);
-    if (original) {
-      if (original.bookId === bookId && !original.voidedAt && ["day", "kind", "amount", "currency"].every(key => original[key as keyof BookRecord] === input[key as keyof typeof input]) && original.note === note && original.replacesId === replacedId && original.valuationSource === valuationSource) return;
+    if (original && (original.origin !== "manual" || original.bookId !== bookId || original.voidedAt ||
+        original.day !== input.day || original.kind !== input.kind || original.amount !== input.amount ||
+        original.currency !== input.currency || original.note !== note || original.replacesId !== replacedId ||
+        original.valuationSource !== valuationSource)) {
       throw new InvestmentBookCommandError("记录已保存，修改请创建更正记录");
     }
     const replaced = replacedId
-      ? state.records.find(row => row.id === replacedId && row.bookId === bookId && !row.voidedAt)
+      ? state.records.find(row => row.id === replacedId && row.bookId === bookId)
       : undefined;
-    if (replacedId && !replaced) throw new InvestmentBookCommandError("待更正记录不存在或已更正");
+    if (replacedId || raw.previous !== undefined) {
+      if (!replaced) throw new InvestmentBookCommandError("待更正记录不存在，请刷新后重新核对。");
+      const { voidedAt, ...previous } = replaced;
+      if (voidedAt && !original) throw new InvestmentBookCommandError("记录已作废或更正，请刷新后重新核对。");
+      if (!isDeepStrictEqual(previous, raw.previous)) {
+        throw new InvestmentBookCommandError("待更正记录已变化，请刷新后重新核对。");
+      }
+    }
+    if (original) return;
     if (replaced) {
       if (replaced.origin === "provider") throw new InvestmentBookCommandError("不能覆盖自动同步的资产金额");
       if (replaced.kind !== input.kind) throw new InvestmentBookCommandError("更正不能改变记录类型");
@@ -257,7 +267,7 @@ export class InvestmentBookLedger {
     if (conflict && existing) {
       if (resolved.get(conflict.key) === "existing") return null;
       this.saveRecord(state, "a-shares", {
-        id: randomUUID(), replacesId: existing.id, day: input.day, kind: "valuation",
+        id: randomUUID(), replacesId: existing.id, previous: existing, day: input.day, kind: "valuation",
         amount: conflict.incomingAmount, currency: "CNY", note: "按手工来源资产更正",
       }, capturedAt);
     }

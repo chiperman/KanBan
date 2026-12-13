@@ -161,7 +161,7 @@ export function RecordDialog({
         return bookRequest({
           action: "save", bookId: book.id,
           record: {
-            id, kind, ...fields, ...(replacing && { replacesId: replacing.id }),
+            id, kind, ...fields, ...(replacing && { replacesId: replacing.id, previous: replacing }),
             ...(bookAmount && { valuationSource: draft.source }),
           },
         }, signal);
