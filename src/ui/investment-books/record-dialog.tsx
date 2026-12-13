@@ -72,10 +72,11 @@ export function RecordDialog({
   const [pending, setPending] = useState<Selection | null>(null);
   const [dateCleared, setDateCleared] = useState(false);
   const { id, kind, day, sourceId, amount, note, manual, original } = draft;
+  const inputDay = dateCleared ? "" : day;
   const fundingIssue = useMemo(() => {
-    if (kind === "valuation" || dateCleared) return null;
-    return bookFundingDateIssue(records, book.id, { kind, day, replacesId: record?.id });
-  }, [book.id, dateCleared, day, kind, record?.id, records]);
+    if (kind === "valuation" || !inputDay) return null;
+    return bookFundingDateIssue(records, book.id, { kind, day: inputDay, replacesId: record?.id });
+  }, [book.id, inputDay, kind, record?.id, records]);
   const bookAmount = book.automatic && kind === "valuation";
   const valuation = bookAmount ? byDay?.get(day) : undefined;
   const automatic = valuation?.automatic;
@@ -106,13 +107,12 @@ export function RecordDialog({
   const modified = amount !== original.amount || note !== original.note || draft.source !== original.source;
   const hidden = !showSensitiveInfo && (bookAmount || !!replacing || !!original.previous);
   const checkQuery = asset
-    ? new URLSearchParams({ recordFilter: "valuations", recordDay: day, recordSource: sourceId })
+    ? new URLSearchParams({ recordFilter: "valuations", recordDay: inputDay, recordSource: sourceId })
     : new URLSearchParams({ recordFilter: kind === "valuation" ? "valuations" : "funds", recordId: id });
 
   function switchTo(next: Selection) {
     setDraft(load(next));
     setPending(null);
-    setDateCleared(false);
   }
   function request(next: Partial<Selection>) {
     const selection = { kind, day, sourceId, ...next };
@@ -134,7 +134,7 @@ export function RecordDialog({
       initialFocus={record || fixedDay ? undefined : '[role="radio"][aria-checked="true"]'}
       checkBookId={book.id}
       checkHref={`/performance?book=${book.id}&view=records&${checkQuery}`}
-      dirty={modified || (kind !== "valuation" && day !== startDay)}
+      dirty={modified || dateCleared || (kind !== "valuation" && day !== startDay)}
       disabled={dateCleared || !!fundingIssue || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
         (bookAmount && (!amount || !modified || needsChoice))}
       onClose={onClose}
@@ -156,7 +156,7 @@ export function RecordDialog({
         </>,
       } : undefined}
       submit={(signal, valuationChoices) => {
-        const fields = { day, amount, currency: book.currency, note };
+        const fields = { day: inputDay, amount, currency: book.currency, note };
         if (asset) return bookRequest({ action: "asset", bookId: book.id, sourceId, ...fields, previous: original.previous, valuationChoices }, signal);
         return bookRequest({
           action: "save", bookId: book.id,
@@ -169,7 +169,7 @@ export function RecordDialog({
     >
       <VibeDateField fieldId="book-record-day" label="记录日期" max={currentDay}
         disabled={fixedDay}
-        value={dateCleared ? "" : day} onValueChange={changeDay} />
+        value={inputDay} onValueChange={changeDay} />
       {fundingIssue ? <VibeNotice tone="warning" role="status">{fundingIssue}</VibeNotice> : null}
       {!record && !fixedDay && kind !== "opening" ? (
         <div className="vibe-field">
@@ -182,12 +182,14 @@ export function RecordDialog({
           </VibeRadioGroup>
         </div>
       ) : null}
-      {showAccounts ? (
+      {showAccounts && !dateCleared ? (
         <VibeSelectField fieldId="book-record-source" label="资产账户" value={sourceId}
           onValueChange={sourceId => request({ sourceId })}
           options={available} />
       ) : null}
-      {asset && !selected ? (
+      {dateCleared && (asset || bookAmount) ? (
+        <VibeNotice tone="info" role="status">请选择记录日期，查看当天的资产金额。</VibeNotice>
+      ) : asset && !selected ? (
         <VibeNotice tone="info" role="status">
           {available.length ? "账户范围已变化，请重新选择资产账户。" : "所选日期没有可用的 A 股账户，请检查手工证券来源及其纳入日期。"}
         </VibeNotice>

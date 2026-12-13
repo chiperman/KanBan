@@ -39,7 +39,7 @@ export function ManualAssetRecordDialog({sourceId,sourceName,currentDay,defaultC
   );
   const hidden = !!previous && !showSensitiveInfo;
   const [amount,setAmount]=useState(record?.amount ?? "");
-  const checkBookId = member?.confirmed && isBookMemberOnDay(member, day) ? member.bookId : null;
+  const checkBookId = day && member?.confirmed && isBookMemberOnDay(member, day) ? member.bookId : null;
   const inAShares = checkBookId === "a-shares";
   const [currency,setCurrency]=useState(record?.currency ?? (inAShares ? "CNY" : defaultCurrency));
   const currencyMismatch = inAShares && currency !== "CNY";
@@ -50,7 +50,7 @@ export function ManualAssetRecordDialog({sourceId,sourceName,currentDay,defaultC
   const [initial] = useState(() => ({ day, amount, currency }));
   const dirty = day !== initial.day || amount !== initial.amount || currency !== initial.currency;
   return <FinancialRecordDialog ariaLabel={`记录 ${sourceName} 数据`} title={`${record ? "编辑记录" : "添加记录"}，${sourceName}`} titleId="investment-record-title"
-    dirty={dirty} disabled={hidden || currencyMismatch} onClose={onClose} checkHref={checkHref} button="保存数据"
+    dirty={dirty} disabled={!day || hidden || currencyMismatch} onClose={onClose} checkHref={checkHref} button="保存数据"
     submit={(signal, choices) => manualAssetRecordRequest(sourceId, {day,amount,currency,previous}, signal, choices)}>
     <VibeSelectField disabled fieldId="investment-record-kind" label="记录类型" value="valuation" onValueChange={() => {}} options={[{value:"valuation",label:"资产总额"}]} />
     <VibeDateField disabled={record !== undefined} fieldId="investment-record-day" label="记录日期" max={currentDay} value={day} onValueChange={setDay} />
