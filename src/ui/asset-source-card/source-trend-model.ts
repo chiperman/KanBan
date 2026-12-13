@@ -1,4 +1,5 @@
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
+import { hasDailyAmount } from "@/domain/daily-asset-snapshots";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { missingRateLabel, trendRateMessages, type AssetTrendChartPoint } from "@/ui/asset-trend/shared";
@@ -62,7 +63,7 @@ export function assetSourceTrendModel(
     const observation = sourceOn(day);
     const amount = observation?.total[reportingCurrency] ?? null;
     const status = observation?.status ?? "incomplete";
-    if (amount === null && status === "complete" && observation?.total.USD != null) {
+    if (amount === null && status === "complete" && observation && hasDailyAmount(observation.total)) {
       missingRateDays.add(day);
       return { day, amount, observed: true, status: "incomplete", unavailableLabel: missingRateLabel(day) };
     }

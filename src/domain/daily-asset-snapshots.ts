@@ -139,6 +139,10 @@ export function hasDailyAmount(total: DailyAssetClassTotal["total"]) {
   return total.USD != null || total.CNY != null || total.HKD != null;
 }
 
+export function hasAllDailyAmounts(total: DailyAssetClassTotal["total"]) {
+  return total.USD != null && total.CNY != null && total.HKD != null;
+}
+
 function sourceSnapshot(
   source: AssetSourceSummary,
   day: string,
@@ -153,7 +157,7 @@ function sourceSnapshot(
   const onlyUnknown = valuation && decimalCompare(source.snapshot.total.amount, "0") === 0 &&
     valuation.holdings.length > 0 && valuation.holdings.every(holdingMakesTotalIncomplete);
   const total = valuation && !onlyUnknown ? valuation.total : { USD: null, CNY: null, HKD: null };
-  const complete = !valuation?.hasValueGap && (source.kind === "manual" ? hasDailyAmount(total) : total.USD !== null);
+  const complete = !valuation?.hasValueGap && hasDailyAmount(total);
   // 历史观测的有效性不随后续同步失败而撤销；实时同步状态另行展示。
   const snapshot = {
     sourceId: source.id,
@@ -170,24 +174,19 @@ function sourceSnapshot(
   };
 }
 
-function valued(total: DailyAssetSourceSnapshot["total"]) {
-  return total.USD != null && total.CNY != null && total.HKD != null;
-}
-
 export function withDailyConversions(
   source: DailyAssetSourceSnapshot,
   observation: Pick<DailyAssetTrendObservation, "day" | "exchangeRates">,
 ): DailyAssetSourceSnapshot {
   const { exchangeRates, day } = observation;
-  if (!exchangeRates?.length || valued(source.total)) return source;
+  if (!exchangeRates?.length || hasAllDailyAmounts(source.total)) return source;
   const manual = source.kind === "manual";
-  if (!manual && (source.total.USD == null || !source.complete ||
+  if (!manual && (!source.complete ||
       !Number.isFinite(Date.parse(source.capturedAt)) || shanghaiDay(source.capturedAt) !== day)) return source;
   function convert<T extends DailyAssetClassTotal>(row: T): T {
     const { USD, CNY, HKD } = row.total;
-    if (row.status === "expired" || valued(row.total)) return row;
-    if (!manual && (!row.complete || row.status === "incomplete" || USD == null)) return row;
-    // 手工余额可沿用至今日。没有美元折算时，仍可从原币金额开始。
+    if (row.status === "expired" || hasAllDailyAmounts(row.total)) return row;
+    if (!manual && (!row.complete || row.status === "incomplete")) return row;
     const currency = USD != null ? "USD" : CNY != null ? "CNY" : "HKD";
     const amount = row.total[currency];
     if (amount == null) return row;
@@ -202,8 +201,8 @@ export function withDailyConversions(
 }
 
 export function dailyTotals(sources: DailyAssetSourceSnapshot[], total = sumAvailableSourceTotals(sources)) {
-  const complete = sources.length > 0 && valued(total) &&
-    sources.every(source => source.complete && source.status !== "incomplete" && valued(source.total));
+  const complete = sources.length > 0 && hasAllDailyAmounts(total) &&
+    sources.every(source => source.complete && source.status !== "incomplete" && hasAllDailyAmounts(source.total));
   const status = sources.some(source => source.status === "expired")
     ? "expired" : complete ? "complete" : "incomplete";
   return { complete, status, total } as const;
@@ -255,7 +254,7 @@ export function mergeDailyTrendObservation(
     const timeOrder = compareObservationTimes(source.capturedAt, previousSource.capturedAt);
     if (source.kind === "manual") {
       if (timeOrder < 0 || !hasDailyAmount(source.total)) return previousSource;
-      if (timeOrder !== 0 || valued(source.total)) return source;
+      if (timeOrder !== 0 || hasAllDailyAmounts(source.total)) return source;
       // 同一笔余额先补齐新取得的汇率，再核对已有读数，避免新币种覆盖另一币种的折算。
       const prior = withDailyConversions(previousSource, observation);
       let addsCurrency = false;

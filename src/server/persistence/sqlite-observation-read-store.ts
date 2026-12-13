@@ -1,4 +1,5 @@
 import type { AssetExchangeRate } from "@/domain/assets";
+import { hasAllDailyAmounts, hasDailyAmount } from "@/domain/daily-asset-snapshots";
 import { sourceTrendEntries } from "@/domain/daily-trend-observations";
 import { manualTrendOpeningDay, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { migrateDailyObservation } from "@/server/persistence/migrations";
@@ -91,7 +92,7 @@ export class SqliteObservationReadStore {
       if (day === opening || ((!query.from || day >= query.from) && (!query.to || day <= query.to))) rateDays.add(day);
     }
     for (const [day, { total }] of byDay) {
-      if (total.USD != null && (total.CNY == null || total.HKD == null)) rateDays.add(day);
+      if (hasDailyAmount(total) && !hasAllDailyAmounts(total)) rateDays.add(day);
     }
     const rates = new Map<string, AssetExchangeRate[]>();
     if (rateDays.size) {
