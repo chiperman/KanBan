@@ -44,7 +44,7 @@ import { assetResponseError, AssetRequestError, hasManagedAssetRetry } from "../
 import { compareSourceHoldingValue } from "../../sdk/valuation-policy";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
-import { longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
+import { latestLongbridgeSessionQuote, longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
 
 export { isLongbridgeUsOptionSymbol } from "@/domain/longbridge-symbols";
 
@@ -118,98 +118,37 @@ interface LongbridgeQuoteSelection {
   tradeStatus: string | null;
 }
 
-interface KnownLongbridgeQuoteCandidate extends LongbridgeQuoteSelection {
-  quotedAt: string;
+function longbridgeQuoteCandidate(session: LongbridgeQuoteSession, point?: LongbridgeQuotePoint | null) {
+  return point && longbridgeQuotePrice(point.lastDone) !== null
+    ? { price: point.lastDone, timestamp: point.timestamp, session }
+    : null;
 }
 
-function longbridgeQuoteCandidate(
-  session: Exclude<LongbridgeQuoteSession, "unknown">,
-  quote: LongbridgeQuotePoint | null | undefined,
-  delivery: "delayed" | "unknown",
-  tradeStatus: string | null,
-): KnownLongbridgeQuoteCandidate | null {
-  const price = longbridgeQuotePrice(quote?.lastDone);
-  const quotedAt = safeQuoteTimestamp(quote?.timestamp);
-  return price === null || quotedAt === null
-    ? null
-    : { price, session, quotedAt, delivery, tradeStatus };
-}
-
-/**
- * 当前证券报价只由 Longbridge 返回的交易状态、盘外候选及其时间戳决定。
- * 不读取本机时间、市场日历或标的后缀来推断报价所属时段。
- */
 export function selectLongbridgeQuote(
   quote: LongbridgeNativeQuote,
 ): LongbridgeQuoteSelection | null {
-  const tradeStatus = typeof quote.tradeStatus === "string"
-    ? quote.tradeStatus
-    : null;
+  const tradeStatus = typeof quote.tradeStatus === "string" ? quote.tradeStatus : null;
   const delivery = quote.delivery === "delayed" ? "delayed" : "unknown";
-  const primaryTimestamp = safeQuoteTimestamp(quote.timestamp);
-  const primaryPrice = primaryTimestamp === null && quote.timestamp != null ? null : longbridgeQuotePrice(quote.lastDone);
-  const candidates = [
-    ...(tradeStatus === "NORMAL"
-      ? [
-          longbridgeQuoteCandidate(
-            "regular",
-            quote,
-            delivery,
-            tradeStatus,
-          ),
-        ]
-      : []),
-    longbridgeQuoteCandidate(
-      "pre-market",
-      quote.preMarketQuote,
-      delivery,
-      tradeStatus,
-    ),
-    longbridgeQuoteCandidate(
-      "post-market",
-      quote.postMarketQuote,
-      delivery,
-      tradeStatus,
-    ),
-    longbridgeQuoteCandidate(
-      "overnight",
-      quote.overnightQuote,
-      delivery,
-      tradeStatus,
-    ),
-  ].filter((candidate): candidate is KnownLongbridgeQuoteCandidate => candidate !== null);
-
-  if (candidates.length > 0) {
-    const latestAt = candidates.reduce(
-      (latest, candidate) => latest > candidate.quotedAt ? latest : candidate.quotedAt,
-      candidates[0].quotedAt,
-    );
-    const latest = candidates.filter((candidate) => candidate.quotedAt === latestAt);
-    if (latest.length === 1) return latest[0];
-    if (primaryPrice !== null) {
-      return {
-        price: primaryPrice,
-        session: "unknown",
-        quotedAt: primaryTimestamp,
-        delivery,
-        tradeStatus,
-      };
-    }
+  const primary = longbridgeQuoteCandidate("regular", quote);
+  const latest = latestLongbridgeSessionQuote([
+    tradeStatus === "NORMAL" ? primary : null,
+    longbridgeQuoteCandidate("pre-market", quote.preMarketQuote),
+    longbridgeQuoteCandidate("post-market", quote.postMarketQuote),
+    longbridgeQuoteCandidate("overnight", quote.overnightQuote),
+  ]);
+  if (latest) {
     return {
-      ...latest[0],
-      session: "unknown",
+      price: latest.quote.price,
+      session: latest.ambiguous ? "unknown" : latest.quote.session,
+      quotedAt: new Date(latest.time).toISOString(),
+      delivery,
+      tradeStatus,
     };
   }
-
-  return primaryPrice === null
-    ? null
-    : {
-        price: primaryPrice,
-        session: "unknown",
-        quotedAt: primaryTimestamp,
-        delivery,
-        tradeStatus,
-      };
+  if (!primary) return null;
+  const quotedAt = safeQuoteTimestamp(primary.timestamp);
+  if (primary.timestamp != null && quotedAt === null) return null;
+  return { price: primary.price, session: "unknown", quotedAt, delivery, tradeStatus };
 }
 
 function quoteEvidence(

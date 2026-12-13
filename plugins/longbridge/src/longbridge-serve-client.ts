@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
 
-import { longbridgeQuoteTime, longbridgeQuotePeriod, mergeLongbridgeQuote, parseLongbridgeRealtimeQuote, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import { latestLongbridgeSessionQuote, longbridgeQuotePeriod, mergeLongbridgeQuote, parseLongbridgeRealtimeQuote, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
 import { isRecord } from "@/shared/guards";
 
 export type LongbridgeServeQuote = LongbridgeRealtimeQuote;
@@ -85,16 +85,17 @@ const WRITE_METHODS = new Set([
 function snapshotQuote(value: unknown): LongbridgeServeQuote | null {
   if (!isRecord(value)) return null;
   const regular = parseLongbridgeRealtimeQuote(value);
-  let latest = regular && { ...regular, trade_session: regular.trade_session ?? "Intraday" };
+  const candidates: LongbridgeServeQuote[] = [];
+  if (regular) candidates.push({ ...regular, trade_session: regular.trade_session ?? "Intraday" });
   for (const [field, session] of [["pre_market_quote", "Pre"], ["post_market_quote", "Post"], ["overnight_quote", "Overnight"]]) {
     const extended = value[field];
     if (!isRecord(extended)) continue;
     const candidate = parseLongbridgeRealtimeQuote({ ...extended, symbol: value.symbol, trade_session: session, trade_status: value.trade_status });
-    if (!candidate) continue;
-    const time = longbridgeQuoteTime(candidate.timestamp);
-    if (time !== null && time > (longbridgeQuoteTime(latest?.timestamp) ?? 0)) latest = { ...candidate, trade_session: session };
+    if (candidate) candidates.push(candidate);
   }
-  return latest;
+  const latest = latestLongbridgeSessionQuote(candidates);
+  if (!latest) return regular;
+  return latest.ambiguous ? { ...latest.quote, trade_session: "unknown" } : latest.quote;
 }
 
 function quoteList(value: unknown): LongbridgeServeQuote[] {

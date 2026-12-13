@@ -59,6 +59,21 @@ export function longbridgeQuoteTime(raw: unknown): number | null {
   return milliseconds > 0 && milliseconds < END_OF_FOUR_DIGIT_YEARS ? milliseconds : null;
 }
 
+/** 同时刻优先保留首个报价，但不能据此认定交易时段。 */
+export function latestLongbridgeSessionQuote<T extends { timestamp?: string | number }>(
+  candidates: readonly (T | null)[],
+) {
+  let latest: { quote: T; time: number; ambiguous: boolean } | null = null;
+  for (const quote of candidates) {
+    if (!quote) continue;
+    const time = longbridgeQuoteTime(quote.timestamp);
+    if (time === null) continue;
+    if (!latest || time > latest.time) latest = { quote, time, ambiguous: false };
+    else if (time === latest.time) latest.ambiguous = true;
+  }
+  return latest;
+}
+
 export function longbridgeQuoteSession(raw: unknown): AssetQuoteSession {
   switch (String(raw).toLowerCase()) {
     case "0": case "intraday": return "regular";
