@@ -3,6 +3,7 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import {
   type automaticBookValues,
+  bookVoidCheckKey,
   prepareInvestmentBook,
   INVESTMENT_BOOKS,
   type BookRecord,
@@ -20,7 +21,7 @@ import type {
 } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
-import { bookRequest } from "@/ui/financial-record-requests";
+import { bookRequest, RecordSaveOutcomeUnknown } from "@/ui/financial-record-requests";
 import { useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { type LongbridgeRealtimeState, useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
@@ -44,6 +45,7 @@ export { bookMoney, type InvestmentBookSource } from "./investment-books/shared"
 type WorkspaceProps = {
   state: BookViewState;
   bookId: InvestmentBookId;
+  voidCheck?: { key: string; id: string };
   initialRecordDay?: string;
   checkSourceId?: string;
   view?: "performance" | "records";
@@ -78,6 +80,7 @@ export function InvestmentBooksWorkspace(props: WorkspaceProps) {
 const BookWorkspace = memo(function BookWorkspace({
   state,
   bookId,
+  voidCheck,
   initialRecordDay,
   checkSourceId,
   view = "performance",
@@ -112,6 +115,7 @@ const BookWorkspace = memo(function BookWorkspace({
     : undefined;
   const [dialog, setDialog] = useState<"import" | { day?: string; record?: BookRecord } | null>(null);
   const [voiding, setVoiding] = useState<BookRecord | null>(null);
+  const [voidCheckHref, setVoidCheckHref] = useState<string>();
   const [member, setMember] = useState<BookMember | null>(null);
   const [resolving, setResolving] = useState<InvestmentCashflow | null>(null);
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
@@ -121,7 +125,7 @@ const BookWorkspace = memo(function BookWorkspace({
       : { view, analysis: prepared.analyze(bookAmount) },
     [view, prepared, bookAmount],
   );
-  const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state, showSensitiveInfo, manualRecords, sources);
+  const recordList = useBookRecords(content.view === "records" ? content.analysis : null, state, showSensitiveInfo, manualRecords, sources, voidCheck);
   const pendingMembers = content.analysis.members.filter((row) => !row.confirmed);
   const bookHref = (id: InvestmentBookId, section = view) =>
     `/performance?book=${id}&view=${section}&recordFilter=${recordList.recordFilter}`;
@@ -294,6 +298,7 @@ const BookWorkspace = memo(function BookWorkspace({
         <ActionDialog
           checkBookId={bookId}
           title="作废这条记录？"
+          checkHref={voidCheckHref}
           description={
             <>
               {voiding.day}，{labels[voiding.kind]}，
@@ -305,9 +310,19 @@ const BookWorkspace = memo(function BookWorkspace({
           }
           button="确认作废"
           onClose={() => setVoiding(null)}
-          submit={(signal) =>
-            bookRequest({ action: "void", bookId, id: voiding.id, previous: voiding, confirmation: "VOID_RECORD" }, signal)
-          }
+          submit={async signal => {
+            try {
+              await bookRequest({ action: "void", bookId, id: voiding.id, previous: voiding, confirmation: "VOID_RECORD" }, signal);
+            } catch (error) {
+              if (error instanceof RecordSaveOutcomeUnknown && !signal.aborted) {
+                const key = await bookVoidCheckKey(voiding).catch(() => null);
+                if (!signal.aborted) setVoidCheckHref(key
+                  ? `/performance?book=${bookId}&view=records&recordFilter=all&voidCheck=${key}`
+                  : undefined);
+              }
+              throw error;
+            }
+          }}
         >
           {voiding.kind === "opening" ? <p>作废期初本金后，需补齐起点才能重新计算收益。</p> : null}
         </ActionDialog>

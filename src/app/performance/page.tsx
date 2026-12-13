@@ -10,7 +10,7 @@ import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { parseManualAssetRecordDay } from "@/domain/manual-asset-records";
 import { InvestmentBooksWorkspace } from "@/ui/investment-books-workspace";
 import { scopeAssetObservations } from "@/domain/total-asset-trend";
-import { automaticBookValues, INVESTMENT_BOOKS, linkedFundingRecordIds } from "@/domain/investment-books";
+import { automaticBookValues, findBookVoidCheck, INVESTMENT_BOOKS, linkedFundingRecordIds } from "@/domain/investment-books";
 import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
@@ -64,6 +64,7 @@ export default async function PerformancePage({
           state={{ members, records, historyThroughDay, unassignedLegacyIds }}
           key={book.id}
           bookId={book.id}
+          voidCheck={await findBookVoidCheck(records, book.id, query?.voidCheck)}
           initialRecordDay={initialRecordDay}
           checkSourceId={typeof query?.recordSource === "string" ? query.recordSource : undefined}
           view={query?.view === "records" || query?.view === "manage" ? "records" : "performance"}

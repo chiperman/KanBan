@@ -107,6 +107,23 @@ export function keepsAutomaticValuation(previous: BookRecord | undefined, day: s
   return previous?.valuationSource === "automatic" && previous.day === day && previous.amount === amount;
 }
 
+export async function bookVoidCheckKey(row: BookRecord) {
+  const fields = Object.keys(row).filter(key => key !== "voidedAt").sort();
+  const data = new TextEncoder().encode(JSON.stringify(row, fields));
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return row.day + "." + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function findBookVoidCheck(rows: BookRecord[], bookId: InvestmentBookId, key: unknown) {
+  if (typeof key !== "string" || !/^\d{4}-\d{2}-\d{2}\.[a-f0-9]{64}$/.test(key)) return;
+  const day = key.slice(0, 10);
+  for (const row of rows) {
+    if (row.bookId === bookId && row.day === day && await bookVoidCheckKey(row) === key) {
+      return { key, id: row.id };
+    }
+  }
+}
+
 export const dailyAssetRecordId = (sourceId: string, day: string) => `longbridge-daily:${sourceId}:${day}`;
 
 function dailyAssetMember(row: BookRecord, members: readonly BookMember[]) {
