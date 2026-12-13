@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { longbridgeQuoteSession, longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
 import type { LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
-import { holdingMarketTimeZone } from "@/ui/holding-candlestick-live";
+import { longbridgeMarketTimeZone } from "@/domain/longbridge-symbols";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
@@ -78,7 +78,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
   }, []);
 
   const timeFormat = useMemo(() => {
-    const timeZone = holdingMarketTimeZone(symbol);
+    const timeZone = longbridgeMarketTimeZone(symbol);
     const intraday = isTrend || period === "min-1";
     return {
       day: new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }),
@@ -123,6 +123,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
 
   // 按交易所交易日分组；五日图每个实际交易日都有日期和分隔线。
   const days = useMemo(() => {
+    if (!isTrend) return [];
     const groups: { day: string; first: number; last: number }[] = [];
     visible.forEach((entry, index) => {
       const day = timeFormat.day.format(new Date(entry.time));
@@ -131,7 +132,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
       else groups.push({ day, first: index, last: index });
     });
     return groups;
-  }, [visible, timeFormat]);
+  }, [isTrend, visible, timeFormat]);
 
   function setView(nextCount: number, nextEnd: number) {
     setWindowRange({ count: nextCount === total ? null : nextCount, endTime: nextEnd === total ? null : series[nextEnd - 1].time });

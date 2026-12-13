@@ -37,6 +37,7 @@ import {
 import {
   isLongbridgeQuoteHolding,
   isLongbridgeUsOptionSymbol,
+  longbridgeMarketDay,
   longbridgePriceRefreshSymbols,
   supportsLongbridgeCandlesticks,
 } from "@/domain/longbridge-symbols";
@@ -1125,48 +1126,17 @@ function candleValue(value: unknown, field: string): string {
   return value;
 }
 
-function marketTimeZone(symbol: string): string {
-  const market = symbol.split(".").at(-1)?.toUpperCase();
-  switch (market) {
-    case "US": return "America/New_York";
-    case "HK": return "Asia/Hong_Kong";
-    case "SG": return "Asia/Singapore";
-    case "SH":
-    case "SZ": return "Asia/Shanghai";
-    default: return "Asia/Shanghai";
-  }
-}
-
-function marketTradeDate(time: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(time));
-  const field = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value;
-  const year = field("year");
-  const month = field("month");
-  const day = field("day");
-  if (!year || !month || !day) throw new Error("长桥近五日走势日期格式无效");
-  return `${year}-${month}-${day}`;
-}
-
 function latestFiveTradingDayTrend(
   points: LongbridgeHoldingTrendPoint[],
   symbol: string,
 ): LongbridgeHoldingTrendPoint[] {
-  const sorted = [...points].sort((left, right) =>
-    Date.parse(left.time) - Date.parse(right.time),
-  );
-  const timeZone = marketTimeZone(symbol);
-  const dates = new Set<string>();
-  for (const point of [...sorted].reverse()) {
-    dates.add(marketTradeDate(point.time, timeZone));
-    if (dates.size === 5) break;
+  const sorted = points.toSorted((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0);
+  const days = new Set<string>();
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    days.add(longbridgeMarketDay(symbol, Date.parse(sorted[i].time)));
+    if (days.size > 5) return sorted.slice(i + 1);
   }
-  return sorted.filter((point) => dates.has(marketTradeDate(point.time, timeZone)));
+  return sorted;
 }
 
 /**
