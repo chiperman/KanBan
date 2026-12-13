@@ -1,6 +1,6 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  createLegacyCashflowMatcher, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
+  createLegacyCashflowMatcher, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyFundingKind, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
@@ -367,7 +367,7 @@ export class InvestmentBookLedger {
       if (!match || !createLegacyCashflowMatcher(flow)(match)) throw new InvestmentBookCommandError("所选关联记录与旧资金事实不一致");
       row = match;
     } else {
-      const kind = flow.kind === "initial-investment" ? "opening" : flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";
+      const kind = legacyFundingKind(flow.kind);
       row = { id: `legacy:${flow.id}`, bookId, day: shanghaiDay(flow.occurredAt), kind, amount: flow.amount, currency: investmentBook(bookId).currency, note: flow.note ?? "", origin: "legacy", originKey: `legacy:${flow.id}`, recordedAt: flow.createdAt };
       state.records.push(row);
     }

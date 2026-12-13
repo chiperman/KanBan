@@ -316,12 +316,16 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   return { ...state, imports };
 }
 
+export function legacyFundingKind(kind: InvestmentCashflow["kind"]) {
+  return kind === "initial-investment" ? "opening" : kind === "external-withdrawal" ? "withdrawal" : "deposit";
+}
+
 export function createLegacyCashflowMatcher(flow: InvestmentCashflow) {
   const day = shanghaiDay(flow.occurredAt);
-  const kind = flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";
+  const kind = legacyFundingKind(flow.kind);
   return (row: BookRecord) =>
     row.day === day && row.currency === flow.currency &&
-    (row.kind === kind || (flow.kind === "initial-investment" && row.kind === "opening")) &&
+    (row.kind === kind || (kind === "opening" && row.kind === "deposit")) &&
     decimalCompare(row.amount, flow.amount) === 0;
 }
 

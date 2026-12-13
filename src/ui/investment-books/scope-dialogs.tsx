@@ -1,4 +1,3 @@
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   activeBookRecords,
   createLegacyCashflowMatcher,
@@ -19,7 +18,7 @@ import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferenc
 import { useState } from "react";
 
 import { ActionDialog } from "./action-dialog";
-import { labels } from "./shared";
+import { labels, legacyCashflowLabel } from "./shared";
 
 export function SourceBookRange({ member, currentDay }: { member: BookMember; currentDay: string }) {
   const [editing, setEditing] = useState<BookMember | null>(null);
@@ -131,7 +130,7 @@ export function ResolveDialog({
       title="确认旧资金记录归属"
       description={
         <>
-          {shanghaiDay(flow.occurredAt)}，
+          {legacyCashflowLabel(flow)}，
           <AssetFinancialValue unit={flow.currency}>
             {showSensitiveInfo ? flow.amount : "••••••"}
           </AssetFinancialValue>

@@ -1,7 +1,6 @@
 "use client";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   type automaticBookValues,
   prepareInvestmentBook,
@@ -38,7 +37,7 @@ import { BookPerformanceView } from "./investment-books/performance-view";
 import { BookRecordsView } from "./investment-books/records-view";
 import { useBookRecords } from "./investment-books/use-book-records";
 import { MemberDialog, ResolveDialog } from "./investment-books/scope-dialogs";
-import { bookMoney, labels, type InvestmentBookSource } from "./investment-books/shared";
+import { bookMoney, labels, legacyCashflowLabel, type InvestmentBookSource } from "./investment-books/shared";
 
 export { bookMoney, type InvestmentBookSource } from "./investment-books/shared";
 
@@ -194,28 +193,28 @@ const BookWorkspace = memo(function BookWorkspace({
                 有 {state.unassignedLegacyIds.length} 笔旧资金需要确认归属，确认前暂停收益计算。
               </p>
               <ul className="manual-asset-history-list">
-                {unassignedCashflows.map((flow) => (
-                  <li key={flow.id}>
-                    <span>{shanghaiDay(flow.occurredAt)}</span>
-                    <strong>
-                      {showSensitiveInfo ? (
+                {unassignedCashflows.map((flow) => {
+                  const label = legacyCashflowLabel(flow);
+                  return (
+                    <li key={flow.id}>
+                      <span>{label}</span>
+                      <strong>
                         <AssetFinancialValue unit={flow.currency}>
-                          {bookMoney(flow.amount)}
+                          {showSensitiveInfo ? bookMoney(flow.amount) : "••••••"}
                         </AssetFinancialValue>
-                      ) : (
-                        "••••••"
-                      )}
-                    </strong>
-                    <VibeButton
-                      type="button"
-                      size="compact"
-                      variant="outline"
-                      onClick={() => setResolving(flow)}
-                    >
-                      核对归属
-                    </VibeButton>
-                  </li>
-                ))}
+                      </strong>
+                      <VibeButton
+                        aria-label={`核对归属，${label}，${flow.currency}`}
+                        type="button"
+                        size="compact"
+                        variant="outline"
+                        onClick={() => setResolving(flow)}
+                      >
+                        核对归属
+                      </VibeButton>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : null}
