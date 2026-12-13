@@ -8,7 +8,7 @@ import { AssetTrendPanel, type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
-import { assetSourceTrendModel } from "./source-trend-model";
+import { assetSourceTrendModel, indexSourceTrend } from "./source-trend-model";
 import type { AssetSourceView } from "./types";
 
 export function AssetSourceTrend({
@@ -27,17 +27,14 @@ export function AssetSourceTrend({
   formatAmount: (value: string) => string;
 }) {
   const { currentDay, firstDay, preset, customRange } = range;
-  const { id: sourceId, trendHistory, manualRecords } = source;
+  const { trendHistory, manualRecords } = source;
   const isManual = source.kind === "manual";
   const trendCurrency = trendHistory?.currency ?? reportingCurrency;
-  const { points, notice, emptyMessage } = useMemo(() => assetSourceTrendModel({
-    history,
-    isManual,
-    trendHistory,
-    manualRecords: manualRecords ?? [],
-    reportingCurrency: trendCurrency,
-    trendDays: rangeDays(preset, currentDay, firstDay, customRange),
-  }), [history, isManual, manualRecords, trendHistory, trendCurrency, preset, currentDay, firstDay, customRange]);
+  const index = useMemo(() => indexSourceTrend(history, isManual ? manualRecords ?? [] : null, trendHistory),
+    [history, isManual, manualRecords, trendHistory]);
+  const { points, notice, emptyMessage } = useMemo(() => assetSourceTrendModel(
+    index, trendCurrency, rangeDays(preset, currentDay, firstDay, customRange),
+  ), [index, trendCurrency, preset, currentDay, firstDay, customRange]);
   return (
     <section
       className="asset-trend source-trend"

@@ -10,29 +10,37 @@ function missingRateLabel(day: string) {
   return `缺少 ${day} 的汇率`;
 }
 
-export function assetSourceTrendModel({
-  history,
-  isManual,
-  manualRecords,
-  trendHistory,
-  reportingCurrency,
-  trendDays,
-}: {
-  history: readonly SourceTrendEntry[];
-  isManual: boolean;
-  manualRecords: readonly ManualTrendRecord[];
-  trendHistory?: AssetSourceView["trendHistory"];
-  reportingCurrency: ReportingCurrency;
-  trendDays: readonly string[];
-}) {
-  const sourceByDay = new Map(history.map(row => [row.day, row]));
-  const recordOn = isManual ? createManualRecordLookup(manualRecords) : null;
+export function indexSourceTrend(
+  history: readonly SourceTrendEntry[],
+  manualRecords: readonly ManualTrendRecord[] | null,
+  trendHistory?: AssetSourceView["trendHistory"],
+) {
+  let byDay: Map<string, SourceTrendEntry> | undefined;
+  function sourceOn(day: string) {
+    if (!byDay) {
+      byDay = new Map();
+      for (const row of history) byDay.set(row.day, row);
+    }
+    return byDay.get(day);
+  }
+  const recordOn = manualRecords && createManualRecordLookup(manualRecords);
   const bookOn = trendHistory && createManualRecordLookup(trendHistory.records);
+  return { sourceOn, recordOn, bookOn, until: trendHistory?.until };
+}
+
+export function assetSourceTrendModel(
+  { sourceOn, recordOn, bookOn, until }: ReturnType<typeof indexSourceTrend>,
+  reportingCurrency: ReportingCurrency,
+  trendDays: readonly string[],
+) {
   const missingRateDays = new Set<string>();
+  let missing = 0;
+  let unavailable = 0;
+  let abnormal = 0;
   const points = trendDays.map((day): AssetTrendChartPoint => {
     if (recordOn) {
       const own = recordOn(day);
-      const book = !trendHistory?.until || day < trendHistory.until ? bookOn?.(day) : undefined;
+      const book = !until || day < until ? bookOn?.(day) : undefined;
       const record = book && (!own || book.day >= own.day) ? book : own;
       if (!record) {
         return {
@@ -44,7 +52,7 @@ export function assetSourceTrendModel({
       }
       const amount = record.currency === reportingCurrency
         ? record.amount
-        : sourceByDay.get(record.day)?.total[reportingCurrency] ?? null;
+        : sourceOn(record.day)?.total[reportingCurrency] ?? null;
       if (amount === null) missingRateDays.add(record.day);
       return {
         day,
@@ -55,15 +63,15 @@ export function assetSourceTrendModel({
         status: amount === null ? "incomplete" : "complete",
       };
     }
-    const observation = sourceByDay.get(day);
-    return {
-      day,
-      amount: observation?.total[reportingCurrency] ?? null,
-      observed: observation !== undefined,
-      status: observation?.status ?? "incomplete",
-    };
+    const observation = sourceOn(day);
+    const amount = observation?.total[reportingCurrency] ?? null;
+    const status = observation?.status ?? "incomplete";
+    if (!observation) missing++;
+    else if (amount === null) unavailable++;
+    else if (status !== "complete") abnormal++;
+    return { day, amount, observed: !!observation, status };
   });
-  if (isManual) {
+  if (recordOn) {
     const notice = "手工记录";
     if (!missingRateDays.size) return { points, notice };
     const reason = missingRateDays.size === 1
@@ -71,14 +79,6 @@ export function assetSourceTrendModel({
     return points.some(point => point.amount !== null)
       ? { points, notice: `${notice}，${reason}` }
       : { points, notice, emptyMessage: `${reason}，无法折算为 ${reportingCurrency}` };
-  }
-  let missing = 0;
-  let unavailable = 0;
-  let abnormal = 0;
-  for (const point of points) {
-    if (!point.observed) missing++;
-    else if (point.amount === null) unavailable++;
-    else if (point.status !== "complete") abnormal++;
   }
   const limits = [
     abnormal && `${abnormal} 天不完整或过期`,
