@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
 
-import { longbridgeQuoteTime, longbridgeQuotePeriod, parseLongbridgeRealtimeQuote, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import { longbridgeQuoteTime, longbridgeQuotePeriod, mergeLongbridgeQuote, parseLongbridgeRealtimeQuote, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
 import { isRecord } from "@/shared/guards";
 
 export type LongbridgeServeQuote = LongbridgeRealtimeQuote;
@@ -381,19 +381,10 @@ export class LongbridgeServeQuoteHub {
     void this.client.close();
   }
 
-  private receive(quote: LongbridgeServeQuote, pushed = false): void {
-    if (![...this.subscribers.values()].some(s => s.symbols.has(quote.symbol))) return;
-    const time = longbridgeQuoteTime(quote.timestamp);
-    if (time === null) return;
-    const previous = this.latest.get(quote.symbol);
-    const samePeriod = previous && longbridgeQuotePeriod(previous) === longbridgeQuotePeriod(quote);
-    if (previous && time < (longbridgeQuoteTime(previous.timestamp) ?? 0)) {
-      // A slower snapshot can supply the reference price, but never roll back a newer tick.
-      if (!pushed && samePeriod && quote.prev_close !== undefined) quote = { ...previous, prev_close: quote.prev_close };
-      else return;
-    } else if (samePeriod && quote.prev_close === undefined) {
-      quote = { ...quote, prev_close: previous.prev_close };
-    }
+  private receive(incoming: LongbridgeServeQuote, pushed = false): void {
+    if (![...this.subscribers.values()].some(s => s.symbols.has(incoming.symbol))) return;
+    const quote = mergeLongbridgeQuote(this.latest.get(incoming.symbol), incoming, pushed ? "push" : "snapshot");
+    if (!quote) return;
     this.latest.set(quote.symbol, quote);
     for (const subscriber of this.subscribers.values()) {
       if (subscriber.symbols.has(quote.symbol)) subscriber.listener(quote);

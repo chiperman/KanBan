@@ -5,8 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyLongbridgeRealtimeQuotes,
   type ReceivedQuote,
-  longbridgeQuoteTime,
-  longbridgeQuotePeriod,
+  mergeLongbridgeQuote,
   parseLongbridgeRealtimeQuote,
 } from "@/domain/longbridge-realtime";
 import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
@@ -65,17 +64,13 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
     const stream = new EventSource("/api/asset-sources/stream");
     const handleQuote = (event: Event) => {
       try {
-        let quote = parseLongbridgeRealtimeQuote(JSON.parse((event as MessageEvent<string>).data));
-        if (!quote || !symbols.has(quote.symbol) || longbridgeQuoteTime(quote.timestamp) === null) return;
+        const incoming = parseLongbridgeRealtimeQuote(JSON.parse((event as MessageEvent<string>).data));
+        if (!incoming || !symbols.has(incoming.symbol)) return;
+        const previous = latest.current.quotes.get(incoming.symbol)?.quote;
+        const quote = mergeLongbridgeQuote(previous, incoming, "push");
+        if (!quote) return;
         lastMessageAt = Date.now();
-        const previous = latest.current.quotes.get(quote.symbol)?.quote;
         if (previous) {
-          const previousAt = longbridgeQuoteTime(previous.timestamp);
-          const nextAt = longbridgeQuoteTime(quote.timestamp);
-          if (nextAt === null || (previousAt !== null && nextAt < previousAt)) return;
-          if (quote.prev_close === undefined && longbridgeQuotePeriod(quote) === longbridgeQuotePeriod(previous)) {
-            quote = { ...quote, prev_close: previous.prev_close };
-          }
           if (previous.last_done === quote.last_done && previous.timestamp === quote.timestamp &&
             previous.prev_close === quote.prev_close && previous.trade_status === quote.trade_status &&
             previous.trade_session === quote.trade_session && previous.open === quote.open &&

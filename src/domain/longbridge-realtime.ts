@@ -75,6 +75,32 @@ export function longbridgeQuotePeriod(quote: LongbridgeRealtimeQuote): string {
   return longbridgeQuoteSession(quote.trade_session) + ":" + (time === null ? "" : new Date(time).toISOString().slice(0, 10));
 }
 
+function sameQuotePeriod(session: AssetQuoteSession, time: number, previousSession: AssetQuoteSession | undefined, previousTime: number | null) {
+  return session !== "unknown" && session === previousSession && previousTime !== null &&
+    Math.floor(time / 86_400_000) === Math.floor(previousTime / 86_400_000);
+}
+
+export function mergeLongbridgeQuote(
+  previous: LongbridgeRealtimeQuote | undefined,
+  incoming: LongbridgeRealtimeQuote,
+  origin: "push" | "snapshot",
+): LongbridgeRealtimeQuote | null {
+  const time = longbridgeQuoteTime(incoming.timestamp);
+  if (time === null) return null;
+  if (!previous || previous.symbol !== incoming.symbol) return incoming;
+  const previousTime = longbridgeQuoteTime(previous.timestamp);
+  if (previousTime === null) return incoming;
+  const samePeriod = sameQuotePeriod(longbridgeQuoteSession(incoming.trade_session), time,
+    longbridgeQuoteSession(previous.trade_session), previousTime);
+  if (origin === "snapshot" && time <= previousTime) {
+    return samePeriod && previous.prev_close === undefined && incoming.prev_close !== undefined
+      ? { ...previous, prev_close: incoming.prev_close } : null;
+  }
+  if (time < previousTime) return null;
+  return samePeriod && incoming.prev_close === undefined && previous.prev_close !== undefined
+    ? { ...incoming, prev_close: previous.prev_close } : incoming;
+}
+
 export type ReceivedQuote = { quote: LongbridgeRealtimeQuote; observedAt: string };
 
 export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary, "kind" | "snapshot">>(
@@ -98,8 +124,7 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
 
     const quotedAt = new Date(time).toISOString();
     const session = longbridgeQuoteSession(quote.trade_session);
-    const samePeriod = session !== "unknown" && session === current.quoteEvidence?.session &&
-      currentTime !== null && quotedAt.slice(0, 10) === new Date(currentTime).toISOString().slice(0, 10);
+    const samePeriod = sameQuotePeriod(session, time, current.quoteEvidence?.session, currentTime);
     const next = valueQuotedHolding(current, snapshot, quote, { session, quotedAt, observedAt, samePeriod });
     holdings ??= [...snapshot.holdings];
     holdings[index] = next;
