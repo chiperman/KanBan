@@ -44,21 +44,23 @@ export function scopeAssetObservations(input: {
       .filter(row => expected.has(row.sourceId))
       .map(row => [row.sourceId, row]));
     for (const sourceId of expected) {
-      const row = byId.get(sourceId);
+      let row = byId.get(sourceId);
       const known = sourcesById.get(sourceId);
       const source = known ?? row;
-      if (source?.kind !== "manual") continue;
-      const recordOn = manualBySource.get(sourceId);
-      const record = recordOn?.(observation.day);
-      if (!record) {
-        byId.delete(sourceId);
-        // 删除首笔后，旧观测仍可能列出该来源。已确认的账本范围和缺少依据的历史仍要求覆盖。
-        if (known && !membersById.get(sourceId)?.confirmed && (recordOn || known.hasManualRecord === false)) {
-          expected.delete(sourceId);
+      if (source?.kind === "manual") {
+        const recordOn = manualBySource.get(sourceId);
+        const record = recordOn?.(observation.day);
+        if (!record) {
+          byId.delete(sourceId);
+          // 删除首笔后，旧观测仍可能列出该来源。已确认的账本范围和缺少依据的历史仍要求覆盖。
+          if (known && !membersById.get(sourceId)?.confirmed && (recordOn || known.hasManualRecord === false)) {
+            expected.delete(sourceId);
+          }
+          continue;
         }
-        continue;
+        row = manualDailySource(source, record, observation.exchangeRates, row);
       }
-      byId.set(sourceId, manualDailySource(source, record, observation.exchangeRates, row));
+      if (row) byId.set(sourceId, withDailyConversions(row, observation));
     }
     return { observation, expected, byId };
   });
@@ -84,7 +86,7 @@ export function projectTotalAssetTrendObservations(
           official.total.USD != null && decimalCompare(row.total.USD, official.total.USD) === 0) {
         return withDailyConversions({ ...row, complete: true, status: "complete" }, observation);
       }
-      return withDailyConversions(row, observation);
+      return row;
     });
     const covered = expected.size > 0 && byId.size === expected.size;
     const sum = (currency: "USD" | "CNY" | "HKD") => {
