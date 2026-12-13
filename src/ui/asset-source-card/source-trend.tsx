@@ -30,7 +30,7 @@ export function AssetSourceTrend({
   const { id: sourceId, trendHistory, manualRecords } = source;
   const isManual = source.kind === "manual";
   const trendCurrency = trendHistory?.currency ?? reportingCurrency;
-  const { points, notice } = useMemo(() => assetSourceTrendModel({
+  const { points, notice, emptyMessage } = useMemo(() => assetSourceTrendModel({
     history,
     isManual,
     trendHistory,
@@ -55,7 +55,7 @@ export function AssetSourceTrend({
         isSensitiveHidden={!showSensitiveInfo}
         lineType={isManual ? "stepAfter" : "linear"}
         points={points}
-        emptyMessage={firstDay === undefined ? (isManual ? "等待首条记录" : "等待首次同步") : "所选区间无可用趋势"}
+        emptyMessage={emptyMessage ?? (firstDay ? "所选区间无可用趋势" : isManual ? "等待首条记录" : "等待首次同步")}
         variant="source"
       />
       {showSensitiveInfo && notice ? (

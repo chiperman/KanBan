@@ -9,6 +9,7 @@ export type AssetTrendChartPoint = {
   events?: AssetTrendEvent[];
   inferred?: boolean;
   manualRecordDay?: string;
+  unavailableLabel?: string;
   observed: boolean;
   status: "complete" | "incomplete" | "expired";
   tooltipReference?: {

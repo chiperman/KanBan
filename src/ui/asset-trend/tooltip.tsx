@@ -213,6 +213,7 @@ function unavailableTrendLabel(
   currentDay: string,
   isReturn: boolean,
 ): string {
+  if (point.unavailableLabel) return point.unavailableLabel;
   if (point.day === currentDay) return isReturn ? "今日暂无收益率" : "暂无可用估值";
   if (!hasTrendRecord(point) && !point.events?.length) return "暂无记录";
   return isReturn ? "暂无收益率" : "暂无资产估值";
