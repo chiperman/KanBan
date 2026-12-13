@@ -1,5 +1,6 @@
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { ManualAssetClass } from "@/domain/assets";
+import { decimalCompare } from "@/domain/decimal";
 import { isRecord } from "@/shared/guards";
 
 export interface ManualAssetRecordInput {
@@ -135,13 +136,15 @@ export function parseManualAssetRecordDay(value: unknown): string {
   return day;
 }
 
-export function assertManualAssetRecordNotFuture(
-  day: string,
-  currentDay: string,
-): void {
-  if (day > currentDay) {
-    throw new InvalidManualAssetRecordError("记录日期不能晚于今天");
-  }
+export function manualAssetRecordChange(
+  current: ManualAssetRecord | undefined, previous: unknown, input: ManualAssetRecordInput, currentDay: string,
+): ManualAssetRecordInput | null {
+  if (input.day > currentDay) throw new InvalidManualAssetRecordError("记录日期不能晚于今天");
+  assertManualRecordCurrent(current, previous);
+  if (current && current.currency === input.currency &&
+      (input.note === undefined || input.note === (current.note ?? "")) &&
+      decimalCompare(current.amount, input.amount) === 0) return null;
+  return input;
 }
 
 export function parseManualAssetClass(

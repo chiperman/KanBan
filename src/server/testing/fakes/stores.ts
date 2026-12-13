@@ -26,7 +26,7 @@ import {
   mergeDailyTrendObservation,
   shanghaiDay,
 } from "@/domain/daily-asset-snapshots";
-import { assertManualAssetRecordNotFuture, assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
+import { assertManualRecordCurrent, InvalidManualAssetRecordError, manualAssetRecordChange } from "@/domain/manual-asset-records";
 
 export class InMemoryAssetCardStore implements AssetCardStore {
   private cards: Card[] = [];
@@ -323,7 +323,6 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     previous?: unknown,
   ): Promise<void> {
     const capturedAt = this.clock.now().toISOString();
-    assertManualAssetRecordNotFuture(input.day, shanghaiDay(capturedAt));
     const sources = await this.sources.list();
     const source = sources.find((item) => item.id === sourceId);
     if (!source) throw new Error("资产来源不存在");
@@ -331,7 +330,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
       throw new Error("只有手工资产记录可以编辑今日总额");
     }
     const current = this.records.find(row => row.sourceId === sourceId && row.day === input.day);
-    assertManualRecordCurrent(current, previous);
+    if (!manualAssetRecordChange(current, previous, input, shanghaiDay(capturedAt))) return;
     const record: ManualAssetRecord = { sourceId, ...input, recordedAt: capturedAt };
     const note = input.note ?? current?.note;
     if (note) record.note = note;

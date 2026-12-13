@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { assertManualAssetRecordNotFuture, assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
+import { assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
 import { applyLatestManualAssetRecord } from "./observations";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
@@ -57,7 +57,6 @@ export class SqliteManualAssetSourceStore {
 
   recordManual(sourceId: string, input: ManualAssetRecordInput, capturedAt: string): void {
     const today = shanghaiDay(capturedAt);
-    assertManualAssetRecordNotFuture(input.day, today);
     const source = this.readModel.sourceById(sourceId);
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") {

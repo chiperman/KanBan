@@ -9,7 +9,7 @@ import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { assertManualAssetRecordNotFuture, assertManualRecordCurrent, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
+import { manualAssetRecordChange, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
 import { decimalCompare } from "@/domain/decimal";
@@ -248,32 +248,29 @@ export class InvestmentBookLedger {
     });
     this.writeCommand(state);
   }
-  /** 返回核验后的来源余额；选择保留已有金额时，整次资产更新不写入。 */
+  /** 只返回需要写入的余额。来源未变化时仍可核对并更正账本总额。 */
   saveAsset({ entry, sourceId, value, previous, capturedAt, choices }: ManualAssetWrite): ManualAssetRecordInput | null {
-    const input = parseInvestmentBookCommandInput(() => {
-      const parsed = parseManualAssetRecordInput(value);
-      assertManualAssetRecordNotFuture(parsed.day, shanghaiDay(capturedAt));
-      return parsed;
-    });
+    const input = parseInvestmentBookCommandInput(() => parseManualAssetRecordInput(value));
     const { state, sources } = this.readWithSources();
     const members = state.members.filter(row => row.bookId === "a-shares");
     const member = members.find(row => row.sourceId === sourceId);
     const source = sources.find(row => row.id === sourceId);
     if (source?.kind !== "manual") throw new InvestmentBookCommandError("请选择手工资产来源");
     const current = this.readModel.manualRecord(sourceId, input.day);
-    parseInvestmentBookCommandInput(() => assertManualRecordCurrent(current, previous));
+    const change = parseInvestmentBookCommandInput(() => manualAssetRecordChange(current, previous, input, shanghaiDay(capturedAt)));
     const included = member?.confirmed && isBookMemberOnDay(member, input.day);
     if (entry === "source" && !included) {
       requireValuationChoices([], choices);
-      return input;
+      return change;
     }
     if (!included || sourceBookId(source) !== "a-shares") {
       throw new InvestmentBookCommandError("所选来源不在当天账本范围内");
     }
     if (input.currency !== "CNY") throw new InvestmentBookCommandError("A股账本使用 CNY 记账");
-    const balanceOn = createManualBookBalance(members, input.currency, this.readModel.listManualAssetRecordsSync());
-    const balance = balanceOn(input.day, { sourceId, ...input });
     const existing = activeBookRecords(state, "a-shares").find(row => row.kind === "valuation" && row.day === input.day);
+    const balance = existing && createManualBookBalance(members, input.currency, this.readModel.listManualAssetRecordsSync())(
+      input.day, { sourceId, ...input },
+    );
     const conflict = existing && balance && decimalCompare(existing.amount, balance.amount) !== 0
       ? valuationConflict("a-shares", input.day, existing.amount, balance.amount, "账本已有总额", "本次更新后的账本总额",
         [existing, sourceId, input, balance.previous])
@@ -286,7 +283,7 @@ export class InvestmentBookLedger {
         amount: conflict.incomingAmount, currency: "CNY", note: "按手工来源资产更正",
       }, capturedAt);
     }
-    return input;
+    return change;
   }
   void(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): void {
     const state = this.read();
