@@ -1,5 +1,6 @@
 import type { ManualAssetRecord, ManualAssetRecordInput } from "@/domain/manual-asset-records";
-import { isBookValuationConflict, type BookValuationChoice, type BookValuationConflict } from "@/domain/investment-books";
+import { isBookValuationConflictList, type BookValuationChoice, type BookValuationConflict } from "@/domain/investment-books";
+import { isRecord } from "@/shared/guards";
 import {
   lockOnUnauthorizedResponse,
   OWNER_SESSION_EXPIRED_MESSAGE,
@@ -20,10 +21,9 @@ export class RecordValuationConflict extends Error {
 
 async function saveRecordRequest(
   url: string,
-  { method, body, failureMessage, cancellation }: {
+  { method, body, cancellation }: {
     method: "POST" | "PATCH";
     body: object;
-    failureMessage: string;
     cancellation: AbortSignal;
   },
 ) {
@@ -43,20 +43,18 @@ async function saveRecordRequest(
   if (cancellation.aborted) throw new RecordSaveOutcomeUnknown();
   if (lockOnUnauthorizedResponse(response)) throw new Error(OWNER_SESSION_EXPIRED_MESSAGE);
   if (response.status >= 500) throw new RecordSaveOutcomeUnknown();
-  const result = await readJsonResult<unknown>(response);
-  if (signal.aborted) throw new RecordSaveOutcomeUnknown();
-  const payload = result !== null && typeof result === "object" && !Array.isArray(result)
-    ? result as Record<string, unknown>
-    : null;
-  if (response.status >= 400 && response.status < 500) {
-    if (response.status === 409 && Array.isArray(payload?.valuationConflicts) &&
-        payload.valuationConflicts.length > 0 && payload.valuationConflicts.every(isBookValuationConflict)) {
+  const payload = await readJsonResult<unknown>(response);
+  if (signal.aborted || !isRecord(payload)) throw new RecordSaveOutcomeUnknown();
+  if ("valuationConflicts" in payload) {
+    if (response.status === 409 && payload.ok !== true && isBookValuationConflictList(payload.valuationConflicts)) {
       throw new RecordValuationConflict(payload.valuationConflicts);
     }
-    const message = typeof payload?.error === "string" ? payload.error.trim() : "";
-    throw new Error(message || failureMessage);
+    throw new RecordSaveOutcomeUnknown();
   }
-  if (!response.ok || payload?.ok !== true || "error" in payload)
+  if (response.status >= 400 && payload.ok !== true && typeof payload.error === "string" && payload.error.trim()) {
+    throw new Error(payload.error.trim());
+  }
+  if (!response.ok || payload.ok !== true || "error" in payload)
     throw new RecordSaveOutcomeUnknown();
 }
 
@@ -64,7 +62,6 @@ export function bookRequest(body: object, cancellation: AbortSignal) {
   return saveRecordRequest("/api/investment-books", {
     method: "POST",
     body,
-    failureMessage: "账本保存失败",
     cancellation,
   });
 }
@@ -76,7 +73,6 @@ export function manualAssetRecordRequest(
   return saveRecordRequest(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {
     method: "PATCH",
     body: { action: "manual-record", ...input, valuationChoices },
-    failureMessage: "保存记录失败",
     cancellation,
   });
 }

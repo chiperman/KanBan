@@ -1,4 +1,4 @@
-import { isCalendarDay, isIsoInstant } from "@/shared/guards";
+import { isCalendarDay, isIsoInstant, isRecord } from "@/shared/guards";
 import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { compareObservationTimes } from "@/domain/asset-history";
@@ -87,12 +87,29 @@ export type BookValuationChoice = {
   choice: "existing" | "incoming";
 };
 
+function isConflictAmount(value: unknown): value is string {
+  return typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value);
+}
+
 /** 冲突是跨服务与请求边界的结构化结果，不依赖错误类的模块身份。 */
-export function isBookValuationConflict(value: unknown): value is BookValuationConflict {
-  if (!value || typeof value !== "object") return false;
-  const row = value as Record<string, unknown>;
-  return ["key", "day", "existingAmount", "incomingAmount", "existingLabel", "incomingLabel"]
-    .every(key => typeof row[key] === "string") && (row.currency === "CNY" || row.currency === "USD");
+export function isBookValuationConflictList(value: unknown): value is BookValuationConflict[] {
+  if (!Array.isArray(value) || !value.length) return false;
+  const keys = new Set<string>();
+  const days = new Set<string>();
+  const currency = value[0]?.currency;
+  if (currency !== "CNY" && currency !== "USD") return false;
+  for (const row of value) {
+    if (!isRecord(row) || row.currency !== currency ||
+        typeof row.key !== "string" || !/^[a-f0-9]{64}$/.test(row.key) || keys.has(row.key) ||
+        !isCalendarDay(row.day) || days.has(row.day) ||
+        typeof row.existingLabel !== "string" || !row.existingLabel.trim() ||
+        typeof row.incomingLabel !== "string" || !row.incomingLabel.trim() ||
+        !isConflictAmount(row.existingAmount) || !isConflictAmount(row.incomingAmount) ||
+        decimalCompare(row.existingAmount, row.incomingAmount) === 0) return false;
+    keys.add(row.key);
+    days.add(row.day);
+  }
+  return true;
 }
 
 export class InvalidInvestmentBookError extends Error {}

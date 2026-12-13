@@ -1,4 +1,4 @@
-import { InvalidInvestmentBookError, isBookValuationConflict, type BookValuationConflict, type BookValuationChoice } from "@/domain/investment-books";
+import { InvalidInvestmentBookError, isBookValuationConflictList, type BookValuationConflict, type BookValuationChoice } from "@/domain/investment-books";
 import { InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
 import { InvalidSourceInvestmentHistoryError } from "@/domain/source-investment-history";
 import { InvalidSourceInvestmentRecordError } from "@/domain/source-investment-records";
@@ -21,8 +21,7 @@ export class InvestmentBookValuationConflict extends InvestmentBookCommandError 
 
 /** 常驻账本服务可跨热更新复用，接口按冲突合同识别，避免 instanceof 将其误报为 500。 */
 export function isInvestmentBookValuationConflict(error: unknown): error is InvestmentBookValuationConflict {
-  return error instanceof Error && "conflicts" in error && Array.isArray(error.conflicts) &&
-    error.conflicts.length > 0 && error.conflicts.every(isBookValuationConflict);
+  return error instanceof Error && "conflicts" in error && isBookValuationConflictList(error.conflicts);
 }
 
 /** 选择绑定本次核对的记录与金额；过期选择不能覆盖后来保存的数据。 */
