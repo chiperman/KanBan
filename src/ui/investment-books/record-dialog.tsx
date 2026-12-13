@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalCompare } from "@/domain/decimal";
-import type { BookRecord } from "@/domain/investment-books";
+import { keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
 import { isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -62,7 +62,7 @@ export function RecordDialog({
     const amount = saved && !previousCurrency ? saved.amount : "";
     const note = saved?.note ?? "";
     const source: NonNullable<BookRecord["valuationSource"]> =
-      valuation?.automatic && (!manual || manual.valuationSource === "automatic") ? "automatic" : "manual";
+      manual?.valuationSource ?? (valuation?.automatic && !manual ? "automatic" : "manual");
     return {
       id: crypto.randomUUID(), kind, day, sourceId, manual, amount, note, source,
       original: { amount, note, previous, previousCurrency, source, record: valuation?.record },
@@ -75,6 +75,8 @@ export function RecordDialog({
   const bookAmount = book.automatic && kind === "valuation";
   const valuation = bookAmount ? byDay?.get(day) : undefined;
   const automatic = valuation?.automatic;
+  const missingAutomatic = bookAmount && !automatic && draft.source === "automatic" && !!amount;
+  const needsChoice = missingAutomatic && !keepsAutomaticValuation(manual, day, amount);
   const replacing = record ?? manual;
   const amountRecord = useMemo(() => {
     if (!manual?.replacesId) return manual;
@@ -130,7 +132,7 @@ export function RecordDialog({
       checkHref={`/performance?book=${book.id}&view=records&${checkQuery}`}
       dirty={modified || (kind !== "valuation" && day !== startDay)}
       disabled={dateCleared || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
-        (bookAmount && (!amount || !modified))}
+        (bookAmount && (!amount || !modified || needsChoice))}
       onClose={onClose}
       secondaryAction={fixedDay && !hidden && original.record ? (
         <VibeButton className="book-valuation__void" type="button" variant="text" tone="danger"
@@ -156,7 +158,7 @@ export function RecordDialog({
           action: "save", bookId: book.id,
           record: {
             id, kind, ...fields, ...(replacing && { replacesId: replacing.id }),
-            ...(bookAmount && { valuationSource: automatic ? draft.source : "manual" }),
+            ...(bookAmount && { valuationSource: draft.source }),
           },
         }, signal);
       }}
@@ -196,6 +198,15 @@ export function RecordDialog({
             label={`${amountLabel}（${book.currency}）`}
             kind={asset ? "balance" : kind} value={amount} onValueChange={amount => setDraft({ ...draft, amount, source: "manual" })} />
         )}
+        {needsChoice ? (
+          <VibeNotice tone="warning" role="status" actions={
+            <VibeButton type="button" variant="outline" onClick={() => setDraft({ ...draft, source: "manual" })}>改用手动金额</VibeButton>
+          }>
+            当天的自动金额已不可用，请改用手动金额或等待同步恢复。
+          </VibeNotice>
+        ) : missingAutomatic ? (
+          <p className="trend-note">当前采用手动金额，自动同步恢复后将采用自动金额。</p>
+        ) : null}
         <VibeField fieldId="book-record-note" label="备注（选填）" maxLength={1000}
           value={note} onChange={event => setDraft({ ...draft, note: event.target.value })} />
         {!bookAmount ? <p className="trend-note">

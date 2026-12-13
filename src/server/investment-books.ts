@@ -1,6 +1,6 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  createLegacyCashflowMatcher, dailyAssetRecordId, isBookRecordInScope, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
+  createLegacyCashflowMatcher, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
@@ -196,22 +196,25 @@ export class InvestmentBookLedger {
       if (original.bookId === bookId && !original.voidedAt && ["day", "kind", "amount", "currency"].every(key => original[key as keyof BookRecord] === input[key as keyof typeof input]) && original.note === note && original.replacesId === replacedId && original.valuationSource === valuationSource) return;
       throw new InvestmentBookCommandError("记录已保存，修改请创建更正记录");
     }
-    if (valuationSource === "automatic" && !this.automaticAmounts(state, bookId, [input.day], capturedAt).has(input.day)) {
-      throw new InvestmentBookCommandError("当天没有完整的自动同步金额，请刷新后核对");
-    }
-    if (replacedId) {
-      const replaced = state.records.find(row => row.id === replacedId && row.bookId === bookId && !row.voidedAt);
-      if (!replaced) throw new InvestmentBookCommandError("待更正记录不存在或已更正");
+    const replaced = replacedId
+      ? state.records.find(row => row.id === replacedId && row.bookId === bookId && !row.voidedAt)
+      : undefined;
+    if (replacedId && !replaced) throw new InvestmentBookCommandError("待更正记录不存在或已更正");
+    if (replaced) {
       if (replaced.origin === "provider") throw new InvestmentBookCommandError("不能覆盖自动同步的资产金额");
       if (replaced.kind !== input.kind) throw new InvestmentBookCommandError("更正不能改变记录类型");
       if (book.automatic && input.kind === "valuation" && replaced.day !== input.day)
         throw new InvestmentBookCommandError("更正自动账本的资产金额时不能更改日期");
-      replaced.voidedAt = capturedAt;
     } else if (input.kind === "valuation") {
       if (!book.automatic) throw new InvestmentBookCommandError("请按 A 股账户记录资产金额");
       if (activeBookRecords(state, bookId).some(row => row.kind === "valuation" && row.day === input.day && row.origin !== "provider"))
         throw new InvestmentBookCommandError("当天已有账本金额，请刷新后修改");
     }
+    if (valuationSource === "automatic" && !keepsAutomaticValuation(replaced, input.day, input.amount) &&
+        !this.automaticAmounts(state, bookId, [input.day], capturedAt).has(input.day)) {
+      throw new InvestmentBookCommandError("当天没有完整的自动同步金额，请刷新后核对");
+    }
+    if (replaced) replaced.voidedAt = capturedAt;
     state.records.push({
       ...input, currency: book.currency, bookId, note, recordedAt: capturedAt, origin: "manual",
       originKey: `manual:${input.id}`, ...(replacedId && { replacesId: replacedId }),

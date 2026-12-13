@@ -103,6 +103,10 @@ export function investmentBook(id: unknown) {
 }
 export const sourceBookId = sourceInvestmentBookId;
 
+export function keepsAutomaticValuation(previous: BookRecord | undefined, day: string, amount: string) {
+  return previous?.valuationSource === "automatic" && previous.day === day && previous.amount === amount;
+}
+
 export const dailyAssetRecordId = (sourceId: string, day: string) => `longbridge-daily:${sourceId}:${day}`;
 
 function dailyAssetMember(row: BookRecord, members: readonly BookMember[]) {
