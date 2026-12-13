@@ -42,7 +42,11 @@ function createChartSession(sourceId: string, symbol: string) {
   let locked = false;
   let latestQuote: LongbridgeRealtimeQuote | null = null;
   const cache = new Map<LongbridgeHoldingCandlePeriod, LoadedData>();
-  const requests = new Map<LongbridgeHoldingCandlePeriod, { controller: AbortController; promise: Promise<LoadedData> }>();
+  const requests = new Map<LongbridgeHoldingCandlePeriod, {
+    controller: AbortController;
+    promise: Promise<LoadedData>;
+    quotes: LongbridgeRealtimeQuote[];
+  }>();
   const READ_TIMEOUT_MS = 15_000;
   function clear() {
     requests.forEach(({ controller }) => controller.abort());
@@ -53,6 +57,7 @@ function createChartSession(sourceId: string, symbol: string) {
   function receiveQuote(quote: LongbridgeRealtimeQuote) {
     if (locked || quote === latestQuote || quote.symbol !== symbol || (longbridgeQuoteTime(quote.timestamp) ?? 0) < (longbridgeQuoteTime(latestQuote?.timestamp) ?? 0)) return;
     latestQuote = quote;
+    requests.forEach(request => request.quotes.push(quote));
     cache.forEach((data, period) => cache.set(period, applyHoldingChartQuote(data, period, quote)));
   }
   function invalidate() {
@@ -65,8 +70,8 @@ function createChartSession(sourceId: string, symbol: string) {
     const pending = requests.get(period);
     if (pending) return pending.promise;
     const controller = new AbortController();
-    // 以请求前的报价为水位；延迟行情不能与电脑当前时间比较。
     const quoteAtRequest = longbridgeQuoteTime(latestQuote?.timestamp) ?? 0;
+    const quotes: LongbridgeRealtimeQuote[] = [];
     const promise = (async () => {
       const timeout = setTimeout(() => controller.abort(new Error("长桥 K 线读取超时，请重试。")), READ_TIMEOUT_MS);
       try {
@@ -92,9 +97,9 @@ function createChartSession(sourceId: string, symbol: string) {
         if (period === "five-day" ? trend.length < 2 : candles.length === 0) {
           throw new Error(period === "five-day" ? "长桥暂未返回可展示的近五日走势" : "长桥暂未返回可展示的 K 线数据");
         }
-        const history = { candles, trend, receivedAt: Date.now(), quoteAt: quoteAtRequest };
-        const data = latestQuote && (longbridgeQuoteTime(latestQuote.timestamp) ?? 0) > quoteAtRequest
-          ? applyHoldingChartQuote(history, period, latestQuote) : history;
+        // 请求期间的同秒成交和中间高低点都要保留，盘外报价不参与常规盘投影。
+        let data: LoadedData = { candles, trend, receivedAt: Date.now(), quoteAt: quoteAtRequest };
+        for (const quote of quotes) data = applyHoldingChartQuote(data, period, quote);
         cache.set(period, data);
         return data;
       } finally {
@@ -103,7 +108,7 @@ function createChartSession(sourceId: string, symbol: string) {
     })().finally(() => {
       if (requests.get(period)?.controller === controller) requests.delete(period);
     });
-    requests.set(period, { controller, promise });
+    requests.set(period, { controller, promise, quotes });
     return promise;
   }
   return { cache, clear, invalidate, read, receiveQuote };
