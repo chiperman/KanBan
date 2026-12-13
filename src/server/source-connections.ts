@@ -64,18 +64,11 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
   }
 
   async disconnect(sourceId: string): Promise<void> {
-    const source = (await this.database.listSources()).find(
-      (item) => item.id === sourceId,
-    );
-    if (!source) throw new Error("资产来源不存在");
-    if (source.kind === "manual") {
-      throw new Error("手工资产记录不支持断开");
-    }
     await this.database.disconnectAssetSource(sourceId);
   }
 
   async restore(sourceId: string): Promise<void> {
-    const source = (await this.database.listSources()).find(
+    const source = (await this.database.listSourceConnections()).find(
       (item) => item.id === sourceId,
     );
     if (!source) throw new Error("资产来源不存在");
@@ -97,7 +90,7 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
   }
 
   private async cleanExternalResources(cleanup: AssetSourceExternalCleanup): Promise<void> {
-    if (cleanup.credentialReference !== null && !(await this.database.listSources()).some(
+    if (cleanup.credentialReference !== null && !(await this.database.listSourceConnections()).some(
       source => source.credentialReference === cleanup.credentialReference,
     )) {
       await this.secrets.remove(cleanup.credentialReference);
@@ -155,7 +148,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
   }
 
   private async hasNoAutomaticSources(): Promise<boolean> {
-    return !(await this.database.listSources()).some(isRefreshableAssetSource);
+    return !(await this.database.listSourceConnections()).some(isRefreshableAssetSource);
   }
 
   private async initializeRefreshCycle(attemptedAt: string): Promise<void> {
@@ -314,7 +307,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
   ): Promise<void> {
     await this.ready;
     const kind = connectedSourceKind(sourceKind, result);
-    const existing = (await this.database.listSources()).find(
+    const existing = (await this.database.listSourceConnections()).find(
       (source) =>
         source.kind === kind && source.accountId === result.account.id,
     );

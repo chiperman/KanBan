@@ -3,26 +3,34 @@ import { normalizeIgnoredAssetKeys, withEffectiveEvmSnapshotCoverage } from "@/d
 import type { BookMemberSource } from "@/domain/investment-books";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
-import type { SqliteRow } from "@/server/persistence/contracts";
+import type { SourceConnection, SqliteRow } from "@/server/persistence/contracts";
 import { migrateAssetSource } from "@/server/persistence/migrations";
 import type { AssetSourceSummary, ManualAssetClass, ManualAssetRecord } from "@/server/ports";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+
+function decodeConnection(row: Record<string, SQLOutputValue>): SourceConnection {
+  if (!isPersistedAssetSourceKind(row.kind)) throw new Error("资产来源类型无效或不受支持");
+  return {
+    id: row.id as string,
+    kind: row.kind,
+    accountId: row.account_id as string,
+    credentialReference: typeof row.credential_reference === "string" ? row.credential_reference : null,
+    ...(row.lifecycle === null ? {} : { lifecycle: row.lifecycle as "connected" | "disconnected" }),
+  };
+}
 
 function decodeSource(row: SqliteRow, snapshot: SqliteRow, sync: SqliteRow): AssetSourceSummary {
   const unrecognizedEvmTokens = JSON.parse(
     (snapshot.unrecognized_evm_tokens_json as string | null) ?? "[]",
   );
   return withEffectiveEvmSnapshotCoverage(migrateAssetSource({
-    id: row.id as string,
-    kind: row.kind as string,
+    ...decodeConnection(row),
     investmentBookId: row.investment_book_id ?? null,
     label: row.label as string,
     ...(typeof row.display_name === "string"
       ? { displayName: row.display_name }
       : {}),
-    accountId: row.account_id as string,
     permissions: JSON.parse(row.permissions_json as string),
-    credentialReference: typeof row.credential_reference === "string" ? row.credential_reference : null,
     ignoredAssetKeys: normalizeIgnoredAssetKeys(JSON.parse((row.ignored_asset_keys_json as string | null) ?? "[]")),
     includedAssetKeys: normalizeIgnoredAssetKeys(JSON.parse((row.included_asset_keys_json as string | null) ?? "[]")),
     ...(row.kind === "manual" ? {
@@ -64,15 +72,18 @@ function decodeSource(row: SqliteRow, snapshot: SqliteRow, sync: SqliteRow): Ass
         recentAttempts: JSON.parse((sync.recent_attempts_json as string | null) ?? "[]"),
       }),
     }),
-    ...(row.lifecycle === null
-      ? {}
-      : { lifecycle: row.lifecycle as "connected" | "disconnected" }),
   }));
 }
 
 /** SQLite 来源资料与手工记录查询；不承担写入或事务。 */
 export class SqliteSourceReadStore {
   constructor(private readonly database: DatabaseSync) {}
+
+  listSourceConnections() {
+    return this.database.prepare(
+      "SELECT id, kind, account_id, credential_reference, lifecycle FROM asset_sources ORDER BY position",
+    ).all().map(decodeConnection);
+  }
 
   sourceById(id: string) {
     const row = this.database.prepare("SELECT * FROM asset_sources WHERE id = ?").get(id) as SqliteRow | undefined;

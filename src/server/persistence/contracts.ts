@@ -37,9 +37,12 @@ export interface AssetCardDatabase {
   setAssetCardHidden(sourceId: string, hidden: boolean): Promise<void>;
 }
 
+export type SourceConnection = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
+
 /** 来源摘要与来源生命周期持久化所需的最小接口。 */
 export interface AssetSourceDatabase {
   refreshGuard?: import("@/server/ports").AssetSourceRefreshGuard;
+  listSourceConnections(): Promise<SourceConnection[]>;
   listSources(): Promise<AssetSourceSummary[]>;
   replaceSources(sources: AssetSourceSummary[]): Promise<void>;
   updateSource(source: AssetSourceSummary): Promise<void>;

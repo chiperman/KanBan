@@ -246,6 +246,10 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.cards.replace(cards));
   }
 
+  async listSourceConnections() {
+    return this.stores.readModel.listSourceConnections();
+  }
+
   async listSources(): Promise<AssetSourceSummary[]> {
     return this.stores.transactions.read(() => this.stores.readModel.listSourcesSync());
   }
@@ -508,7 +512,7 @@ export class SqliteDashboardDatabase
   }
 
   private clearRefreshCycleWhenNoAutomaticSources(): void {
-    if (!this.stores.readModel.listSourcesSync().some(isRefreshableAssetSource)) this.stores.refreshState.clear();
+    if (!this.stores.readModel.listSourceConnections().some(isRefreshableAssetSource)) this.stores.refreshState.clear();
   }
 
   async listPendingAssetSourceCleanups(): Promise<AssetSourceExternalCleanup[]> {

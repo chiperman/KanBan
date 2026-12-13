@@ -12,6 +12,7 @@ import type {
   OkxAuthorizationResult,
 } from "@/server/ports";
 import type { InMemoryInvestmentBooks } from "./investments";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 
 export class InMemoryAssetSourceConnections implements AssetSourceConnections {
   private failMessage: string | null = null;
@@ -108,12 +109,7 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
         },
       ]);
     }
-    const isFirstAutomaticSource = !currentSources.some(
-      (source) =>
-        source.kind !== "manual" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-    );
+    const isFirstAutomaticSource = !currentSources.some(isRefreshableAssetSource);
     if (!existing) {
       await this.dailySnapshots.record(buildDailyAssetSnapshot(
         updatedSources,
@@ -236,12 +232,7 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
   ) {}
 
   private async clearCycleWhenNoRefreshableSources(): Promise<void> {
-    const hasRefreshableSource = (await this.sources.list()).some(
-      (source) =>
-        source.kind !== "manual" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-    );
+    const hasRefreshableSource = (await this.sources.list()).some(isRefreshableAssetSource);
     if (!hasRefreshableSource) await this.fullRefreshState.clear();
   }
 
