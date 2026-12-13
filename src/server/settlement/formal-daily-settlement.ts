@@ -279,6 +279,7 @@ export class ReadOnlyFormalSettlementSourceCapture
         const current = await readRefreshSource(this.assetSources, input.source, lease);
         if (current === "lease-lost") throw new Error("来源读取租约失效");
         if (current === "source-changed") throw new Error("来源连接已变化");
+        controller.signal.throwIfAborted();
       }
     };
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -288,6 +289,7 @@ export class ReadOnlyFormalSettlementSourceCapture
             await assertCurrent();
             const credentials = credentialReference === null ? "" : usesKeychainReference
               ? credentialReference : await this.secrets.get(credentialReference);
+            if (credentialReference !== null && !usesKeychainReference) await assertCurrent();
             if (credentials === null) throw new Error("只读凭证不可用");
             controller.signal.throwIfAborted();
             return this.refresher.refresh({
