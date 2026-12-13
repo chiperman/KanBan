@@ -486,12 +486,14 @@ export function automaticBookValues(
     const amounts: string[] = [];
     let missing = 0;
     let fresh = 0;
+    let bookObserved = false;
     let syncedAt: string | undefined;
     const settlements = daily.get(day);
     for (const member of roster) {
       if (!isBookMemberOnDay(member, day)) continue;
       const row = byId?.get(member.sourceId);
       const settlement = settlements?.get(member.sourceId);
+      if (row || settlement) bookObserved = true;
       const amount = settlement?.amount ?? (row?.complete && (row.status ?? "complete") === "complete"
         ? row.total[book.currency] : null);
       if (member.confirmed && amount != null) {
@@ -503,14 +505,13 @@ export function automaticBookValues(
         }
         fresh++;
       } else {
-        if (!throughDay) {
-          values.push({ day, amount: null });
-          return;
-        }
         missing++;
-        const last = previous.get(member.sourceId);
-        if (last !== undefined) amounts.push(last);
+        if (throughDay) {
+          const last = previous.get(member.sourceId);
+          if (last !== undefined) amounts.push(last);
+        }
       }
+      if (!throughDay && missing && bookObserved) break;
     }
     if (!missing && !fresh) {
       if (firstValuation && day >= firstValuation) values.push({ day, amount: null, missingAll: true, unobserved: true });
@@ -519,9 +520,9 @@ export function automaticBookValues(
     if (!missing) values.push({ day, amount: decimalAdd(...amounts), ...(syncedAt && { syncedAt }) });
     else values.push({
       day, amount: null,
-      ...(amounts.length === fresh + missing && { estimate: decimalAdd(...amounts) }),
-      ...(!byId && !settlements && { unobserved: true }),
-      ...(!fresh && { missingAll: true }),
+      ...(throughDay && amounts.length === fresh + missing && { estimate: decimalAdd(...amounts) }),
+      ...(!bookObserved && { unobserved: true }),
+      ...(throughDay && !fresh && { missingAll: true }),
     });
   }
   if (throughDay) {
