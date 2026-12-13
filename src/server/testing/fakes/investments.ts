@@ -1,4 +1,4 @@
-import type { InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
+import type { BookMemberChange, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { sourceTrendEntries } from "@/domain/daily-trend-observations";
 import type { AssetExchangeRate } from "@/domain/assets";
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
@@ -121,8 +121,8 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
   importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown) {
     return this.run(ledger => ledger.import(bookId, value, capturedAt, choices));
   }
-  confirmBookMember(sourceId: string, fromDay: string, toDay: string | null, capturedAt: string) {
-    return this.run(ledger => ledger.confirmMember(sourceId, fromDay, toDay, capturedAt));
+  confirmBookMember(change: BookMemberChange, capturedAt: string) {
+    return this.run(ledger => ledger.confirmMember(change, capturedAt));
   }
   resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null) {
     return this.run(ledger => ledger.resolveLegacy(bookId, cashflowId, recordId));

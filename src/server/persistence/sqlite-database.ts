@@ -6,7 +6,7 @@ import { compareObservationTimes } from "@/domain/asset-history";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
-import type { InvestmentBookId, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
+import type { BookMemberChange, InvestmentBookId, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDashboard, type SqliteDashboardComposition } from "./sqlite-database-composition";
@@ -153,8 +153,8 @@ export class SqliteDashboardDatabase
   async importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.import(bookId, value, capturedAt, choices));
   }
-  async confirmBookMember(sourceId: string, fromDay: string, toDay: string | null, capturedAt: string): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.confirmMember(sourceId, fromDay, toDay, capturedAt));
+  async confirmBookMember(change: BookMemberChange, capturedAt: string): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.confirmMember(change, capturedAt));
   }
   async resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.resolveLegacy(bookId, cashflowId, recordId));

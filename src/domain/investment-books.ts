@@ -57,18 +57,17 @@ export type ManualAssetWrite = {
   choices?: unknown;
 };
 
+export type BookMemberChange = Omit<BookMember, "confirmed"> & {
+  previous: Pick<BookMember, "fromDay" | "toDay" | "confirmed">;
+};
+
 export interface InvestmentBookStore {
   readInvestmentBooks(): Promise<InvestmentBookState>;
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void>;
   saveManualAsset(command: ManualAssetWrite): Promise<void>;
   voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string): Promise<void>;
   importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
-  confirmBookMember(
-    sourceId: string,
-    fromDay: string,
-    toDay: string | null,
-    capturedAt: string,
-  ): Promise<void>;
+  confirmBookMember(change: BookMemberChange, capturedAt: string): Promise<void>;
   resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void>;
   removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]): Promise<void>;
 }

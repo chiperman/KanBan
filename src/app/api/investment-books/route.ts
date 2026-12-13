@@ -36,10 +36,8 @@ export async function POST(request: Request) {
         await store.importBookHistory(book.id, body.history, capturedAt, body.valuationChoices);
         break;
       case "member": {
-        const state = await store.readInvestmentBooks();
-        if (!state.members.some(row => row.sourceId === body.sourceId && row.bookId === book.id)) throw new InvestmentBookCommandError("账本来源不匹配");
-        if (typeof body.fromDay !== "string" || (body.toDay !== null && typeof body.toDay !== "string")) throw new InvestmentBookCommandError("来源范围日期无效");
-        await store.confirmBookMember(body.sourceId, body.fromDay, body.toDay, capturedAt);
+        const { sourceId, fromDay, toDay, previous } = body;
+        await store.confirmBookMember({ bookId: book.id, sourceId, fromDay, toDay, previous }, capturedAt);
         break;
       }
       case "resolve":

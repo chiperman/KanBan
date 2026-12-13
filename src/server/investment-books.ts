@@ -2,10 +2,10 @@ import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
   createLegacyCashflowMatcher, dailyAssetRecordId, isBookRecordInScope, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
-  type ManualAssetWrite,
+  type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
-import { isIsoInstant } from "@/shared/guards";
+import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { createHash, randomUUID } from "node:crypto";
 import { assertManualAssetRecordNotFuture, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
@@ -326,19 +326,21 @@ export class InvestmentBookLedger {
     state.historyThroughDay[bookId] = [state.historyThroughDay[bookId] ?? "", history.reconciliation.asOf].sort().at(-1)!;
     this.writeCommand(state);
   }
-  confirmMember(
-    sourceId: string,
-    fromDay: string,
-    toDay: string | null,
-    capturedAt: string,
-  ): void {
+  confirmMember({ bookId, sourceId, fromDay, toDay, previous }: BookMemberChange, capturedAt: string): void {
     const { state, sources } = this.readWithSources();
     const member = state.members.find(row => row.sourceId === sourceId);
-    if (!member) throw new InvestmentBookCommandError("账本来源不存在");
+    if (member?.bookId !== bookId) throw new InvestmentBookCommandError("账本来源不匹配");
+    const keepOpenStart = fromDay === null && member.confirmed && member.fromDay === null;
+    if ((!keepOpenStart && !isCalendarDay(fromDay)) || (toDay !== null && !isCalendarDay(toDay))) {
+      throw new InvestmentBookCommandError("来源范围日期无效");
+    }
+    const currentDay = shanghaiDay(capturedAt);
+    if ((fromDay && fromDay > currentDay) || (toDay && toDay > currentDay)) throw new InvestmentBookCommandError("来源日期不能晚于今天");
+    if (!previous || previous.confirmed !== member.confirmed || previous.fromDay !== member.fromDay || previous.toDay !== member.toDay) {
+      throw new InvestmentBookCommandError("来源范围已变化，请刷新页面后重新核对");
+    }
     const source = sources.find(row => row.id === sourceId);
     if (toDay === null && (!source || sourceBookId(source) !== member.bookId)) throw new InvestmentBookCommandError("来源已删除或类别已改变，请填写退出日期");
-    const currentDay = shanghaiDay(capturedAt);
-    if (fromDay > currentDay || (toDay && toDay > currentDay)) throw new InvestmentBookCommandError("来源日期不能晚于今天");
     member.fromDay = fromDay;
     member.toDay = toDay;
     member.confirmed = true;

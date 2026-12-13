@@ -45,6 +45,7 @@ export function MemberDialog({
           action: "member",
           bookId: member.bookId,
           sourceId: member.sourceId,
+          previous: { fromDay: member.fromDay, toDay: member.toDay, confirmed: member.confirmed },
           fromDay,
           toDay: toDay || null,
         }, signal)
