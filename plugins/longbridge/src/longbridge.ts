@@ -976,6 +976,38 @@ async function keychainSnapshot(
   });
 }
 
+function valuePositionQuote(
+  holding: AssetHolding,
+  snapshot: AssetSnapshot,
+  price: string,
+  evidence: AssetQuoteEvidence,
+  previousClose: AssetHolding["previousClose"],
+  retainedValuation?: AssetHolding["valuation"],
+): AssetHolding {
+  const marketValue = multiplyDecimal(holding.quantity, price);
+  const currency = snapshot.total.currency;
+  const amount = convertLongbridgeAmount(marketValue, holding.currency, currency, snapshot.exchangeRates);
+  return {
+    ...holding,
+    currentPrice: { amount: price, currency: holding.currency },
+    quoteEvidence: evidence,
+    previousClose,
+    marketValue,
+    sourceMarketValue: amount === null ? null : { amount, currency },
+    valuation: amount === null
+      ? { status: "unvalued", reason: `缺少 ${holding.currency}/${currency} 来源汇率` }
+      : retainedValuation?.status === "valued"
+        ? retainedValuation
+        : { status: "valued", priceSource: "Longbridge 行情", pricedAt: evidence.quotedAt ?? evidence.observedAt },
+  };
+}
+
+function usableQuoteEvidence(holding: AssetHolding) {
+  return holding.currentPrice?.currency === holding.currency && holding.quoteEvidence?.freshness !== "unavailable"
+    ? holding.quoteEvidence
+    : undefined;
+}
+
 export function snapshotWithQuotes(
   snapshot: AssetSnapshot,
   quotes: LongbridgeNativeQuote[],
@@ -983,49 +1015,21 @@ export function snapshotWithQuotes(
 ): AssetSnapshot {
   const bySymbol = latestQuotesBySymbol(quotes);
   return revalueLongbridgeSnapshot({
-    ...revalueLongbridgeSnapshot(snapshot),
+    ...snapshot,
     syncedAt,
     holdings: snapshot.holdings.map((holding) => {
       if (!isLongbridgeQuoteHolding(holding)) return holding;
       const selectedQuote = bySymbol.get(holding.symbol);
-      if (!selectedQuote || hasNewerQuote(holding.quoteEvidence?.quotedAt, selectedQuote.quotedAt)) {
-        return holding.quoteEvidence === undefined
-          ? holding
-          : {
-              ...holding,
-              quoteEvidence: {
-                ...holding.quoteEvidence,
-                freshness: "retained",
-              },
-            };
+      const evidence = usableQuoteEvidence(holding);
+      if (!selectedQuote || hasNewerQuote(evidence?.quotedAt, selectedQuote.quotedAt)) {
+        return evidence?.freshness === "current"
+          ? { ...holding, quoteEvidence: { ...evidence, freshness: "retained" } }
+          : holding;
       }
-      const marketValue = multiplyDecimal(holding.quantity, selectedQuote.price);
-      const pricedAt = selectedQuote.quotedAt ?? syncedAt;
-      const sourceAmount = convertLongbridgeAmount(
-        marketValue, holding.currency, snapshot.total.currency, snapshot.exchangeRates,
+      return valuePositionQuote(
+        holding, snapshot, selectedQuote.price, quoteEvidence(selectedQuote, syncedAt),
+        selectedQuote.prevClose ? { amount: selectedQuote.prevClose, currency: holding.currency } : null,
       );
-      return {
-        ...holding,
-        currentPrice: { amount: selectedQuote.price, currency: holding.currency },
-        quoteEvidence: quoteEvidence(selectedQuote, syncedAt),
-        previousClose: selectedQuote.prevClose ? { amount: selectedQuote.prevClose, currency: holding.currency } : null,
-        marketValue,
-        sourceMarketValue:
-          sourceAmount === null
-            ? null
-            : { amount: sourceAmount, currency: snapshot.total.currency },
-        valuation:
-          sourceAmount !== null
-            ? {
-              status: "valued" as const,
-                priceSource: "Longbridge 行情",
-                pricedAt,
-              }
-            : {
-                status: "unvalued" as const,
-                reason: `缺少 ${holding.currency}/${snapshot.total.currency} 来源汇率`,
-              },
-      };
     }),
   });
 }
@@ -1041,53 +1045,26 @@ export function snapshotRetainingMissingQuotes(
   const key = (holding: AssetHolding) => JSON.stringify([holding.symbol, holding.currency]);
   const previousQuotes = new Map<string, AssetHolding>();
   for (const holding of previous.holdings) {
-    if (!holding.quoteEvidence || holding.quoteEvidence.freshness === "unavailable" ||
-        holding.currentPrice?.currency !== holding.currency || !isLongbridgeQuoteHolding(holding)) continue;
+    const evidence = usableQuoteEvidence(holding);
+    if (!evidence || !isLongbridgeQuoteHolding(holding)) continue;
     const id = key(holding);
-    if (!hasNewerQuote(previousQuotes.get(id)?.quoteEvidence?.quotedAt, holding.quoteEvidence.quotedAt)) {
+    if (!hasNewerQuote(previousQuotes.get(id)?.quoteEvidence?.quotedAt, evidence.quotedAt)) {
       previousQuotes.set(id, holding);
     }
   }
   return revalueLongbridgeSnapshot({
-    ...revalueLongbridgeSnapshot(snapshot),
+    ...snapshot,
     holdings: snapshot.holdings.map((holding) => {
       if (!isLongbridgeQuoteHolding(holding) || (holding.currentPrice && !holding.quoteEvidence)) return holding;
       const retained = previousQuotes.get(key(holding));
       if (!retained?.currentPrice || !retained.quoteEvidence) return holding;
-      if (holding.currentPrice && !hasNewerQuote(retained.quoteEvidence.quotedAt, holding.quoteEvidence?.quotedAt)) return holding;
-      const marketValue = multiplyDecimal(
-        holding.quantity,
-        retained.currentPrice.amount,
+      const evidence = usableQuoteEvidence(holding);
+      if (evidence && !hasNewerQuote(retained.quoteEvidence.quotedAt, evidence.quotedAt)) return holding;
+      return valuePositionQuote(
+        holding, snapshot, retained.currentPrice.amount, { ...retained.quoteEvidence, freshness: "retained" },
+        retained.previousClose?.currency === holding.currency ? retained.previousClose : null,
+        retained.valuation,
       );
-      const sourceAmount = convertLongbridgeAmount(
-        marketValue,
-        holding.currency,
-        snapshot.total.currency,
-        snapshot.exchangeRates,
-      );
-      return {
-        ...holding,
-        currentPrice: retained.currentPrice,
-        quoteEvidence: {
-          ...retained.quoteEvidence,
-          freshness: "retained",
-        },
-        previousClose: retained.previousClose?.currency === holding.currency ? retained.previousClose : null,
-        marketValue,
-        sourceMarketValue:
-          sourceAmount === null
-            ? null
-            : { amount: sourceAmount, currency: snapshot.total.currency },
-        valuation:
-          sourceAmount !== null && retained.valuation.status === "valued"
-            ? retained.valuation
-            : {
-                status: "unvalued" as const,
-                reason: sourceAmount === null
-                  ? `保留的 Longbridge 行情缺少 ${holding.currency}/${snapshot.total.currency} 来源汇率`
-                  : "保留的 Longbridge 行情此前不可估值",
-              },
-      };
     }),
   });
 }
