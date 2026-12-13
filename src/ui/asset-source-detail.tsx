@@ -99,6 +99,12 @@ function ManualRecordDeleteDialog({
   source: DetailSource;
 }) {
   const name = assetSourceDisplayName(source);
+  const latest = source.manualRecords?.find(row => row.day !== record.day);
+  const description = !latest
+    ? "这是唯一一笔记录。删除后此来源将没有余额记录。"
+    : latest.day > record.day
+      ? "删除这笔历史记录不会改变当前余额。"
+      : `删除后将恢复为 ${latest.day} 的余额。`;
 
   async function remove() {
     await operation.run(source.id, { action: "delete-manual-record", previous: record }, onClose);
@@ -120,7 +126,7 @@ function ManualRecordDeleteDialog({
         </>
       }
       aria-label={`删除 ${name} ${record.day} 数据`}
-      description="将显示上一条保留记录。"
+      description={description}
       pending={operation.busy}
       onClose={onClose}
       title={`删除 ${name} ${record.day} 数据`}
