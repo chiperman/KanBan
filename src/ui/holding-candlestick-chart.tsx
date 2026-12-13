@@ -90,10 +90,10 @@ function createChartSession(sourceId: string, symbol: string) {
         const candles = (result.candles ?? []).filter((candle) =>
           Number.isFinite(Date.parse(candle.time)) &&
           [candle.open, candle.high, candle.low, candle.close].every(validNumber),
-        ).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+        );
         const trend = (result.trend ?? []).filter((point) =>
           Number.isFinite(Date.parse(point.time)) && validNumber(point.price),
-        ).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+        );
         if (period === "five-day" ? trend.length === 0 : candles.length === 0) {
           throw new Error(period === "five-day" ? "长桥暂未返回可展示的近五日走势" : "长桥暂未返回可展示的 K 线数据");
         }

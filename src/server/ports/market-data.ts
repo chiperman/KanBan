@@ -32,6 +32,7 @@ export interface LongbridgeHoldingTrendPoint {
   price: string;
 }
 
+/** 持仓历史按时间升序。同一时刻重复返回时采用响应中的最后一条完整记录。 */
 export interface LongbridgeHoldingCandlestickReader {
   readFiveDayTrend(input: {
     source: AssetSourceSummary;

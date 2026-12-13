@@ -1126,11 +1126,17 @@ function candleValue(value: unknown, field: string): string {
   return value;
 }
 
+function orderedHoldingHistory<T extends { time: string }>(points: T[]): T[] {
+  const byTime = new Map<string, T>();
+  for (const point of points) byTime.set(point.time, point);
+  return [...byTime.values()].sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0);
+}
+
 function latestFiveTradingDayTrend(
   points: LongbridgeHoldingTrendPoint[],
   symbol: string,
 ): LongbridgeHoldingTrendPoint[] {
-  const sorted = points.toSorted((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0);
+  const sorted = orderedHoldingHistory(points);
   const days = new Set<string>();
   for (let i = sorted.length - 1; i >= 0; i--) {
     days.add(longbridgeMarketDay(symbol, Date.parse(sorted[i].time)));
@@ -1166,7 +1172,7 @@ export class ServeLongbridgeHoldingCandlestickReader
       input.period,
       LONG_BRIDGE_CANDLE_COUNTS[input.period],
     );
-    return candles.map((candle) => ({
+    return orderedHoldingHistory(candles.map((candle) => ({
       time: optionalUnixSecondsIso(candle.timestamp, "candlestick.timestamp")
         ?? (() => { throw new Error("长桥 K 线缺少时间"); })(),
       open: candleValue(candle.open, "open"),
@@ -1175,7 +1181,7 @@ export class ServeLongbridgeHoldingCandlestickReader
       close: candleValue(candle.close, "close"),
       volume: candleValue(candle.volume, "volume"),
       turnover: candleValue(candle.turnover, "turnover"),
-    }));
+    })));
   }
 
   async readFiveDayTrend(input: {
