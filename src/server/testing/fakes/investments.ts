@@ -106,6 +106,10 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     return result;
   }
 
+  async readStoredInvestmentBooks() {
+    await this.pending;
+    return structuredClone(this.state);
+  }
   readInvestmentBooks() { return this.run(ledger => ledger.read()); }
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown) {
     return this.run(ledger => ledger.save(bookId, value, capturedAt, choices));

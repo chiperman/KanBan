@@ -63,6 +63,7 @@ export type BookMemberChange = Omit<BookMember, "confirmed"> & {
 };
 
 export interface InvestmentBookStore {
+  readStoredInvestmentBooks(): Promise<InvestmentBookState | undefined>;
   readInvestmentBooks(): Promise<InvestmentBookState>;
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
   saveManualAsset(command: ManualAssetWrite): Promise<void>;

@@ -1,6 +1,7 @@
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { sourceTrendObservationStatus } from "@/domain/daily-trend-observations";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
+import type { BookMember } from "@/domain/source-investment-book";
 import { longbridgeReferenceRates, sourceValuationInputs } from "@/domain/valuation";
 import type { AssetSourceSummary, DailyAssetTrendObservation } from "@/server/ports";
 import { sourceSyncStatus, sourceSyncFailureReason } from "@/ui/asset-source-status";
@@ -56,28 +57,34 @@ export function diagnoseSources(sources: DataHealthSource[]) {
   });
 }
 
-export type ObservationState = "complete" | "expired" | "incomplete" | "incomplete-expired";
+export type HistoryState = "complete" | "expired" | "incomplete" | "incomplete-expired" | "gap";
 
-function observationState(observation: Pick<DailyAssetTrendObservation, "status" | "complete">): ObservationState {
+function observationState(observation: Pick<DailyAssetTrendObservation, "status" | "complete">): HistoryState {
   const status = sourceTrendObservationStatus(observation);
   if (observation.complete) return status;
   return status === "expired" ? "incomplete-expired" : "incomplete";
 }
 
-export function buildHistoryCoverage(history: DailyAssetTrendObservation[], sources: { id: string }[]) {
-  const portfolio = new Map<string, ObservationState>();
-  const bySource = new Map(sources.map(({ id }) => [id, new Map<string, ObservationState>()]));
+export function buildHistoryCoverage(history: DailyAssetTrendObservation[], sources: { id: string }[], members: BookMember[]) {
+  const portfolio = new Map<string, HistoryState>();
+  const bySource = new Map(sources.map(({ id }) => [id, new Map<string, HistoryState>()]));
+  const periods = new Map(members.filter(member => member.confirmed && (member.fromDay || member.toDay))
+    .map(member => [member.sourceId, member]));
   let firstDay: string | undefined;
   for (const observation of new Map(history.map(item => [item.day, item])).values()) {
     const { day } = observation;
     if (!firstDay || day < firstDay) firstDay = day;
-    portfolio.set(day, observationState(observation));
     for (const source of observation.sources) {
       const days = bySource.get(source.sourceId);
       if (days && !days.has(day)) days.set(day, observationState(source));
     }
+    for (const id of observation.sourceScope ?? []) {
+      const days = bySource.get(id);
+      if (days && !days.has(day)) days.set(day, "gap");
+    }
+    portfolio.set(day, observationState(observation));
   }
-  return { portfolio, bySource, firstDay };
+  return { portfolio, bySource, periods, firstDay };
 }
 
 export type HistoryCoverage = ReturnType<typeof buildHistoryCoverage>;

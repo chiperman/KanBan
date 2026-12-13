@@ -1,4 +1,5 @@
 import type { DailyAssetTrendObservation } from "@/server/ports";
+import type { BookMember } from "@/domain/source-investment-book";
 import { assetRefreshSource } from "@/server/workbench-pages";
 import { DataHealthDiagnostics } from "@/ui/data-health-diagnostics";
 import { buildHistoryCoverage, diagnoseSources, type DataHealthSource } from "@/ui/data-checks-model";
@@ -6,9 +7,10 @@ import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { AssetSourceRecoveryAction } from "@/ui/asset-source-recovery";
 
-export function DataChecksSettings({ currentDay, history, sources }: {
+export function DataChecksSettings({ currentDay, history, members, sources }: {
   currentDay: string;
   history: DailyAssetTrendObservation[];
+  members: BookMember[];
   sources: DataHealthSource[];
 }) {
   const attention = diagnoseSources(sources);
@@ -51,7 +53,7 @@ export function DataChecksSettings({ currentDay, history, sources }: {
       </section>
       <DataHealthDiagnostics
         currentDay={currentDay}
-        coverage={buildHistoryCoverage(history, sources)}
+        coverage={buildHistoryCoverage(history, sources, members)}
         sources={sources.map(({ id, kind, label, displayName }) => ({ id, kind, label, displayName }))}
       />
     </div>
