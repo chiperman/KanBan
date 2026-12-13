@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
-import { normalizedSourceBookId, sourceInvestmentBookId } from "@/domain/source-investment-book";
+import { normalizedSourceBookId, type InvestmentBookId } from "@/domain/source-investment-book";
 import { assertPluginSnapshot } from "@/server/asset-source-plugins/snapshot-validation";
 import type { SqliteRow } from "./contracts";
 import type { AssetSourceSummary, ManualAssetClass } from "@/server/ports";
@@ -116,17 +116,10 @@ export class SqliteAssetSourceDataStore {
     if (result.changes === 0) throw new Error("资产来源不存在");
   }
 
-  setManualClass(sourceId: string, assetClass: ManualAssetClass | null): void {
-    const source = this.database
-      .prepare("SELECT kind FROM asset_sources WHERE id = ?")
-      .get(sourceId) as { kind: string } | undefined;
-    if (!source) throw new Error("资产来源不存在");
-    if (source.kind !== "manual") {
-      throw new Error("只有手工资产来源可以设置资产类别");
-    }
+  setManualClass(sourceId: string, assetClass: ManualAssetClass | null, bookId: InvestmentBookId | null): void {
     this.database
       .prepare("UPDATE asset_sources SET manual_asset_class = ?, investment_book_id = ? WHERE id = ?")
-      .run(assetClass, sourceInvestmentBookId({ kind: "manual", manualAssetClass: assetClass ?? undefined }), sourceId);
+      .run(assetClass, bookId, sourceId);
   }
 
   setEvmTokenPreferences(

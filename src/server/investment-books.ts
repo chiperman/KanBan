@@ -5,7 +5,8 @@ import {
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
-import { isBookMemberOnDay } from "@/domain/source-investment-book";
+import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
+import type { ManualAssetClass } from "@/domain/assets";
 import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -47,8 +48,19 @@ function valuationConflict(
   };
 }
 
-function pendingMember(sourceId: string, bookId: InvestmentBookId, capturedAt: string) {
-  return { bookId, sourceId, fromDay: shanghaiDay(capturedAt), toDay: null, confirmed: false };
+function reconcileMember(
+  state: InvestmentBookState, member: BookMember | undefined,
+  sourceId: string, bookId: InvestmentBookId | null, capturedAt: string,
+) {
+  if (!member && bookId) {
+    state.members.push({ bookId, sourceId, fromDay: shanghaiDay(capturedAt), toDay: null, confirmed: false });
+    return true;
+  }
+  if (member?.confirmed && member.toDay === null && member.bookId !== bookId) {
+    member.confirmed = false;
+    return true;
+  }
+  return false;
 }
 
 /** SQLite 与内存适配器共用同一套账本迁移、校验和更正规则。 */
@@ -63,42 +75,55 @@ export class InvestmentBookLedger {
     return this.readWithSources().state;
   }
 
-  private migrate(sources: BookMemberSource[]) {
-    return migrateInvestmentBooks({
-      sources, histories: this.readModel.listSourceInvestmentHistories(),
+  private legacyFacts() {
+    return {
+      histories: this.readModel.listSourceInvestmentHistories(),
       sourceRecords: this.readModel.listSourceInvestmentRecordsSync(),
       cashflows: this.readModel.listInvestmentCashflowsSync(),
-    });
+    };
   }
 
   registerSource(source: BookMemberSource, capturedAt: string): void {
     const bookId = sourceBookId(source);
-    if (!bookId) return;
-    const state = this.stored() ?? this.migrate(this.readModel.listBookMemberSourcesSync());
-    state.members.push(pendingMember(source.id, bookId, capturedAt));
-    this.write(state);
+    if (bookId) this.prepareMembership(source, bookId, capturedAt);
+  }
+
+  classifyManualSource(source: BookMemberSource | undefined, assetClass: ManualAssetClass | null) {
+    if (!source) throw new Error("资产来源不存在");
+    if (source.kind !== "manual") throw new Error("只有手工资产来源可以设置资产类别");
+    const manualAssetClass = assetClass ?? undefined;
+    const investmentBookId = sourceBookId({ kind: "manual", manualAssetClass });
+    if (investmentBookId !== sourceBookId(source)) {
+      this.prepareMembership(source, investmentBookId, source.snapshot.syncedAt);
+    }
+    return { manualAssetClass, investmentBookId };
+  }
+
+  private prepareMembership(source: BookMemberSource, bookId: InvestmentBookId | null, capturedAt: string) {
+    let state = this.stored();
+    if (!state) {
+      const legacy = this.legacyFacts();
+      // 有旧账原件的未分类来源须先保存类别，待原件都能归属时再迁移。
+      if (!sourceBookId(source) && (legacy.histories.some(row => row.sourceId === source.id) ||
+          legacy.sourceRecords.some(row => row.sourceId === source.id))) return;
+      state = migrateInvestmentBooks({ sources: this.readModel.listBookMemberSourcesSync(), ...legacy });
+    }
+    const member = state.members.find(row => row.sourceId === source.id);
+    if (reconcileMember(state, member, source.id, bookId, capturedAt)) this.write(state);
   }
 
   private readWithSources() {
     const state = this.stored();
     const sources = this.readModel.listBookMemberSourcesSync();
     if (!state) {
-      const migrated = this.migrate(sources);
+      const migrated = migrateInvestmentBooks({ sources, ...this.legacyFacts() });
       this.write(migrated);
       return { state: migrated, sources };
     }
     const members = new Map(state.members.map(member => [member.sourceId, member]));
     let changed = false;
     for (const source of sources) {
-      const bookId = sourceBookId(source);
-      const member = members.get(source.id);
-      if (!member && bookId) {
-        state.members.push(pendingMember(source.id, bookId, source.snapshot.syncedAt));
-        changed = true;
-      } else if (member?.confirmed && member.toDay === null && member.bookId !== bookId) {
-        member.confirmed = false;
-        changed = true;
-      }
+      if (reconcileMember(state, members.get(source.id), source.id, sourceBookId(source), source.snapshot.syncedAt)) changed = true;
     }
     if (changed) this.write(state);
     return { state, sources };

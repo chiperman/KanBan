@@ -222,7 +222,6 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
 import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
-import type { InvestmentBookStore } from "@/domain/investment-books";
 import { FakeAssetSources, InMemoryAssetCardStore, InMemoryDailyAssetSnapshots } from "./stores";
 import { InMemorySecretStore } from "./credentials";
 
@@ -233,7 +232,7 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     private readonly secrets: InMemorySecretStore,
     private readonly dailySnapshots: InMemoryDailyAssetSnapshots,
     private readonly fullRefreshState: AssetFullRefreshState,
-    private readonly investmentBooks: InvestmentBookStore,
+    private readonly investmentBooks: InMemoryInvestmentBooks,
   ) {}
 
   private async clearCycleWhenNoRefreshableSources(): Promise<void> {
@@ -283,15 +282,8 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     const sources = await this.sources.list();
     const source = sources.find((item) => item.id === sourceId);
     if (!source) throw new Error("资产来源不存在");
-    if (source.kind !== "manual") {
-      throw new Error("只有手工资产来源可以设置资产类别");
-    }
-    if (assetClass === null) {
-      const { manualAssetClass: _manualAssetClass, ...rest } = source;
-      await this.sources.update(rest);
-      return;
-    }
-    await this.sources.update({ ...source, manualAssetClass: assetClass });
+    const classification = await this.investmentBooks.classifyManualSource(source, assetClass);
+    await this.sources.update({ ...source, ...classification });
   }
 
   async setEvmTokenPreference(

@@ -25,7 +25,6 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
   try {
     await db.createManualAssetSource({ label: "A股" }, at);
     const [source] = await db.listSources();
-    await db.setAssetSourceManualClass(source.id, "securities");
     resetTestServices();
     const services: AppServices = getTestServices();
     services.investmentBooks = db;
@@ -53,6 +52,11 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
     assert.equal((await POST(request(deposit, { origin: "https://other.example" }))).status, 403);
     assert.equal((await POST(request(deposit, { "sec-fetch-site": "cross-site" }))).status, 403);
     assert.equal(await db.readStoredInvestmentBooks(), undefined);
+    await db.setAssetSourceManualClass(source.id, "securities");
+    const previous = { fromDay: "2026-10-18", toDay: null, confirmed: false };
+    assert.deepEqual((await db.readStoredInvestmentBooks())?.members, [
+      { sourceId: source.id, bookId: "a-shares", ...previous },
+    ]);
     assert.equal((await POST(request({ ...deposit, bookId: "missing" }))).status, 400);
     assert.equal((await POST(request(null))).status, 400);
     for (const bookId of ["us-stocks", "crypto"]) {
@@ -66,12 +70,17 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
       sourceId: source.id,
       fromDay: "2026-10-19",
       toDay: null,
+      previous,
     }))).status, 400, "来源范围使用请求时钟拒绝未来日期");
     const read = await GET();
     assert.equal(read.headers.get("cache-control"), "no-store");
     assert.equal((await read.json()).state.records.length, 1);
     assert.equal((await POST(request({ action: "save", bookId: "crypto", record: { ...deposit.record, id: "value", kind: "valuation" } }))).status, 400);
     const asset = { action: "asset", bookId: "a-shares", sourceId: source.id, day: "2026-10-18", amount: "120", currency: "CNY" };
+    assert.equal((await POST(request(asset))).status, 400, "确认纳入日期前不能从账本写入来源余额");
+    assert.equal((await POST(request({
+      action: "member", bookId: "a-shares", sourceId: source.id, fromDay: previous.fromDay, toDay: null, previous,
+    }))).status, 200);
     assert.equal((await POST(request({ ...asset, currency: "USD" }))).status, 400);
     assert.equal((await POST(request(asset))).status, 200);
     const [balance] = await db.listManualAssetRecords();

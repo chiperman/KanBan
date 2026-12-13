@@ -423,7 +423,11 @@ export class SqliteDashboardDatabase
     sourceId: string,
     assetClass: ManualAssetClass | null,
   ): Promise<void> {
-    this.transaction(() => this.stores.sourceData.setManualClass(sourceId, assetClass));
+    this.transaction(() => {
+      const source = this.stores.readModel.sourceById(sourceId);
+      const classification = this.stores.investmentBooks.classifyManualSource(source, assetClass);
+      this.stores.sourceData.setManualClass(sourceId, assetClass, classification.investmentBookId);
+    });
   }
 
   async setAssetSourceEvmTokenPreferences(

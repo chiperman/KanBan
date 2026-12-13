@@ -90,7 +90,6 @@ test("永久删除来源同步清理账本中的来源引用与导入原件", as
   try {
     await db.createManualAssetSource({ label: "A股" }, at);
     const [source] = await db.listSources();
-    await db.setAssetSourceManualClass(source.id, "securities");
     await db.saveSourceInvestmentRecord(source.id, {
       id: "legacy-manual-record", day: "2026-10-12", kind: "deposit", amount: "50", currency: "CNY",
     }, at);
@@ -104,8 +103,12 @@ test("永久删除来源同步清理账本中的来源引用与导入原件", as
       amount: "100", currency: "CNY", note: "外部账户 a",
       amounts: { USD: null, CNY: "100", HKD: null }, exchangeRates: [], createdAt: at, updatedAt: at,
     });
+    await db.setAssetSourceManualClass(source.id, "securities");
     await db.readInvestmentBooks();
     const importedState = await db.readInvestmentBooks();
+    assert.deepEqual(importedState.members, [
+      { sourceId: source.id, bookId: "a-shares", fromDay: null, toDay: null, confirmed: true },
+    ], "已有历史的旧来源保留原账本范围");
     const importedValuation = importedState.records.find(record => record.origin === "import" && record.kind === "valuation");
     assert.ok(importedValuation);
     await db.saveBookRecord("a-shares", {

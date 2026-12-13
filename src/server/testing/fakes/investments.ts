@@ -1,6 +1,6 @@
 import type { BookMemberChange, BookMemberSource, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
-import type { AssetExchangeRate } from "@/domain/assets";
+import type { AssetExchangeRate, ManualAssetClass } from "@/domain/assets";
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
 import { InvestmentBookLedger } from "@/server/investment-books";
 import type {
@@ -118,6 +118,9 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
   readInvestmentBooks() { return this.run(ledger => ledger.read()); }
   registerSource(source: BookMemberSource, capturedAt: string) {
     return this.run(ledger => ledger.registerSource(source, capturedAt));
+  }
+  classifyManualSource(source: BookMemberSource, assetClass: ManualAssetClass | null) {
+    return this.run(ledger => ledger.classifyManualSource(source, assetClass));
   }
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown) {
     return this.run(ledger => ledger.save(bookId, value, capturedAt, choices));
