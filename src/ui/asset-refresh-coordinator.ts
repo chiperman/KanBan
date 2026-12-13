@@ -100,9 +100,14 @@ export interface AssetRefreshRegistration {
   pageEntry: boolean;
 }
 
-/** UI 无关的单例刷新计划器；Ticket 03 负责把它挂到页面生命周期。 */
+interface RegisteredSource {
+  source: RefreshableAssetSource;
+  activity?: AssetRefreshStatus;
+  request?: Promise<void>;
+}
+
 export class AssetRefreshCoordinator {
-  private readonly sources = new Map<string, RefreshableAssetSource>();
+  private sources = new Map<string, RegisteredSource>();
   private attemptedAt: string | null = null;
   private visible = false;
   private focused = false;
@@ -111,10 +116,7 @@ export class AssetRefreshCoordinator {
   private recovering = false;
   private fullRequest: Promise<void> | null = null;
   private fullRequestReport: AssetRefreshReport | null = null;
-  private readonly sourceRequests = new Map<string, Promise<void>>();
   private fullActivity = idleStatus();
-  private readonly sourceActivities = new Map<string, AssetRefreshStatus>();
-  private latestTerminal: AssetRefreshStatus | null = null;
   private readonly listeners = new Set<() => void>();
   private generation = 0;
 
@@ -126,17 +128,20 @@ export class AssetRefreshCoordinator {
   constructor(private readonly options: AssetRefreshCoordinatorOptions) {}
 
   get canRefresh(): boolean {
-    return [...this.sources.values()].some(isRefreshableAssetSource);
+    for (const { source } of this.sources.values()) {
+      if (isRefreshableAssetSource(source)) return true;
+    }
+    return false;
   }
 
   globalStatus(): AssetRefreshStatus {
     const activity = this.fullActivity;
-    if ([...this.sourceActivities.values()].some(result => result.state === "refreshing")) {
-      return { ...activity, state: "refreshing" };
+    for (const entry of this.sources.values()) {
+      if (entry.activity?.state === "refreshing") return { ...activity, state: "refreshing" };
     }
     if (activity.state === "refreshing" || !activity.sourceIds?.length) return activity;
     const results = activity.sourceIds
-      .filter(id => this.sources.has(id) && isRefreshableAssetSource(this.sources.get(id)!))
+      .filter(id => this.sources.has(id) && isRefreshableAssetSource(this.sources.get(id)!.source))
       .map(id => this.sourceStatus(id));
     if (results.length === 0) return idleStatus();
     const failed = results.filter(result => result.state === "error").length;
@@ -151,22 +156,22 @@ export class AssetRefreshCoordinator {
   }
 
   sourceStatus(sourceId: string): AssetRefreshStatus {
-    if (this.fullActivity.state === "refreshing" &&
-        this.sources.has(sourceId) && isRefreshableAssetSource(this.sources.get(sourceId)!)) {
+    const entry = this.sources.get(sourceId);
+    if (this.fullActivity.state === "refreshing" && entry && isRefreshableAssetSource(entry.source)) {
       return this.fullActivity;
     }
-    return this.sourceActivities.get(sourceId) ?? idleStatus();
+    return entry?.activity ?? idleStatus();
   }
 
   failedSources(): RefreshableAssetSource[] {
-    return [...this.sources.values()].filter(source => {
-      if (source.kind === "manual" || source.lifecycle === "disconnected") return false;
-      const activity = this.sourceActivities.get(source.id);
-      if (activity?.state === "success") return false;
-      return activity?.state === "error" ||
-        source.sync?.error != null ||
-        source.sync?.status === "expired";
-    });
+    const failed: RefreshableAssetSource[] = [];
+    for (const { source, activity } of this.sources.values()) {
+      if (source.kind === "manual" || source.lifecycle === "disconnected" || activity?.state === "success") continue;
+      if (activity?.state === "error" || source.sync?.error != null || source.sync?.status === "expired") {
+        failed.push(source);
+      }
+    }
+    return failed;
   }
 
   subscribe(listener: () => void): () => void {
@@ -206,7 +211,7 @@ export class AssetRefreshCoordinator {
           feedback: "silent",
           intent: null,
         };
-        this.latestTerminal = null;
+        this.lastIntent = null;
       } else if (this.recovering) {
         this.fullActivity = idleStatus();
       }
@@ -219,27 +224,28 @@ export class AssetRefreshCoordinator {
   }
 
   setSources(sources: RefreshableAssetSource[]): void {
-    const previous = new Map(this.sources);
-    this.sources.clear();
-    sources.forEach((source) => {
-      const oldSync = previous.get(source.id)?.sync;
-      const newerSync = oldSync && source.sync &&
-        Date.parse(oldSync.lastAttemptAt) >= Date.parse(source.sync.lastAttemptAt)
-        ? oldSync : source.sync;
-      this.sources.set(source.id, { ...source, sync: newerSync });
-      const activity = this.sourceActivities.get(source.id);
-      if (!isRefreshableAssetSource(source)) {
-        this.sourceActivities.delete(source.id);
-      } else if (newerSync && newerSync !== oldSync && activity && activity.state !== "refreshing") {
-        this.sourceActivities.set(source.id, {
-          ...activity,
-          state: newerSync.error !== null ? "error" : newerSync.status === "current" ? "success" : "idle",
-        });
+    const next = new Map<string, RegisteredSource>();
+    for (const source of sources) {
+      const entry = this.sources.get(source.id);
+      if (!entry || entry.source.kind !== source.kind ||
+          !isRefreshableAssetSource(source) || !isRefreshableAssetSource(entry.source)) {
+        next.set(source.id, { source });
+        continue;
       }
-    });
-    for (const id of this.sourceActivities.keys()) {
-      if (!this.sources.has(id)) this.sourceActivities.delete(id);
+      const oldSync = entry.source.sync;
+      const sync = oldSync && source.sync && Date.parse(oldSync.lastAttemptAt) >= Date.parse(source.sync.lastAttemptAt)
+        ? oldSync : source.sync;
+      entry.source = { ...source, sync };
+      if (sync && sync !== oldSync && entry.activity && entry.activity.state !== "refreshing") {
+        entry.activity = {
+          ...entry.activity,
+          state: sync.error !== null ? "error" : sync.status === "current" ? "success" : "idle",
+        };
+      }
+      next.set(source.id, entry);
     }
+    this.sources = next;
+    this.updateAggregate();
     this.scheduleNext();
     this.notify();
   }
@@ -269,10 +275,7 @@ export class AssetRefreshCoordinator {
     this.recovering = false;
     this.fullRequest = null;
     this.fullRequestReport = null;
-    this.sourceRequests.clear();
     this.fullActivity = idleStatus();
-    this.sourceActivities.clear();
-    this.latestTerminal = null;
     this.state = "idle";
     this.message = "";
     this.feedback = "silent";
@@ -283,8 +286,8 @@ export class AssetRefreshCoordinator {
   dismissFeedback(): void {
     if (this.state === "refreshing") return;
     this.fullActivity = idleStatus();
-    this.sourceActivities.clear();
-    this.latestTerminal = null;
+    for (const entry of this.sources.values()) delete entry.activity;
+    this.lastIntent = null;
     this.updateAggregate();
     this.notify();
   }
@@ -301,33 +304,26 @@ export class AssetRefreshCoordinator {
     });
     if (!plan.shouldRequest) return Promise.resolve();
 
-    if (intent.reason !== "manual-source" && this.fullRequest !== null) {
-      const running = this.fullRequest;
-      return intent.reason === "manual-global"
-        ? running.then(() => {
-          return this.fullRequestReport !== null && manualRefreshReportSatisfies(this.fullRequestReport)
-            ? undefined
-            : this.request(intent);
-        })
-        : running;
+    const generation = this.generation;
+    const targets = this.sources;
+    const target = intent.reason === "manual-source" ? targets.get(intent.sourceId) : undefined;
+    if (intent.reason === "manual-source" && (!target || !isRefreshableAssetSource(target.source))) return Promise.resolve();
+    const isCurrent = () => generation === this.generation &&
+      (intent.reason !== "manual-source" || this.sources.get(intent.sourceId) === target);
+    if (this.fullRequest !== null) {
+      if (intent.reason !== "manual-global" && intent.reason !== "manual-source") return this.fullRequest;
+      const ids = intent.reason === "manual-source" ? [intent.sourceId] : undefined;
+      return this.fullRequest.then(() => {
+        if (!isCurrent()) return;
+        if (!this.fullRequestReport || !manualRefreshReportSatisfies(this.fullRequestReport, ids)) {
+          return this.request(intent);
+        }
+      });
     }
-    if (intent.reason === "manual-source") {
-      if (this.fullRequest !== null) {
-        const running = this.fullRequest;
-        return running.then(() => {
-          return this.fullRequestReport !== null && manualRefreshReportSatisfies(
-            this.fullRequestReport,
-            [intent.sourceId],
-          ) ? undefined : this.request(intent);
-        });
-      }
-      const running = this.sourceRequests.get(intent.sourceId);
-      if (running !== undefined) return running;
-    }
+    if (target?.request) return target.request;
 
     const startedAt = this.options.now().toISOString();
     if (intent.reason !== "manual-source") this.fullRequestReport = null;
-    const generation = this.generation;
     const activity: AssetRefreshStatus = {
       state: "refreshing",
       message: "",
@@ -337,14 +333,18 @@ export class AssetRefreshCoordinator {
         : "silent",
       intent,
     };
-    this.setActivity(intent, activity);
+    const setActivity = (status: AssetRefreshStatus) => {
+      if (target) target.activity = status;
+      else this.fullActivity = status;
+    };
+    setActivity(activity);
     this.lastIntent = intent;
     this.updateAggregate();
     this.notify();
     let promise!: Promise<void>;
     promise = this.options.request(intent).then(
       (report) => {
-        if (generation !== this.generation) return;
+        if (!isCurrent()) return;
         if (intent.reason !== "manual-source") {
           this.fullRequestReport = report;
           if (report.attemptedAt !== undefined) {
@@ -354,8 +354,8 @@ export class AssetRefreshCoordinator {
           }
         }
         if (report.skipped !== undefined) {
-          this.setActivity(intent, idleStatus());
-          this.latestTerminal = null;
+          setActivity(idleStatus());
+          this.lastIntent = null;
           if (report.skipped === "in-progress") {
             this.recovering = true;
             this.fullActivity = { ...activity, feedback: "silent" };
@@ -384,26 +384,26 @@ export class AssetRefreshCoordinator {
             sourceIds: report.sourceResults.map(result => result.sourceId),
           }),
         };
-        this.setActivity(intent, terminal);
+        setActivity(terminal);
         for (const result of report.sourceResults ?? []) {
-          const source = this.sources.get(result.sourceId);
-          if (!source) continue;
-          if (result.sync) this.sources.set(source.id, { ...source, sync: result.sync });
-          this.sourceActivities.set(source.id, {
+          const entry = targets.get(result.sourceId);
+          if (!entry || this.sources.get(result.sourceId) !== entry || !isRefreshableAssetSource(entry.source)) continue;
+          if (result.sync) entry.source = { ...entry.source, sync: result.sync };
+          entry.activity = {
             ...terminal,
             sourceIds: undefined,
             state: result.outcome === "superseded" ? "idle"
               : result.outcome === "success" ? "success" : "error",
-          });
+          };
         }
-        this.latestTerminal = terminal;
+        this.lastIntent = intent;
         this.updateAggregate();
         this.scheduleNext();
         this.options.onReport?.({ intent, report });
         this.notify();
       },
       () => {
-        if (generation !== this.generation) return;
+        if (!isCurrent()) return;
         if (intent.reason !== "manual-source") this.fullRequestReport = null;
         if (intent.reason !== "manual-source") {
           this.attemptedAt = startedAt;
@@ -414,43 +414,30 @@ export class AssetRefreshCoordinator {
           feedback: activity.feedback,
           intent,
         };
-        this.setActivity(intent, terminal);
-        this.latestTerminal = terminal;
+        setActivity(terminal);
+        this.lastIntent = intent;
         this.updateAggregate();
         this.scheduleNext();
         this.notify();
       },
     ).finally(() => {
-      if (intent.reason === "manual-source") {
-        if (this.sourceRequests.get(intent.sourceId) === promise) {
-          this.sourceRequests.delete(intent.sourceId);
-        }
+      if (target) {
+        if (target.request === promise) delete target.request;
       } else if (this.fullRequest === promise) {
         this.fullRequest = null;
       }
     });
 
-    if (intent.reason === "manual-source") this.sourceRequests.set(intent.sourceId, promise);
+    if (target) target.request = promise;
     else this.fullRequest = promise;
     return promise;
   }
 
-  private setActivity(
-    intent: AssetRefreshIntent,
-    activity: AssetRefreshStatus,
-  ): void {
-    if (intent.reason === "manual-source") {
-      this.sourceActivities.set(intent.sourceId, activity);
-      return;
-    }
-    this.fullActivity = activity;
-  }
-
   private updateAggregate(): void {
-    const active = [
-      this.fullActivity,
-      ...this.sourceActivities.values(),
-    ].filter((activity) => activity.state === "refreshing");
+    const active = [this.fullActivity].filter(activity => activity.state === "refreshing");
+    for (const { activity } of this.sources.values()) {
+      if (activity?.state === "refreshing") active.push(activity);
+    }
     if (active.length > 0) {
       this.state = "refreshing";
       this.message = "";
@@ -460,12 +447,12 @@ export class AssetRefreshCoordinator {
       return;
     }
     const global = this.globalStatus();
-    const terminal = global.state === "partial" || global.state === "error"
-      ? global : this.latestTerminal;
-    this.state = terminal?.state ?? "idle";
-    this.message = terminal?.message ?? "";
-    this.feedback = terminal?.feedback ?? "silent";
-    this.lastIntent = terminal?.intent ?? null;
+    const terminal = this.lastIntent?.reason === "manual-source" && global.state !== "partial" && global.state !== "error"
+      ? this.sourceStatus(this.lastIntent.sourceId) : global;
+    this.state = terminal.state;
+    this.message = terminal.message;
+    this.feedback = terminal.feedback;
+    this.lastIntent = terminal.intent;
   }
 
   private scheduleNext(): void {
