@@ -166,7 +166,7 @@ export function AssetSourceCard({
       </div>
       {chartHolding && showSensitiveInfo ? (
         <HoldingCandlestickChart
-          currency={chartHolding.currency}
+          holding={chartHolding}
           name={assetHoldingDisplayName(chartHolding)}
           onClose={() => setCandlestickHolding(null)}
           onRetryRealtime={onRetryRealtime}
@@ -174,7 +174,6 @@ export function AssetSourceCard({
           realtimeQuote={realtimeQuotes?.get(chartHolding.symbol)?.quote}
           realtimeState={realtimeState}
           sourceId={source.id}
-          symbol={chartHolding.symbol}
         />
       ) : null}
     </>

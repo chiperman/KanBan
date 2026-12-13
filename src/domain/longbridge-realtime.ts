@@ -76,9 +76,9 @@ export function latestLongbridgeSessionQuote<T extends { timestamp?: string | nu
 
 export function longbridgeQuoteSession(raw: unknown): AssetQuoteSession {
   switch (String(raw).toLowerCase()) {
-    case "0": case "intraday": return "regular";
-    case "1": case "pre": return "pre-market";
-    case "2": case "post": return "post-market";
+    case "0": case "intraday": case "regular": return "regular";
+    case "1": case "pre": case "pre-market": return "pre-market";
+    case "2": case "post": case "post-market": return "post-market";
     case "3": case "overnight": return "overnight";
     default: return "unknown";
   }
@@ -118,6 +118,14 @@ export function mergeLongbridgeQuote(
 
 export type ReceivedQuote = { quote: LongbridgeRealtimeQuote; observedAt: string };
 
+export function longbridgeHoldingQuoteTimes(holding: AssetHolding, quote: LongbridgeRealtimeQuote) {
+  if (quote.symbol !== holding.symbol || longbridgeQuotePrice(quote.last_done) === null) return null;
+  const time = longbridgeQuoteTime(quote.timestamp);
+  const currentTime = longbridgeQuoteTime(holding.quoteEvidence?.quotedAt);
+  if (time === null || (currentTime !== null && time < currentTime)) return null;
+  return { time, currentTime };
+}
+
 export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary, "kind" | "snapshot">>(
   source: T,
   quotes: ReadonlyMap<string, ReceivedQuote>,
@@ -132,10 +140,9 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
     const received = quotes.get(current.symbol);
     if (!received) continue;
     const { quote, observedAt } = received;
-    if (quote.symbol !== current.symbol || longbridgeQuotePrice(quote.last_done) === null) continue;
-    const time = longbridgeQuoteTime(quote.timestamp);
-    const currentTime = longbridgeQuoteTime(current.quoteEvidence?.quotedAt);
-    if (time === null || (currentTime !== null && time < currentTime)) continue;
+    const times = longbridgeHoldingQuoteTimes(current, quote);
+    if (!times) continue;
+    const { time, currentTime } = times;
 
     const quotedAt = new Date(time).toISOString();
     const session = longbridgeQuoteSession(quote.trade_session);

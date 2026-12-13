@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
-import type { LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
+import type { AssetHolding, LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
 import { applyHoldingChartQuote, holdingChartQuote, holdingQuotePeriod, type HoldingChartData } from "@/ui/holding-candlestick-live";
 import { HoldingCandlestickPlot } from "@/ui/holding-candlestick-plot";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
@@ -114,8 +114,8 @@ function createChartSession(sourceId: string, symbol: string) {
   return { cache, clear, invalidate, read, receiveQuote };
 }
 
-export function HoldingCandlestickChart({ currency, name, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId, symbol }: {
-  currency: string;
+export function HoldingCandlestickChart({ holding, name, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId }: {
+  holding: AssetHolding;
   name: string;
   onClose(): void;
   onRetryRealtime?: () => void;
@@ -123,8 +123,8 @@ export function HoldingCandlestickChart({ currency, name, onClose, onRetryRealti
   realtimeQuote?: LongbridgeRealtimeQuote;
   realtimeState?: LongbridgeRealtimeState;
   sourceId: string;
-  symbol: string;
 }) {
+  const { currency, symbol } = holding;
   const [period, setPeriod] = useState<LongbridgeHoldingCandlePeriod>("day");
   const session = useMemo(() => createChartSession(sourceId, symbol), [sourceId, symbol]);
   const [loaded, setLoaded] = useState<{ session: typeof session; period: LongbridgeHoldingCandlePeriod; data: LoadedData } | null>(null);
@@ -134,7 +134,7 @@ export function HoldingCandlestickChart({ currency, name, onClose, onRetryRealti
   const boundaryAttempt = useRef({ session, key: "", at: 0 });
   const boundaryTimer = useRef<number | null>(null);
   const previousConnection = useRef(realtimeState);
-  const quote = holdingChartQuote(realtimeQuote, symbol);
+  const quote = useMemo(() => holdingChartQuote(holding, realtimeQuote), [holding, realtimeQuote]);
 
   useEffect(() => () => session.clear(), [session]);
 

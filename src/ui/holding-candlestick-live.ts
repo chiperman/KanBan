@@ -1,5 +1,5 @@
-import { longbridgeQuoteSession, longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
-import type { LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
+import { longbridgeHoldingQuoteTimes, longbridgeQuotePrice, longbridgeQuoteSession, longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import type { AssetHolding, LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
 
 export interface HoldingChartData {
   candles: LongbridgeHoldingCandlestick[];
@@ -41,9 +41,19 @@ export function holdingCandleBucket(symbol: string, period: LongbridgeHoldingCan
   return day;
 }
 
-export function holdingChartQuote(quote: LongbridgeRealtimeQuote | undefined, symbol: string): LongbridgeRealtimeQuote | null {
-  return quote?.symbol === symbol && typeof quote.last_done === "string" && /^\d+(?:\.\d+)?$/.test(quote.last_done) &&
-    longbridgeQuoteTime(quote.timestamp) !== null ? quote : null;
+export function holdingChartQuote(holding: AssetHolding, quote?: LongbridgeRealtimeQuote): LongbridgeRealtimeQuote | null {
+  if (!quote || quote.symbol !== holding.symbol) return null;
+  if (longbridgeHoldingQuoteTimes(holding, quote)) return quote;
+  const { currentPrice, previousClose, currency, quoteEvidence: evidence } = holding;
+  if (evidence?.freshness !== "current" || !evidence.quotedAt || longbridgeQuoteTime(evidence.quotedAt) === null ||
+      currentPrice?.currency !== currency || longbridgeQuotePrice(currentPrice.amount) === null) return null;
+  return {
+    symbol: holding.symbol,
+    last_done: currentPrice.amount,
+    timestamp: evidence.quotedAt,
+    trade_session: evidence.session,
+    prev_close: evidence.session === "regular" && previousClose?.currency === currency ? previousClose.amount : undefined,
+  };
 }
 
 export function holdingQuotePeriod(data: HoldingChartData, period: LongbridgeHoldingCandlePeriod, quote: LongbridgeRealtimeQuote) {
