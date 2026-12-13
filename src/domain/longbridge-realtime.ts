@@ -8,7 +8,7 @@ import {
 import { convertCurrencyAmount } from "@/domain/valuation";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
 import { isLongbridgeQuoteHolding } from "@/domain/longbridge-symbols";
-import { isRecord } from "@/shared/guards";
+import { isIsoInstant, isRecord } from "@/shared/guards";
 import type { AssetHolding, AssetQuoteSession, AssetSnapshot } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 
@@ -44,13 +44,19 @@ export function parseLongbridgeRealtimeQuote(value: unknown): LongbridgeRealtime
   };
 }
 
+const END_OF_FOUR_DIGIT_YEARS = Date.UTC(10000, 0, 1);
+
 /** serve uses RFC3339; the OpenAPI protocol also accepts Unix seconds. */
 export function longbridgeQuoteTime(raw: unknown): number | null {
-  const milliseconds = typeof raw === "number" || (typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw))
-    ? Number(raw) * 1_000
-    : typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T/.test(raw) ? Date.parse(raw) : NaN;
-  return Number.isFinite(milliseconds) && milliseconds > 0 && !Number.isNaN(new Date(milliseconds).getTime())
-    ? milliseconds : null;
+  let milliseconds: number;
+  if (typeof raw === "number" || (typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw))) {
+    milliseconds = Math.trunc(Number(raw) * 1_000);
+  } else if (typeof raw === "string") {
+    const instant = raw.replace(/(\.\d{3})\d+(?=Z|[+-])/, "$1");
+    if (!isIsoInstant(instant)) return null;
+    milliseconds = Date.parse(instant);
+  } else return null;
+  return milliseconds > 0 && milliseconds < END_OF_FOUR_DIGIT_YEARS ? milliseconds : null;
 }
 
 export function longbridgeQuoteSession(raw: unknown): AssetQuoteSession {

@@ -42,7 +42,7 @@ import {
 import { assetResponseError, AssetRequestError, hasManagedAssetRetry } from "../../sdk/asset-sync-diagnostics";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
-import { longbridgeQuotePrice } from "@/domain/longbridge-realtime";
+import { longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
 
 export { isLongbridgeUsOptionSymbol } from "@/domain/longbridge-symbols";
 
@@ -74,14 +74,11 @@ function optionalUnixSecondsIso(value: unknown, field: string): string | null {
       : typeof value === "string" && /^\d+$/.test(value)
         ? Number(value)
         : Number.NaN;
-  if (!Number.isSafeInteger(seconds) || seconds < 0) {
+  const milliseconds = Number.isSafeInteger(seconds) ? longbridgeQuoteTime(seconds) : null;
+  if (milliseconds === null) {
     throw new Error(`长桥响应 ${field} 格式无效`);
   }
-  const timestamp = new Date(seconds * 1000);
-  if (Number.isNaN(timestamp.getTime())) {
-    throw new Error(`长桥响应 ${field} 格式无效`);
-  }
-  return timestamp.toISOString();
+  return new Date(milliseconds).toISOString();
 }
 
 function safeQuoteTimestamp(value: unknown): string | null {
@@ -138,8 +135,8 @@ export function selectLongbridgeQuote(
     ? quote.tradeStatus
     : null;
   const delivery = quote.delivery === "delayed" ? "delayed" : "unknown";
-  const primaryPrice = longbridgeQuotePrice(quote.lastDone);
   const primaryTimestamp = safeQuoteTimestamp(quote.timestamp);
+  const primaryPrice = primaryTimestamp === null && quote.timestamp != null ? null : longbridgeQuotePrice(quote.lastDone);
   const candidates = [
     ...(tradeStatus === "NORMAL"
       ? [
