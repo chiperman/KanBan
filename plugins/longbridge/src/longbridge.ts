@@ -40,6 +40,7 @@ import {
   supportsLongbridgeCandlesticks,
 } from "@/domain/longbridge-symbols";
 import { assetResponseError, AssetRequestError, hasManagedAssetRetry } from "../../sdk/asset-sync-diagnostics";
+import { compareSourceHoldingValue } from "../../sdk/valuation-policy";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
 import { longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
@@ -265,22 +266,6 @@ function listFromPage(page: unknown): JsonRecord[] {
   });
 }
 
-function compareDecimal(left: string, right: string): number {
-  const normalize = (value: string) => {
-    const [integer = "0", fraction = ""] = value.replace(/^\+/, "").split(".");
-    return { integer: integer.replace(/^0+(?=\d)/, ""), fraction };
-  };
-  const a = normalize(left);
-  const b = normalize(right);
-  if (a.integer.length !== b.integer.length) {
-    return a.integer.length - b.integer.length;
-  }
-  const integerOrder = a.integer.localeCompare(b.integer);
-  if (integerOrder !== 0) return integerOrder;
-  const width = Math.max(a.fraction.length, b.fraction.length);
-  return a.fraction.padEnd(width, "0").localeCompare(b.fraction.padEnd(width, "0"));
-}
-
 function decimalText(value: unknown, field: string): string {
   if (
     typeof value === "string" &&
@@ -355,7 +340,7 @@ export function mapLongbridgeSnapshot(input: {
       const price = nativePrice ?? selectedQuote?.price ?? null;
       const currency = text(item.currency, "currency");
       const marketValue =
-        price ? multiplyDecimal(quantity, price) : optionalText(item.market_value);
+        price ? decimalMultiply(quantity, price) : optionalText(item.market_value);
       const sourceAmount =
         marketValue === null
           ? null
@@ -463,11 +448,7 @@ export function mapLongbridgeSnapshot(input: {
         changePercent: null,
       }];
   const holdings = [...positionHoldings, ...cashHoldings]
-    .sort((left, right) => {
-      if (left.sourceMarketValue === null) return right.sourceMarketValue === null ? 0 : 1;
-      if (right.sourceMarketValue === null) return -1;
-      return compareDecimal(right.sourceMarketValue.amount, left.sourceMarketValue.amount);
-    });
+    .sort(compareSourceHoldingValue);
   const reportedTotal = {
     amount: text(account.net_assets, "net_assets"),
     currency: accountCurrency,
@@ -480,29 +461,6 @@ export function mapLongbridgeSnapshot(input: {
     syncedAt: input.syncedAt,
   });
 }
-
-function multiplyDecimal(left: string, right: string): string {
-  const parts = (value: string) => {
-    const negative = value.startsWith("-");
-    const unsigned = value.replace(/^[+-]/, "");
-    const [integer = "0", fraction = ""] = unsigned.split(".");
-    return {
-      negative,
-      digits: BigInt(`${integer}${fraction}` || "0"),
-      scale: fraction.length,
-    };
-  };
-  const a = parts(left);
-  const b = parts(right);
-  const scale = a.scale + b.scale;
-  const sign = a.negative !== b.negative ? "-" : "";
-  const digits = (a.digits * b.digits).toString().padStart(scale + 1, "0");
-  if (scale === 0) return `${sign}${digits}`;
-  const integer = digits.slice(0, -scale);
-  const fraction = digits.slice(-scale).replace(/0+$/, "");
-  return fraction ? `${sign}${integer}.${fraction}` : `${sign}${integer}`;
-}
-
 
 const LONGBRIDGE_AUTHORIZATION_ENDPOINT =
   "https://openapi.longbridge.com/oauth2/authorize";
@@ -984,7 +942,7 @@ function valuePositionQuote(
   previousClose: AssetHolding["previousClose"],
   retainedValuation?: AssetHolding["valuation"],
 ): AssetHolding {
-  const marketValue = multiplyDecimal(holding.quantity, price);
+  const marketValue = decimalMultiply(holding.quantity, price);
   const currency = snapshot.total.currency;
   const amount = convertLongbridgeAmount(marketValue, holding.currency, currency, snapshot.exchangeRates);
   return {
@@ -1017,7 +975,7 @@ export function snapshotWithQuotes(
   return revalueLongbridgeSnapshot({
     ...snapshot,
     syncedAt,
-    holdings: snapshot.holdings.map((holding) => {
+    holdings: snapshot.holdings.map<AssetHolding>((holding) => {
       if (!isLongbridgeQuoteHolding(holding)) return holding;
       const selectedQuote = bySymbol.get(holding.symbol);
       const evidence = usableQuoteEvidence(holding);
@@ -1030,7 +988,7 @@ export function snapshotWithQuotes(
         holding, snapshot, selectedQuote.price, quoteEvidence(selectedQuote, syncedAt),
         selectedQuote.prevClose ? { amount: selectedQuote.prevClose, currency: holding.currency } : null,
       );
-    }),
+    }).sort(compareSourceHoldingValue),
   });
 }
 
@@ -1054,7 +1012,7 @@ export function snapshotRetainingMissingQuotes(
   }
   return revalueLongbridgeSnapshot({
     ...snapshot,
-    holdings: snapshot.holdings.map((holding) => {
+    holdings: snapshot.holdings.map<AssetHolding>((holding) => {
       if (!isLongbridgeQuoteHolding(holding) || (holding.currentPrice && !holding.quoteEvidence)) return holding;
       const retained = previousQuotes.get(key(holding));
       if (!retained?.currentPrice || !retained.quoteEvidence) return holding;
@@ -1065,7 +1023,7 @@ export function snapshotRetainingMissingQuotes(
         retained.previousClose?.currency === holding.currency ? retained.previousClose : null,
         retained.valuation,
       );
-    }),
+    }).sort(compareSourceHoldingValue),
   });
 }
 
