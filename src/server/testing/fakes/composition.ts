@@ -109,14 +109,6 @@ export function createTestServices(): TestServices {
   const bitget = new FakeBitgetReadOnly();
   const bit = new FakeBitReadOnly();
   const evm = new FakeEvmWatchWallet();
-  const assetSourceConnections = new InMemoryAssetSourceConnections(
-    assetSources,
-    assetCards,
-    secrets,
-    dailyAssetSnapshots,
-    clock,
-    fullRefreshState,
-  );
   const manualAssetRecords = new InMemoryManualAssetRecords(
     assetSources,
     assetCards,
@@ -125,6 +117,15 @@ export function createTestServices(): TestServices {
   );
   const assetSourceDetails = new InMemoryAssetSourceDetails(assetSources, manualAssetRecords, dailyAssetSnapshots);
   const investmentBooks = new InMemoryInvestmentBooks(assetSources, investmentCashflows, assetSourceDetails, manualAssetRecords, dailyAssetSnapshots);
+  const assetSourceConnections = new InMemoryAssetSourceConnections(
+    assetSources,
+    assetCards,
+    secrets,
+    dailyAssetSnapshots,
+    clock,
+    fullRefreshState,
+    investmentBooks,
+  );
   const assetSourceLifecycle = new InMemoryAssetSourceLifecycle(
     assetSources,
     assetCards,

@@ -47,6 +47,10 @@ function valuationConflict(
   };
 }
 
+function pendingMember(sourceId: string, bookId: InvestmentBookId, capturedAt: string) {
+  return { bookId, sourceId, fromDay: shanghaiDay(capturedAt), toDay: null, confirmed: false };
+}
+
 /** SQLite 与内存适配器共用同一套账本迁移、校验和更正规则。 */
 export class InvestmentBookLedger {
   constructor(private readonly store: InvestmentBookStateStore, private readonly readModel: InvestmentBookFacts) {}
@@ -59,15 +63,27 @@ export class InvestmentBookLedger {
     return this.readWithSources().state;
   }
 
+  private migrate(sources: BookMemberSource[]) {
+    return migrateInvestmentBooks({
+      sources, histories: this.readModel.listSourceInvestmentHistories(),
+      sourceRecords: this.readModel.listSourceInvestmentRecordsSync(),
+      cashflows: this.readModel.listInvestmentCashflowsSync(),
+    });
+  }
+
+  registerSource(source: BookMemberSource, capturedAt: string): void {
+    const bookId = sourceBookId(source);
+    if (!bookId) return;
+    const state = this.stored() ?? this.migrate(this.readModel.listBookMemberSourcesSync());
+    state.members.push(pendingMember(source.id, bookId, capturedAt));
+    this.write(state);
+  }
+
   private readWithSources() {
     const state = this.stored();
     const sources = this.readModel.listBookMemberSourcesSync();
     if (!state) {
-      const migrated = migrateInvestmentBooks({
-        sources, histories: this.readModel.listSourceInvestmentHistories(),
-        sourceRecords: this.readModel.listSourceInvestmentRecordsSync(),
-        cashflows: this.readModel.listInvestmentCashflowsSync(),
-      });
+      const migrated = this.migrate(sources);
       this.write(migrated);
       return { state: migrated, sources };
     }
@@ -77,7 +93,7 @@ export class InvestmentBookLedger {
       const bookId = sourceBookId(source);
       const member = members.get(source.id);
       if (!member && bookId) {
-        state.members.push({ bookId, sourceId: source.id, fromDay: shanghaiDay(source.snapshot.syncedAt), toDay: null, confirmed: false });
+        state.members.push(pendingMember(source.id, bookId, source.snapshot.syncedAt));
         changed = true;
       } else if (member?.confirmed && member.toDay === null && member.bookId !== bookId) {
         member.confirmed = false;

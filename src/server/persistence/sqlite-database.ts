@@ -19,7 +19,7 @@ import type { LongbridgeDailyAsset, LongbridgeDailyAssetsConfig } from "@/server
 import { type BusinessDataState } from "@/server/backup/business-data-backup";
 import type { InvestmentCashflowStore } from "@/server/investment-cashflows";
 import type { AssetFullRefreshStateDatabase, AssetSourceExternalCleanup, DashboardDatabase, FormalDailySettlementDatabase, FormalSettlementExecutionDatabase } from "@/server/persistence/contracts";
-import type { SourceAuthorizationResult, SourceConnectionKind } from "@/server/persistence/source-record";
+import { buildConnectedSource, type SourceAuthorizationResult, type SourceConnectionKind } from "@/server/persistence/source-record";
 import type { AssetSourceSummary, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Card, CreateManualAssetSourceInput, DailyAssetSnapshot, DailyAssetTrendObservation, EvmWatchAuthorizationResult, FormalDailySettlement, FormalSettlementExecution, ImportedAssetSourceHistoryObservation, InvestmentCashflow, LongbridgeAuthorizationResult, ManualAssetClass, ManualAssetRecord, ManualAssetRecordInput, OkxAuthorizationResult } from "@/server/ports";
 
 /** SQLite 业务适配器；装配与启动交由组合根，跨表事务仍在此编排。 */
@@ -608,6 +608,10 @@ export class SqliteDashboardDatabase
     credentialReference: string,
     capturedAt: string,
   ): void {
-    this.transaction(() => this.stores.sourceConnections.connect(sourceKind, result, credentialReference, capturedAt));
+    this.transaction(() => {
+      const connected = buildConnectedSource(sourceKind, result, credentialReference);
+      this.stores.investmentBooks.registerSource(connected.source, capturedAt);
+      this.stores.sourceConnections.connect(connected, capturedAt);
+    });
   }
 }

@@ -11,6 +11,7 @@ import type {
   LongbridgeAuthorizationResult,
   OkxAuthorizationResult,
 } from "@/server/ports";
+import type { InMemoryInvestmentBooks } from "./investments";
 
 export class InMemoryAssetSourceConnections implements AssetSourceConnections {
   private failMessage: string | null = null;
@@ -22,6 +23,7 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
     private readonly dailySnapshots: InMemoryDailyAssetSnapshots,
     private readonly clock: Clock,
     private readonly fullRefreshState: AssetFullRefreshState,
+    private readonly investmentBooks: InMemoryInvestmentBooks,
   ) {}
 
   failNext(message: string | undefined): void {
@@ -83,25 +85,15 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
       ? currentSources.map((source) =>
           source.id === sourceId ? connected : source,
         )
-      : [
-          ...currentSources,
-          {
-        id: sourceId,
-            kind: config.kind,
-            label: result.account.label,
-            accountId: result.account.id,
-            permissions: result.permissions,
-            credentialReference,
-            snapshot: result.snapshot,
-            lifecycle: "connected",
-            sync: {
-              status: "current",
-              lastSuccessfulAt: result.snapshot.syncedAt,
-              lastAttemptAt: result.snapshot.syncedAt,
-              error: null,
-            },
-          },
-        ];
+      : [...currentSources, connected];
+    if (!existing) {
+      try {
+        await this.investmentBooks.registerSource(connected, this.clock.now().toISOString());
+      } catch (error) {
+        await this.secrets.remove(credentialReference);
+        throw error;
+      }
+    }
     await this.sources.replaceAll(updatedSources);
     if (!existing) {
       await this.cards.replaceAll([

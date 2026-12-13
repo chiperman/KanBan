@@ -5,13 +5,13 @@ import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnec
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "./source-record";
-import { buildConnectedSource, connectedSourceKind } from "./source-record";
+import { connectedSourceKind } from "./source-record";
 import type { SqliteAssetCardStore } from "./sqlite-asset-card-store";
 import type { SqliteAssetSourceDataStore } from "./sqlite-asset-source-data-store";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
 import type { SqliteMetadataStore } from "./sqlite-metadata-store";
-import type { AssetSourceSummary } from "@/server/ports";
+import type { AssetSourceSummary, Card } from "@/server/ports";
 import type { AssetSourceExternalCleanup } from "./contracts";
 
 const EXTERNAL_CLEANUP_PREFIX = "asset_source_external_cleanup:";
@@ -54,17 +54,7 @@ export class SqliteAssetSourceConnectionStore {
     private readonly metadata: SqliteMetadataStore,
   ) {}
 
-  connect(
-    sourceKind: SourceConnectionKind,
-    result: SourceAuthorizationResult,
-    credentialReference: string,
-    capturedAt: string,
-  ): void {
-    const connected = buildConnectedSource(
-      sourceKind,
-      result,
-      credentialReference,
-    );
+  connect(connected: { source: AssetSourceSummary; card: Card }, capturedAt: string): void {
     const sourcePosition = (
       this.database.prepare("SELECT COUNT(*) AS count FROM asset_sources").get() as SqliteRow
     ).count as number;
