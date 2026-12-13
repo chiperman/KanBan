@@ -50,12 +50,9 @@ export const POST = ownerWrite(async (services, request) => {
       ? [parsedIntent.sourceId]
       : []
   );
-  const sources = await services.assetSources.list();
-  const invalidTarget = targetIds.some((id) => {
-    const source = sources.find((item) => item.id === id);
-    return source === undefined || !isRefreshableAssetSource(source);
-  });
-  if (invalidTarget) {
+  const sources = new Map((await services.assetSources.list()).filter(isRefreshableAssetSource)
+    .map(source => [source.id, source.kind]));
+  if (targetIds.some(id => !sources.has(id))) {
     return Response.json(
       { error: "资产来源未连接或只读凭证不可用" },
       { status: 409 },
@@ -68,8 +65,8 @@ export const POST = ownerWrite(async (services, request) => {
       ? { sourceIds: normalizedSourceIds }
       : {}),
   });
-  if (!report.skipped && sources.some(source => source.kind === "longbridge" &&
-    report.sourceResults?.some(result => result.sourceId === source.id))) {
+  if (!report.skipped && report.sourceResults?.some(result =>
+    result.outcome !== "superseded" && sources.get(result.sourceId) === "longbridge")) {
     await services.longbridgeDailyAssets?.run();
   }
   return Response.json(report);
