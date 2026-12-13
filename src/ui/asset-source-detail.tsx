@@ -343,7 +343,7 @@ export function AssetSourceDetail({
   initialUpdate = false,
   checkRecordDay,
   defaultCurrency,
-  bookId,
+  member,
   initialPreset = "all",
   initialCustomRange = null,
   firstDay,
@@ -357,7 +357,7 @@ export function AssetSourceDetail({
   initialUpdate?: boolean;
   checkRecordDay?: string;
   defaultCurrency: ManualAssetRecord["currency"];
-  bookId?: import("@/domain/investment-books").InvestmentBookId;
+  member?: import("@/domain/source-investment-book").BookMember;
   initialPreset?: InvestmentPerformanceIntervalPreset;
   initialCustomRange?: InvestmentPerformanceCustomRange | null;
   firstDay?: string;
@@ -439,7 +439,7 @@ export function AssetSourceDetail({
       ]} />
       {view === "overview" ? <section aria-label="来源分析" className="asset-source-detail__analysis">
         {manual && checkRecordDay ? <ManualAssetRecordCheck sourceId={source.id} sourceName={name} day={checkRecordDay} records={source.manualRecords ?? []} /> : null}
-        {bookId ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${bookId}`} variant="text">查看所属账本的本金与收益</VibeLink></p> : null}
+        {member ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
         <LongbridgeRealtimeNotice state={realtimeState} retry={retry} sourceId={source.id} />
         <AssetSourceCard
           realtimeQuotes={realtimeQuotes}
@@ -542,7 +542,7 @@ export function AssetSourceDetail({
       ) : null}
 
       {manual && editingRecord !== null ? <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
-        checkBookId={bookId}
+        member={member}
         currentDay={currentDay}
         defaultCurrency={defaultCurrency}
         record={editingRecord}

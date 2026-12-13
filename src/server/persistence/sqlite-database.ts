@@ -6,7 +6,7 @@ import { compareObservationTimes } from "@/domain/asset-history";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
-import type { InvestmentBookId, InvestmentBookStore } from "@/domain/investment-books";
+import type { InvestmentBookId, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDashboard, type SqliteDashboardComposition } from "./sqlite-database-composition";
@@ -141,10 +141,10 @@ export class SqliteDashboardDatabase
   async saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.save(bookId, value, capturedAt));
   }
-  async saveBookAsset(sourceId: string, value: unknown, capturedAt: string, choices?: unknown): Promise<void> {
+  async saveManualAsset(command: ManualAssetWrite): Promise<void> {
     this.transaction(() => {
-      const input = this.stores.investmentBooks.saveAsset(sourceId, value, capturedAt, choices);
-      if (input) this.stores.manualSources.recordManual(sourceId, input, capturedAt);
+      const input = this.stores.investmentBooks.saveAsset(command);
+      if (input) this.stores.manualSources.recordManual(command.sourceId, input, command.capturedAt);
     });
   }
   async voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string): Promise<void> {

@@ -49,10 +49,18 @@ export type BookViewState = Pick<InvestmentBookState,
   "members" | "records" | "unassignedLegacyIds" | "historyThroughDay"
 >;
 
+export type ManualAssetWrite = {
+  entry: "source" | "book";
+  sourceId: string;
+  value: unknown;
+  capturedAt: string;
+  choices?: unknown;
+};
+
 export interface InvestmentBookStore {
   readInvestmentBooks(): Promise<InvestmentBookState>;
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void>;
-  saveBookAsset(sourceId: string, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
+  saveManualAsset(command: ManualAssetWrite): Promise<void>;
   voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string): Promise<void>;
   importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
   confirmBookMember(

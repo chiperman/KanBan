@@ -49,7 +49,9 @@ export async function POST(request: Request) {
       case "asset": {
         if (book.automatic) throw new InvestmentBookCommandError("请通过当天资产金额记录整本账的总额");
         if (typeof body.sourceId !== "string") throw new InvestmentBookCommandError("资产来源无效");
-        await store.saveBookAsset(body.sourceId, body, capturedAt, body.valuationChoices);
+        await store.saveManualAsset({
+          entry: "book", sourceId: body.sourceId, value: body, capturedAt, choices: body.valuationChoices,
+        });
         break;
       }
       default: throw new InvestmentBookCommandError("账本操作无效");

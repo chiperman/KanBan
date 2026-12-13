@@ -1,4 +1,4 @@
-import type { InvestmentBookId, InvestmentBookState, InvestmentBookStore } from "@/domain/investment-books";
+import type { InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { sourceTrendEntries } from "@/domain/daily-trend-observations";
 import type { AssetExchangeRate } from "@/domain/assets";
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
@@ -109,10 +109,10 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string) {
     return this.run(ledger => ledger.save(bookId, value, capturedAt));
   }
-  saveBookAsset(sourceId: string, value: unknown, capturedAt: string, choices?: unknown) {
+  saveManualAsset(command: ManualAssetWrite) {
     return this.run(async ledger => {
-      const input = ledger.saveAsset(sourceId, value, capturedAt, choices);
-      if (input) await this.manualRecords.record(sourceId, input);
+      const input = ledger.saveAsset(command);
+      if (input) await this.manualRecords.record(command.sourceId, input);
     });
   }
   voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string) {

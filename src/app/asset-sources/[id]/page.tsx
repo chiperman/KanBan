@@ -73,7 +73,7 @@ export default async function AssetSourceDetailPage({
         initialUpdate={query?.action === "update"}
         checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
         defaultCurrency={defaultManualAssetRecordCurrency(manualRecords)}
-        bookId={books?.members.find(member => member.sourceId === id)?.bookId}
+        member={books?.members.find(member => member.sourceId === id)}
         initialPreset={effectivePreset}
         initialCustomRange={customRange}
         firstDay={firstDay}

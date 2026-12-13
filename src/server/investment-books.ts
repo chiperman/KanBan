@@ -2,6 +2,7 @@ import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
   createLegacyCashflowMatcher, dailyAssetRecordId, isBookRecordInScope, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
+  type ManualAssetWrite,
 } from "@/domain/investment-books";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { isIsoInstant } from "@/shared/guards";
@@ -217,7 +218,7 @@ export class InvestmentBookLedger {
     this.writeCommand(state);
   }
   /** 返回核验后的来源余额；选择保留已有金额时，整次资产更新不写入。 */
-  saveAsset(sourceId: string, value: unknown, capturedAt: string, choices?: unknown): ManualAssetRecordInput | null {
+  saveAsset({ entry, sourceId, value, capturedAt, choices }: ManualAssetWrite): ManualAssetRecordInput | null {
     const input = parseInvestmentBookCommandInput(() => {
       const parsed = parseManualAssetRecordInput(value);
       assertManualAssetRecordNotFuture(parsed.day, shanghaiDay(capturedAt));
@@ -227,8 +228,13 @@ export class InvestmentBookLedger {
     const members = state.members.filter(row => row.bookId === "a-shares");
     const member = members.find(row => row.sourceId === sourceId);
     const source = sources.find(row => row.id === sourceId);
-    if (source?.kind !== "manual" || sourceBookId(source) !== "a-shares" || !member?.confirmed ||
-        !isBookMemberOnDay(member, input.day)) {
+    if (source?.kind !== "manual") throw new InvestmentBookCommandError("请选择手工资产来源");
+    const included = member?.confirmed && isBookMemberOnDay(member, input.day);
+    if (entry === "source" && !included) {
+      requireValuationChoices([], choices);
+      return input;
+    }
+    if (!included || sourceBookId(source) !== "a-shares") {
       throw new InvestmentBookCommandError("所选来源不在当天账本范围内");
     }
     if (input.currency !== "CNY") throw new InvestmentBookCommandError("A股账本使用 CNY 记账");
