@@ -1,8 +1,8 @@
 import type { EvmChain, BitgetAccountMode, OkxRegion } from "@/domain/asset-source-providers";
 import type { ExternalServiceConfigurationReader } from "../../../plugins/sdk/host-capabilities";
 export type { EvmChain, BitgetAccountMode, OkxRegion } from "@/domain/asset-source-providers";
-import type { AssetSourceSummary } from "@/domain/asset-sources";
-export type { AssetSourceSummary } from "@/domain/asset-sources";
+import type { AssetSourceSummary, SourceConnection } from "@/domain/asset-sources";
+export type { AssetSourceSummary, SourceConnection } from "@/domain/asset-sources";
 import type { ManualAssetRecord, ManualAssetRecordInput, CreateManualAssetSourceInput } from "@/domain/manual-asset-records";
 export type { ManualAssetRecord, ManualAssetRecordInput, CreateManualAssetSourceInput } from "@/domain/manual-asset-records";
 import type {
@@ -203,8 +203,6 @@ export interface ManualAssetRecords {
 }
 
 /** 外部资产来源仅保存服务端凭证引用；凭证正文只能进入 SecretStore。 */
-export type SourceConnection = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
-
 export interface AssetSourceDirectory extends AssetSources {
   listConnections(): Promise<SourceConnection[]>;
   get(sourceId: string): Promise<AssetSourceSummary | undefined>;

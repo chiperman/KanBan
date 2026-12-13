@@ -31,10 +31,11 @@ export interface AssetSourceSummary {
 }
 
 export type WorkbenchSource = Omit<AssetSourceSummary, "credentialReference" | "permissions">;
+export type SourceConnection = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
 
 export function matchesSourceConnection(
-  current: AssetSourceSummary,
-  expected: AssetSourceSummary,
+  current: SourceConnection,
+  expected: SourceConnection,
 ): boolean {
   return current.lifecycle !== "disconnected" &&
     current.id === expected.id && current.kind === expected.kind &&
