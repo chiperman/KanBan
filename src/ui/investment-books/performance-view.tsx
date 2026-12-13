@@ -113,7 +113,7 @@ export function BookPerformanceView({
   let performanceNotice: string | null = null;
   if (onlyRateUnavailable) {
     if (!isInterval && current?.day === analysis.opening?.day) {
-      performanceNotice = "估值与期初本金在同一天，计算累计收益率还需要之后的完整估值。";
+      performanceNotice = "估值与期初本金在同一天。计算累计收益率需要正的加权本金和之后的完整估值。";
     } else if (showSensitiveInfo) {
       performanceNotice = "按出入金时间加权后，本金为零或负数，无法计算收益率。";
     }

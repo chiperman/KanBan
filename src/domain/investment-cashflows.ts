@@ -73,8 +73,8 @@ export function createInvestmentPointCalculator(
     const flows = totals(day);
     const netInvestment = flows.hasFlows ? decimalAdd(opening.amount, flows.net) : opening.amount;
     const profit = total === null ? null : decimalSubtract(total, netInvestment);
-    const returnRatio = profit === null ? null : day === opening.day && decimalCompare(profit, "0") === 0 ? "0" :
-      modifiedDietzReturn(opening.amount, profit, flows);
+    const flatOpening = day === opening.day && profit === "0" && decimalCompare(netInvestment, "0") > 0;
+    const returnRatio = profit === null ? null : flatOpening ? "0" : modifiedDietzReturn(opening.amount, profit, flows);
     return { day, total, netInvestment, profit, returnRatio };
   };
 }
