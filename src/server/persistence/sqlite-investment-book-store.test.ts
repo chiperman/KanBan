@@ -51,7 +51,8 @@ test("三本账事务记账、重复导入、更正作废审计、失败回滚�
     assert.deepEqual(await db.readInvestmentBooks(), imported);
     const old = imported.records.find(row => row.kind === "valuation")!;
     await db.saveBookRecord("a-shares", { id: "correction", replacesId: old.id, day: old.day, kind: old.kind, amount: "112", currency: "CNY" }, at);
-    await db.voidBookRecord("a-shares", "a-shares-out", at);
+    const withdrawal = imported.records.find(row => row.id === "a-shares-out")!;
+    await db.voidBookRecord("a-shares", withdrawal.id, withdrawal, at);
     const corrected = await db.readInvestmentBooks();
     assert.equal(corrected.records.find(row => row.id === old.id)?.amount, "110");
     assert.ok(corrected.records.find(row => row.id === old.id)?.voidedAt);

@@ -307,7 +307,7 @@ const BookWorkspace = memo(function BookWorkspace({
           button="确认作废"
           onClose={() => setVoiding(null)}
           submit={(signal) =>
-            bookRequest({ action: "void", bookId, id: voiding.id, confirmation: "VOID_RECORD" }, signal)
+            bookRequest({ action: "void", bookId, id: voiding.id, previous: voiding, confirmation: "VOID_RECORD" }, signal)
           }
         >
           {voiding.kind === "opening" ? <p>作废期初本金后，需补齐起点才能重新计算收益。</p> : null}

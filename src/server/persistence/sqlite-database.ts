@@ -148,8 +148,8 @@ export class SqliteDashboardDatabase
       if (input) this.stores.manualSources.recordManual(command.sourceId, input, command.capturedAt);
     });
   }
-  async voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.void(bookId, id, capturedAt));
+  async voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.void(bookId, id, previous, capturedAt));
   }
   async importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.import(bookId, value, capturedAt, choices));

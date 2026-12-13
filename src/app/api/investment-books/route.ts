@@ -30,7 +30,7 @@ export async function POST(request: Request) {
         break;
       case "void":
         if (typeof body.id !== "string" || body.confirmation !== "VOID_RECORD") throw new InvestmentBookCommandError("请明确确认作废记录");
-        await store.voidBookRecord(book.id, body.id, capturedAt);
+        await store.voidBookRecord(book.id, body.id, body.previous, capturedAt);
         break;
       case "import":
         await store.importBookHistory(book.id, body.history, capturedAt, body.valuationChoices);

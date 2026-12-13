@@ -116,8 +116,8 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
       if (input) await this.manualRecords.record(command.sourceId, input, command.previous);
     });
   }
-  voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string) {
-    return this.run(ledger => ledger.void(bookId, id, capturedAt));
+  voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string) {
+    return this.run(ledger => ledger.void(bookId, id, previous, capturedAt));
   }
   importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown) {
     return this.run(ledger => ledger.import(bookId, value, capturedAt, choices));

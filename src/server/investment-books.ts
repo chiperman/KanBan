@@ -7,6 +7,7 @@ import {
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { assertManualAssetRecordNotFuture, assertManualRecordCurrent, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
@@ -258,10 +259,13 @@ export class InvestmentBookLedger {
     }
     return input;
   }
-  void(bookId: InvestmentBookId, id: string, capturedAt: string): void {
+  void(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): void {
     const state = this.read();
     const row = state.records.find(row => row.id === id && row.bookId === bookId && !row.voidedAt);
     if (!row) throw new InvestmentBookCommandError("记录不存在或已作废");
+    if (!isDeepStrictEqual(row, previous) || !isBookRecordInScope(row, state.members)) {
+      throw new InvestmentBookCommandError("记录或账本范围已变化，请刷新后重新核对。");
+    }
     row.voidedAt = capturedAt;
     this.writeCommand(state);
   }

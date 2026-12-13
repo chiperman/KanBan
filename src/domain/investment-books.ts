@@ -66,7 +66,7 @@ export interface InvestmentBookStore {
   readInvestmentBooks(): Promise<InvestmentBookState>;
   saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void>;
   saveManualAsset(command: ManualAssetWrite): Promise<void>;
-  voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string): Promise<void>;
+  voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): Promise<void>;
   importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
   confirmBookMember(change: BookMemberChange, capturedAt: string): Promise<void>;
   resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void>;
