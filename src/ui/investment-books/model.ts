@@ -14,7 +14,7 @@ import { rangeDays } from "@/domain/investment-performance-trend";
 import type { AssetTrendEvent } from "@/ui/asset-trend-chart";
 import { longbridgeOriginalFundingAmount } from "@/ui/investment-book-record-amount";
 
-import { labels, type InvestmentBookSource } from "./shared";
+import { fundingRecordBasis, labels, type InvestmentBookSource } from "./shared";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
 
@@ -176,9 +176,7 @@ export function buildBookTimeline(
       kind: row.kind,
       amount: row.amount,
       depositTotal: total,
-      basis: row.origin === "statement"
-        ? row.currency === analysis.book.currency ? "长桥结单" : "长桥结单，待补当日汇率"
-        : row.origin === "import" ? "导入历史" : row.origin === "legacy" ? "旧资金原件" : "手动记录",
+      basis: fundingRecordBasis(row, analysis.book.currency),
       record: row,
       note: row.note,
     };

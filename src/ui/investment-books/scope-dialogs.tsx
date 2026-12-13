@@ -10,6 +10,7 @@ import type { BookMember } from "@/domain/source-investment-book";
 import type { InvestmentCashflow } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { bookRequest } from "@/ui/financial-record-requests";
+import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { VibeDateField } from "@/ui/vibe/vibe-date-field";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeSelectField } from "@/ui/vibe/vibe-field";
@@ -18,7 +19,7 @@ import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferenc
 import { useState } from "react";
 
 import { ActionDialog } from "./action-dialog";
-import { labels, legacyCashflowLabel } from "./shared";
+import { fundingRecordBasis, labels, legacyCashflowLabel } from "./shared";
 
 export function SourceBookRange({ member, currentDay }: { member: BookMember; currentDay: string }) {
   const [editing, setEditing] = useState<BookMember | null>(null);
@@ -168,10 +169,17 @@ export function ResolveDialog({
         onValueChange={setRecordId}
         options={[
           { value: "", label: "作为一笔独立资金计入" },
-          ...matching.map((row) => ({
-            value: row.id,
-            label: `关联已有 ${row.day} ${labels[row.kind]} ${showSensitiveInfo ? row.amount : "••••••"} ${row.currency}，只计一次`,
-          })),
+          ...matching.map((row, index) => {
+            const amount = `${showSensitiveInfo ? row.amount : "••••••"} ${row.currency}`;
+            if (matching.length === 1) {
+              return { value: row.id, label: `关联已有 ${row.day} ${labels[row.kind]} ${amount}，只计一次` };
+            }
+            const detail = showSensitiveInfo && row.note ? row.note : `录于 ${formatShanghaiDateTime(row.recordedAt)}`;
+            return {
+              value: row.id,
+              label: `关联${labels[row.kind]} ${index + 1}，${fundingRecordBasis(row, flow.currency)}，${amount}，${detail}`,
+            };
+          }),
         ]}
       />
       {!validTarget ? (
