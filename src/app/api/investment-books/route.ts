@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     const capturedAt = services.clock.now().toISOString();
     switch (body.action) {
       case "save":
-        await store.saveBookRecord(book.id, body.record, capturedAt);
+        await store.saveBookRecord(book.id, body.record, capturedAt, body.valuationChoices);
         break;
       case "void":
         if (typeof body.id !== "string" || body.confirmation !== "VOID_RECORD") throw new InvestmentBookCommandError("请明确确认作废记录");

@@ -64,7 +64,7 @@ export type BookMemberChange = Omit<BookMember, "confirmed"> & {
 
 export interface InvestmentBookStore {
   readInvestmentBooks(): Promise<InvestmentBookState>;
-  saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void>;
+  saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
   saveManualAsset(command: ManualAssetWrite): Promise<void>;
   voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): Promise<void>;
   importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void>;
@@ -191,8 +191,24 @@ export function createManualBookBalance(
   };
 }
 
+export function manualBookValuations(
+  members: readonly BookMember[], currency: ManualAssetRecord["currency"], records: readonly ManualAssetRecord[],
+) {
+  const days = new Set(manualRecordsForBook(members, records).map(record => record.day));
+  const balanceOn = createManualBookBalance(members, currency, records);
+  return { days, on: (day: string) => days.has(day) ? balanceOn(day) : null };
+}
+
 export function activeBookRecords(state: Pick<BookViewState, "records">, bookId: InvestmentBookId) {
   return state.records.filter(row => row.bookId === bookId && !row.voidedAt);
+}
+
+export function bookValuationMoveIssue(rows: readonly BookRecord[], record: BookRecord, day: string) {
+  if (record.day === day || record.kind !== "valuation") return null;
+  if (investmentBook(record.bookId).automatic) return "更正自动账本的资产金额时不能更改日期";
+  const occupied = rows.some(row => row.bookId === record.bookId && row.kind === "valuation" &&
+    row.day === day && !row.voidedAt);
+  return occupied ? `${day} 已有账本总额，请更正当天的记录或选择其他日期。` : null;
 }
 
 export function bookFundingDateIssue(
@@ -711,13 +727,10 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     }
     for (const row of providers.values()) setAutomatic(row.day, row.amount, row.recordedAt, row);
     if (!book.automatic) {
-      const days = new Set<string>();
-      for (const record of manualRecordsForBook(members, input.manualRecords)) {
-        if (record.day <= currentDay) days.add(record.day);
-      }
-      const balanceOn = createManualBookBalance(members, book.currency, input.manualRecords);
-      for (const day of days) {
-        const balance = balanceOn(day)?.amount ?? null;
+      const manual = manualBookValuations(members, book.currency, input.manualRecords);
+      for (const day of manual.days) {
+        if (day > currentDay) continue;
+        const balance = manual.on(day)?.amount ?? null;
         totals.set(day, { day, amount: balance, basis: balance === null ? "数据不完整" : "手动资产金额",
           assetAction: balance === null ? "补录" : "更新资产" });
       }

@@ -139,8 +139,8 @@ export class SqliteDashboardDatabase
   async readStoredInvestmentBooks() {
     return this.stores.investmentBooks.stored();
   }
-  async saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.save(bookId, value, capturedAt));
+  async saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.save(bookId, value, capturedAt, choices));
   }
   async saveManualAsset(command: ManualAssetWrite): Promise<void> {
     this.transaction(() => {

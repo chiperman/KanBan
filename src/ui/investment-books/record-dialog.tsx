@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalCompare } from "@/domain/decimal";
-import { bookFundingDateIssue, changesBookRecord, keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
+import { bookFundingDateIssue, bookValuationMoveIssue, changesBookRecord, keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
 import { isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -73,10 +73,11 @@ export function RecordDialog({
   const [dateCleared, setDateCleared] = useState(false);
   const { id, kind, day, sourceId, amount, note, manual, original } = draft;
   const inputDay = dateCleared ? "" : day;
-  const fundingIssue = useMemo(() => {
-    if (kind === "valuation" || !inputDay) return null;
+  const dateIssue = useMemo(() => {
+    if (!inputDay) return null;
+    if (kind === "valuation") return record ? bookValuationMoveIssue(records, record, inputDay) : null;
     return bookFundingDateIssue(records, book.id, { kind, day: inputDay, replacesId: record?.id });
-  }, [book.id, inputDay, kind, record?.id, records]);
+  }, [book.id, inputDay, kind, record, records]);
   const bookAmount = book.automatic && kind === "valuation";
   const valuation = bookAmount ? byDay?.get(day) : undefined;
   const automatic = valuation?.automatic;
@@ -137,7 +138,7 @@ export function RecordDialog({
       checkBookId={book.id}
       checkHref={`/performance?book=${book.id}&view=records&${checkQuery}`}
       dirty={modified || dateCleared || (kind !== "valuation" && day !== startDay)}
-      disabled={dateCleared || !!fundingIssue || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
+      disabled={dateCleared || !!dateIssue || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
         ((!!record || bookAmount) && !modified) || (bookAmount && (!amount || needsChoice))}
       onClose={onClose}
       secondaryAction={fixedDay && !hidden && original.record ? (
@@ -161,7 +162,7 @@ export function RecordDialog({
         const fields = { day: inputDay, amount, currency: book.currency, note };
         if (asset) return bookRequest({ action: "asset", bookId: book.id, sourceId, ...fields, previous: original.previous, valuationChoices }, signal);
         return bookRequest({
-          action: "save", bookId: book.id,
+          action: "save", bookId: book.id, valuationChoices,
           record: {
             id, kind, ...fields, ...(replacing && { replacesId: replacing.id, previous: replacing }),
             ...(bookAmount && { valuationSource: draft.source }),
@@ -172,7 +173,7 @@ export function RecordDialog({
       <VibeDateField fieldId="book-record-day" label="记录日期" max={currentDay}
         disabled={fixedDay}
         value={inputDay} onValueChange={changeDay} />
-      {fundingIssue ? <VibeNotice tone="warning" role="status">{fundingIssue}</VibeNotice> : null}
+      {dateIssue ? <VibeNotice tone="warning" role="status">{dateIssue}</VibeNotice> : null}
       {!record && !fixedDay && kind !== "opening" ? (
         <div className="vibe-field">
           <span className="vibe-field__label">操作</span>

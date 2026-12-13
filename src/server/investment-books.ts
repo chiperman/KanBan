@@ -1,7 +1,7 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
   changesBookRecord, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyCashflowReview, legacyFundingKind,
-  linkedFundingRecordIds, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
+  bookValuationMoveIssue, linkedFundingRecordIds, manualBookValuations, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
@@ -158,8 +158,8 @@ export class InvestmentBookLedger {
     const cashflows = this.readModel.listInvestmentCashflowsSync();
     this.store.write(parseInvestmentBookCommandInput(() => this.validate(state, cashflows)));
   }
-  save(bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
-    this.saveRecord(this.read(), bookId, value, capturedAt);
+  save(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): void {
+    this.saveRecord(this.read(), bookId, value, capturedAt, choices);
   }
   private automaticAmounts(state: InvestmentBookState, bookId: InvestmentBookId, days: string[], capturedAt: string) {
     const sources = this.readModel.listSourcesSync();
@@ -177,7 +177,7 @@ export class InvestmentBookLedger {
     for (const row of ledger.valuations) if (row.automatic) amounts.set(row.day, row.automatic.amount);
     return amounts;
   }
-  private saveRecord(state: InvestmentBookState, bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
+  private saveRecord(state: InvestmentBookState, bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): void {
     const book = parseInvestmentBookCommandInput(() => investmentBook(bookId));
     const input = parseInvestmentBookCommandInput(() => parseSourceInvestmentRecordInput(value, capturedAt));
     if (input.currency !== book.currency) throw new InvestmentBookCommandError(`本账使用 ${book.currency} 记账`);
@@ -211,11 +211,21 @@ export class InvestmentBookLedger {
       }
     }
     if (original) return;
+    let conflict: BookValuationConflict | undefined;
     if (replaced) {
       if (replaced.origin === "provider") throw new InvestmentBookCommandError("不能覆盖自动同步的资产金额");
       if (replaced.kind !== input.kind) throw new InvestmentBookCommandError("更正不能改变记录类型");
-      if (book.automatic && input.kind === "valuation" && replaced.day !== input.day)
-        throw new InvestmentBookCommandError("更正自动账本的资产金额时不能更改日期");
+      if (input.kind === "valuation" && replaced.day !== input.day) {
+        const issue = bookValuationMoveIssue(state.records, replaced, input.day);
+        if (issue) throw new InvestmentBookCommandError(issue);
+        const members = state.members.filter(member => member.bookId === bookId);
+        const total = manualBookValuations(members, book.currency, this.readModel.listManualAssetRecordsSync()).on(input.day);
+        if (total && decimalCompare(total.amount, input.amount) !== 0) {
+          conflict = valuationConflict(bookId, input.day, total.amount, input.amount,
+            "保留当天手工总额，不更正原记录", `将 ${replaced.day} 的记录移至当天`,
+            [replaced, input.id, note, total.previous]);
+        }
+      }
       if (!changesBookRecord(replaced, { ...input, note, valuationSource })) {
         throw new InvestmentBookCommandError("记录内容没有变化，无需更正。");
       }
@@ -224,6 +234,8 @@ export class InvestmentBookLedger {
       if (activeBookRecords(state, bookId).some(row => row.kind === "valuation" && row.day === input.day && row.origin !== "provider"))
         throw new InvestmentBookCommandError("当天已有账本金额，请刷新后修改");
     }
+    const resolved = requireValuationChoices(conflict ? [conflict] : [], choices);
+    if (conflict && resolved.get(conflict.key) === "existing") return;
     if (valuationSource === "automatic" && !keepsAutomaticValuation(replaced, input.day, input.amount) &&
         !this.automaticAmounts(state, bookId, [input.day], capturedAt).has(input.day)) {
       throw new InvestmentBookCommandError("当天没有完整的自动同步金额，请刷新后核对");
@@ -316,14 +328,13 @@ export class InvestmentBookLedger {
     const additions = [...incoming.values()];
     const manualRecords = bookId === "a-shares" ? this.readModel.listManualAssetRecordsSync() : [];
     const members = state.members.filter(member => member.bookId === bookId);
-    const manualDays = new Set(manualRecordsForBook(members, manualRecords).map(record => record.day));
-    const balanceOn = createManualBookBalance(members, book.currency, manualRecords);
+    const manual = manualBookValuations(members, book.currency, manualRecords);
     const incomingValues = additions.filter(row => row.kind === "valuation");
     const autoDays = incomingValues.filter(row => valuations.get(row.day)?.valuationSource === "automatic").map(row => row.day);
     const automatic = autoDays.length ? this.automaticAmounts(state, bookId, autoDays, capturedAt) : null;
     const overlaps = incomingValues.map(row => {
       const current = valuations.get(row.day);
-      const balance = !current && manualDays.has(row.day) ? balanceOn(row.day) : null;
+      const balance = current ? null : manual.on(row.day);
       const selected = current?.valuationSource === "automatic" ? automatic?.get(row.day) : undefined;
       const amount = selected ?? current?.amount ?? balance?.amount ?? null;
       const conflict = amount !== null && decimalCompare(amount, row.amount) !== 0
