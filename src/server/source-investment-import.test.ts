@@ -39,14 +39,17 @@ test("来源历史事务导入、身份隔离、幂等与备份恢复", async ()
 
     const local = { id: "local", day: "2026-01-10", kind: "valuation" as const, amount: "170", currency: "CNY" as const };
     await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...local, kind: "opening" }, history.importedAt), /期初/);
-    await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...local, day: "2025-12-31" }, history.importedAt), /早于导入历史期初/);
+    const early = { ...local, day: "2025-12-31" };
+    await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...early, kind: "deposit" }, history.importedAt), /早于导入历史期初/);
     await database.saveSourceInvestmentRecord(aShare.id, local, history.importedAt);
-    await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...local, day: "2025-12-31" }, history.importedAt), /早于导入历史期初/);
+    await assert.rejects(database.saveSourceInvestmentRecord(aShare.id, { ...early, kind: "withdrawal" }, history.importedAt), /早于导入历史期初/);
     assert.equal((await database.listSourceInvestmentRecords(aShare.id))[0].day, local.day);
+    await database.saveSourceInvestmentRecord(aShare.id, early, history.importedAt);
+    assert.equal((await database.listSourceInvestmentRecords(aShare.id))[0].day, early.day);
 
     const clock = { now: () => new Date("2026-01-12T00:00:00Z") };
     const backups = new CredentialFreeBusinessDataBackup(database, root, clock);
-    await backups.exportBackup("history.json");
+    const exported = await backups.exportBackup("history.json");
     const legacy = JSON.parse(await readFile(path.join(root, "history.json"), "utf8"));
     legacy.formatVersion = 5;
     delete legacy.payload.sourceInvestmentHistories;
@@ -55,11 +58,12 @@ test("来源历史事务导入、身份隔离、幂等与备份恢复", async ()
     const preview = await backups.previewRestore("legacy.json");
     assert.equal(preview.omittedHistory?.sourceInvestmentHistories, 1);
     assert.ok(preview.discardConfirmation);
-    await assert.rejects(backups.restore("legacy.json"), /丢弃/);
+    await assert.rejects(backups.restore("legacy.json", { checksum: preview.checksum }), /丢弃/);
     assert.deepEqual(await database.listSourceInvestmentHistories(), [history]);
     const restore = new CredentialFreeBusinessDataBackup(restored, root, clock);
-    await restore.restore("history.json");
+    await restore.restore("history.json", exported);
     assert.deepEqual(await restored.listSourceInvestmentHistories(), [history]);
+    assert.equal((await restored.listSourceInvestmentRecords(aShare.id))[0].day, early.day);
     await restored.deleteAssetSourceData(aShare.id);
     assert.deepEqual(await restored.listSourceInvestmentHistories(), [], "删除来源时级联清理独立历史");
   } finally {
@@ -71,13 +75,18 @@ test("来源历史事务导入、身份隔离、幂等与备份恢复", async ()
 test("长桥禁止手动记账，外部导入和旧记录备份恢复保持可用", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "kanban-longbridge-import-"));
   const make = (name: string) => new SqliteDashboardDatabase(path.join(root, name + ".sqlite"));
-  const database = make("original"), restored = make("restored");
+  const database = make("original"), restored = make("restored"), fresh = make("fresh");
   try {
-    await database.connectLongbridge({
+    await fresh.connectLongbridge({
       credentials: "test-reference", permissions: ["account", "positions"], account: { id: "lb-account", label: "长桥" },
       snapshot: { total: { amount: "1200", currency: "CNY" }, holdings: [], exchangeRates: [], syncedAt: "2026-09-29T00:00:00Z" },
     }, "test-reference", "2026-09-29T00:00:00Z");
-    const source = (await database.listSources())[0];
+    const [source] = await fresh.listSources();
+    assert.deepEqual((await fresh.readStoredInvestmentBooks())?.members, [
+      { sourceId: source.id, bookId: "us-stocks", fromDay: "2026-09-29", toDay: null, confirmed: false },
+    ]);
+    await database.replaceSources([source]);
+    assert.equal(await database.readStoredInvestmentBooks(), undefined, "旧库已有来源，尚未初始化三本账");
     const history = parseSourceInvestmentHistory({
       sourceId: source.id, sourceLabel: source.label, provider: "external-ledger", accountId: "yz-lb", accountName: "长桥", currency: "CNY",
       openingInvestment: { day: "2024-04-20", amount: "0" }, openingBasis: "账本起点", importedAt: "2026-09-29T01:00:00Z",
@@ -99,14 +108,14 @@ test("长桥禁止手动记账，外部导入和旧记录备份恢复保持可�
     sql.prepare("INSERT INTO source_investment_records (id, source_id, day, kind, amount, currency, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run("legacy", source.id, "2026-09-28", "valuation", "1300", "CNY", "2026-09-29T12:00:00Z");
     const backup = new CredentialFreeBusinessDataBackup(database, root, { now: () => new Date("2026-09-29T12:00:00Z") });
-    await backup.exportBackup("longbridge.json");
-    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date("2026-09-29T12:00:00Z") }).restore("longbridge.json");
+    const exported = await backup.exportBackup("longbridge.json");
+    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date("2026-09-29T12:00:00Z") }).restore("longbridge.json", exported);
     assert.deepEqual(await restored.listSourceInvestmentHistories(), [history]);
     assert.deepEqual(await restored.listSourceInvestmentRecords(source.id), await database.listSourceInvestmentRecords(source.id));
     await assert.rejects(restored.deleteSourceInvestmentRecord(source.id, "legacy"), /只有手工资产/);
     assert.equal((await restored.listSourceInvestmentRecords(source.id)).length, 1);
   } finally {
-    for (const db of [database, restored]) (db as unknown as { database: DatabaseSync }).database.close();
+    for (const db of [database, restored, fresh]) db.close();
     await rm(root, { recursive: true, force: true });
   }
 });

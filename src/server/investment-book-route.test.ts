@@ -25,7 +25,6 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
   try {
     await db.createManualAssetSource({ label: "A股" }, at);
     const [source] = await db.listSources();
-    await db.setAssetSourceManualClass(source.id, "securities");
     resetTestServices();
     const services: AppServices = getTestServices();
     services.investmentBooks = db;
@@ -34,7 +33,7 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
       create: input => db.createManualAssetSource(input, at),
       list: () => db.listManualAssetRecords(),
       record: (id, input) => db.recordManualAssetSource(id, input, at),
-      delete: (id, day) => db.deleteManualAssetSourceRecord(id, day, at),
+      delete: (id, day, previous) => db.deleteManualAssetSourceRecord(id, day, previous, at),
     };
     let signedIn = false;
     services.auth = { currentSession: async () => signedIn ? {
@@ -53,6 +52,11 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
     assert.equal((await POST(request(deposit, { origin: "https://other.example" }))).status, 403);
     assert.equal((await POST(request(deposit, { "sec-fetch-site": "cross-site" }))).status, 403);
     assert.equal(await db.readStoredInvestmentBooks(), undefined);
+    await db.setAssetSourceManualClass(source.id, "securities");
+    const previous = { fromDay: "2026-10-18", toDay: null, confirmed: false };
+    assert.deepEqual((await db.readStoredInvestmentBooks())?.members, [
+      { sourceId: source.id, bookId: "a-shares", ...previous },
+    ]);
     assert.equal((await POST(request({ ...deposit, bookId: "missing" }))).status, 400);
     assert.equal((await POST(request(null))).status, 400);
     for (const bookId of ["us-stocks", "crypto"]) {
@@ -66,21 +70,30 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
       sourceId: source.id,
       fromDay: "2026-10-19",
       toDay: null,
+      previous,
     }))).status, 400, "来源范围使用请求时钟拒绝未来日期");
     const read = await GET();
     assert.equal(read.headers.get("cache-control"), "no-store");
     assert.equal((await read.json()).state.records.length, 1);
     assert.equal((await POST(request({ action: "save", bookId: "crypto", record: { ...deposit.record, id: "value", kind: "valuation" } }))).status, 400);
     const asset = { action: "asset", bookId: "a-shares", sourceId: source.id, day: "2026-10-18", amount: "120", currency: "CNY" };
+    assert.equal((await POST(request(asset))).status, 400, "确认纳入日期前不能从账本写入来源余额");
+    assert.equal((await POST(request({
+      action: "member", bookId: "a-shares", sourceId: source.id, fromDay: previous.fromDay, toDay: null, previous,
+    }))).status, 200);
     assert.equal((await POST(request({ ...asset, currency: "USD" }))).status, 400);
     assert.equal((await POST(request(asset))).status, 200);
-    assert.equal((await POST(request({ ...asset, amount: "125" }))).status, 200);
+    const [balance] = await db.listManualAssetRecords();
+    assert.equal((await POST(request({ ...asset, amount: "125", previous: balance }))).status, 200);
     assert.equal((await db.listManualAssetRecords()).length, 1);
     assert.equal((await db.listManualAssetRecords())[0].amount, "125");
-    assert.equal((await db.readInvestmentBooks()).records.length, 1, "资产更新不会隐含新增本金");
-    assert.equal((await POST(request({ action: "void", bookId: "crypto", id: "deposit" }))).status, 400);
-    assert.equal((await POST(request({ action: "void", bookId: "us-stocks", id: "deposit", confirmation: "VOID_RECORD" }))).status, 400);
-    assert.equal((await POST(request({ action: "void", bookId: "crypto", id: "deposit", confirmation: "VOID_RECORD" }))).status, 200);
+    const { records } = await db.readInvestmentBooks();
+    assert.equal(records.length, 1, "资产更新不会隐含新增本金");
+    const voidDeposit = { action: "void", bookId: "crypto", id: "deposit", previous: records[0], confirmation: "VOID_RECORD" };
+    assert.equal((await POST(request({ ...voidDeposit, confirmation: undefined }))).status, 400);
+    assert.equal((await POST(request({ ...voidDeposit, bookId: "us-stocks" }))).status, 400);
+    assert.equal((await POST(request({ ...voidDeposit, previous: { ...records[0], amount: "9" } }))).status, 400);
+    assert.equal((await POST(request(voidDeposit))).status, 200);
     assert.ok((await db.readInvestmentBooks()).records[0].voidedAt);
     assert.equal((await legacyPost(request({}))).status, 409);
     const context = { params: Promise.resolve({ id: "old" }) };

@@ -4,7 +4,7 @@ import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { assertPluginSnapshot } from "@/server/asset-source-plugins/snapshot-validation";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
-import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord } from "@/domain/source-investment-records";
+import { isFundingBeforeOpening, parseSourceInvestmentRecordInput, type SourceInvestmentRecord } from "@/domain/source-investment-records";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
 
 import type {
@@ -25,7 +25,7 @@ import {
 import { decimalCompare } from "@/domain/decimal";
 import { convertCurrencyAmount } from "@/domain/valuation";
 import { validateBookLegacyCoverage, validateInvestmentBookState, type InvestmentBookState } from "@/domain/investment-books";
-import { isRecord } from "@/shared/guards";
+import { isCalendarDay, isIsoInstant, isRecord } from "@/shared/guards";
 
 const BACKUP_FORMAT = "personal-asset-dashboard-business-data";
 export const BACKUP_FORMAT_VERSION = 9;
@@ -33,9 +33,6 @@ const SUPPORTED_BACKUP_VERSIONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, BACKUP_FORMAT
 
 export const SENSITIVE_ASSET_DATA_WARNING =
   "备份仍包含敏感资产数据，请仅存放在受保护的位置。";
-export const LEGACY_HISTORY_WARNING =
-  "旧版备份不包含手工多日原始记录和正式日结；恢复不会推算缺失历史，并会替换为空。";
-
 const FORBIDDEN_FIELD_NAMES = new Set([
   "apikey",
   "apisecret",
@@ -72,10 +69,22 @@ export interface BusinessDataState {
   formalDailySettlements: FormalDailySettlement[];
 }
 
-export interface BackupRestorePreview {
-  /** Explicit loss consent binds to this file and current omitted facts. */
+export interface BackupRestoreConfirmation {
+  checksum: string;
   discardConfirmation?: string;
-  omittedHistory?: { manualAssetRecords: number; formalDailySettlements: number; sourceInvestmentHistories?: number; sourceInvestmentRecords?: number; investmentBookRecords?: number; investmentCashflows?: number };
+}
+
+export interface BackupRestorePreview extends BackupRestoreConfirmation {
+  omittedHistory?: {
+    manualAssetRecords: number;
+    formalDailySettlements: number;
+    dailyAssetTrendObservations?: number;
+    importedAssetSourceHistoryObservations?: number;
+    sourceInvestmentHistories?: number;
+    sourceInvestmentRecords?: number;
+    investmentBookRecords?: number;
+    investmentCashflows?: number;
+  };
   sourceCount: number;
   cardCount: number;
   snapshotRange: { from: string | null; to: string | null };
@@ -99,7 +108,7 @@ export interface BusinessDataBackup {
     fileName: string;
   }): Promise<{ fileName: string; warning: string }>;
   previewRestore(fileName: string): Promise<BackupRestorePreview>;
-  restore(fileName: string, discardConfirmation?: string): Promise<BackupRestorePreview>;
+  restore(fileName: string, confirmation: BackupRestoreConfirmation): Promise<BackupRestorePreview>;
 }
 
 /** 备份目录里可被选择恢复的一个备份。只列业务数据 JSON，不列其它本机文件。 */
@@ -140,17 +149,16 @@ type BackupDocument = {
   payload: BackupPayload;
 };
 
-type LegacyBackupDocument = {
-  format: typeof BACKUP_FORMAT;
-  formatVersion: 1;
-  createdAt: string;
-  checksum: { algorithm: "sha256"; value: string };
-  data: {
-    cards: Card[];
-    sources: Array<Omit<AssetSourceSummary, "credentialReference">>;
-    snapshots: DailyAssetSnapshot[];
-  };
-};
+const historyRequiredSince = {
+  importedAssetSourceHistoryObservations: 4,
+  dailyAssetTrendObservations: 5,
+  investmentCashflows: 5,
+  manualAssetRecords: 5,
+  formalDailySettlements: 5,
+  sourceInvestmentHistories: 6,
+  sourceInvestmentRecords: 7,
+} as const;
+type HistoryField = keyof typeof historyRequiredSince;
 
 function normalizedFieldName(value: string): string {
   return value.replace(/[^a-z0-9]/gi, "").toLowerCase();
@@ -229,30 +237,11 @@ function assertUnique(values: string[], label: string): void {
 }
 
 function assertIsoTime(value: unknown, label: string): asserts value is string {
-  assertString(value, label);
-  if (Number.isNaN(new Date(value).valueOf())) {
-    throw new Error(`备份字段无效: ${label}`);
-  }
+  if (!isIsoInstant(value)) throw new Error(`备份字段无效: ${label}`);
 }
 
 function assertCalendarDay(value: unknown, label: string): asserts value is string {
-  assertString(value, label);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error(`备份字段无效: ${label}`);
-  }
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value) {
-    throw new Error(`备份字段无效: ${label}`);
-  }
-}
-
-function assertStrictIsoTime(value: unknown, label: string): asserts value is string {
-  assertString(value, label);
-  const match = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
-  if (match === null || Number.isNaN(new Date(value).valueOf())) {
-    throw new Error(`备份字段无效: ${label}`);
-  }
-  assertCalendarDay(match[1], label);
+  if (!isCalendarDay(value)) throw new Error(`备份字段无效: ${label}`);
 }
 
 function nullableNonNegativeAmount(value: unknown, label: string): string | null {
@@ -299,7 +288,7 @@ function restoredImportedSourceHistory(
     assertString(raw.sourceId, label + ".sourceId");
     assertString(raw.label, label + ".label");
     assertString(raw.kind, label + ".kind");
-    assertStrictIsoTime(raw.capturedAt, label + ".capturedAt");
+    assertIsoTime(raw.capturedAt, label + ".capturedAt");
     if (typeof raw.complete !== "boolean" || !isRecord(raw.total)) {
       throw new Error("备份字段无效: " + label);
     }
@@ -469,7 +458,7 @@ function nullableText(value: unknown, label: string): string | null {
 
 function nullableTime(value: unknown, label: string): string | null {
   if (value === null) return null;
-  assertStrictIsoTime(value, label);
+  assertIsoTime(value, label);
   return value;
 }
 
@@ -482,7 +471,7 @@ function restoredManualRecords(value: unknown): ManualAssetRecord[] {
     assertCalendarDay(raw.day, label + '.day');
     assertString(raw.amount, label + '.amount');
     nullableNonNegativeAmount(raw.amount, label + '.amount');
-    assertStrictIsoTime(raw.recordedAt, label + '.recordedAt');
+    assertIsoTime(raw.recordedAt, label + '.recordedAt');
     return {
       sourceId: raw.sourceId, day: raw.day, amount: raw.amount,
       ...manualAssetNote(raw.note),
@@ -516,7 +505,7 @@ function restoredFormalSettlements(value: unknown): FormalDailySettlement[] {
     const anchor = raw.anchor;
     assertString(anchor.key, label + '.anchor.key');
     assertCalendarDay(anchor.tradingDay, label + '.anchor.tradingDay');
-    assertStrictIsoTime(anchor.scheduledCloseAt, label + '.anchor.scheduledCloseAt');
+    assertIsoTime(anchor.scheduledCloseAt, label + '.anchor.scheduledCloseAt');
     const kind = enumValue(anchor.kind, ["securities-close", "crypto-cutoff"], label + '.anchor.kind');
     const market = kind === "securities-close"
       ? enumValue(anchor.market, SECURITIES_MARKETS, label + '.anchor.market') : null;
@@ -537,7 +526,7 @@ function restoredFormalSettlements(value: unknown): FormalDailySettlement[] {
       assertString(rate.rate, rateLabel + '.rate');
       nullableAmount(rate.rate, rateLabel + '.rate');
       assertString(rate.source, rateLabel + '.source');
-      assertStrictIsoTime(rate.observedAt, rateLabel + '.observedAt');
+      assertIsoTime(rate.observedAt, rateLabel + '.observedAt');
       return { baseCurrency: rate.baseCurrency, quoteCurrency: rate.quoteCurrency,
         rate: rate.rate, source: rate.source, observedAt: rate.observedAt };
     });
@@ -600,7 +589,6 @@ function validateReferences(state: BusinessDataState): void {
   const sourceIds = new Set(state.assetSources.map(({ id }) => id));
   assertUnique((state.sourceInvestmentHistories ?? []).map(({ sourceId }) => sourceId), "来源投资历史重复");
   for (const history of state.sourceInvestmentHistories ?? []) {
-    parseSourceInvestmentHistory(history);
     const source = state.assetSources.find(row => row.id === history.sourceId);
     if (!source || source.label !== history.sourceLabel) {
       throw new Error("来源投资历史引用了不存在或身份不匹配的来源");
@@ -609,7 +597,6 @@ function validateReferences(state: BusinessDataState): void {
   assertUnique((state.sourceInvestmentRecords ?? []).map(row => row.id), "来源投资记录 ID 重复");
   const bySource = new Map<string, SourceInvestmentRecord[]>();
   for (const record of state.sourceInvestmentRecords ?? []) {
-    parseSourceInvestmentRecordInput(record, record.recordedAt);
     if (!sourceIds.has(record.sourceId)) throw new Error("来源投资记录引用了不存在的来源");
     const group = bySource.get(record.sourceId) ?? [];
     group.push(record); bySource.set(record.sourceId, group);
@@ -618,8 +605,8 @@ function validateReferences(state: BusinessDataState): void {
     const history = (state.sourceInvestmentHistories ?? []).find(row => row.sourceId === sourceId);
     const opening = records.filter(row => row.kind === "opening");
     if (opening.length > 1 || (opening.length && history)) throw new Error("来源投资记录期初本金冲突");
-    if (opening.length && records.some(row => row.day < opening[0].day)) throw new Error("来源投资记录早于期初本金");
-    if (history && records.some(row => row.day < history.openingInvestment.day)) throw new Error("来源投资记录早于导入历史期初日期");
+    if (opening.length && records.some(row => isFundingBeforeOpening(row, opening[0].day))) throw new Error("来源资金记录早于期初本金");
+    if (history && records.some(row => isFundingBeforeOpening(row, history.openingInvestment.day))) throw new Error("来源资金记录早于导入历史期初日期");
     if (records.some(row => row.currency !== records[0].currency || (history && row.currency !== history.currency))) throw new Error("来源投资记录币种冲突");
     assertUnique(records.filter(row => row.kind === "valuation").map(row => row.day), "来源同日资产金额重复");
   }
@@ -688,13 +675,10 @@ function validateReferences(state: BusinessDataState): void {
     "资金记录 ID 重复",
   );
   assertInvestmentCashflowSequence(state.investmentCashflows);
-  if (state.investmentBooks) {
-    validateInvestmentBookState(state.investmentBooks);
-    validateBookLegacyCoverage(state.investmentBooks, state.investmentCashflows);
-  }
+  if (state.investmentBooks) validateBookLegacyCoverage(state.investmentBooks, state.investmentCashflows);
 }
 
-function parseDocument(contents: string): BackupDocument {
+function parseDocument(contents: string) {
   let value: unknown;
   try {
     value = JSON.parse(contents);
@@ -723,60 +707,26 @@ function parseDocument(contents: string): BackupDocument {
     assertArray(value.data.cards, "data.cards");
     assertArray(value.data.sources, "data.sources");
     assertArray(value.data.snapshots, "data.snapshots");
-    const legacy = value as unknown as LegacyBackupDocument;
-    return {
-      format: BACKUP_FORMAT,
-      formatVersion: 1,
-      createdAt: legacy.createdAt,
-      warning: SENSITIVE_ASSET_DATA_WARNING,
-      checksum: legacy.checksum,
-      payload: {
-        assetCards: legacy.data.cards,
-        assetSources: legacy.data.sources,
-        dailyAssetSnapshots: legacy.data.snapshots,
-        dailyAssetTrendObservations: legacy.data.snapshots,
-        importedAssetSourceHistoryObservations: [],
-        investmentCashflows: [],
-        manualAssetRecords: [],
-        formalDailySettlements: [],
-      },
+    value.payload = {
+      assetCards: value.data.cards,
+      assetSources: value.data.sources,
+      dailyAssetSnapshots: value.data.snapshots,
     };
   }
-  if (!isRecord(value.payload)) throw new Error("备份 payload 无效");
-  assertArray(value.payload.assetCards, "payload.assetCards");
-  assertArray(value.payload.assetSources, "payload.assetSources");
-  assertArray(value.payload.dailyAssetSnapshots, "payload.dailyAssetSnapshots");
-  const document = value as unknown as BackupDocument;
-  if (document.formatVersion >= 8 && document.payload.investmentBooks !== undefined) validateInvestmentBookState(document.payload.investmentBooks);
-  if (document.formatVersion >= 6) assertArray(document.payload.sourceInvestmentHistories, "payload.sourceInvestmentHistories");
-  else document.payload.sourceInvestmentHistories = [];
-  if (document.formatVersion >= 7) assertArray(document.payload.sourceInvestmentRecords, "payload.sourceInvestmentRecords");
-  else document.payload.sourceInvestmentRecords = [];
-  if (document.formatVersion >= 5) {
-    assertArray(document.payload.dailyAssetTrendObservations, "payload.dailyAssetTrendObservations");
-    assertArray(document.payload.investmentCashflows, "payload.investmentCashflows");
-  }
-  if (!Array.isArray(document.payload.dailyAssetTrendObservations)) {
-    document.payload.dailyAssetTrendObservations = structuredClone(
-      document.payload.dailyAssetSnapshots,
-    );
-  }
-  if (!Array.isArray(document.payload.investmentCashflows)) {
-    document.payload.investmentCashflows = [];
-  }
-  if (document.formatVersion < 4 &&
-      document.payload.importedAssetSourceHistoryObservations === undefined) {
-    document.payload.importedAssetSourceHistoryObservations = [];
-  }
-  assertArray(document.payload.importedAssetSourceHistoryObservations,
-    "payload.importedAssetSourceHistoryObservations");
-  for (const field of ["manualAssetRecords", "formalDailySettlements"] as const) {
-    if (document.formatVersion < 5 && document.payload[field] === undefined) {
-      document.payload[field] = [];
+  const payload = value.payload;
+  if (!isRecord(payload)) throw new Error("备份 payload 无效");
+  assertArray(payload.assetCards, "payload.assetCards");
+  assertArray(payload.assetSources, "payload.assetSources");
+  assertArray(payload.dailyAssetSnapshots, "payload.dailyAssetSnapshots");
+  const omitted = new Set<HistoryField>();
+  for (const field of Object.keys(historyRequiredSince) as HistoryField[]) {
+    if (value.formatVersion < historyRequiredSince[field] && payload[field] === undefined) {
+      omitted.add(field);
+      payload[field] = field === "dailyAssetTrendObservations" ? structuredClone(payload.dailyAssetSnapshots) : [];
     }
-    assertArray(document.payload[field], `payload.${field}`);
+    assertArray(payload[field], `payload.${field}`);
   }
-  return document;
+  return { document: value as unknown as BackupDocument, omitted };
 }
 
 function restoredState(document: BackupDocument): BusinessDataState {
@@ -813,11 +763,10 @@ function restoredState(document: BackupDocument): BusinessDataState {
     };
   });
   const state = {
-    ...(document.payload.investmentBooks ? { investmentBooks: validateInvestmentBookState(document.payload.investmentBooks) } : {}),
+    ...(document.payload.investmentBooks !== undefined ? { investmentBooks: validateInvestmentBookState(document.payload.investmentBooks) } : {}),
     sourceInvestmentHistories: (document.payload.sourceInvestmentHistories ?? []).map(parseSourceInvestmentHistory),
     sourceInvestmentRecords: (document.payload.sourceInvestmentRecords ?? []).map(record => {
-      if (!isRecord(record) || typeof record.sourceId !== "string" || typeof record.recordedAt !== "string" ||
-          !Number.isFinite(Date.parse(record.recordedAt))) throw new Error("来源投资记录备份格式无效");
+      if (!isRecord(record) || typeof record.sourceId !== "string" || typeof record.recordedAt !== "string") throw new Error("来源投资记录备份格式无效");
       return { ...parseSourceInvestmentRecordInput(record, record.recordedAt), sourceId: record.sourceId, recordedAt: record.recordedAt };
     }),
     assetCards: document.payload.assetCards,
@@ -873,9 +822,7 @@ export function encodeBackupDocument(
   return { contents: `${JSON.stringify(document, null, 2)}\n`, checksum };
 }
 
-export function decodeBackupDocument(
-  contents: string,
-): { state: BusinessDataState; formatVersion: number } {
-  const document = parseDocument(contents);
-  return { state: restoredState(document), formatVersion: document.formatVersion };
+export function decodeBackupDocument(contents: string) {
+  const { document, omitted } = parseDocument(contents);
+  return { state: restoredState(document), formatVersion: document.formatVersion, checksum: document.checksum.value, omitted };
 }

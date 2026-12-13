@@ -3,6 +3,7 @@ import {
   decimalDivide,
   decimalSubtract,
 } from "@/domain/decimal";
+import { isIsoInstant, isRecord } from "@/shared/guards";
 
 export const MARKET_BENCHMARKS = [
   { label: "标普 500", symbol: ".SPX.US" },
@@ -43,16 +44,16 @@ export function marketBenchmarkLabel(symbol: MarketBenchmarkSymbol): string {
   return MARKET_BENCHMARKS.find((benchmark) => benchmark.symbol === symbol)!.label;
 }
 
-function validTime(value: string | null): value is string {
-  return value !== null && !Number.isNaN(new Date(value).valueOf());
+function validPositiveDecimal(value: unknown): value is string {
+  return typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) && decimalCompare(value, "0") > 0;
 }
 
-function validPositiveDecimal(value: string): boolean {
-  return /^\d+(?:\.\d+)?$/.test(value) && decimalCompare(value, "0") > 0;
+export function isMarketBenchmarkPrice(value: unknown): value is MarketBenchmarkCandlestick {
+  return isRecord(value) && isIsoInstant(value.time) && validPositiveDecimal(value.close);
 }
 
 export function hasMarketBenchmarkPrices(candles: readonly MarketBenchmarkCandlestick[]): boolean {
-  return candles.some(candle => validTime(candle.time) && validPositiveDecimal(candle.close));
+  return candles.some(isMarketBenchmarkPrice);
 }
 
 function completeAssetPoint(
@@ -60,9 +61,8 @@ function completeAssetPoint(
 ): point is MarketBenchmarkAssetPoint & { amount: string; observedAt: string } {
   return point.observed &&
     point.status === "complete" &&
-    point.amount !== null &&
     validPositiveDecimal(point.amount) &&
-    validTime(point.observedAt);
+    isIsoInstant(point.observedAt);
 }
 
 /** 每组行情只校验、排序一次；调用方决定收盘价何时可以用于比较。 */
@@ -71,9 +71,8 @@ export function createMarketBenchmarkPriceLookup(
   availableAt: (time: number) => number = (time) => time,
 ): (cutoff: number) => string | null {
   const prices = candles.flatMap((candle) => {
-    const time = Date.parse(candle.time);
-    if (!Number.isFinite(time) || !validPositiveDecimal(candle.close)) return [];
-    const availableTime = availableAt(time);
+    if (!isMarketBenchmarkPrice(candle)) return [];
+    const availableTime = availableAt(Date.parse(candle.time));
     return Number.isFinite(availableTime)
       ? [{ close: candle.close, availableAt: availableTime }]
       : [];

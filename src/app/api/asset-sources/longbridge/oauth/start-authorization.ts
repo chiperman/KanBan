@@ -1,10 +1,10 @@
 import type { AppServices } from "@/server/app-services";
-import type { AssetSourceSummary } from "@/server/ports";
+import type { SourceConnection } from "@/server/ports";
 
 export async function startLongbridgeOAuth(
   services: AppServices,
   request: Request,
-  source?: AssetSourceSummary,
+  source?: SourceConnection,
 ) {
   const body = await request.json().catch(() => null) as { mode?: unknown } | null;
   const connectionMode = body?.mode === "both" ? "both" : "sdk";

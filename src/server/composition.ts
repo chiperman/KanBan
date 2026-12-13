@@ -34,6 +34,7 @@ function hasCurrentServices(
     typeof details?.deleteSourceInvestmentRecord === "function";
   return (
     typeof services.investmentBooks?.readInvestmentBooks === "function" &&
+    typeof services.investmentBooks.readStoredInvestmentBooks === "function" &&
     hasDetails &&
     services.externalServices !== undefined &&
     typeof services.formalSettlementExecutions?.latest === "function" &&

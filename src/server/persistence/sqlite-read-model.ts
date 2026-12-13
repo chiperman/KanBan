@@ -1,7 +1,6 @@
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { InvestmentCashflow } from "@/server/ports";
-import type { SqliteRow } from "@/server/persistence/contracts";
 import type {
   AssetSourceDetailQuery,
   AssetSourceSummary,
@@ -34,16 +33,20 @@ export class SqliteDashboardReadModel {
   dailySourceRows(
     day: string,
     table: "daily_asset_source_snapshots" | "daily_asset_source_trend_observations" = "daily_asset_source_snapshots",
-  ): SqliteRow[] {
+  ) {
     return this.observations.dailySourceRows(day, table);
+  }
+
+  listSourceConnections() {
+    return this.sources.listSourceConnections();
   }
 
   listBookMemberSourcesSync() {
     return this.sources.listBookMemberSourcesSync();
   }
 
-  listSourcesSync(): AssetSourceSummary[] {
-    return this.sources.listSourcesSync();
+  listSourcesSync(detailSourceId?: string): AssetSourceSummary[] {
+    return this.sources.listSourcesSync(detailSourceId);
   }
 
   sourceById(id: string) {
@@ -55,7 +58,11 @@ export class SqliteDashboardReadModel {
   }
 
   latestManualRecord(sourceId: string) {
-    return this.sources.listManualAssetRecordsSync(sourceId, true)[0] ?? null;
+    return this.sources.listManualAssetRecordsSync({ sourceId, latestOnly: true })[0] ?? null;
+  }
+
+  manualRecord(sourceId: string, day: string) {
+    return this.sources.listManualAssetRecordsSync({ sourceId, day })[0];
   }
 
   listInvestmentCashflowsSync(): InvestmentCashflow[] {
@@ -66,7 +73,7 @@ export class SqliteDashboardReadModel {
     return this.observations.listDailyAssetSnapshotsSync(day);
   }
 
-  listDailyAssetTrendObservationsSync(day?: string): DailyAssetTrendObservation[] {
+  listDailyAssetTrendObservationsSync(day?: string | readonly string[]): DailyAssetTrendObservation[] {
     return this.observations.listDailyAssetTrendObservationsSync(day);
   }
 
@@ -76,37 +83,19 @@ export class SqliteDashboardReadModel {
 
   readSourceDetail(query: AssetSourceDetailQuery) {
     const sources = this.sources.listSourcesSync(query.sourceId);
-    const manualRecords = this.sources.listManualAssetRecordsSync(query.sourceId);
+    const manualRecords = this.sources.listManualAssetRecordsSync({ sourceId: query.sourceId });
     if (query.includeHistory === false) {
       return { sources, manualRecords, history: [], investmentRecords: [] };
     }
     const investmentHistory = this.investments.getSourceInvestmentHistory(query.sourceId);
     const investmentRecords = this.investments.listSourceInvestmentRecordsSync(query.sourceId);
-    const history = this.observations.listDailyObservationsSync(
-      "daily_asset_trend_observations", "daily_asset_source_trend_observations", undefined, query,
-    );
-    const imported = this.observations.listImportedSourceHistoryObservationsSync(query);
-    const byDay = new Map(history.map(row => [row.day, row]));
-    // 返回值只用于该来源页面；不向组合存储补造完整观测。
-    for (const source of imported) {
-      byDay.set(source.day, {
-        day: source.day,
-        capturedAt: source.capturedAt,
-        complete: false,
-        status: "incomplete",
-        total: source.total,
-        sources: [source],
-      });
-    }
     return {
       sources,
       manualRecords,
-      history: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)),
-      firstDay: [
-        this.observations.firstSourceObservationDay(query.sourceId),
-        manualRecords.at(-1)?.day,
-        investmentRecords[0]?.day,
-      ].filter((day): day is string => day !== undefined).sort()[0],
+      history: this.observations.sourceTrend(query, manualRecords),
+      firstDay: sources.find(source => source.id === query.sourceId)?.kind === "manual"
+        ? manualRecords.at(-1)?.day
+        : this.observations.firstSourceObservationDay(query.sourceId),
       investmentHistory,
       investmentRecords,
     };

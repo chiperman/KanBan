@@ -26,7 +26,7 @@ export default async function ReauthorizeAssetSourcePage({
   );
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
-  const source = (await services.assetSources.list()).find((item) => item.id === id);
+  const source = await services.assetSources.get(id);
   const provider = source === undefined ? null : assetSourceProviderForKind(source.kind);
   if (source === undefined || provider === null) notFound();
 

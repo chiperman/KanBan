@@ -1,11 +1,14 @@
-import type { InvestmentBookId, InvestmentBookState, InvestmentBookStore } from "@/domain/investment-books";
+import type { BookMemberChange, BookMemberSource, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
+import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
+import type { AssetExchangeRate, ManualAssetClass } from "@/domain/assets";
+import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
 import { InvestmentBookLedger } from "@/server/investment-books";
 import type {
   AssetSourceDetailQuery,
   AssetSourceDetails,
   AssetSources,
   DailyAssetSnapshots,
-  DailyAssetTrendObservation,
+  DailyAssetSourceSnapshot,
   InvestmentCashflows,
   ManualAssetRecords,
 } from "@/server/ports";
@@ -24,21 +27,30 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
       query.includeHistory === false ? [] : this.snapshots.listImportedSourceHistoryObservations(),
     ]);
     const records = manualRecords.filter(row => row.sourceId === query.sourceId);
-    const observations = history
-      .filter(row => row.sources.some(source => source.sourceId === query.sourceId))
-      .map(row => ({ ...row, sources: row.sources.filter(source => source.sourceId === query.sourceId) }));
-    const sourceHistory = imported.filter(row => row.sourceId === query.sourceId && row.kind === "longbridge");
-    const byDay = new Map<string, DailyAssetTrendObservation>(observations.map(row => [row.day, row]));
-    for (const row of sourceHistory) {
-      byDay.set(row.day, { day: row.day, capturedAt: row.capturedAt, complete: false, status: "incomplete", total: row.total, sources: [row] });
+    const openingDay = manualTrendOpeningDay(records, query.from);
+    const byDay = new Map<string, DailyAssetSourceSnapshot>();
+    const rates = new Map<string, AssetExchangeRate[]>();
+    for (const observation of history) {
+      const source = observation.sources.find(row => row.sourceId === query.sourceId);
+      if (source) byDay.set(observation.day, source);
+      if (observation.exchangeRates) rates.set(observation.day, observation.exchangeRates);
     }
+    for (const row of imported) {
+      if (row.sourceId === query.sourceId && row.kind === "longbridge") byDay.set(row.day, row);
+    }
+    const entries = records.length
+      ? manualSourceTrendEntries(records, history.map(({ day, exchangeRates }) => ({
+          day, total: byDay.get(day)?.total, rates: () => exchangeRates,
+        })))
+      : sourceTrendEntries(byDay, rates);
     return structuredClone({
       sources,
       manualRecords: records,
-      history: [...byDay.values()]
-        .filter(row => (!query.from || row.day >= query.from) && (!query.to || row.day <= query.to))
-        .sort((a, b) => a.day.localeCompare(b.day)),
-      firstDay: [...observations, ...sourceHistory, ...records].map(row => row.day).sort()[0],
+      history: entries
+        .filter(row => (!query.from || row.day >= query.from || row.day === openingDay) && (!query.to || row.day <= query.to)),
+      firstDay: sources.find(source => source.id === query.sourceId)?.kind === "manual"
+        ? records.at(-1)?.day
+        : [...byDay.keys()].sort()[0],
       investmentHistory: null,
       investmentRecords: [],
     });
@@ -84,7 +96,11 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
         listSourceInvestmentHistories: () => histories,
         listSourceInvestmentRecordsSync: () => sourceRecords,
         listManualAssetRecordsSync: () => manualRecords,
-        listDailyAssetTrendObservationsSync: day => observations.filter(row => row.day === day),
+        manualRecord: (id, day) => manualRecords.find(record => record.sourceId === id && record.day === day),
+        listDailyAssetTrendObservationsSync: day => {
+          const days = new Set(typeof day === "string" ? [day] : day);
+          return observations.filter(row => days.has(row.day));
+        },
       });
       // 与 SQLite 事务一致：串行执行，失败时不提交本次状态。
       const value = await operation(ledger);
@@ -95,27 +111,37 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     return result;
   }
 
-  readInvestmentBooks() { return this.run(ledger => ledger.read()); }
-  saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string) {
-    return this.run(ledger => ledger.save(bookId, value, capturedAt));
+  async readStoredInvestmentBooks() {
+    await this.pending;
+    return structuredClone(this.state);
   }
-  saveBookAsset(sourceId: string, value: unknown, capturedAt: string, choices?: unknown) {
+  readInvestmentBooks() { return this.run(ledger => ledger.read()); }
+  registerSource(source: BookMemberSource, capturedAt: string) {
+    return this.run(ledger => ledger.registerSource(source, capturedAt));
+  }
+  classifyManualSource(source: BookMemberSource, assetClass: ManualAssetClass | null) {
+    return this.run(ledger => ledger.classifyManualSource(source, assetClass));
+  }
+  saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown) {
+    return this.run(ledger => ledger.save(bookId, value, capturedAt, choices));
+  }
+  saveManualAsset(command: ManualAssetWrite) {
     return this.run(async ledger => {
-      const input = ledger.saveAsset(sourceId, value, capturedAt, choices);
-      if (input) await this.manualRecords.record(sourceId, input);
+      const input = ledger.saveAsset(command);
+      if (input) await this.manualRecords.record(command.sourceId, input, command.previous);
     });
   }
-  voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string) {
-    return this.run(ledger => ledger.void(bookId, id, capturedAt));
+  voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string) {
+    return this.run(ledger => ledger.void(bookId, id, previous, capturedAt));
   }
   importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown) {
     return this.run(ledger => ledger.import(bookId, value, capturedAt, choices));
   }
-  confirmBookMember(sourceId: string, fromDay: string, toDay: string | null, capturedAt: string) {
-    return this.run(ledger => ledger.confirmMember(sourceId, fromDay, toDay, capturedAt));
+  confirmBookMember(change: BookMemberChange, capturedAt: string) {
+    return this.run(ledger => ledger.confirmMember(change, capturedAt));
   }
-  resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null) {
-    return this.run(ledger => ledger.resolveLegacy(bookId, cashflowId, recordId));
+  resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown) {
+    return this.run(ledger => ledger.resolveLegacy(bookId, cashflowId, recordId, previous));
   }
   removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]) {
     return this.run(ledger => ledger.removeSourceData(sourceId, sourceRecordIds));

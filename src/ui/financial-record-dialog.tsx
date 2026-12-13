@@ -96,7 +96,9 @@ export function FinancialRecordDialog({
       if (error instanceof RecordValuationConflict) {
         setChoices({});
         setConflicts(error.conflicts);
-        updateState({ status: "idle" });
+        updateState(resolvingConflict
+          ? { status: "rejected", message: "核对期间资产记录已变化，请重新选择金额。" }
+          : { status: "idle" });
         return;
       }
       updateState({

@@ -92,7 +92,7 @@ React 页面使用 [VibeButton / VibeLink](../../src/ui/vibe/vibe-button.tsx)，
 
 ### 下拉选择 `.vibe-select`
 
-复用 [VibeSelect](../../src/ui/vibe/vibe-field.tsx)，由 UI SDK Select 提供组合框、列表框和锚点定位。
+复用 [VibeSelect](../../src/ui/vibe/vibe-field.tsx)，由 UI SDK Select 提供组合框、列表框和锚点定位。传入 `null` 表示尚未选择，显示「请选择」，空字符串仍可作为有效选项值。
 
 - 触发器至少 44px 高，字号 `--vibe-type-body`（16px）；展开时底色转 `--raised`，边框转 `--primary`，箭头旋转 180°。
 - 选中项底色 `--raised`，右侧 6×6 方块用 `--accent` 标记。这是沿用上游的限定例外，不扩展到按钮、标签页或整个选项填充。

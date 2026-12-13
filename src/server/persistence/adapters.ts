@@ -7,7 +7,7 @@ import type {
   FormalSettlementExecutionDatabase,
   ManualAssetRecordDatabase,
 } from "@/server/persistence/contracts";
-import type { AssetCardStore, AssetFullRefreshState, AssetSources, AssetSourceSummary, Card, Clock, CreateManualAssetSourceInput, DailyAssetSnapshot, DailyAssetSnapshots, DailyAssetTrendObservation, FormalDailySettlement, FormalDailySettlements, FormalSettlementExecution, FormalSettlementExecutions, ManualAssetRecord, ManualAssetRecordInput, ManualAssetRecords } from "@/server/ports";
+import type { AssetCardStore, AssetFullRefreshState, AssetSourceDirectory, AssetSourceSummary, Card, Clock, CreateManualAssetSourceInput, DailyAssetSnapshot, DailyAssetSnapshots, DailyAssetTrendObservation, FormalDailySettlement, FormalDailySettlements, FormalSettlementExecution, FormalSettlementExecutions, ManualAssetRecord, ManualAssetRecordInput, ManualAssetRecords } from "@/server/ports";
 
 export class DatabaseAssetCardStore implements AssetCardStore {
   constructor(private readonly database: AssetCardDatabase) {}
@@ -15,9 +15,11 @@ export class DatabaseAssetCardStore implements AssetCardStore {
   replaceAll(cards: Card[]) { return this.database.replaceAssetCards(cards); }
 }
 
-export class DatabaseAssetSources implements AssetSources {
+export class DatabaseAssetSources implements AssetSourceDirectory {
   constructor(private readonly database: AssetSourceDatabase) {}
   get refreshGuard() { return this.database.refreshGuard; }
+  listConnections() { return this.database.listSourceConnections(); }
+  get(sourceId: string) { return this.database.readAssetSource(sourceId); }
   list() { return this.database.listSources(); }
   replaceAll(sources: AssetSourceSummary[]) { return this.database.replaceSources(sources); }
   update(source: AssetSourceSummary) { return this.database.updateSource(source); }
@@ -43,18 +45,21 @@ export class DatabaseManualAssetRecords implements ManualAssetRecords {
   record(
     sourceId: string,
     input: ManualAssetRecordInput,
+    previous?: unknown,
   ): Promise<void> {
     return this.database.recordManualAssetSource(
       sourceId,
       input,
       this.clock.now().toISOString(),
+      previous,
     );
   }
 
-  delete(sourceId: string, day: string): Promise<void> {
+  delete(sourceId: string, day: string, previous: unknown): Promise<void> {
     return this.database.deleteManualAssetSourceRecord(
       sourceId,
       day,
+      previous,
       this.clock.now().toISOString(),
     );
   }

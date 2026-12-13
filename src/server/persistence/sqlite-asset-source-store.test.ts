@@ -70,7 +70,7 @@ test("手工记录更新与删除来源的跨表失败均完整回滚", async ()
     const before = await state(database);
     sql.exec(`CREATE TRIGGER reject_manual_observation BEFORE INSERT ON daily_asset_source_trend_observations
       BEGIN SELECT RAISE(ABORT, 'fixture manual failure'); END;`);
-    await assert.rejects(database.recordManualAssetSource(source.id, { day: "2026-10-01", amount: "20", currency: "USD" }, capturedAt), /fixture manual failure/);
+    await assert.rejects(database.recordManualAssetSource(source.id, { day: "2026-10-01", amount: "20", currency: "USD" }, capturedAt, before.records[0]), /fixture manual failure/);
     assert.deepEqual(await state(database), before);
     sql.exec("DROP TRIGGER reject_manual_observation");
     sql.exec(`CREATE TRIGGER reject_delete_recalculation BEFORE DELETE ON daily_asset_trend_observations
@@ -283,6 +283,7 @@ test("手工资产原始记录写入失败时来源快照和观测整批回滚",
         source.id,
         { day: "2026-10-01", amount: "20", currency: "USD" },
         capturedAt,
+        before.records[0],
       ),
       /fixture manual record failure/,
     );
@@ -292,6 +293,7 @@ test("手工资产原始记录写入失败时来源快照和观测整批回滚",
       source.id,
       { day: "2026-10-01", amount: "20", currency: "USD" },
       capturedAt,
+      before.records[0],
     );
     assert.equal((await database.listManualAssetRecords())[0].amount, "20");
   });

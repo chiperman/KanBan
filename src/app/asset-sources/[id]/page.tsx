@@ -2,7 +2,7 @@ import { trendRangeBounds, type InvestmentPerformanceIntervalPreset } from "@/do
 import { notFound, redirect } from "next/navigation";
 
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { longbridgeReferenceRates } from "@/domain/investment-performance";
+import { longbridgeReferenceRates } from "@/domain/valuation";
 import { defaultManualAssetRecordCurrency } from "@/domain/manual-asset-records";
 import { manualSourceBookAssetHistory } from "@/domain/investment-books";
 import {
@@ -55,14 +55,16 @@ export default async function AssetSourceDetailPage({
 
   const { credentialReference: _credentialReference, ...source } = storedSource;
   const manual = source.kind === "manual";
-  const books = overview || manual ? await services.investmentBooks.readInvestmentBooks() : null;
-  const trendHistory = overview && manual && books ? manualSourceBookAssetHistory({
-    state: books, sourceId: id, sources, manualRecords, currentDay,
-  }) : null;
+  const books = await services.investmentBooks.readInvestmentBooks();
+  const trendHistory = overview && manual
+    ? manualSourceBookAssetHistory({ state: books, source, currentDay }) : null;
+  const firstDay = trendHistory && (!detail.firstDay || trendHistory.firstDay < detail.firstDay)
+    ? trendHistory.firstDay : detail.firstDay;
   const profitColorScheme = await readProfitColorScheme();
 
   return (
     <WorkbenchPage
+      currentDay={currentDay}
       className="page-workbench-destination page-asset-source-detail"
       refreshRegistration={assetRefreshRegistration(fullRefreshState, sources)}
     >
@@ -72,17 +74,15 @@ export default async function AssetSourceDetailPage({
         initialUpdate={query?.action === "update"}
         checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
         defaultCurrency={defaultManualAssetRecordCurrency(manualRecords)}
-        bookId={books?.members.find(member => member.sourceId === id)?.bookId}
-        showAssetTrend={source.kind !== "manual" || source.hasManualRecord !== false ||
-          detail.investmentRecords.length > 0 || detail.investmentHistory != null}
+        member={books.members.find(member => member.sourceId === id)}
         initialPreset={effectivePreset}
         initialCustomRange={customRange}
-        firstDay={trendHistory?.records[0]?.day ?? detail.firstDay}
+        firstDay={firstDay}
         currentDay={currentDay}
         history={history}
         profitColorScheme={profitColorScheme}
         reportingExchangeRates={overview ? longbridgeReferenceRates(sources) : []}
-        source={manual && overview ? { ...source, manualRecords, trendHistory } : source}
+        source={manual ? { ...source, manualRecords, trendHistory } : source}
       />
     </WorkbenchPage>
   );

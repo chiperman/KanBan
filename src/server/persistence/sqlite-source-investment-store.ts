@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
-import { InvalidSourceInvestmentRecordError, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
+import { InvalidSourceInvestmentRecordError, isFundingBeforeOpening, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 
 /** 来源投资账本与导入历史共用原连接；调用方持有事务与输入解析。 */
@@ -32,13 +32,13 @@ export class SqliteSourceInvestmentStore {
     const historyRow = this.database.prepare("SELECT payload_json FROM asset_source_investment_histories WHERE source_id = ?").get(sourceId) as { payload_json: string } | undefined;
     const history = historyRow ? parseSourceInvestmentHistory(JSON.parse(historyRow.payload_json)) : null;
     if (history && record.currency !== history.currency) throw new InvalidSourceInvestmentRecordError("来源投资记录币种与导入历史不一致");
-    if (history && record.day < history.openingInvestment.day) throw new InvalidSourceInvestmentRecordError("记录不能早于导入历史期初日期");
+    if (history && isFundingBeforeOpening(record, history.openingInvestment.day)) throw new InvalidSourceInvestmentRecordError("资金记录不能早于导入历史期初日期");
     if (remaining.some(row => row.currency !== record.currency)) throw new InvalidSourceInvestmentRecordError("同一来源投资记录币种必须一致");
     if (record.kind === "opening") {
       if (history) throw new InvalidSourceInvestmentRecordError("已有导入历史，不能新增期初本金");
-      if (remaining.some(row => row.kind === "opening" || row.day < record.day)) throw new InvalidSourceInvestmentRecordError("期初本金必须唯一且不晚于其他记录");
-    } else if (remaining.some(row => row.kind === "opening" && row.day > record.day)) {
-      throw new InvalidSourceInvestmentRecordError("记录不能早于期初本金");
+      if (remaining.some(row => row.kind === "opening" || isFundingBeforeOpening(row, record.day))) throw new InvalidSourceInvestmentRecordError("期初本金必须唯一且不晚于其他资金记录");
+    } else if (remaining.some(row => row.kind === "opening" && isFundingBeforeOpening(record, row.day))) {
+      throw new InvalidSourceInvestmentRecordError("资金记录不能早于期初本金");
     }
     if (record.kind === "valuation" && remaining.some(row => row.kind === "valuation" && row.day === record.day)) throw new InvalidSourceInvestmentRecordError("同日资产金额只能记录一次");
     this.database.prepare("INSERT INTO source_investment_records (id, source_id, day, kind, amount, currency, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET day = excluded.day, kind = excluded.kind, amount = excluded.amount, currency = excluded.currency, recorded_at = excluded.recorded_at")
@@ -60,7 +60,7 @@ export class SqliteSourceInvestmentStore {
     const source = this.database.prepare("SELECT kind, label FROM asset_sources WHERE id = ?").get(history.sourceId) as { kind: string; label: string } | undefined;
     if (!source || (source.kind !== "manual" && source.kind !== "longbridge") || source.label !== history.sourceLabel) throw new Error("导入目标来源身份不匹配");
     const local = this.readModel.listSourceInvestmentRecordsSync(history.sourceId);
-    if (local.some(record => record.kind === "opening" || record.currency !== history.currency || record.day < history.openingInvestment.day)) throw new Error("导入历史与已有手工记录期初、币种或日期冲突");
+    if (local.some(record => record.kind === "opening" || record.currency !== history.currency || isFundingBeforeOpening(record, history.openingInvestment.day))) throw new Error("导入历史与已有手工记录期初、币种或日期冲突");
     const row = this.database.prepare("SELECT payload_json FROM asset_source_investment_histories WHERE source_id = ?").get(history.sourceId) as { payload_json: string } | undefined;
     if (row) {
       const old = parseSourceInvestmentHistory(JSON.parse(row.payload_json));

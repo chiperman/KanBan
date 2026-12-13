@@ -1,5 +1,5 @@
-import { isLongbridgeUsOptionSymbol } from "@/domain/longbridge-symbols";
-import { longbridgeQuoteTime } from "@/domain/longbridge-realtime";
+import { isLongbridgeUsOptionSymbol, longbridgePriceRefreshSymbols } from "@/domain/longbridge-symbols";
+import { longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
 import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity, type LongbridgeNativeQuote } from "./longbridge-keychain-sdk";
 import { mapLongbridgeSnapshot, snapshotRetainingMissingQuotes, snapshotWithQuotes } from "./longbridge";
 import { LongbridgeServeClient } from "./longbridge-serve-client";
@@ -39,10 +39,11 @@ function positions(value: unknown, field: "stock_info" | "fund_info", identity: 
   });
 }
 
-function quoteTimestamp(value: unknown): number {
-  const milliseconds = longbridgeQuoteTime(value);
-  if (milliseconds === null) throw new Error("长桥 CLI 行情时间格式无效");
-  return Math.floor(milliseconds / 1_000);
+function quoteTimestamp(value: unknown): number | string {
+  if ((typeof value !== "number" && typeof value !== "string") || longbridgeQuoteTime(value) === null) {
+    throw new Error("长桥 CLI 行情时间格式无效");
+  }
+  return value;
 }
 
 function quote(value: unknown): LongbridgeNativeQuote {
@@ -53,7 +54,7 @@ function quote(value: unknown): LongbridgeNativeQuote {
     return { lastDone: text(data.last_done), timestamp: quoteTimestamp(data.timestamp) };
   };
   return {
-    symbol: text(raw.symbol), lastDone: text(raw.last_done), prevClose: text(raw.prev_close),
+    symbol: text(raw.symbol), lastDone: text(raw.last_done), prevClose: longbridgeQuotePrice(raw.prev_close),
     timestamp: quoteTimestamp(raw.timestamp),
     tradeStatus: raw.trade_status === "Normal" ? "NORMAL" : typeof raw.trade_status === "string" ? raw.trade_status : undefined,
     delivery: "unknown",
@@ -102,8 +103,7 @@ export class ServeLongbridgeSourceRefresher implements AssetSourceRefresher {
       let snapshot;
       if (input.mode === "prices") {
         if (!input.previousSnapshot) throw new Error("长桥价格刷新缺少原快照");
-        const symbols = input.previousSnapshot.holdings.map((holding) => holding.symbol)
-          .filter((symbol) => !symbol.startsWith("CASH.") && !isLongbridgeUsOptionSymbol(symbol));
+        const symbols = longbridgePriceRefreshSymbols(input.previousSnapshot.holdings);
         const quotes = symbols.length ? list(await call("quote.quote", { symbols })).map(quote) : [];
         snapshot = snapshotWithQuotes(input.previousSnapshot, quotes, input.attemptedAt);
       } else {

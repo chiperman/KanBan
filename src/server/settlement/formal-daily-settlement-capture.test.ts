@@ -59,9 +59,9 @@ test("正式日结来源租约的时间沿用应用时钟", async () => {
         leaseTimes.push(input.now);
         return true;
       },
-      async owns(input) {
+      async readOwned(input) {
         leaseTimes.push(input.now);
-        return true;
+        return input.sourceId === value.id ? value : undefined;
       },
       async commit() { return true; },
       async release(input) {
@@ -70,7 +70,10 @@ test("正式日结来源租约的时间沿用应用时钟", async () => {
     },
   };
   const refresher: AssetSourceRefresher = {
-    async refresh() { return { snapshot: value.snapshot }; },
+    async refresh() {
+      assert.deepEqual(leaseTimes, [APP_NOW, APP_NOW, APP_NOW]);
+      return { snapshot: value.snapshot };
+    },
   };
   const clock: Clock = { now: () => new Date(APP_NOW) };
   const capture = new ReadOnlyFormalSettlementSourceCapture(
@@ -82,5 +85,5 @@ test("正式日结来源租约的时间沿用应用时钟", async () => {
   );
 
   assert.deepEqual(await capture.capture({ source: value, attemptedAt: ATTEMPTED_AT }), value.snapshot);
-  assert.deepEqual(leaseTimes, [APP_NOW, APP_NOW, APP_NOW, APP_NOW]);
+  assert.deepEqual(leaseTimes, [APP_NOW, APP_NOW, APP_NOW, APP_NOW, APP_NOW]);
 });

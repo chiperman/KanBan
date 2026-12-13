@@ -53,7 +53,7 @@ export function createProductionServices(
   );
   const secretRecovery = secrets.recover(async () =>
     new Set(
-      (await database.listSources()).flatMap((source) =>
+      (await database.listSourceConnections()).flatMap((source) =>
         source.credentialReference === null
           ? []
           : [source.credentialReference],
@@ -96,32 +96,34 @@ export function createProductionServices(
     fullRefreshState,
   );
   const sourceRefresher = new AssetSourcePluginManager(() => {
-    const longbridgePlugin = longbridgeRuntime.plugin;
+    const catalog = packages();
+    const longbridgePlugin = longbridgeRuntime.plugin(catalog.find(p => p.manifest.id === "longbridge"));
     return [
-    ...(longbridgePlugin ? [longbridgePlugin] : []),
-    ...packages().filter(p => p.manifest.id !== "longbridge" && p.manifest.capabilities.includes("assets.read"))
-      .map(pkg => stdioAssetSourcePlugin(pkg, prices, externalServices)),
-  ]; });
+      ...(longbridgePlugin ? [longbridgePlugin] : []),
+      ...catalog.filter(p => p.manifest.id !== "longbridge" && p.manifest.capabilities.includes("assets.read"))
+        .map(pkg => stdioAssetSourcePlugin(pkg, prices, externalServices)),
+    ];
+  });
   const assetSourceOnboarding = new AssetSourceOnboarding(
     () => sourceRefresher.providerAdapters(assetSourceConnections.connectPlugin.bind(assetSourceConnections)),
   );
   const assetSourceLifecycle = new DatabaseAssetSourceLifecycle(
     database,
     readySecrets,
-    {
-      account: database.longbridgeAccount.bind(database),
-      remove: longbridgeDailyAssets.removeArchive.bind(longbridgeDailyAssets),
-    },
+    longbridgeDailyAssets.removeArchive.bind(longbridgeDailyAssets),
   );
-  void assetSourceLifecycle.retryPendingExternalCleanups().then((pending) => {
-    if (pending) console.warn("来源外部资源仍有待清理记录，将在后续启动时重试。");
-  }).catch(() => {
-    console.warn("来源外部清理状态暂不可读取，将在后续启动时重试。");
-  });
+  const retrySourceCleanups = () => {
+    void assetSourceLifecycle.retryPendingExternalCleanups().then((pending) => {
+      if (pending) console.warn("来源外部资源仍有待清理记录，将在后续启动时重试。");
+    }).catch(() => {
+      console.warn("来源外部清理状态暂不可读取，将在后续启动时重试。");
+    });
+  };
+  retrySourceCleanups();
   const formalDailySettlements = new DatabaseFormalDailySettlements(database);
   const formalSettlementExecutions = new DatabaseFormalSettlementExecutions(database);
   const assetSynchronization = new SourceIsolatedAssetSynchronization(
-    assetSources, readySecrets, clock, sourceRefresher, 60_000, dailyAssetSnapshots, fullRefreshState, longbridgeDailyAssets,
+    assetSources, readySecrets, clock, sourceRefresher, 60_000, dailyAssetSnapshots, fullRefreshState,
   );
   const formalDailySettlementRunner = new ObservedFormalSettlementRunner(new MarketCloseFormalDailySettlement(
     assetSources, clock, formalDailySettlements,
@@ -146,6 +148,7 @@ export function createProductionServices(
     formalDailySettlementRunner,
     externalServices,
     assetSynchronization,
+    longbridgeDailyAssets,
     assetFullRefreshState: fullRefreshState,
     prices,
     auth: new SessionOwnerAuth(clock),
@@ -169,6 +172,7 @@ export function createProductionServices(
       database,
       path.join(dataDir, "backups"),
       clock,
+      retrySourceCleanups,
     ),
   };
 }

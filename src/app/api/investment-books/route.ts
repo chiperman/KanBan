@@ -26,30 +26,30 @@ export async function POST(request: Request) {
     const capturedAt = services.clock.now().toISOString();
     switch (body.action) {
       case "save":
-        await store.saveBookRecord(book.id, body.record, capturedAt);
+        await store.saveBookRecord(book.id, body.record, capturedAt, body.valuationChoices);
         break;
       case "void":
         if (typeof body.id !== "string" || body.confirmation !== "VOID_RECORD") throw new InvestmentBookCommandError("请明确确认作废记录");
-        await store.voidBookRecord(book.id, body.id, capturedAt);
+        await store.voidBookRecord(book.id, body.id, body.previous, capturedAt);
         break;
       case "import":
         await store.importBookHistory(book.id, body.history, capturedAt, body.valuationChoices);
         break;
       case "member": {
-        const state = await store.readInvestmentBooks();
-        if (!state.members.some(row => row.sourceId === body.sourceId && row.bookId === book.id)) throw new InvestmentBookCommandError("账本来源不匹配");
-        if (typeof body.fromDay !== "string" || (body.toDay !== null && typeof body.toDay !== "string")) throw new InvestmentBookCommandError("来源范围日期无效");
-        await store.confirmBookMember(body.sourceId, body.fromDay, body.toDay, capturedAt);
+        const { sourceId, fromDay, toDay, previous } = body;
+        await store.confirmBookMember({ bookId: book.id, sourceId, fromDay, toDay, previous }, capturedAt);
         break;
       }
       case "resolve":
         if (typeof body.cashflowId !== "string" || (body.recordId !== null && typeof body.recordId !== "string")) throw new InvestmentBookCommandError("旧资金关联无效");
-        await store.resolveLegacyCashflow(book.id, body.cashflowId, body.recordId);
+        await store.resolveLegacyCashflow(book.id, body.cashflowId, body.recordId, body.previous);
         break;
       case "asset": {
         if (book.automatic) throw new InvestmentBookCommandError("请通过当天资产金额记录整本账的总额");
         if (typeof body.sourceId !== "string") throw new InvestmentBookCommandError("资产来源无效");
-        await store.saveBookAsset(body.sourceId, body, capturedAt, body.valuationChoices);
+        await store.saveManualAsset({
+          entry: "book", sourceId: body.sourceId, value: body, previous: body.previous, capturedAt, choices: body.valuationChoices,
+        });
         break;
       }
       default: throw new InvestmentBookCommandError("账本操作无效");

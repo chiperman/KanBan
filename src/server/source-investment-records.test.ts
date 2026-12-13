@@ -49,8 +49,8 @@ test("来源投资记录四类、金额日期约束、幂等、隔离、刷新�
     await db.updateSource({ ...a, snapshot: { ...a.snapshot, total: { amount: "999", currency: "CNY" } } });
     assert.equal((await db.listSourceInvestmentRecords(a.id)).length, 5, "当前快照刷新不覆盖手工记录");
     const backups = new CredentialFreeBusinessDataBackup(db, root, { now: () => new Date(at) });
-    await backups.exportBackup("current.json");
-    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date(at) }).restore("current.json");
+    const exported = await backups.exportBackup("current.json");
+    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date(at) }).restore("current.json", exported);
     assert.deepEqual(await restored.listSourceInvestmentRecords(), await db.listSourceInvestmentRecords());
     const old = JSON.parse(await readFile(path.join(root, "current.json"), "utf8"));
     old.formatVersion = 6; delete old.payload.sourceInvestmentRecords;
@@ -58,7 +58,7 @@ test("来源投资记录四类、金额日期约束、幂等、隔离、刷新�
     await writeFile(path.join(root, "old.json"), JSON.stringify(old));
     const preview = await backups.previewRestore("old.json");
     assert.equal(preview.omittedHistory?.sourceInvestmentRecords, 5);
-    await assert.rejects(backups.restore("old.json"), /丢弃/);
+    await assert.rejects(backups.restore("old.json", { checksum: preview.checksum }), /丢弃/);
     await db.deleteSourceInvestmentRecord(a.id, "w");
     assert.equal((await db.listSourceInvestmentRecords(a.id)).length, 4);
     await restored.deleteAssetSourceData(a.id);

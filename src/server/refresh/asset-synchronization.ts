@@ -1,3 +1,4 @@
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import type {
   AssetFullRefreshState,
   AssetRefreshMode,
@@ -14,7 +15,7 @@ import type {
 } from "@/server/ports";
 import { SourceRefreshExecutor, type SourceRefreshOutcome } from "@/server/refresh/source-refresh-executor";
 import { RefreshObservationRecorder } from "@/server/refresh/refresh-observation-recorder";
-import { RefreshScheduler, type RefreshPlan, type UnifiedRefreshPlan } from "@/server/refresh/refresh-scheduler";
+import { RefreshScheduler, type RefreshPlan } from "@/server/refresh/refresh-scheduler";
 import { ASSET_SOURCE_TIMEOUT_MS, fullRefreshLeaseMs } from "@/server/refresh/asset-refresh-state";
 
 const FULL_REFRESH_INTERVAL_MS = 60 * 60 * 1_000;
@@ -38,7 +39,6 @@ export class SourceIsolatedAssetSynchronization
     private readonly sourceTimeoutMs = ASSET_SOURCE_TIMEOUT_MS,
     dailySnapshots: DailyAssetSnapshots,
     private readonly fullRefreshState: AssetFullRefreshState,
-    private readonly dailyAssetHistory?: { run(): Promise<void> },
   ) {
     this.scheduler = new RefreshScheduler((plan) => this.executeJob(plan));
     this.sourceRefreshExecutor = new SourceRefreshExecutor(
@@ -59,52 +59,51 @@ export class SourceIsolatedAssetSynchronization
   }
 
   private async executeJob(job: RefreshPlan): Promise<AssetRefreshReport> {
-    return this.executeUnified(job);
-  }
+    const targets = (await this.sources.list()).filter(isRefreshableAssetSource);
+    if (!job.full) {
+      const available = new Map(targets.map(source => [source.id, source]));
+      const ids = [...job.sourceIds];
+      const sources = ids.flatMap(id => available.get(id) ?? []);
+      const report: AssetRefreshReport = sources.length
+        ? await this.executeBatch({ mode: "all", scope: "all", sources, isFullBatch: false })
+        : { successCount: 0, failureCount: 0 };
+      if (sources.length === ids.length) return report;
 
-  private async executeUnified(job: UnifiedRefreshPlan): Promise<AssetRefreshReport> {
-    const allSources = await this.sources.list();
-    const targets = job.full
-      ? allSources.filter((source) => this.isRefreshable(source))
-      : [...job.sourceIds].map((sourceId) => {
-        const source = allSources.find((item) => item.id === sourceId);
-        if (source === undefined || !this.isRefreshable(source)) {
-          throw new Error("资产来源未连接或只读凭证不可用");
-        }
-        return source;
-      });
+      const results = new Map(report.sourceResults?.map(result => [result.sourceId, result]));
+      return {
+        ...report,
+        supersededCount: (report.supersededCount ?? 0) + ids.length - sources.length,
+        sourceResults: ids.map(sourceId => results.get(sourceId) ?? { sourceId, outcome: "superseded" }),
+      };
+    }
 
     if (targets.length === 0) {
-      if (job.full) await this.fullRefreshState.clear();
+      await this.fullRefreshState.clear();
       return { successCount: 0, failureCount: 0, skipped: "no-sources" };
     }
 
     const attemptedAt = this.clock.now().toISOString();
-    if (job.full) {
-      const claim = await this.fullRefreshState.claim({
-        attemptedAt,
-        intervalMs: FULL_REFRESH_INTERVAL_MS,
-        staleAfterMs: fullRefreshLeaseMs(this.sourceTimeoutMs),
-        force: !job.automatic,
-      });
-      if (claim !== "claimed") {
-        const state = await this.fullRefreshState.read();
-        return {
-          successCount: 0,
-          failureCount: 0,
-          skipped: claim,
-          ...(state.attemptedAt === null
-            ? {}
-            : { attemptedAt: state.attemptedAt }),
-        };
-      }
+    const claim = await this.fullRefreshState.claim({
+      attemptedAt,
+      intervalMs: FULL_REFRESH_INTERVAL_MS,
+      staleAfterMs: fullRefreshLeaseMs(this.sourceTimeoutMs),
+      force: !job.automatic,
+    });
+    if (claim !== "claimed") {
+      const state = await this.fullRefreshState.read();
+      return {
+        successCount: 0,
+        failureCount: 0,
+        skipped: claim,
+        ...(state.attemptedAt === null ? {} : { attemptedAt: state.attemptedAt }),
+      };
     }
 
     return this.executeBatch({
       mode: "all",
       scope: "all",
       sources: targets,
-      isFullBatch: job.full,
+      isFullBatch: true,
       attemptedAt,
     });
   }
@@ -123,22 +122,26 @@ export class SourceIsolatedAssetSynchronization
     ));
     const attemptedAt = input.attemptedAt ?? this.clock.now().toISOString();
 
-    const outcomes = await Promise.all(
+    const results = await Promise.allSettled(
       sources.map((source) => this.refreshSource(source, input.mode, attemptedAt)),
     );
+    const outcomes = results.map(result => result.status === "fulfilled" ? result.value : "failure");
+    if (!this.sources.refreshGuard && input.mode === "all" && sources.length > 0) {
+      await this.observationRecorder.record(sources, outcomes, attemptedAt);
+    }
+    if (input.isFullBatch) await this.fullRefreshState.finish(attemptedAt);
+    const rejected = results.find(result => result.status === "rejected");
+    if (rejected) throw rejected.reason;
+
     const successCount = outcomes.filter((outcome) => outcome === "success").length;
     const failureCount = outcomes.filter((outcome) => outcome === "failure").length;
     const supersededCount = outcomes.filter(
       (outcome) => outcome === "superseded",
     ).length;
 
-    if (!this.sources.refreshGuard && input.mode === "all" && sources.length > 0) {
-      await this.observationRecorder.record(sources, outcomes, attemptedAt);
-    }
-    if (input.isFullBatch) await this.fullRefreshState.finish(attemptedAt);
-    await this.clearCycleWhenNoRefreshableSources();
-    if (input.mode === "all" && sources.some(source => source.kind === "longbridge")) await this.dailyAssetHistory?.run();
-    const currentSources = new Map((await this.sources.list()).map(source => [source.id, source]));
+    const latest = await this.sources.list();
+    if (!latest.some(isRefreshableAssetSource)) await this.fullRefreshState.clear();
+    const currentSources = new Map(latest.map(source => [source.id, source]));
 
     return {
       successCount,
@@ -168,7 +171,7 @@ export class SourceIsolatedAssetSynchronization
   ): Promise<AssetSourceSummary[]> {
     return (await this.sources.list()).filter(
       (source) =>
-        this.isRefreshable(source) &&
+        isRefreshableAssetSource(source) &&
         (sourceId !== undefined
           ? source.id === sourceId
           : scope === "all" ||
@@ -184,20 +187,5 @@ export class SourceIsolatedAssetSynchronization
     attemptedAt: string,
   ): Promise<SourceRefreshOutcome> {
     return this.sourceRefreshExecutor.execute(source, mode, attemptedAt);
-  }
-
-  private async clearCycleWhenNoRefreshableSources(): Promise<void> {
-    if ((await this.sources.list()).some((source) => this.isRefreshable(source))) {
-      return;
-    }
-    await this.fullRefreshState.clear();
-  }
-
-  private isRefreshable(source: AssetSourceSummary): boolean {
-    return (
-      source.kind !== "manual" &&
-      source.lifecycle !== "disconnected" &&
-      source.credentialReference !== null
-    );
   }
 }

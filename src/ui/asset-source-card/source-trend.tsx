@@ -4,11 +4,11 @@ import { useMemo } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ReportingCurrency } from "@/domain/valuation";
-import type { DailyAssetTrendObservation } from "@/server/ports";
 import { AssetTrendPanel, type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
-import { assetSourceTrendModel } from "./source-trend-model";
+import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
+import { assetSourceTrendModel, indexSourceTrend } from "./source-trend-model";
 import type { AssetSourceView } from "./types";
 
 export function AssetSourceTrend({
@@ -20,25 +20,21 @@ export function AssetSourceTrend({
   formatAmount,
 }: {
   source: AssetSourceView;
-  history: DailyAssetTrendObservation[];
+  history: SourceTrendEntry[];
   reportingCurrency: ReportingCurrency;
   range: AssetTrendRange;
   showSensitiveInfo: boolean;
   formatAmount: (value: string) => string;
 }) {
   const { currentDay, firstDay, preset, customRange } = range;
-  const { id: sourceId, trendHistory } = source;
+  const { trendHistory, manualRecords } = source;
   const isManual = source.kind === "manual";
-  const manualRecords = trendHistory?.records ?? source.manualRecords;
   const trendCurrency = trendHistory?.currency ?? reportingCurrency;
-  const { points, notice } = useMemo(() => assetSourceTrendModel({
-    history,
-    isManual,
-    manualRecords: manualRecords ?? [],
-    reportingCurrency: trendCurrency,
-    sourceId,
-    trendDays: rangeDays(preset, currentDay, firstDay, customRange),
-  }), [history, isManual, manualRecords, trendCurrency, sourceId, preset, currentDay, firstDay, customRange]);
+  const index = useMemo(() => indexSourceTrend(history, isManual ? manualRecords ?? [] : null, trendHistory),
+    [history, isManual, manualRecords, trendHistory]);
+  const { points, notice, emptyMessage } = useMemo(() => assetSourceTrendModel(
+    index, trendCurrency, rangeDays(preset, currentDay, firstDay, customRange),
+  ), [index, trendCurrency, preset, currentDay, firstDay, customRange]);
   return (
     <section
       className="asset-trend source-trend"
@@ -56,7 +52,7 @@ export function AssetSourceTrend({
         isSensitiveHidden={!showSensitiveInfo}
         lineType={isManual ? "stepAfter" : "linear"}
         points={points}
-        emptyMessage={firstDay === undefined ? (isManual ? "等待首条记录" : "等待首次同步") : "所选区间无可用趋势"}
+        emptyMessage={emptyMessage ?? (firstDay ? "所选区间无可用趋势" : isManual ? "等待首条记录" : "等待首次同步")}
         variant="source"
       />
       {showSensitiveInfo && notice ? (

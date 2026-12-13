@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { compareObservationTimes } from "@/domain/asset-history";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { fullRefreshLeaseMs } from "@/server/refresh/asset-refresh-state";
 import type { LongbridgeSdkRenewal } from "@/server/asset-sources/longbridge-keychain-sdk";
@@ -9,9 +11,8 @@ const RETRY_OFFSETS = [5 * 60_000, 15 * 60_000];
 const SDK_CHECK_INTERVAL_MS = 24 * 60 * 60_000;
 
 function sourceNeedsRetry(source: AssetSourceSummary, attemptedAt: string): boolean {
-  return source.kind !== "manual" && source.lifecycle !== "disconnected" &&
-    source.credentialReference !== null &&
-    (source.sync.status === "expired" || source.sync.lastAttemptAt < attemptedAt);
+  return isRefreshableAssetSource(source) &&
+    (source.sync.status === "expired" || compareObservationTimes(source.sync.lastAttemptAt, attemptedAt) < 0);
 }
 
 interface SdkAuthorizationState {
@@ -39,9 +40,17 @@ export interface CollectionState {
   sdkAuthorization?: SdkAuthorizationState;
 }
 
+export function initialCollectionState(checkedAt: string, previous?: CollectionState): CollectionState {
+  return {
+    checkedAt, completedAt: previous?.completedAt ?? null, formalCheckedAt: previous?.formalCheckedAt ?? null,
+    sdkAuthorization: previous?.sdkAuthorization, report: null, reportAt: null, lastFullSuccessAt: null, error: null,
+    cycleAt: null, retryRound: 0, retryPrepared: false, retrySourceIds: [], nextRetryAt: null,
+  };
+}
+
 export interface BackgroundCollectionStore {
   readCollectionState(): Promise<CollectionState | null>;
-  saveCollectionState(state: CollectionState): Promise<void>;
+  saveCollectionState(state: CollectionState, token: string, now: string): Promise<boolean>;
   claimCollection(token: string, now: string): Promise<boolean>;
   releaseCollection(token: string): Promise<void>;
 }
@@ -54,6 +63,7 @@ export interface CollectionStatus {
   firstCompleteAt: string | null;
   sources: {
     id: string;
+    kind: AssetSourceSummary["kind"];
     label: string;
     observedAt: string | null;
     sync: Pick<AssetSourceSyncState, "status" | "lastSuccessfulAt" | "error" | "diagnostic">;
@@ -77,11 +87,11 @@ export class BackgroundAssetCollection {
     },
   ) {}
 
-  private async maintainSdkAuthorization(state: CollectionState, now: string): Promise<void> {
-    if (!this.sdkAuthorization) return;
+  private async maintainSdkAuthorization(state: CollectionState, now: string, save: () => Promise<boolean>): Promise<boolean> {
+    if (!this.sdkAuthorization) return true;
     const previous = state.sdkAuthorization;
     const dailyDue = !previous || Date.parse(now) - Date.parse(previous.checkedAt) >= SDK_CHECK_INTERVAL_MS;
-    if (!dailyDue && (!previous.nextRetryAt || previous.nextRetryAt > now)) return;
+    if (!dailyDue && (!previous.nextRetryAt || previous.nextRetryAt > now)) return true;
     const current: SdkAuthorizationState = {
       checkedAt: dailyDue ? now : previous.checkedAt,
       expiresAt: previous?.expiresAt ?? null,
@@ -92,7 +102,7 @@ export class BackgroundAssetCollection {
       ? new Date(Date.parse(current.checkedAt) + RETRY_OFFSETS[current.attempts - 1]).toISOString() : null;
     state.sdkAuthorization = current;
     // 网络调用前保存次数及补试计划，进程退出后也不会无限重试。
-    await this.store.saveCollectionState(state);
+    if (!await save()) return false;
     try {
       current.expiresAt = await this.sdkAuthorization.sdkAuthorizationExpiry();
       if (current.expiresAt !== null && current.expiresAt * 1000 - Date.parse(now) <= SDK_CHECK_INTERVAL_MS) {
@@ -101,6 +111,7 @@ export class BackgroundAssetCollection {
           current.error = previous.error;
           current.retryable = false;
         } else {
+          if (!await save()) return false;
           Object.assign(current, await this.sdkAuthorization.renewSdkAuthorization());
         }
       }
@@ -108,8 +119,9 @@ export class BackgroundAssetCollection {
     } catch {
       current.error = "长桥 SDK 本地授权检查失败，请检查 SDK 配置、账户绑定与 macOS Keychain";
     }
-    await this.store.saveCollectionState(state);
+    if (!await save()) return false;
     if (current.error) console.warn(current.error);
+    return true;
   }
 
   async read(): Promise<CollectionStatus> {
@@ -119,7 +131,7 @@ export class BackgroundAssetCollection {
       this.store.readCollectionState(), this.sources.list(), this.observations.readTrendObservation(day),
       this.observations.readBaseline(day), this.refreshState.read(),
     ]);
-    const targets = sources.filter(source => source.kind !== "manual" && source.lifecycle !== "disconnected");
+    const targets = sources.filter(isRefreshableAssetSource);
     const nextFull = cycle.attemptedAt ? Date.parse(cycle.attemptedAt) + COLLECTION_INTERVAL_MS : now.getTime();
     const retry = cycle.attemptedAt && state?.cycleAt === cycle.attemptedAt && state.nextRetryAt &&
       sources.some(source => state.retrySourceIds.includes(source.id) && sourceNeedsRetry(source, cycle.attemptedAt!))
@@ -136,6 +148,7 @@ export class BackgroundAssetCollection {
         const { status, lastSuccessfulAt, error, diagnostic } = source.sync;
         return {
           id: source.id,
+          kind: source.kind,
           label: source.displayName || source.label,
           observedAt: observation?.capturedAt ?? null,
           sync: { status, lastSuccessfulAt, error, diagnostic },
@@ -148,15 +161,12 @@ export class BackgroundAssetCollection {
     const token = randomUUID();
     const now = this.clock.now().toISOString();
     if (!await this.store.claimCollection(token, now)) return;
-    let state: CollectionState = {
-      checkedAt: now, completedAt: null, report: null, reportAt: null, lastFullSuccessAt: null, error: null,
-      cycleAt: null, retryRound: 0, retryPrepared: false, retrySourceIds: [], nextRetryAt: null, formalCheckedAt: null,
-    };
+    let state = initialCollectionState(now);
+    const save = () => this.store.saveCollectionState(state, token, this.clock.now().toISOString());
     try {
       const previous = await this.store.readCollectionState();
       state = { ...state, ...previous, checkedAt: now, error: null };
-      await this.store.saveCollectionState(state);
-      await this.maintainSdkAuthorization(state, now);
+      if (!await save() || !await this.maintainSdkAuthorization(state, now, save)) return;
       const report = await this.synchronization.request({ intent: { reason: "interval" } });
       const cycle = await this.refreshState.read();
       if (state.cycleAt !== cycle.attemptedAt) {
@@ -185,7 +195,7 @@ export class BackgroundAssetCollection {
         state.nextRetryAt = retryIds.length && state.retryRound < RETRY_OFFSETS.length && state.cycleAt
           ? new Date(Date.parse(state.cycleAt) + RETRY_OFFSETS[state.retryRound]).toISOString() : null;
         // 先占用本次补试机会；进程中断后仍按剩余计划执行，不反复重放本轮。
-        await this.store.saveCollectionState(state);
+        if (!await save()) return;
         if (retryIds.length) {
           state.report = await this.synchronization.request({
             intent: { reason: "manual-source", sourceId: retryIds[0] }, sourceIds: retryIds,
@@ -196,17 +206,19 @@ export class BackgroundAssetCollection {
           if (state.retrySourceIds.length === 0) state.nextRetryAt = null;
         }
       }
-      await this.store.saveCollectionState(state);
+      if (!await save()) return;
       if (!state.formalCheckedAt || Date.parse(now) - Date.parse(state.formalCheckedAt) >= 15 * 60_000) {
         await this.settlement.run();
         state.formalCheckedAt = now;
+        if (!await save()) return;
       }
       await this.dailyAssetHistory?.run();
       state.completedAt = this.clock.now().toISOString();
       state.checkedAt = state.completedAt;
-      await this.store.saveCollectionState(state);
+      await save();
     } catch {
-      await this.store.saveCollectionState({ ...state, checkedAt: this.clock.now().toISOString(), error: "collection-failed" });
+      state = { ...state, checkedAt: this.clock.now().toISOString(), error: "collection-failed" };
+      if (!await save()) return;
       throw new Error("后台采集执行失败，请查看设置中的来源状态");
     } finally {
       await this.store.releaseCollection(token);

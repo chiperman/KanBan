@@ -4,7 +4,6 @@ import { AssetSourcePluginUnavailableError } from "@/server/asset-sync-diagnosti
 import {
   ASSET_SOURCE_PLUGIN_PROTOCOL_VERSION,
   type AssetSourcePlugin,
-  type AssetSourcePluginManifest,
   type AssetSourcePluginAuthorization,
 } from "./protocol";
 import { sourceAuthorizationProvider } from "./provider-id";
@@ -46,22 +45,22 @@ export class AssetSourcePluginManager implements AssetSourceRefresher {
     }
   }
 
-  manifests(): AssetSourcePluginManifest[] {
-    return [...this.plugins.values()].map(plugin => structuredClone(plugin.manifest));
-  }
-
-  available(kind: string): boolean {
+  private requirePlugin(kind: string): AssetSourcePlugin {
     const plugin = this.plugins.get(kind);
-    return !!plugin && (plugin.available?.() ?? true);
+    if (!plugin || !(plugin.available?.() ?? true)) throw new AssetSourcePluginUnavailableError();
+    return plugin;
   }
 
   assertAvailable(source: AssetSourceSummary): void {
-    if (!this.available(source.kind)) throw new AssetSourcePluginUnavailableError();
+    this.requirePlugin(source.kind);
   }
 
-
   descriptions() {
-    return this.manifests().filter(m => m.description && this.available(m.id)).map(m => ({ id: sourceAuthorizationProvider(m.id)!, description: structuredClone(m.description!) }));
+    return [...this.plugins.values()].flatMap(plugin => {
+      const { id, description } = plugin.manifest;
+      if (!description || !(plugin.available?.() ?? true)) return [];
+      return [{ id: sourceAuthorizationProvider(id)!, description: structuredClone(description) }];
+    });
   }
 
   providerAdapters(connect: (id: AssetSourcePluginId, authorization: AssetSourcePluginAuthorization, sourceId?: string) => Promise<void>): AssetSourceProviderAdapter[] {
@@ -102,8 +101,7 @@ export class AssetSourcePluginManager implements AssetSourceRefresher {
 
   async refresh(input: Parameters<AssetSourceRefresher["refresh"]>[0]) {
     input.signal.throwIfAborted();
-    const plugin = this.plugins.get(input.source.kind);
-    if (!plugin || !this.available(input.source.kind)) throw new AssetSourcePluginUnavailableError();
+    const plugin = this.requirePlugin(input.source.kind);
     const { signal, persistCredentials, ...request } = input;
     // Plugins receive an isolated value and cannot mutate a stored source/last successful snapshot.
     const result = await plugin.read(structuredClone(request), { signal, persistCredentials });

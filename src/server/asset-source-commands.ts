@@ -1,5 +1,4 @@
-import { isBookMemberOnDay } from "@/domain/source-investment-book";
-import type { AssetSourceSummary } from "@/server/ports";
+import type { SourceConnection } from "@/server/ports";
 import type { AppServices, AssetServices } from "@/server/app-services";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import { InvalidEvmTokenPreferenceError } from "@/domain/evm-token-preferences";
@@ -10,7 +9,7 @@ import {
   parseManualAssetRecordInput,
 } from "@/domain/manual-asset-records";
 import { InvalidAssetSourceDisplayNameError } from "@/domain/asset-source-display-name";
-import { InvestmentBookCommandError } from "@/server/investment-book-errors";
+import { InvestmentBookCommandError, requireValuationChoices } from "@/server/investment-book-errors";
 
 export interface AssetSourceCommandBody {
   action?: unknown;
@@ -25,6 +24,7 @@ export interface AssetSourceCommandBody {
   addresses?: unknown;
   recordId?: unknown;
   confirmation?: unknown;
+  previous?: unknown;
   valuationChoices?: unknown;
 }
 
@@ -50,7 +50,7 @@ type SourceCommandServices = Pick<
 type SourceCommandContext = {
   id: string;
   services: SourceCommandServices;
-  source: AssetSourceSummary;
+  source: SourceConnection;
 };
 
 function requireDetails(services: Partial<Pick<AssetServices, "assetSourceDetails">>) {
@@ -92,24 +92,15 @@ export async function executeAssetSourcePatch(
     if (context.source.kind !== "manual") {
       throw new AssetSourceCommandError("只有手工资产记录可以编辑今日总额");
     }
-    const input = parseManualAssetRecordInput(body);
     if (context.services.investmentBooks) {
-      const state = await context.services.investmentBooks.readInvestmentBooks();
-      const member = state.members.find(row => row.sourceId === context.id);
-      if (member?.bookId === "a-shares") {
-        if (input.currency !== "CNY") throw new AssetSourceCommandError("A股账本使用 CNY 记账");
-        if (member.confirmed && isBookMemberOnDay(member, input.day)) {
-          await context.services.investmentBooks.saveBookAsset(
-            context.id, input, context.services.clock.now().toISOString(), body.valuationChoices,
-          );
-          return true;
-        }
-      }
+      await context.services.investmentBooks.saveManualAsset({
+        entry: "source", sourceId: context.id, value: body, previous: body.previous,
+        capturedAt: context.services.clock.now().toISOString(), choices: body.valuationChoices,
+      });
+    } else {
+      requireValuationChoices([], body.valuationChoices);
+      await context.services.manualAssetRecords.record(context.id, parseManualAssetRecordInput(body), body.previous);
     }
-    await context.services.manualAssetRecords.record(
-      context.id,
-      input,
-    );
     return true;
   }
   if (body?.action === "investment-record") {
@@ -187,6 +178,7 @@ export async function executeAssetSourceDelete(
     await context.services.manualAssetRecords.delete(
       context.id,
       parseManualAssetRecordDay(body.day),
+      body.previous,
     );
     return "handled";
   }

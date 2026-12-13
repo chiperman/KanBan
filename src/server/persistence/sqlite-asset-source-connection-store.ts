@@ -1,17 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
-import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
+import { compareObservationTimes } from "@/domain/asset-history";
+import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity, type LongbridgeConnectionState, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "./source-record";
-import { buildConnectedSource, connectedSourceKind } from "./source-record";
+import { connectedSourceKind } from "./source-record";
 import type { SqliteAssetCardStore } from "./sqlite-asset-card-store";
 import type { SqliteAssetSourceDataStore } from "./sqlite-asset-source-data-store";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
 import type { SqliteMetadataStore } from "./sqlite-metadata-store";
-import type { AssetSourceSummary } from "@/server/ports";
+import type { AssetSourceSummary, Card } from "@/server/ports";
 import type { AssetSourceExternalCleanup } from "./contracts";
 
 const EXTERNAL_CLEANUP_PREFIX = "asset_source_external_cleanup:";
@@ -54,36 +54,13 @@ export class SqliteAssetSourceConnectionStore {
     private readonly metadata: SqliteMetadataStore,
   ) {}
 
-  connect(
-    sourceKind: SourceConnectionKind,
-    result: SourceAuthorizationResult,
-    credentialReference: string,
-    capturedAt: string,
-  ): void {
-    const isFirstAutomaticSource = this.database
-      .prepare("SELECT 1 FROM asset_sources WHERE kind <> 'manual' LIMIT 1")
-      .get() === undefined;
-    const connected = buildConnectedSource(
-      sourceKind,
-      result,
-      credentialReference,
-    );
+  connect(connected: { source: AssetSourceSummary; card: Card }, capturedAt: string): void {
     const sourcePosition = (
       this.database.prepare("SELECT COUNT(*) AS count FROM asset_sources").get() as SqliteRow
     ).count as number;
     this.data.insert(connected.source, sourcePosition);
     this.cards.append(connected.card);
-    const observation = buildDailyAssetSnapshot(
-      this.readModel.listSourcesSync(),
-      capturedAt,
-    );
-    if (isFirstAutomaticSource && observation.complete) {
-      const hasBaseline = this.database
-        .prepare("SELECT day FROM daily_asset_snapshots WHERE day = ?")
-        .get(observation.day) !== undefined;
-      if (!hasBaseline) this.observations.insertBaseline(observation);
-      this.observations.upsertTrend(observation);
-    }
+    this.observations.recordSource(connected.source.id, capturedAt);
   }
 
   reconnect(
@@ -116,20 +93,26 @@ export class SqliteAssetSourceConnectionStore {
       },
     };
     this.data.update(updated);
-    if (
-      source.credentialReference !== null &&
-      source.credentialReference !== credentialReference &&
-      !isLongbridgeExternalReference(source.credentialReference)
-    ) {
-      const id = randomUUID();
-      const cleanup: AssetSourceExternalCleanup = {
-        id,
-        sourceId,
-        credentialReference: source.credentialReference,
-        longbridgeAccount: null,
-      };
-      this.metadata.set(`${EXTERNAL_CLEANUP_PREFIX}${id}`, JSON.stringify(cleanup));
+    if (source.credentialReference !== credentialReference) {
+      this.queueCredentialCleanup(sourceId, source.credentialReference);
     }
+  }
+
+  queueReplacedCredentials(next: readonly AssetSourceSummary[]): void {
+    const seen = new Set(next.map(source => source.credentialReference));
+    const current = this.database.prepare(
+      "SELECT id, credential_reference FROM asset_sources WHERE kind <> 'manual' AND credential_reference IS NOT NULL",
+    ).all() as { id: string; credential_reference: string }[];
+    for (const { id, credential_reference } of current) {
+      if (seen.has(credential_reference)) continue;
+      this.queueCredentialCleanup(id, credential_reference);
+      seen.add(credential_reference);
+    }
+  }
+
+  private queueCredentialCleanup(sourceId: string, credentialReference: string | null): void {
+    if (credentialReference === null || isLongbridgeExternalReference(credentialReference)) return;
+    this.recordExternalCleanup({ id: randomUUID(), sourceId, credentialReference, longbridgeAccount: null });
   }
 
   disconnect(sourceId: string): string | null {
@@ -159,13 +142,86 @@ export class SqliteAssetSourceConnectionStore {
     if (result.changes === 0) throw new Error("资产来源连接已改变，请刷新后重试");
   }
 
-  delete(sourceId: string, cleanup?: AssetSourceExternalCleanup): string | null {
-    const source = this.database
-      .prepare(
-        "SELECT credential_reference FROM asset_sources WHERE id = ?",
-      )
-      .get(sourceId) as SqliteRow | undefined;
+  private longbridgeReference(sourceId: string) {
+    const source = this.database.prepare("SELECT credential_reference FROM asset_sources WHERE id = ? AND kind = 'longbridge'")
+      .get(sourceId) as { credential_reference: string | null } | undefined;
+    return source?.credential_reference;
+  }
+
+  longbridgeConnectionState(): LongbridgeConnectionState {
+    const rows = this.database.prepare(`
+      SELECT id, account_id, credential_reference, lifecycle
+      FROM asset_sources WHERE kind = 'longbridge' ORDER BY position
+    `).all() as { id: string; account_id: string; credential_reference: string | null; lifecycle: "connected" | "disconnected" | null }[];
+    const state: LongbridgeConnectionState = { sources: [], accounts: Object.create(null), transports: Object.create(null) };
+    for (const { id, account_id: accountId, credential_reference: credentialReference, lifecycle } of rows) {
+      state.sources.push({ id, kind: "longbridge", accountId, credentialReference, ...(lifecycle && { lifecycle }) });
+      const account = this.boundAccount(id, credentialReference);
+      if (account) state.accounts[id] = account;
+      const transport = this.longbridgeTransport(id, credentialReference);
+      if (transport) state.transports[id] = transport;
+    }
+    return state;
+  }
+
+  longbridgeTransport(sourceId: string, reference = this.longbridgeReference(sourceId)): LongbridgeTransportStatus | null {
+    const value = this.metadata.get(`longbridge_transport:${sourceId}`);
+    if (!value) return null;
+    const saved = JSON.parse(value);
+    return saved.reference === reference ? saved.status : null;
+  }
+
+  recordLongbridgeTransport(reference: string, status: LongbridgeTransportStatus): void {
+    const source = this.database.prepare(`
+      SELECT id FROM asset_sources
+      WHERE kind = 'longbridge' AND credential_reference = ? AND lifecycle IS NOT 'disconnected'
+      ORDER BY position LIMIT 1
+    `).get(reference);
+    if (!source) return;
+    const id = source.id as string;
+    const previous = this.longbridgeTransport(id, reference);
+    if (previous) {
+      const elapsed = compareObservationTimes(status.at, previous.at);
+      const unchanged = previous.transport === status.transport && previous.fallback === status.fallback;
+      if (elapsed < 0 || (unchanged && elapsed < 60_000)) return;
+    }
+    this.metadata.set(`longbridge_transport:${id}`, JSON.stringify({ reference, status }));
+  }
+
+  longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
+    const reference = this.longbridgeReference(sourceId);
+    return reference === undefined ? null : this.boundAccount(sourceId, reference);
+  }
+
+  pinLongbridgeAccount(sourceId: string, account: LongbridgeAccountIdentity): void {
+    const reference = this.longbridgeReference(sourceId);
+    if (!reference) throw new Error("长桥来源不存在或未授权");
+    if (!isLongbridgeAccountIdentity(account)) throw new Error("长桥账户身份无效");
+    const existing = this.boundAccount(sourceId, reference);
+    if (existing) sameAccount(existing, account);
+    const { memberId, accountChannel } = account;
+    this.metadata.set(`longbridge_account:${sourceId}`, JSON.stringify({ memberId, accountChannel }));
+  }
+
+  private boundAccount(sourceId: string, reference: string | null): LongbridgeAccountIdentity | null {
+    const bound = parseConnection(reference);
+    if (bound) return bound.account;
+    const daily = this.metadata.get(`longbridge_daily_assets:${sourceId}`);
+    if (daily) return JSON.parse(daily).account;
+    const pinned = this.metadata.get(`longbridge_account:${sourceId}`);
+    return pinned ? JSON.parse(pinned) : null;
+  }
+
+  delete(sourceId: string) {
+    const source = this.database.prepare("SELECT kind, credential_reference FROM asset_sources WHERE id = ?")
+      .get(sourceId) as { kind: string; credential_reference: string | null } | undefined;
     if (source === undefined) throw new Error("资产来源不存在");
+    const reference = source.credential_reference;
+    const credentialReference = reference !== null && !isLongbridgeExternalReference(reference) ? reference : null;
+    const longbridgeAccount = source.kind === "longbridge" ? this.boundAccount(sourceId, reference) : null;
+    const cleanup = credentialReference !== null || longbridgeAccount !== null
+      ? { id: randomUUID(), sourceId, credentialReference, longbridgeAccount } : null;
+    if (cleanup) this.recordExternalCleanup(cleanup);
     const baselineDays = this.database
       .prepare(
         "SELECT day FROM daily_asset_source_snapshots WHERE source_id = ?",
@@ -214,10 +270,7 @@ export class SqliteAssetSourceConnectionStore {
       });
     }
     for (const { day } of trendDays) this.observations.recalculateTrend(day as string);
-    if (cleanup) this.recordExternalCleanup(cleanup);
-    return typeof source.credential_reference === "string"
-      ? source.credential_reference
-      : null;
+    return { reference, cleanup };
   }
 
   recordExternalCleanup(cleanup: AssetSourceExternalCleanup): void {
@@ -225,6 +278,22 @@ export class SqliteAssetSourceConnectionStore {
       `${EXTERNAL_CLEANUP_PREFIX}${cleanup.id}`,
       JSON.stringify(cleanup),
     );
+  }
+
+  detachLongbridgeArchive(cleanupId: string, account: LongbridgeAccountIdentity, detach: () => undefined): void {
+    const key = EXTERNAL_CLEANUP_PREFIX + cleanupId;
+    const value = this.metadata.get(key);
+    if (value === null) return;
+    const pending = parseExternalCleanup(value, key);
+    if (!pending.longbridgeAccount) throw new Error("清理任务未关联长桥账户");
+    sameAccount(pending.longbridgeAccount, account);
+    const sources = this.database.prepare("SELECT id, credential_reference FROM asset_sources WHERE kind = 'longbridge'")
+      .all() as { id: string; credential_reference: string | null }[];
+    for (const source of sources) {
+      const current = this.boundAccount(source.id, source.credential_reference);
+      if (current?.memberId === account.memberId && current.accountChannel === account.accountChannel) return;
+    }
+    detach();
   }
 
   listPendingExternalCleanups(): AssetSourceExternalCleanup[] {

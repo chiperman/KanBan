@@ -1,21 +1,25 @@
 import { parseConnection, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
-import type { BackgroundCollectionStore, CollectionState } from "@/server/background-collection";
-import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
+import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
+import { compareObservationTimes } from "@/domain/asset-history";
+import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
 import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
-import type { InvestmentBookId, InvestmentBookStore } from "@/domain/investment-books";
+import type { BookMemberChange, InvestmentBookId, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDashboard, type SqliteDashboardComposition } from "./sqlite-database-composition";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { manualAssetRecordChange } from "@/domain/manual-asset-records";
 import { SqliteLongbridgeDailyAssets } from "./sqlite-longbridge-daily-assets";
+import { sourceRefreshLeaseKey } from "./sqlite-refresh-state-store";
 import type { LongbridgeDailyAsset, LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
 
 import { type BusinessDataState } from "@/server/backup/business-data-backup";
 import type { InvestmentCashflowStore } from "@/server/investment-cashflows";
 import type { AssetFullRefreshStateDatabase, AssetSourceExternalCleanup, DashboardDatabase, FormalDailySettlementDatabase, FormalSettlementExecutionDatabase } from "@/server/persistence/contracts";
-import type { SourceAuthorizationResult, SourceConnectionKind } from "@/server/persistence/source-record";
+import { buildConnectedSource, type SourceAuthorizationResult, type SourceConnectionKind } from "@/server/persistence/source-record";
 import type { AssetSourceSummary, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Card, CreateManualAssetSourceInput, DailyAssetSnapshot, DailyAssetTrendObservation, EvmWatchAuthorizationResult, FormalDailySettlement, FormalSettlementExecution, ImportedAssetSourceHistoryObservation, InvestmentCashflow, LongbridgeAuthorizationResult, ManualAssetClass, ManualAssetRecord, ManualAssetRecordInput, OkxAuthorizationResult } from "@/server/ports";
 
 /** SQLite 业务适配器；装配与启动交由组合根，跨表事务仍在此编排。 */
@@ -35,82 +39,89 @@ export class SqliteDashboardDatabase
     this.longbridgeDailyAssets = new SqliteLongbridgeDailyAssets(this.stores);
   }
 
-  async listLongbridgeDailyAssets(now: string) { return this.longbridgeDailyAssets.list(now); }
+  async listLongbridgeDailyAssets(now: string) {
+    return this.stores.transactions.read(() => this.longbridgeDailyAssets.list(now));
+  }
+  detachLongbridgeArchive(cleanupId: string, account: LongbridgeAccountIdentity, detach: () => undefined): void {
+    this.transaction(() => this.stores.sourceConnections.detachLongbridgeArchive(cleanupId, account, detach));
+  }
   async claimLongbridgeDailyAssets(token: string, now: string) { return this.transaction(() => this.longbridgeDailyAssets.claim(token, now)); }
+  async ownsLongbridgeDailyAssets(token: string, now: string) { return this.longbridgeDailyAssets.owns(token, now); }
   async releaseLongbridgeDailyAssets(token: string) { this.transaction(() => this.longbridgeDailyAssets.release(token)); }
-  async saveLongbridgeDailyAssets(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string) {
-    return this.transaction(() => this.longbridgeDailyAssets.save(config, rows, now, token));
+  async saveLongbridgeDailyAssets(
+    config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string,
+    publishArchive?: () => undefined,
+  ) {
+    return this.transaction(() => {
+      const result = this.longbridgeDailyAssets.save(config, rows, now, token);
+      publishArchive?.();
+      return result;
+    });
   }
 
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
-    const source = this.stores.readModel.sourceById(sourceId);
-    const bound = parseConnection(source?.credentialReference ?? null)?.account;
-    const daily = this.stores.metadata.get(`longbridge_daily_assets:${sourceId}`);
-    const pinned = this.stores.metadata.get(`longbridge_account:${sourceId}`);
-    return bound ?? (daily ? JSON.parse(daily).account : null) ?? (pinned ? JSON.parse(pinned) : null);
+    return this.stores.sourceConnections.longbridgeAccount(sourceId);
   }
 
   pinLongbridgeAccount(sourceId: string, account: LongbridgeAccountIdentity): void {
-    this.transaction(() => {
-      const existing = this.longbridgeAccount(sourceId);
-      if (existing) sameAccount(existing, account);
-      this.stores.metadata.set(`longbridge_account:${sourceId}`, JSON.stringify(account));
-    });
+    this.transaction(() => this.stores.sourceConnections.pinLongbridgeAccount(sourceId, account));
+  }
+
+  longbridgeConnectionState() {
+    return this.stores.transactions.read(() => this.stores.sourceConnections.longbridgeConnectionState());
   }
 
   longbridgeTransport(sourceId: string): LongbridgeTransportStatus | null {
-    const source = this.stores.readModel.sourceById(sourceId);
-    const value = this.stores.metadata.get(`longbridge_transport:${sourceId}`);
-    if (!value) return null;
-    const saved = JSON.parse(value);
-    return saved.reference === source?.credentialReference ? saved.status : null;
+    return this.stores.sourceConnections.longbridgeTransport(sourceId);
   }
 
   recordLongbridgeTransport(reference: string, status: LongbridgeTransportStatus): void {
-    this.transaction(() => {
-      const source = this.stores.readModel.listSourcesSync().find(item => item.kind === "longbridge" && item.credentialReference === reference && item.lifecycle !== "disconnected");
-      if (!source) return;
-      const previous = this.longbridgeTransport(source.id);
-      // 同一通道最多每分钟更新一次；切换通道立即记录，不对每个报价写库。
-      if (previous?.transport === status.transport && previous.fallback === status.fallback && Date.parse(status.at) - Date.parse(previous.at) < 60_000) return;
-      this.stores.metadata.set(`longbridge_transport:${source.id}`, JSON.stringify({ reference, status }));
-    });
+    this.transaction(() => this.stores.sourceConnections.recordLongbridgeTransport(reference, status));
   }
 
   readonly refreshGuard: AssetSourceRefreshGuard = {
-    claim: (input) => Promise.resolve(this.transaction(() => this.stores.refreshState.claimLease(
-      `asset_source_refresh:${input.sourceId}`, input.token, input.now, input.leaseMs,
-    ))),
-    owns: (input) => Promise.resolve(this.stores.refreshState.ownsLease(
-      `asset_source_refresh:${input.sourceId}`, input.token, input.now,
-    )),
+    claim: (input) => Promise.resolve(this.transaction(() => {
+      const connected = this.database.prepare(
+        "SELECT 1 FROM asset_sources WHERE id = ? AND kind <> 'manual' AND lifecycle IS NOT 'disconnected'",
+      ).get(input.sourceId);
+      return !!connected && this.stores.refreshState.claimLease(
+        sourceRefreshLeaseKey(input.sourceId), input.token, input.now, input.leaseMs,
+      );
+    })),
+    readOwned: (input) => Promise.resolve(this.stores.transactions.read(() => {
+      if (!this.stores.refreshState.ownsLease(sourceRefreshLeaseKey(input.sourceId), input.token, input.now)) return "lease-lost";
+      return this.stores.readModel.sourceById(input.sourceId);
+    })),
     commit: (input) => Promise.resolve(this.transaction(() => {
-      if (!this.stores.refreshState.ownsLease(`asset_source_refresh:${input.sourceId}`, input.token, input.now)) return false;
+      if (!this.stores.refreshState.ownsLease(sourceRefreshLeaseKey(input.sourceId), input.token, input.now)) return false;
       const current = this.stores.readModel.sourceById(input.sourceId);
       const next = input.source;
-      if (!current || current.lifecycle === "disconnected" || current.kind !== next.kind ||
-          current.accountId !== next.accountId || current.credentialReference !== next.credentialReference ||
-          current.snapshot.syncedAt > next.snapshot.syncedAt ||
-          (current.sync.lastAttemptAt ?? "") > (next.sync.lastAttemptAt ?? "")) return false;
+      if (!current || !matchesSourceConnection(current, next)) return false;
+      const upToDate = compareObservationTimes(next.snapshot.syncedAt, current.snapshot.syncedAt) >= 0 &&
+        compareObservationTimes(next.sync.lastAttemptAt, current.sync.lastAttemptAt) >= 0;
+      if (!upToDate) return false;
       this.stores.sourceData.writeSnapshotAndSync({ id: current.id, snapshot: next.snapshot, sync: next.sync });
-      if (input.recordObservation) {
-        this.stores.observations.record(buildDailyAssetSnapshot(
-          this.stores.readModel.listSourcesSync(), next.snapshot.syncedAt, new Set([next.id]),
-        ), true);
-      }
+      if (input.recordObservation) this.stores.observations.recordSource(next.id, next.snapshot.syncedAt);
       return true;
     })),
     release: (input) => Promise.resolve(this.transaction(() => this.stores.refreshState.releaseLease(
-      `asset_source_refresh:${input.sourceId}`, input.token,
+      sourceRefreshLeaseKey(input.sourceId), input.token,
     ))),
   };
 
   async readCollectionState(): Promise<CollectionState | null> {
+    return this.collectionState();
+  }
+  private collectionState(): CollectionState | null {
     const value = this.stores.metadata.get("background_collection_state");
     return value ? JSON.parse(value) as CollectionState : null;
   }
-  async saveCollectionState(state: CollectionState): Promise<void> {
-    this.transaction(() => this.stores.metadata.set("background_collection_state", JSON.stringify(state)));
+  async saveCollectionState(state: CollectionState, token: string, now: string): Promise<boolean> {
+    return this.transaction(() => {
+      if (!this.stores.refreshState.ownsLease("background_collection_lease", token, now)) return false;
+      this.stores.metadata.set("background_collection_state", JSON.stringify(state));
+      return true;
+    });
   }
   async claimCollection(token: string, now: string): Promise<boolean> {
     return this.transaction(() => this.stores.refreshState.claimLease("background_collection_lease", token, now, 5 * 60_000));
@@ -129,29 +140,34 @@ export class SqliteDashboardDatabase
   async readStoredInvestmentBooks() {
     return this.stores.investmentBooks.stored();
   }
-  async saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.save(bookId, value, capturedAt));
+  async saveBookRecord(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.save(bookId, value, capturedAt, choices));
   }
-  async saveBookAsset(sourceId: string, value: unknown, capturedAt: string, choices?: unknown): Promise<void> {
+  async saveManualAsset(command: ManualAssetWrite): Promise<void> {
     this.transaction(() => {
-      const input = this.stores.investmentBooks.saveAsset(sourceId, value, capturedAt, choices);
-      if (input) this.stores.manualSources.recordManual(sourceId, input, capturedAt);
+      const input = this.stores.investmentBooks.saveAsset(command);
+      if (input) this.stores.manualSources.recordManual(command.sourceId, input, command.capturedAt);
     });
   }
-  async voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.void(bookId, id, capturedAt));
+  async voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.void(bookId, id, previous, capturedAt));
   }
   async importBookHistory(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): Promise<void> {
     this.transaction(() => this.stores.investmentBooks.import(bookId, value, capturedAt, choices));
   }
-  async confirmBookMember(sourceId: string, fromDay: string, toDay: string | null, capturedAt: string): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.confirmMember(sourceId, fromDay, toDay, capturedAt));
+  async confirmBookMember(change: BookMemberChange, capturedAt: string): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.confirmMember(change, capturedAt));
   }
-  async resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): Promise<void> {
-    this.transaction(() => this.stores.investmentBooks.resolveLegacy(bookId, cashflowId, recordId));
+  async resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown): Promise<void> {
+    this.transaction(() => this.stores.investmentBooks.resolveLegacy(bookId, cashflowId, recordId, previous));
   }
-  private requireLegacyInvestmentWrites(): void {
-    if (this.database.prepare("SELECT 1 FROM investment_book_state WHERE id = 1").get()) throw new Error("资金记账已统一到三本账，请到投资账本中选择账本操作");
+  private writeLegacyInvestment<T>(operation: () => T): T {
+    return this.transaction(() => {
+      if (this.database.prepare("SELECT 1 FROM investment_book_state WHERE id = 1").get()) {
+        throw new Error("资金记账已统一到三本账，请到投资账本中选择账本操作");
+      }
+      return operation();
+    });
   }
 
   async readAssetFullRefreshState(): Promise<{
@@ -191,7 +207,7 @@ export class SqliteDashboardDatabase
   }
 
   async readSourceDetail(query: AssetSourceDetailQuery) {
-    return this.stores.readModel.readSourceDetail(query);
+    return this.stores.transactions.read(() => this.stores.readModel.readSourceDetail(query));
   }
 
   async listSourceInvestmentRecords(sourceId?: string): Promise<SourceInvestmentRecord[]> {
@@ -199,15 +215,17 @@ export class SqliteDashboardDatabase
   }
 
   async saveSourceInvestmentRecord(sourceId: string, input: SourceInvestmentRecordInput, capturedAt: string): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    const record = parseSourceInvestmentRecordInput(input, capturedAt);
-    this.transaction(() => this.stores.sourceInvestments.saveRecord(sourceId, record, capturedAt));
+    this.writeLegacyInvestment(() => {
+      const record = parseSourceInvestmentRecordInput(input, capturedAt);
+      this.stores.sourceInvestments.saveRecord(sourceId, record, capturedAt);
+    });
   }
 
   async deleteSourceInvestmentRecord(sourceId: string, id: string): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    if (!id.trim()) throw new InvalidSourceInvestmentRecordError("记录 ID 无效");
-    this.transaction(() => this.stores.sourceInvestments.deleteRecord(sourceId, id));
+    this.writeLegacyInvestment(() => {
+      if (!id.trim()) throw new InvalidSourceInvestmentRecordError("记录 ID 无效");
+      this.stores.sourceInvestments.deleteRecord(sourceId, id);
+    });
   }
 
   async listSourceInvestmentHistories(): Promise<SourceInvestmentHistory[]> {
@@ -215,9 +233,9 @@ export class SqliteDashboardDatabase
   }
 
   async importSourceInvestmentHistory(input: unknown): Promise<{ imported: boolean; records: number }> {
-    this.requireLegacyInvestmentWrites();
-    const history = parseSourceInvestmentHistory(input);
-    return this.transaction(() => this.stores.sourceInvestments.importHistory(history));
+    return this.writeLegacyInvestment(() =>
+      this.stores.sourceInvestments.importHistory(parseSourceInvestmentHistory(input)),
+    );
   }
 
   async listAssetCards(): Promise<Card[]> {
@@ -228,8 +246,16 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.cards.replace(cards));
   }
 
+  async listSourceConnections() {
+    return this.stores.readModel.listSourceConnections();
+  }
+
+  async readAssetSource(sourceId: string) {
+    return this.stores.transactions.read(() => this.stores.readModel.sourceById(sourceId));
+  }
+
   async listSources(): Promise<AssetSourceSummary[]> {
-    return this.stores.readModel.listSourcesSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listSourcesSync());
   }
 
   async replaceSources(sources: AssetSourceSummary[]): Promise<void> {
@@ -241,19 +267,19 @@ export class SqliteDashboardDatabase
   }
 
   async listDailyAssetSnapshots(): Promise<DailyAssetSnapshot[]> {
-    return this.stores.readModel.listDailyAssetSnapshotsSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetSnapshotsSync());
   }
 
   async listDailyAssetTrendObservations(): Promise<DailyAssetTrendObservation[]> {
-    return this.stores.readModel.listDailyAssetTrendObservationsSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetTrendObservationsSync());
   }
 
   async readDailyAssetBaseline(day: string): Promise<DailyAssetSnapshot | undefined> {
-    return this.stores.readModel.listDailyAssetSnapshotsSync(day)[0];
+    return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetSnapshotsSync(day)[0]);
   }
 
   async readDailyAssetTrendObservation(day: string): Promise<DailyAssetTrendObservation | undefined> {
-    return this.stores.readModel.listDailyAssetTrendObservationsSync(day)[0];
+    return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetTrendObservationsSync(day)[0]);
   }
 
   async listImportedSourceHistoryObservations(): Promise<
@@ -273,26 +299,17 @@ export class SqliteDashboardDatabase
   async createInvestmentCashflow(
     cashflow: InvestmentCashflow,
   ): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    this.transaction(() => {
-      this.stores.investmentCashflows.insert(cashflow);
-    });
+    this.writeLegacyInvestment(() => this.stores.investmentCashflows.insert(cashflow));
   }
 
   async updateInvestmentCashflow(
     cashflow: InvestmentCashflow,
   ): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    this.transaction(() => {
-      this.stores.investmentCashflows.update(cashflow);
-    });
+    this.writeLegacyInvestment(() => this.stores.investmentCashflows.update(cashflow));
   }
 
   async deleteInvestmentCashflow(id: string): Promise<void> {
-    this.requireLegacyInvestmentWrites();
-    this.transaction(() => {
-      this.stores.investmentCashflows.delete(id);
-    });
+    this.writeLegacyInvestment(() => this.stores.investmentCashflows.delete(id));
   }
 
   async latestFormalSettlementExecution(): Promise<FormalSettlementExecution | null> {
@@ -312,7 +329,7 @@ export class SqliteDashboardDatabase
   }
 
   async listFormalDailySettlements(): Promise<FormalDailySettlement[]> {
-    return this.stores.readModel.listFormalDailySettlementsSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listFormalDailySettlementsSync());
   }
 
 
@@ -364,10 +381,22 @@ export class SqliteDashboardDatabase
   async replaceBusinessData<T>(state: BusinessDataState, review?: (current: BusinessDataState) => T): Promise<T | void> {
     return this.transaction(() => {
       const result = review?.(this.readBusinessDataSync());
+      this.stores.sourceConnections.queueReplacedCredentials(state.assetSources);
       this.stores.businessData.replace(state);
+      this.resetCollectionAfterReplacement();
       this.stores.transactions.assertIntegrity();
       return result;
     });
+  }
+
+  private resetCollectionAfterReplacement(): void {
+    const { refreshState, metadata } = this.stores;
+    refreshState.clear();
+    for (const { key } of metadata.listByPrefix(sourceRefreshLeaseKey(""))) refreshState.revokeLease(key);
+    refreshState.revokeLease("background_collection_lease");
+    this.longbridgeDailyAssets.revoke();
+    const previous = this.collectionState();
+    if (previous) metadata.set("background_collection_state", JSON.stringify(initialCollectionState(previous.checkedAt, previous)));
   }
 
   async createDailyAssetSnapshotIfAbsent(
@@ -402,7 +431,11 @@ export class SqliteDashboardDatabase
     sourceId: string,
     assetClass: ManualAssetClass | null,
   ): Promise<void> {
-    this.transaction(() => this.stores.sourceData.setManualClass(sourceId, assetClass));
+    this.transaction(() => {
+      const source = this.stores.readModel.sourceById(sourceId);
+      const classification = this.stores.investmentBooks.classifyManualSource(source, assetClass);
+      this.stores.sourceData.setManualClass(sourceId, assetClass, classification.investmentBookId);
+    });
   }
 
   async setAssetSourceEvmTokenPreferences(
@@ -424,21 +457,33 @@ export class SqliteDashboardDatabase
     sourceId: string,
     input: ManualAssetRecordInput,
     capturedAt: string,
+    previous?: unknown,
   ): Promise<void> {
-    this.transaction(() => this.stores.manualSources.recordManual(sourceId, input, capturedAt));
+    this.transaction(() => {
+      const current = this.stores.readModel.manualRecord(sourceId, input.day);
+      const change = manualAssetRecordChange(current, previous, input, shanghaiDay(capturedAt));
+      if (change) this.stores.manualSources.recordManual(sourceId, change, capturedAt);
+    });
   }
 
   async deleteManualAssetSourceRecord(
     sourceId: string,
     day: string,
+    previous: unknown,
     capturedAt: string,
   ): Promise<void> {
-    this.transaction(() => this.stores.manualSources.deleteManualRecord(sourceId, day, capturedAt));
+    this.transaction(() => this.stores.manualSources.deleteManualRecord(sourceId, day, previous, capturedAt));
+  }
+
+  private revokeSourceRequests(sourceId: string): void {
+    this.stores.refreshState.revokeLease(sourceRefreshLeaseKey(sourceId));
+    this.longbridgeDailyAssets.revoke(sourceId);
   }
 
   async disconnectAssetSource(sourceId: string): Promise<string | null> {
     return this.transaction(() => {
       const reference = this.stores.sourceConnections.disconnect(sourceId);
+      this.revokeSourceRequests(sourceId);
       this.clearRefreshCycleWhenNoAutomaticSources();
       return reference;
     });
@@ -448,25 +493,30 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.sourceConnections.restore(sourceId, credentialReference));
   }
 
-  async deleteAssetSourceData(sourceId: string, cleanup?: AssetSourceExternalCleanup): Promise<string | null> {
+  async deleteAssetSourceData(sourceId: string): Promise<string | null> {
+    return this.transaction(() => this.deleteSourceData(sourceId).reference);
+  }
+
+  async rollbackAssetSourceConnection(credentialReference: string): Promise<AssetSourceExternalCleanup | null> {
     return this.transaction(() => {
-      const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
-      const reference = this.stores.sourceConnections.delete(sourceId, cleanup);
-      // 来源删除与独立账本状态必须在同一事务内收敛，避免提交后留下不存在的账本成员。
-      this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
-      this.clearRefreshCycleWhenNoAutomaticSources();
-      return reference;
+      const source = this.database.prepare("SELECT id FROM asset_sources WHERE credential_reference = ?")
+        .get(credentialReference) as { id: string } | undefined;
+      return source ? this.deleteSourceData(source.id).cleanup : null;
     });
   }
 
+  private deleteSourceData(sourceId: string) {
+    const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
+    this.longbridgeDailyAssets.revoke(sourceId);
+    const result = this.stores.sourceConnections.delete(sourceId);
+    this.stores.metadata.delete(sourceRefreshLeaseKey(sourceId));
+    this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
+    this.clearRefreshCycleWhenNoAutomaticSources();
+    return result;
+  }
+
   private clearRefreshCycleWhenNoAutomaticSources(): void {
-    const hasAutomaticSource = this.stores.readModel.listSourcesSync().some(
-      (source) =>
-        source.kind !== "manual" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-    );
-    if (!hasAutomaticSource) this.stores.refreshState.clear();
+    if (!this.stores.readModel.listSourceConnections().some(isRefreshableAssetSource)) this.stores.refreshState.clear();
   }
 
   async listPendingAssetSourceCleanups(): Promise<AssetSourceExternalCleanup[]> {
@@ -527,7 +577,8 @@ export class SqliteDashboardDatabase
           this.stores.metadata.set(key, JSON.stringify({ ...config, credentialReference }));
         }
       }
-      return this.stores.sourceConnections.reconnect(sourceId, sourceKind, result, credentialReference);
+      this.stores.sourceConnections.reconnect(sourceId, sourceKind, result, credentialReference);
+      this.revokeSourceRequests(sourceId);
     });
   }
 
@@ -569,6 +620,10 @@ export class SqliteDashboardDatabase
     credentialReference: string,
     capturedAt: string,
   ): void {
-    this.transaction(() => this.stores.sourceConnections.connect(sourceKind, result, credentialReference, capturedAt));
+    this.transaction(() => {
+      const connected = buildConnectedSource(sourceKind, result, credentialReference);
+      this.stores.investmentBooks.registerSource(connected.source, capturedAt);
+      this.stores.sourceConnections.connect(connected, capturedAt);
+    });
   }
 }

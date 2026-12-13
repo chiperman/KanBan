@@ -1,5 +1,5 @@
 import type { AssetHolding } from "@/server/ports";
-import { assetHoldingKey, assetHoldingDisplayName, AssetHoldingPositionStatus } from "@/ui/asset-product-coverage";
+import { assetHoldingDisplayName, AssetHoldingPositionStatus } from "@/ui/asset-product-coverage";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { VibeButton } from "@/ui/vibe/vibe-button";
@@ -87,6 +87,7 @@ function HoldingCurrentPrice({ holding, showSensitiveInfo, formatDisplayPrice }:
 
 export function HoldingDetailRow({
   holding,
+  holdingKey,
   onShowCandlesticks,
   profitColorScheme,
   showPlatformProfit,
@@ -95,7 +96,8 @@ export function HoldingDetailRow({
   formatDisplayMoney,
   formatDisplayPrice,
 }: PriceProps & {
-  onShowCandlesticks?: (holding: AssetHolding) => void;
+  holdingKey: string;
+  onShowCandlesticks?: (key: string) => void;
   profitColorScheme: ProfitColorScheme;
   showPlatformProfit: boolean;
   compactProfitColumns: boolean;
@@ -169,7 +171,7 @@ export function HoldingDetailRow({
   return (
     <tr
       className={holding.valuation.status === "unvalued" ? "is-unvalued" : undefined}
-      data-holding-key={assetHoldingKey(holding)}
+      data-holding-key={holdingKey}
     >
       <td>
         <strong className="holding-name">
@@ -178,7 +180,7 @@ export function HoldingDetailRow({
             <VibeButton
               className="holding-candlestick-trigger"
               disabled={!showSensitiveInfo}
-              onClick={() => onShowCandlesticks(holding)}
+              onClick={() => onShowCandlesticks(holdingKey)}
               type="button"
               variant="text"
             >

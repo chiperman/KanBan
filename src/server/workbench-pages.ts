@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 
 import type { AssetSourceSummary } from "@/server/ports";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
+import { hasSourceCredential } from "@/domain/asset-sources";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import {
   DEFAULT_PROFIT_COLOR_SCHEME,
@@ -47,7 +48,7 @@ export function assetRefreshRegistration(
     ...state,
     sources: sources.map((source) => ({
       ...assetRefreshSource(source),
-      credentialAvailable: source.credentialReference !== null,
+      credentialAvailable: hasSourceCredential(source),
     })),
   };
 }

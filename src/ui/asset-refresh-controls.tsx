@@ -182,7 +182,7 @@ export function AssetSourceRefreshButton({
           role="status"
         >
           {current.state === "error" && failed?.sync?.error != null
-            ? `同步失败：${sourceSyncFailureReason(failed.sync)}`
+            ? `同步失败：${sourceSyncFailureReason(failed)}`
             : current.state === "error"
               ? current.message
               : resultLabel(current.state as "success" | "partial")}

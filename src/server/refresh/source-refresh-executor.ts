@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { unavailableSourceMessage } from "@/domain/asset-source-kinds";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import {
   abortableSyncDelay,
   abortableSyncOperation,
@@ -20,6 +22,7 @@ import type {
   SecretStore,
 } from "@/server/ports";
 import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
+import { readRefreshSource } from "./asset-refresh-state";
 
 export type SourceRefreshOutcome = "success" | "failure" | "superseded";
 
@@ -38,10 +41,18 @@ export class SourceRefreshExecutor {
     mode: AssetRefreshMode,
     attemptedAt: string,
   ): Promise<SourceRefreshOutcome> {
+    const credentialReference = source.credentialReference;
+    if (credentialReference === null || !isRefreshableAssetSource(source)) return "superseded";
+    const usesKeychainReference = source.kind === "longbridge" &&
+      isLongbridgeExternalReference(credentialReference);
     const guard = this.sources.refreshGuard;
     const token = randomUUID();
     const lease = () => ({ sourceId: source.id, token, now: this.clock.now().toISOString() });
     if (guard && !await guard.claim({ ...lease(), leaseMs: this.sourceTimeoutMs + 5_000 })) return "superseded";
+    const currentVersion = async () => {
+      const current = await readRefreshSource(this.sources, source, lease);
+      return typeof current === "string" ? null : current;
+    };
     const save = async (next: AssetSourceSummary, recordObservation: boolean) => {
       if (guard) return guard.commit({ ...lease(), source: next, recordObservation });
       await this.sources.update(next);
@@ -56,6 +67,11 @@ export class SourceRefreshExecutor {
       for (let attempt = 1; attempt <= 3; attempt++) {
         const attemptController = new AbortController();
         const signal = AbortSignal.any([controller.signal, attemptController.signal]);
+        const assertCurrent = async () => {
+          signal.throwIfAborted();
+          if (await currentVersion() === null) throw new DOMException("Source was replaced", "AbortError");
+          signal.throwIfAborted();
+        };
         const attemptStartedAt = performance.now();
         const attemptAt = this.clock.now().toISOString();
         let stage: AssetSyncDiagnostic["stage"] = "credentials";
@@ -63,27 +79,19 @@ export class SourceRefreshExecutor {
         let failure: unknown;
         try {
           result = await abortableSyncOperation(signal, async () => {
-            signal.throwIfAborted();
+            await assertCurrent();
             this.refresher.assertAvailable?.(source);
-            const credentialReference = source.credentialReference;
-            if (credentialReference === null) throw new Error("只读凭证不可用");
-            const usesKeychainReference = source.kind === "longbridge" &&
-              isLongbridgeExternalReference(credentialReference);
             const credentials = usesKeychainReference
               ? credentialReference
               : await this.secrets.get(credentialReference);
-            signal.throwIfAborted();
+            if (!usesKeychainReference) await assertCurrent();
             if (credentials === null) throw new Error("只读凭证不可用");
             stage = "refresh";
             return withManagedAssetRetry(() => this.refresher.refresh({
               source, credentials, mode, attemptedAt, signal,
               persistCredentials: async (value) => {
-                signal.throwIfAborted();
                 if (usesKeychainReference) return;
-                if ((guard && !await guard.owns(lease())) || await this.currentVersion(source) === null) {
-                  throw new DOMException("Source was replaced", "AbortError");
-                }
-                signal.throwIfAborted();
+                await assertCurrent();
                 try { await this.secrets.replace(credentialReference, value); }
                 catch (error) { stage = "persist"; throw error; }
               },
@@ -95,8 +103,8 @@ export class SourceRefreshExecutor {
           attemptController.abort();
         }
         const durationMs = Math.max(0, Math.round(performance.now() - attemptStartedAt));
-        const current = await this.currentVersion(source);
-        if (current === null || (guard && !await guard.owns(lease()))) return "superseded";
+        const current = await currentVersion();
+        if (current === null) return "superseded";
         const diagnostic = result === undefined
           ? diagnoseAssetSyncError(failure, stage, durationMs) : null;
         const record: AssetSyncAttempt = {
@@ -127,7 +135,10 @@ export class SourceRefreshExecutor {
             ...current.sync, lastAttemptAt: attemptedAt, recentAttempts,
           } : {
             ...current.sync, status: "expired", lastAttemptAt: attemptedAt,
-            error: assetSyncErrorMessage(diagnostic!), failedMode: mode,
+            error: diagnostic?.category === "plugin-unavailable"
+              ? unavailableSourceMessage(source.kind)
+              : assetSyncErrorMessage(diagnostic!),
+            failedMode: mode,
             diagnostic, recentAttempts,
           },
         }, false);
@@ -139,7 +150,6 @@ export class SourceRefreshExecutor {
         if (delay >= remaining) return "failure";
         try { await abortableSyncDelay(delay, controller.signal); }
         catch { return "failure"; }
-        if ((guard && !await guard.owns(lease())) || await this.currentVersion(source) === null) return "superseded";
       }
       return "failure";
     } finally {
@@ -147,18 +157,5 @@ export class SourceRefreshExecutor {
       controller.abort();
       if (guard) await guard.release(lease());
     }
-  }
-
-  private async currentVersion(source: AssetSourceSummary): Promise<AssetSourceSummary | null> {
-    const current = (await this.sources.list()).find((candidate) => candidate.id === source.id);
-    if (
-      current === undefined ||
-      current.kind !== source.kind ||
-      current.accountId !== source.accountId ||
-      current.lifecycle === "disconnected" ||
-      current.credentialReference === null ||
-      current.credentialReference !== source.credentialReference
-    ) return null;
-    return current;
   }
 }

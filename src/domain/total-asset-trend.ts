@@ -1,12 +1,13 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
+import { manualDailySource, withDailyConversions } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
-import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
-import { convertCurrencyAmount, type ReportingCurrency } from "@/domain/valuation";
+import { bookScopeChangeDays, isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
+import type { ReportingCurrency } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
-import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
+import { compareObservationTimes, type DailyAssetTrendObservation, type ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 
 type TrendSource = Pick<AssetSourceSummary,
-  "id" | "kind" | "label" | "hasManualRecord"
+  "id" | "kind" | "label" | "hasManualRecord" | "manualAssetClass"
 >;
 
 /**
@@ -25,7 +26,7 @@ export function scopeAssetObservations(input: {
   const membersById = new Map((input.members ?? []).map(member => [member.sourceId, member]));
   // 无范围证据的旧记录保守要求已知来源；持久化会冻结该集合，后续接入不追溯扩张。
   const legacyScope = input.sources.filter(hasManualAssetRecord).map(source => source.id);
-  const recordOn = indexManualRecords(input.manualRecords);
+  const manualBySource = indexManualRecords(input.manualRecords);
   const datedMembers = (input.members ?? []).filter(member => member.confirmed &&
     (member.fromDay !== null || member.toDay !== null) && sourcesById.has(member.sourceId))
     .map(member => member.sourceId);
@@ -43,37 +44,23 @@ export function scopeAssetObservations(input: {
       .filter(row => expected.has(row.sourceId))
       .map(row => [row.sourceId, row]));
     for (const sourceId of expected) {
-      const row = byId.get(sourceId);
-      const source = sourcesById.get(sourceId) ??
-        (row && { id: row.sourceId, kind: row.kind, label: row.label });
-      if (!source) continue;
-      if (source.kind !== "manual") continue;
-      const record = recordOn(source.id, observation.day);
-      if (!record) {
-        byId.delete(source.id);
-        continue;
+      let row = byId.get(sourceId);
+      const known = sourcesById.get(sourceId);
+      const source = known ?? row;
+      if (source?.kind === "manual") {
+        const recordOn = manualBySource.get(sourceId);
+        const record = recordOn?.(observation.day);
+        if (!record) {
+          byId.delete(sourceId);
+          // 删除首笔后，旧观测仍可能列出该来源。已确认的账本范围和缺少依据的历史仍要求覆盖。
+          if (known && !membersById.get(sourceId)?.confirmed && (recordOn || known.hasManualRecord === false)) {
+            expected.delete(sourceId);
+          }
+          continue;
+        }
+        row = manualDailySource(source, record, observation.exchangeRates, row);
       }
-      const previous = byId.get(source.id);
-      const nativeAmount = previous?.total[record.currency];
-      // 原币更正后按观测日已存汇率重算，避免沿用旧余额的折算金额。
-      const recordedTotal = nativeAmount != null && decimalCompare(nativeAmount, record.amount) === 0
-        ? previous?.total
-        : undefined;
-      const total = {
-        USD: recordedTotal?.USD ?? convertCurrencyAmount(record.amount, record.currency, "USD", observation.exchangeRates ?? []),
-        CNY: recordedTotal?.CNY ?? convertCurrencyAmount(record.amount, record.currency, "CNY", observation.exchangeRates ?? []),
-        HKD: recordedTotal?.HKD ?? convertCurrencyAmount(record.amount, record.currency, "HKD", observation.exchangeRates ?? []),
-      };
-      byId.set(source.id, {
-        ...previous,
-        sourceId: source.id,
-        kind: source.kind,
-        label: previous?.label ?? source.label,
-        capturedAt: previous?.capturedAt ?? record.recordedAt,
-        complete: true,
-        status: "complete",
-        total,
-      });
+      if (row) byId.set(sourceId, withDailyConversions(row, observation));
     }
     return { observation, expected, byId };
   });
@@ -95,19 +82,9 @@ export function projectTotalAssetTrendObservations(
       const official = officialByDay.get(`${row.sourceId}:${observation.day}`);
       // 官方历史的美元完整性独立于缺失的其他币种，必须与已校准分量匹配。
       if (row.kind === "longbridge" && official &&
-          row.capturedAt === official.capturedAt && row.total.USD != null &&
+          compareObservationTimes(row.capturedAt, official.capturedAt) === 0 && row.total.USD != null &&
           official.total.USD != null && decimalCompare(row.total.USD, official.total.USD) === 0) {
-        // 校准仅保留美元金额；其他币种只用该组合观测已存的汇率恢复。
-        return {
-          ...row,
-          complete: true,
-          status: "complete" as const,
-          total: {
-            ...row.total,
-            CNY: row.total.CNY ?? convertCurrencyAmount(row.total.USD, "USD", "CNY", observation.exchangeRates ?? []),
-            HKD: row.total.HKD ?? convertCurrencyAmount(row.total.USD, "USD", "HKD", observation.exchangeRates ?? []),
-          },
-        };
+        return withDailyConversions({ ...row, complete: true, status: "complete" }, observation);
       }
       return row;
     });
@@ -144,11 +121,10 @@ export function totalAssetTrendStatus(
 /** 只给走势图提供沿用金额，比较端点仍取原始观测。 */
 export function totalAssetTrendPoints(observations: DailyAssetTrendObservation[], members: BookMember[]) {
   const pending = new Set(members.filter(member => !member.confirmed).map(member => member.sourceId));
-  const changes = members.filter(member => member.confirmed)
-    .flatMap(member => [member.fromDay, member.toDay]).filter(day => day !== null).sort();
+  const changes = bookScopeChangeDays(members);
   const latest = new Map<string, Partial<Record<ReportingCurrency, string>>>();
   const ordered = observations.toSorted((a, b) =>
-    a.day.localeCompare(b.day) || a.capturedAt.localeCompare(b.capturedAt));
+    a.day.localeCompare(b.day) || compareObservationTimes(a.capturedAt, b.capturedAt));
   return ordered.map(({ day, status, total, sources, sourceScope }, index) => {
     const scope = new Set(sourceScope);
     for (const id of latest.keys()) if (!scope.has(id)) latest.delete(id);

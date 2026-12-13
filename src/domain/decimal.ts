@@ -84,28 +84,30 @@ export function createTimeWeightedSum(
 ) {
   const parsed = values.map(({ time, amount }) => ({ time, ...parse(amount) }));
   const scale = parsed.reduce((max, value) => Math.max(max, value.scale), 0);
-  const flows = parsed.map(value => ({
-    time: value.time,
-    digits: value.digits * power(scale - value.scale),
-  })).sort((a, b) => a.time - b.time);
-  const unit = power(DIVISION_PRECISION);
-
+  let cumulative = 0n;
+  let elapsed = 0n;
+  const flows = parsed.sort((a, b) => a.time - b.time).map(value => {
+    const digits = value.digits * power(scale - value.scale);
+    cumulative += digits;
+    elapsed += digits * BigInt(value.time - start);
+    return { time: value.time, net: cumulative, elapsed };
+  });
   return (end: number) => {
-    const span = BigInt(end - start);
-    let net = 0n;
-    let weighted = 0n;
-    for (const flow of flows) {
-      if (flow.time > end) break;
-      net += flow.digits;
-      if (span > 0n) {
-        const weight = BigInt(end - flow.time) * unit / span;
-        weighted += flow.digits * weight;
-      }
+    let low = 0;
+    let high = flows.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (flows[middle].time <= end) low = middle + 1;
+      else high = middle;
     }
+    const prefix = flows[low - 1];
+    // Σ 金额 × 剩余时长 = 累计净额 × 区间时长 − Σ 金额 × 已过时长。
+    const weighted = prefix ? prefix.net * BigInt(end - start) - prefix.elapsed : 0n;
     return {
-      hasFlows: flows.length > 0 && flows[0].time <= end,
-      net: stringify({ digits: net, scale }),
-      weighted: span > 0n ? stringify({ digits: weighted, scale: scale + DIVISION_PRECISION }) : null,
+      hasFlows: prefix !== undefined,
+      net: stringify({ digits: prefix?.net ?? 0n, scale }),
+      span: end > start ? String(end - start) : null,
+      weightedSum: stringify({ digits: weighted, scale }),
     };
   };
 }

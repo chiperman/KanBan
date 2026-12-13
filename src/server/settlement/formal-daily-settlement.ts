@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { readRefreshSource } from "@/server/refresh/asset-refresh-state";
+import { compareObservationTimes } from "@/domain/asset-history";
 import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
-  longbridgeReportingExchangeRatesForSources,
+  longbridgeReferenceRates,
   reportingRateObservations,
   sumAvailableSourceTotals,
   valueSourceSnapshot,
@@ -273,11 +275,11 @@ export class ReadOnlyFormalSettlementSourceCapture
     const controller = new AbortController();
     const assertCurrent = async () => {
       controller.signal.throwIfAborted();
-      if (guard && !await guard.owns(lease())) throw new Error("来源读取租约失效");
       if (this.assetSources) {
-        const current = (await this.assetSources.list()).find(source => source.id === input.source.id);
-        if (!current || current.lifecycle === "disconnected" || current.kind !== input.source.kind ||
-            current.accountId !== input.source.accountId || current.credentialReference !== credentialReference) throw new Error("来源连接已变化");
+        const current = await readRefreshSource(this.assetSources, input.source, lease);
+        if (current === "lease-lost") throw new Error("来源读取租约失效");
+        if (current === "source-changed") throw new Error("来源连接已变化");
+        controller.signal.throwIfAborted();
       }
     };
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -287,6 +289,7 @@ export class ReadOnlyFormalSettlementSourceCapture
             await assertCurrent();
             const credentials = credentialReference === null ? "" : usesKeychainReference
               ? credentialReference : await this.secrets.get(credentialReference);
+            if (credentialReference !== null && !usesKeychainReference) await assertCurrent();
             if (credentials === null) throw new Error("只读凭证不可用");
             controller.signal.throwIfAborted();
             return this.refresher.refresh({
@@ -352,7 +355,7 @@ export class MarketCloseFormalDailySettlement
     const markets = sources.flatMap(source => {
       const observation = observations.get(source.id);
       return source.kind === "longbridge" && observation?.accountId === source.accountId &&
-        Date.parse(observation.observedAt) >= Date.parse(source.snapshot.syncedAt)
+        compareObservationTimes(observation.observedAt, source.snapshot.syncedAt) >= 0
         ? observation.markets.map(market => ({ market }))
         : securityCandidates([source]);
     });
@@ -531,7 +534,7 @@ export class MarketCloseFormalDailySettlement
         diagnostics: revalued.diagnostics,
       }];
     });
-    const reportingRates = longbridgeReportingExchangeRatesForSources(
+    const reportingRates = longbridgeReferenceRates(
       revaluedCaptures.map(capture => capture.source),
     );
     const formalSources: FormalSettlementSource[] = [];

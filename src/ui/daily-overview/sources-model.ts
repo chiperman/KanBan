@@ -1,28 +1,24 @@
 import type { WorkbenchSource } from "@/domain/asset-sources";
+import { hasCurrentAssetBalance } from "@/domain/daily-asset-snapshots";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalSubtract } from "@/domain/decimal";
-import { longbridgeReferenceRates } from "@/domain/investment-performance";
 import {
   compareNullableDecimalDescending,
-  longbridgeReportingExchangeRatesForSources,
+  longbridgeReferenceRates,
   sourceValuationInputs,
-  sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
-import type {
-  DailyAssetSourceSnapshot,
-  DailyAssetTrendObservation,
-} from "@/server/ports";
 import { sourceSyncStatus } from "@/ui/asset-source-status";
+import type { OverviewPrior } from "./model";
 
 export type OverviewSource = WorkbenchSource;
 
 type SourceComparison =
   | { state: "changed"; change: string; previousAmount: string }
   | { state: "scope-change" }
-  | { state: "unavailable" };
+  | { state: "unavailable"; previousAmount?: string };
 
-function sourceHealth(source: OverviewSource): {
+function sourceHealth(source: OverviewSource, current: boolean): {
   label: string;
   tone: "error" | "success" | "warning" | "muted";
 } {
@@ -31,6 +27,7 @@ function sourceHealth(source: OverviewSource): {
   }
   const sync = sourceSyncStatus(source);
   if (sync !== null) return sync;
+  if (!current) return { label: "沿用上次余额", tone: "warning" };
   if (source.snapshot.coverage?.totalIsAuthoritative === true) {
     if (source.snapshot.coverage.status === "partial") {
       return { label: "来源总额已确认，明细范围有限", tone: "success" };
@@ -58,21 +55,21 @@ function sourceHealth(source: OverviewSource): {
 function sourceComparison(
   currentAmount: string | null,
   currentComparable: boolean,
-  priorObservation: DailyAssetTrendObservation | null,
-  priorSource: DailyAssetSourceSnapshot | undefined,
-  currency: ReportingCurrency,
+  priorAmounts: ReadonlyMap<string, string | null> | null,
+  sourceId: string,
 ): SourceComparison {
-  if (!currentComparable || currentAmount === null || priorObservation === null) {
+  if (priorAmounts === null) {
     return { state: "unavailable" };
   }
-  if (priorSource === undefined) {
+  const previousAmount = priorAmounts.get(sourceId);
+  if (previousAmount === undefined) {
     return { state: "scope-change" };
   }
-  const previousAmount = priorSource.total[currency] ?? null;
-  const previousComplete =
-    priorSource.complete && (priorSource.status === undefined || priorSource.status === "complete");
-  if (!previousComplete || previousAmount === null) {
+  if (previousAmount === null) {
     return { state: "unavailable" };
+  }
+  if (!currentComparable || currentAmount === null) {
+    return { state: "unavailable", previousAmount };
   }
   return {
     state: "changed",
@@ -82,61 +79,56 @@ function sourceComparison(
 }
 
 export function buildOverviewSources({
+  currentDay,
   currency,
   longbridgeRates,
   priorObservation,
   recordedSources,
 }: {
+  currentDay: string;
   currency: ReportingCurrency;
   longbridgeRates: ReturnType<typeof longbridgeReferenceRates>;
-  priorObservation: DailyAssetTrendObservation | null;
+  priorObservation: OverviewPrior;
   recordedSources: OverviewSource[];
 }) {
-  const priorSourcesById = new Map(
-    priorObservation?.sources.map((source) => [source.sourceId, source]),
-  );
-  const reportingRates = longbridgeReportingExchangeRatesForSources(recordedSources);
+  const priorAmounts = priorObservation && new Map(priorObservation.sources);
   const sourceSummaries = recordedSources
     .map((source) => {
-      const health = sourceHealth(source);
-      const { amountIn, hasValueGap } = sourceValuationInputs(source, reportingRates);
-      const sourceAmount = amountIn(currency, sourceReportingConversionRates(source, longbridgeRates));
-      const usdIncomplete = hasValueGap || amountIn("USD") === null;
-      const currentComparable =
-        source.lifecycle !== "disconnected" &&
-        sourceSyncStatus(source) === null &&
-        (currency === "USD" ? !usdIncomplete : !hasValueGap && amountIn(currency) !== null);
+      const current = hasCurrentAssetBalance(source, currentDay);
+      const health = sourceHealth(source, current);
+      const { amountIn, hasValueGap } = sourceValuationInputs(source, longbridgeRates);
+      const sourceAmount = amountIn(currency);
+      const incomplete = hasValueGap || sourceAmount === null;
       return {
         source,
         amount: sourceAmount,
-        usdIncomplete,
+        incomplete,
         health,
         comparison: sourceComparison(
           sourceAmount,
-          currentComparable,
-          priorObservation,
-          priorSourcesById.get(source.id),
-          currency,
+          current && !incomplete,
+          priorAmounts,
+          source.id,
         ),
       };
     })
     .sort((left, right) => compareNullableDecimalDescending(left.amount, right.amount));
-  const issues = sourceSummaries.flatMap(({ amount: sourceAmount, health, source, usdIncomplete }) => {
-    const hasIssue = health.tone !== "success" || sourceAmount === null || usdIncomplete;
+  const issues = sourceSummaries.flatMap(({ amount: sourceAmount, health, source, incomplete }) => {
+    const hasIssue = health.tone !== "success" || incomplete;
     if (!hasIssue) return [];
     return [
       {
         id: source.id,
-        syncOnly: source.sync.error !== null && sourceAmount !== null && !usdIncomplete,
+        syncOnly: health.tone === "error" && !incomplete,
         amount: sourceAmount,
         label: assetSourceDisplayName(source),
         status:
           sourceAmount === null
             ? `无法折算为 ${currency}`
-            : usdIncomplete && health.tone === "success"
+            : incomplete && health.tone === "success"
               ? "估值不完整"
               : health.label,
-        tone: source.sync.error !== null ? "error" : health.tone,
+        tone: health.tone,
       },
     ];
   });

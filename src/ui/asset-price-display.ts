@@ -47,3 +47,7 @@ export function formatAssetAmount(value: string): string {
   }
   return grouped(fixed);
 }
+
+export function formatRecordedAmount(value: string): string {
+  return value.split(".")[1]?.length > 2 ? formatAssetQuantity(value) : formatAssetAmount(value);
+}

@@ -271,6 +271,11 @@
   line-height: 1.6;
 }
 
+.manual-asset-record-note > .vibe-disclosure__trigger {
+  min-height: var(--vibe-control-height);
+}
+
+.manual-asset-record-note p,
 .investment-books__record-note :is(p, dl, dd) {
   margin: 0;
   white-space: pre-wrap;

@@ -1,19 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
-import { buildDailyAssetSnapshot, mergeDailyTrendObservation, shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { decimalAdd } from "@/domain/decimal";
+import { buildDailyAssetSnapshot, dailyTotals, manualDailySource, mergeDailyTrendObservation } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { manualDailySource } from "@/server/persistence/observations";
 import type { SqliteDashboardReadModel } from "@/server/persistence/sqlite-read-model";
-import type { AssetSourceSummary, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation, ManualAssetRecord } from "@/server/ports";
+import type { AssetSourceSummary, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/server/ports";
+import type { ManualTrendChange } from "./observations";
 
 function observationValues(
   { capturedAt, complete, status, total }: Pick<DailyAssetSnapshot, "capturedAt" | "complete" | "status" | "total">,
-  defaultStatus = complete ? "complete" : "incomplete",
 ) {
   return [
     capturedAt,
     Number(complete),
-    status ?? defaultStatus,
+    status ?? (complete ? "complete" : "incomplete"),
     total.USD,
     total.CNY,
     total.HKD ?? null,
@@ -60,7 +58,7 @@ export class SqliteObservationStore {
 
   private knownSourceScope(sourceIds: string[]): string[] {
     return [...new Set([
-      ...this.readModel.listSourcesSync().filter(hasManualAssetRecord).map(source => source.id),
+      ...this.readModel.listBookMemberSourcesSync().filter(hasManualAssetRecord).map(source => source.id),
       ...sourceIds,
     ])];
   }
@@ -113,9 +111,13 @@ export class SqliteObservationStore {
     this.writeSources("baseline", snapshot.day, snapshot.sources);
   }
 
-  upsertTrend(
-    snapshot: DailyAssetTrendObservation,
-  ): void {
+  upsertTrend(snapshot: DailyAssetTrendObservation): void {
+    if (!snapshot.sources.length) {
+      this.database.prepare("DELETE FROM daily_asset_trend_observations WHERE day = ?").run(snapshot.day);
+      return;
+    }
+    // 与分项的冲突更新一致，同一来源只按最后一笔汇总。
+    const byId = new Map(snapshot.sources.map(source => [source.sourceId, source]));
     this.database
       .prepare(`${insertTrend}
         ON CONFLICT(day) DO UPDATE SET
@@ -130,14 +132,13 @@ export class SqliteObservationStore {
       `)
       .run(
         snapshot.day,
-        ...snapshotValues(snapshot),
-        JSON.stringify(snapshot.sourceScope ?? this.knownSourceScope(snapshot.sources.map(source => source.sourceId))),
+        ...snapshotValues({ ...snapshot, ...dailyTotals([...byId.values()]) }),
+        JSON.stringify(snapshot.sourceScope ?? this.knownSourceScope([...byId.keys()])),
       );
     this.database
       .prepare("DELETE FROM daily_asset_source_trend_observations WHERE day = ?")
       .run(snapshot.day);
     this.writeSources("trend", snapshot.day, snapshot.sources);
-    this.recalculateTrend(snapshot.day);
   }
 
   insertImportedHistory(
@@ -159,34 +160,44 @@ export class SqliteObservationStore {
       );
   }
 
-  recordManual(
-    source: AssetSourceSummary,
-    record: ManualAssetRecord,
-    capturedAt: string,
-  ): void {
-    if (record.day === shanghaiDay(capturedAt)) {
-      this.record(buildDailyAssetSnapshot(this.readModel.listSourcesSync(), capturedAt, new Set()), true);
+  private trendRates(day: string): DailyAssetSnapshot["exchangeRates"] {
+    const row = this.database.prepare("SELECT exchange_rates_json FROM daily_asset_trend_observations WHERE day = ?").get(day);
+    return row && JSON.parse(row.exchange_rates_json as string);
+  }
+
+  recordSource(sourceId: string, capturedAt: string) {
+    const sources = this.readModel.listSourcesSync(sourceId);
+    this.record(buildDailyAssetSnapshot(sources, capturedAt, new Set([sourceId])), true);
+  }
+
+  updateManualTrend(source: AssetSourceSummary, { day, record }: ManualTrendChange) {
+    if (!record) {
+      const removed = this.database.prepare(
+        "DELETE FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?",
+      ).run(day, source.id);
+      if (removed.changes) this.recalculateTrend(day);
       return;
     }
 
-    const existing = this.readModel.listDailyAssetTrendObservationsSync(record.day)[0];
-    const manualSource = manualDailySource(source, record, existing?.exchangeRates);
-    if (!existing) {
+    const rates = this.trendRates(day);
+    // 只有原记录日可新建观测，沿用余额只能更新已有的观测。
+    if (!rates && day !== record.day) return;
+    const manualSource = manualDailySource(source, record, rates);
+    if (!rates) {
       this.database.prepare(insertTrend).run(
-        record.day,
-        ...observationValues(manualSource, "incomplete"),
+        day,
+        ...observationValues({ capturedAt: manualSource.capturedAt, ...dailyTotals([manualSource]) }),
         "[]",
         JSON.stringify(this.knownSourceScope([source.id])),
       );
     } else {
-      // 补记资产明确了该日存在此来源；删除金额时仍保留范围，避免缺失被算成零。
       this.database.prepare(`UPDATE daily_asset_trend_observations
-        SET source_scope_json = (SELECT json_group_array(value) FROM (
-          SELECT value FROM json_each(source_scope_json) UNION SELECT ?
-        )) WHERE day = ?`).run(source.id, record.day);
+        SET source_scope_json = json_insert(source_scope_json, '$[#]', ?)
+        WHERE day = ? AND source_scope_json IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM json_each(source_scope_json) WHERE value = ?)`).run(source.id, day, source.id);
     }
-    this.writeSources("trend", record.day, [manualSource]);
-    if (existing) this.recalculateTrend(record.day);
+    this.writeSources("trend", day, [manualSource]);
+    if (rates) this.recalculateTrend(day);
   }
 
   recalculate(
@@ -201,38 +212,14 @@ export class SqliteObservationStore {
       this.database.prepare(`DELETE FROM ${tables.snapshot} WHERE day = ?`).run(day);
       return;
     }
-    const totals = (column: "total_usd" | "total_cny" | "total_hkd") => {
-      const values = sources.flatMap((source) =>
-        typeof source[column] === "string" ? [source[column]] : [],
-      );
-      return values.length > 0 ? decimalAdd(...values) : null;
-    };
-    const totalUsd = totals("total_usd");
-    const totalHkd = totals("total_hkd");
-    const complete =
-      totalUsd !== null &&
-      totalHkd !== null &&
-      sources.every((source) => source.complete === 1 &&
-        source.total_usd !== null && source.total_cny !== null && source.total_hkd !== null);
-    const status = sources.some((source) => source.status === "expired")
-      ? "expired"
-      : complete
-        ? "complete"
-        : "incomplete";
+    const { complete, status, total } = dailyTotals(sources);
     this.database
       .prepare(`
         UPDATE ${tables.snapshot}
         SET complete = ?, status = ?, total_usd = ?, total_cny = ?, total_hkd = ?
         WHERE day = ?
       `)
-      .run(
-        Number(complete),
-        status,
-        totalUsd,
-        totals("total_cny"),
-        totalHkd,
-        day,
-      );
+      .run(Number(complete), status, total.USD, total.CNY, total.HKD, day);
   }
 
   recalculateTrend(day: string): void {

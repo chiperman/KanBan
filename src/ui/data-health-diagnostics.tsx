@@ -4,8 +4,9 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
+import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { daysForTrendRange, type TrendRange } from "@/domain/daily-trend-observations";
-import type { DataHealthSource, HistoryCoverage, ObservationState } from "@/ui/data-checks-model";
+import type { DataHealthSource, HistoryCoverage, HistoryState } from "@/ui/data-checks-model";
 import { VibeButton, VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
@@ -14,7 +15,6 @@ import { useTablePagination, VibeTablePagination } from "@/ui/vibe/vibe-table-pa
 
 type HistorySource = Pick<DataHealthSource, "id" | "kind" | "label" | "displayName">;
 type TimeRange = Extract<TrendRange, "7d" | "30d" | "all">;
-type HistoryState = ObservationState | "gap";
 type HistoryFilter = typeof STATUS_OPTIONS[number]["value"];
 
 const TIME_RANGE_OPTIONS = [
@@ -58,12 +58,30 @@ function historyEntries(
   range: TimeRange,
   source: HistorySource | null,
 ): { day: string; state: HistoryState }[] {
-  if (!coverage.firstDay) return [];
+  if (!coverage.firstDay || coverage.firstDay > currentDay) return [];
   const observations = source ? coverage.bySource.get(source.id) : coverage.portfolio;
-  return daysForTrendRange(range, currentDay, coverage.firstDay).reverse().map(day => ({
-    day,
-    state: observations?.get(day) ?? "gap",
+  if (!observations) return [];
+  const scopes = (source ? [source.id] : [...coverage.bySource.keys()]).map(id => ({
+    period: coverage.periods.get(id),
+    dates: coverage.bySource.get(id),
   }));
+  const days = daysForTrendRange(range, currentDay, coverage.firstDay);
+  // 整天漏采时沿用此前最后一次观测的来源范围，区间第一天也可能在缺口中。
+  let scopeDay = "";
+  if (days[0] > coverage.firstDay && !coverage.portfolio.has(days[0])) {
+    for (const day of coverage.portfolio.keys()) {
+      if (day < days[0] && day > scopeDay) scopeDay = day;
+    }
+  }
+  const entries: { day: string; state: HistoryState }[] = [];
+  for (const day of days) {
+    if (coverage.portfolio.has(day)) scopeDay = day;
+    if (scopeDay && scopes.some(({ period, dates }) =>
+      period ? isBookMemberOnDay(period, day) : dates?.has(scopeDay))) {
+      entries.push({ day, state: observations.get(day) ?? "gap" });
+    }
+  }
+  return entries.reverse();
 }
 
 function historyDetail(state: HistoryState, source: HistorySource | null) {

@@ -42,7 +42,7 @@ export type AssetRefreshScope = "all" | "evm" | "non-evm";
 export interface AssetRefreshReport {
   successCount: number;
   failureCount: number;
-  /** 本次实际执行的来源结果；不包含凭证、金额或持仓。旧调用可缺省。 */
+  /** 包括排队后失效的来源，不包含凭证、金额或持仓。 */
   sourceResults?: {
     sourceId: string;
     outcome: "success" | "failure" | "superseded";

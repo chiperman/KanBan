@@ -1,5 +1,6 @@
+import { isIsoInstant } from "@/shared/guards";
 import { decimalCompare } from "@/domain/decimal";
-import { convertCurrencyAmount } from "@/domain/valuation";
+import { convertCurrencyAmount, longbridgeReferenceRates } from "@/domain/valuation";
 import type { AssetExchangeRate, AssetSnapshot } from "@/domain/assets";
 import type { InvestmentCashflow, InvestmentCashflowCurrency, InvestmentCashflowInput } from "@/domain/investment-cashflows";
 
@@ -25,19 +26,6 @@ const SUPPORTED_CURRENCIES = new Set<InvestmentCashflowCurrency>([
   "HKD",
 ]);
 
-const LONG_BRIDGE_PAIRS: ReadonlyArray<
-  readonly ["USD", "CNY" | "HKD"]
-> = [
-  ["USD", "CNY"],
-  ["USD", "HKD"],
-];
-
-function asDate(value: string, label: string): Date {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.valueOf())) throw new Error(`${label}必须是有效 ISO 时间`);
-  return parsed;
-}
-
 function assertPositiveDecimal(value: string, label: string): void {
   if (!/^(?:0|[1-9]\d{0,17})(?:\.\d{1,8})?$/.test(value)) {
     throw new Error(`${label}格式无效`);
@@ -59,7 +47,8 @@ export function normalizeInvestmentCashflowInput(
     throw new Error("资金币种仅支持 USD、CNY 或 HKD");
   }
   assertPositiveDecimal(input.amount, "资金金额");
-  const occurredAt = asDate(input.occurredAt, "资金发生时间").toISOString();
+  if (!isIsoInstant(input.occurredAt)) throw new Error("资金发生时间必须是有效 ISO 时间");
+  const occurredAt = new Date(input.occurredAt).toISOString();
   if (
     input.note !== null &&
     (typeof input.note !== "string" ||
@@ -74,49 +63,6 @@ export function normalizeInvestmentCashflowInput(
     amount: input.amount,
     note: input.note === null ? null : input.note.trim() || null,
   };
-}
-
-function validRate(rate: AssetExchangeRate): boolean {
-  return (
-    typeof rate.source === "string" &&
-    rate.source.trim().length > 0 &&
-    typeof rate.observedAt === "string" &&
-    !Number.isNaN(new Date(rate.observedAt).valueOf()) &&
-    /^\d+(?:\.\d+)?$/.test(rate.rate) &&
-    decimalCompare(rate.rate, "0") > 0
-  );
-}
-
-function rateMatchesPair(
-  rate: AssetExchangeRate,
-  baseCurrency: string,
-  quoteCurrency: string,
-): boolean {
-  return (
-    (rate.baseCurrency === baseCurrency && rate.quoteCurrency === quoteCurrency) ||
-    (rate.baseCurrency === quoteCurrency && rate.quoteCurrency === baseCurrency)
-  );
-}
-
-/**
- * 全局本金账本只使用长桥来源产生的 USD/CNY、USD/HKD 参考汇率；
- * 不因为其他平台也返回汇率而改变历史资金的计价证据。
- */
-export function longbridgeReferenceRates(
-  sources: InvestmentCashflowRateSource[],
-): AssetExchangeRate[] {
-  const available = sources
-    .filter((source) => source.kind === "longbridge")
-    .flatMap((source) => source.snapshot.exchangeRates)
-    .filter(validRate);
-  return LONG_BRIDGE_PAIRS.flatMap(([baseCurrency, quoteCurrency]) => {
-    const matches = available
-      .filter((rate) => rateMatchesPair(rate, baseCurrency, quoteCurrency))
-      .toSorted((left, right) =>
-        right.observedAt.localeCompare(left.observedAt),
-      );
-    return matches[0] === undefined ? [] : [matches[0]];
-  });
 }
 
 export function valueInvestmentCashflow(

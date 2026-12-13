@@ -1,6 +1,19 @@
-import type { AssetFullRefreshState, Clock } from "@/server/ports";
+import { matchesSourceConnection } from "@/domain/asset-sources";
+import type { AssetFullRefreshState, AssetSources, AssetSourceSummary, Clock, SourceRefreshLease } from "@/server/ports";
 
 export const ASSET_SOURCE_TIMEOUT_MS = 60_000;
+
+export async function readRefreshSource(
+  sources: AssetSources,
+  expected: AssetSourceSummary,
+  lease: () => SourceRefreshLease,
+): Promise<AssetSourceSummary | "lease-lost" | "source-changed"> {
+  const current = sources.refreshGuard
+    ? await sources.refreshGuard.readOwned(lease())
+    : (await sources.list()).find(source => source.id === expected.id);
+  if (current === "lease-lost") return current;
+  return current && matchesSourceConnection(current, expected) ? current : "source-changed";
+}
 
 export function fullRefreshLeaseMs(sourceTimeoutMs = ASSET_SOURCE_TIMEOUT_MS): number {
   return Math.max(sourceTimeoutMs + 5_000, 60_000);

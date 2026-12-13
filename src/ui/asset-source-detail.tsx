@@ -12,6 +12,7 @@ import { AssetSourceRecoveryAction } from "@/ui/asset-source-recovery";
 import { sourceSyncStatus } from "@/ui/asset-source-status";
 import { type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { ManualAssetRecordCheck, ManualAssetRecordDialog } from "@/ui/manual-asset-record-dialog";
+import { SourceBookRange } from "@/ui/investment-books/scope-dialogs";
 
 import { assetSourceDefaultDisplayName, assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import {
@@ -21,10 +22,10 @@ import {
 import type {
   AssetExchangeRate,
   AssetPermission,
-  DailyAssetTrendObservation,
   ManualAssetRecord,
 } from "@/server/ports";
 import { AssetSourceCard } from "@/ui/asset-source-card";
+import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
 import { LongbridgeRealtimeNotice, LongbridgeRealtimeStatus } from "@/ui/longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
@@ -98,9 +99,15 @@ function ManualRecordDeleteDialog({
   source: DetailSource;
 }) {
   const name = assetSourceDisplayName(source);
+  const latest = source.manualRecords?.find(row => row.day !== record.day);
+  const description = !latest
+    ? "这是唯一一笔记录。删除后此来源将没有余额记录。"
+    : latest.day > record.day
+      ? "删除这笔历史记录不会改变当前余额。"
+      : `删除后将恢复为 ${latest.day} 的余额。`;
 
   async function remove() {
-    await operation.run(source.id, { action: "delete-manual-record", day: record.day }, onClose);
+    await operation.run(source.id, { action: "delete-manual-record", previous: record }, onClose);
   }
 
   return (
@@ -119,7 +126,7 @@ function ManualRecordDeleteDialog({
         </>
       }
       aria-label={`删除 ${name} ${record.day} 数据`}
-      description="将显示上一条保留记录。"
+      description={description}
       pending={operation.busy}
       onClose={onClose}
       title={`删除 ${name} ${record.day} 数据`}
@@ -343,8 +350,7 @@ export function AssetSourceDetail({
   initialUpdate = false,
   checkRecordDay,
   defaultCurrency,
-  bookId,
-  showAssetTrend,
+  member,
   initialPreset = "all",
   initialCustomRange = null,
   firstDay,
@@ -358,13 +364,12 @@ export function AssetSourceDetail({
   initialUpdate?: boolean;
   checkRecordDay?: string;
   defaultCurrency: ManualAssetRecord["currency"];
-  bookId?: import("@/domain/investment-books").InvestmentBookId;
-  showAssetTrend: boolean;
+  member?: import("@/domain/source-investment-book").BookMember;
   initialPreset?: InvestmentPerformanceIntervalPreset;
   initialCustomRange?: InvestmentPerformanceCustomRange | null;
   firstDay?: string;
   currentDay: string;
-  history: DailyAssetTrendObservation[];
+  history: SourceTrendEntry[];
   profitColorScheme: ProfitColorScheme;
   reportingExchangeRates: AssetExchangeRate[];
   source: DetailSource;
@@ -395,17 +400,9 @@ export function AssetSourceDetail({
 
   const name = assetSourceDisplayName(source);
   const manual = source.kind === "manual";
-  const syncNotice = source.lifecycle !== "disconnected" ? sourceSyncStatus(source) : null;
-  const firstSourceTrendDay = useMemo(() => {
-    if (firstDay !== undefined) return firstDay;
-    let earliest: string | undefined;
-    for (const { day, sources } of history) {
-      if ((!earliest || day < earliest) && sources.some(item => item.sourceId === source.id)) earliest = day;
-    }
-    return earliest;
-  }, [firstDay, history, source.id]);
+  const syncNotice = sourceSyncStatus(source);
   const trendRange: AssetTrendRange = {
-    preset, customRange, currentDay, firstDay: firstSourceTrendDay,
+    preset, customRange, currentDay, firstDay,
     pending: rangePending, onChange: navigateRange,
   };
 
@@ -449,13 +446,13 @@ export function AssetSourceDetail({
       ]} />
       {view === "overview" ? <section aria-label="来源分析" className="asset-source-detail__analysis">
         {manual && checkRecordDay ? <ManualAssetRecordCheck sourceId={source.id} sourceName={name} day={checkRecordDay} records={source.manualRecords ?? []} /> : null}
-        {bookId ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${bookId}`} variant="text">查看所属账本的本金与收益</VibeLink></p> : null}
+        {member ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
         <LongbridgeRealtimeNotice state={realtimeState} retry={retry} sourceId={source.id} />
         <AssetSourceCard
           realtimeQuotes={realtimeQuotes}
           realtimeState={realtimeState}
           onRetryRealtime={retry}
-          trendRange={showAssetTrend ? trendRange : null}
+          trendRange={manual && !firstDay ? null : trendRange}
           totalAnimationKey={source.kind === "longbridge" ? source.snapshot.syncedAt : undefined}
           assetScopeHref={source.kind.startsWith("evm-watch-")
             ? `/asset-sources/${encodeURIComponent(source.id)}/settings`
@@ -491,6 +488,7 @@ export function AssetSourceDetail({
                 />
               </Suspense>
             ) : null}
+            {member ? <SourceBookRange member={member} currentDay={currentDay} /> : null}
             <VibeDisclosure className="asset-source-detail__disclosure" summary="来源标识">
 <p>{source.label.replace(/\s+[·・]\s+/g, "，")}</p>
             </VibeDisclosure>
@@ -505,7 +503,7 @@ export function AssetSourceDetail({
                 {authorizationStatus(source)}
               </VibeStatusTag>
               {syncNotice ? <VibeNotice
-                actions={source.sync.error !== null ? (
+                actions={syncNotice.tone === "error" ? (
                   <AssetSourceRecoveryAction hideManageLink source={{ ...source, displayName: name }} />
                 ) : null}
                 tone={syncNotice.tone}
@@ -552,9 +550,10 @@ export function AssetSourceDetail({
       ) : null}
 
       {manual && editingRecord !== null ? <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
-        checkBookId={bookId}
+        member={member}
         currentDay={currentDay}
         defaultCurrency={defaultCurrency}
+        records={source.manualRecords ?? []}
         record={editingRecord}
         onClose={() => setEditingRecord(null)} /> : null}
 

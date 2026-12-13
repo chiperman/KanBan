@@ -1,4 +1,5 @@
 import type {
+  BackupRestoreConfirmation,
   BackupRestorePreview,
   BackupSummary,
   BusinessDataBackup,
@@ -8,7 +9,7 @@ import {
   OWNER_SESSION_EXPIRED_MESSAGE,
   readJsonResult,
 } from "@/ui/owner-request-lock";
-import { isRecord } from "@/shared/guards";
+import { isCalendarDay, isRecord } from "@/shared/guards";
 
 export type BackupExport = Awaited<ReturnType<BusinessDataBackup["exportBackup"]>>;
 export type UploadedBackup = Awaited<ReturnType<BusinessDataBackup["importBackup"]>>;
@@ -23,12 +24,6 @@ function isCount(value: unknown): value is number {
 
 function isNonemptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
-}
-
-function isDay(value: unknown): value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function isBackupSummary(value: unknown): value is BackupSummary {
@@ -53,21 +48,25 @@ function isBackupExport(value: unknown): value is BackupExport {
 }
 
 function isBackupPreview(value: unknown): value is BackupRestorePreview {
-  if (!isRecord(value) || !isCount(value.sourceCount) || !isCount(value.cardCount) ||
+  if (!isRecord(value) || !isNonemptyString(value.checksum) || !isCount(value.sourceCount) || !isCount(value.cardCount) ||
     !isNonemptyString(value.warning) || !isRecord(value.snapshotRange) || !isRecord(value.replaces)) return false;
   const { from, to } = value.snapshotRange;
-  if (!(from === null && to === null) && !(isDay(from) && isDay(to) && from <= to)) return false;
+  if (!(from === null && to === null) && !(isCalendarDay(from) && isCalendarDay(to) && from <= to)) return false;
   if (!isCount(value.replaces.sourceCount) || !isCount(value.replaces.cardCount) ||
     !isCount(value.replaces.snapshotCount)) return false;
-  if (value.discardConfirmation !== undefined && !isNonemptyString(value.discardConfirmation)) return false;
-  if (value.omittedHistory !== undefined) {
-    const history = value.omittedHistory;
-    if (!isRecord(history) || !isCount(history.manualAssetRecords) || !isCount(history.formalDailySettlements)) return false;
-    for (const field of ["sourceInvestmentHistories", "sourceInvestmentRecords", "investmentBookRecords", "investmentCashflows"]) {
-      if (history[field] !== undefined && !isCount(history[field])) return false;
-    }
+  const history = value.omittedHistory;
+  if (history === undefined) return value.discardConfirmation === undefined;
+  if (!isNonemptyString(value.discardConfirmation) || !isRecord(history) ||
+    !isCount(history.manualAssetRecords) || !isCount(history.formalDailySettlements)) return false;
+  const fields = ["manualAssetRecords", "formalDailySettlements", "sourceInvestmentHistories",
+    "sourceInvestmentRecords", "investmentBookRecords", "investmentCashflows",
+    "importedAssetSourceHistoryObservations", "dailyAssetTrendObservations"];
+  let hasLoss = false;
+  for (const [field, count] of Object.entries(history)) {
+    if (!fields.includes(field) || !isCount(count)) return false;
+    if (count > 0) hasLoss = true;
   }
-  return true;
+  return hasLoss;
 }
 
 function unknownOutcome(action: "restore" | "upload") {
@@ -100,7 +99,7 @@ async function requestBackup<T>(
   action: Exclude<BackupAction, "upload">,
   accepts: (value: unknown) => value is T,
   fileName?: string,
-  discardConfirmation?: string,
+  confirmation?: BackupRestoreConfirmation,
   cancellation?: AbortSignal,
 ): Promise<T> {
   const readOnly = action === "list" || action === "preview";
@@ -112,7 +111,7 @@ async function requestBackup<T>(
       method: action === "list" ? "GET" : "POST",
       ...(action === "list" ? { cache: "no-store" } : {
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, fileName, discardConfirmation }),
+        body: JSON.stringify({ action, fileName, checksum: confirmation?.checksum, discardConfirmation: confirmation?.discardConfirmation }),
       }),
       signal,
     }).catch((caught: unknown) => {
@@ -145,8 +144,10 @@ export function requestBackupPreview(fileName: string) {
   return requestBackup("preview", isBackupPreview, fileName);
 }
 
-export function requestBackupRestore(fileName: string, discardConfirmation?: string) {
-  return requestBackup("restore", isBackupPreview, fileName, discardConfirmation);
+export function requestBackupRestore(fileName: string, confirmation: BackupRestoreConfirmation) {
+  return requestBackup("restore", (result): result is BackupRestorePreview =>
+    isBackupPreview(result) && result.checksum === confirmation.checksum &&
+    result.discardConfirmation === confirmation.discardConfirmation, fileName, confirmation);
 }
 
 export function readBackupUploadResponse(response: Response) {

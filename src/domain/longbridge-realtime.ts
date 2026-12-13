@@ -7,6 +7,8 @@ import {
 } from "@/domain/decimal";
 import { convertCurrencyAmount } from "@/domain/valuation";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
+import { isLongbridgeQuoteHolding } from "@/domain/longbridge-symbols";
+import { isIsoInstant, isRecord } from "@/shared/guards";
 import type { AssetHolding, AssetQuoteSession, AssetSnapshot } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 
@@ -24,20 +26,59 @@ export interface LongbridgeRealtimeQuote {
   trade_session?: string | number;
 }
 
+export function longbridgeQuotePrice(value: unknown): string | null {
+  return typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) ? value : null;
+}
+
+export function parseLongbridgeRealtimeQuote(value: unknown): LongbridgeRealtimeQuote | null {
+  if (!isRecord(value) || typeof value.symbol !== "string" || !value.symbol.trim()) return null;
+  const price = longbridgeQuotePrice(value.last_done);
+  if (price === null) return null;
+  const { prev_close, trade_session, trade_status, ...fields } = value;
+  const previousClose = longbridgeQuotePrice(prev_close);
+  return {
+    ...fields, symbol: value.symbol, last_done: price,
+    ...(previousClose !== null && { prev_close: previousClose }),
+    ...((typeof trade_session === "string" || typeof trade_session === "number") && { trade_session }),
+    ...(typeof trade_status === "string" && { trade_status }),
+  };
+}
+
+const END_OF_FOUR_DIGIT_YEARS = Date.UTC(10000, 0, 1);
+
 /** serve uses RFC3339; the OpenAPI protocol also accepts Unix seconds. */
 export function longbridgeQuoteTime(raw: unknown): number | null {
-  const milliseconds = typeof raw === "number" || (typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw))
-    ? Number(raw) * 1_000
-    : typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T/.test(raw) ? Date.parse(raw) : NaN;
-  return Number.isFinite(milliseconds) && milliseconds > 0 && !Number.isNaN(new Date(milliseconds).getTime())
-    ? milliseconds : null;
+  let milliseconds: number;
+  if (typeof raw === "number" || (typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw))) {
+    milliseconds = Math.trunc(Number(raw) * 1_000);
+  } else if (typeof raw === "string") {
+    const instant = raw.replace(/(\.\d{3})\d+(?=Z|[+-])/, "$1");
+    if (!isIsoInstant(instant)) return null;
+    milliseconds = Date.parse(instant);
+  } else return null;
+  return milliseconds > 0 && milliseconds < END_OF_FOUR_DIGIT_YEARS ? milliseconds : null;
+}
+
+/** 同时刻优先保留首个报价，但不能据此认定交易时段。 */
+export function latestLongbridgeSessionQuote<T extends { timestamp?: string | number }>(
+  candidates: readonly (T | null)[],
+) {
+  let latest: { quote: T; time: number; ambiguous: boolean } | null = null;
+  for (const quote of candidates) {
+    if (!quote) continue;
+    const time = longbridgeQuoteTime(quote.timestamp);
+    if (time === null) continue;
+    if (!latest || time > latest.time) latest = { quote, time, ambiguous: false };
+    else if (time === latest.time) latest.ambiguous = true;
+  }
+  return latest;
 }
 
 export function longbridgeQuoteSession(raw: unknown): AssetQuoteSession {
   switch (String(raw).toLowerCase()) {
-    case "0": case "intraday": return "regular";
-    case "1": case "pre": return "pre-market";
-    case "2": case "post": return "post-market";
+    case "0": case "intraday": case "regular": return "regular";
+    case "1": case "pre": case "pre-market": return "pre-market";
+    case "2": case "post": case "post-market": return "post-market";
     case "3": case "overnight": return "overnight";
     default: return "unknown";
   }
@@ -49,7 +90,41 @@ export function longbridgeQuotePeriod(quote: LongbridgeRealtimeQuote): string {
   return longbridgeQuoteSession(quote.trade_session) + ":" + (time === null ? "" : new Date(time).toISOString().slice(0, 10));
 }
 
+function sameQuotePeriod(session: AssetQuoteSession, time: number, previousSession: AssetQuoteSession | undefined, previousTime: number | null) {
+  return session !== "unknown" && session === previousSession && previousTime !== null &&
+    Math.floor(time / 86_400_000) === Math.floor(previousTime / 86_400_000);
+}
+
+export function mergeLongbridgeQuote(
+  previous: LongbridgeRealtimeQuote | undefined,
+  incoming: LongbridgeRealtimeQuote,
+  origin: "push" | "snapshot",
+): LongbridgeRealtimeQuote | null {
+  const time = longbridgeQuoteTime(incoming.timestamp);
+  if (time === null) return null;
+  if (!previous || previous.symbol !== incoming.symbol) return incoming;
+  const previousTime = longbridgeQuoteTime(previous.timestamp);
+  if (previousTime === null) return incoming;
+  const samePeriod = sameQuotePeriod(longbridgeQuoteSession(incoming.trade_session), time,
+    longbridgeQuoteSession(previous.trade_session), previousTime);
+  if (origin === "snapshot" && time <= previousTime) {
+    return samePeriod && previous.prev_close === undefined && incoming.prev_close !== undefined
+      ? { ...previous, prev_close: incoming.prev_close } : null;
+  }
+  if (time < previousTime) return null;
+  return samePeriod && incoming.prev_close === undefined && previous.prev_close !== undefined
+    ? { ...incoming, prev_close: previous.prev_close } : incoming;
+}
+
 export type ReceivedQuote = { quote: LongbridgeRealtimeQuote; observedAt: string };
+
+export function longbridgeHoldingQuoteTimes(holding: AssetHolding, quote: LongbridgeRealtimeQuote) {
+  if (quote.symbol !== holding.symbol || longbridgeQuotePrice(quote.last_done) === null) return null;
+  const time = longbridgeQuoteTime(quote.timestamp);
+  const currentTime = longbridgeQuoteTime(holding.quoteEvidence?.quotedAt);
+  if (time === null || (currentTime !== null && time < currentTime)) return null;
+  return { time, currentTime };
+}
 
 export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary, "kind" | "snapshot">>(
   source: T,
@@ -57,42 +132,34 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
 ): T {
   if (source.kind !== "longbridge" || !quotes.size) return source;
   const { snapshot } = source;
-  const deltas = new Map<string, string | null>();
+  let amount = snapshot.total.amount;
+  let basis = snapshot.longbridgeValuation?.basis ?? "reported";
   let holdings: AssetHolding[] | undefined;
   for (const [index, current] of snapshot.holdings.entries()) {
-    if (current.assetClass === "cash") continue;
+    if (!isLongbridgeQuoteHolding(current)) continue;
     const received = quotes.get(current.symbol);
     if (!received) continue;
     const { quote, observedAt } = received;
-    if (quote.symbol !== current.symbol || !/^\d+(?:\.\d+)?$/.test(quote.last_done)) continue;
-    const time = longbridgeQuoteTime(quote.timestamp);
-    const currentTime = longbridgeQuoteTime(current.quoteEvidence?.quotedAt);
-    if (time === null || (currentTime !== null && time < currentTime)) continue;
+    const times = longbridgeHoldingQuoteTimes(current, quote);
+    if (!times) continue;
+    const { time, currentTime } = times;
 
     const quotedAt = new Date(time).toISOString();
     const session = longbridgeQuoteSession(quote.trade_session);
-    const samePeriod = session !== "unknown" && session === current.quoteEvidence?.session &&
-      currentTime !== null && quotedAt.slice(0, 10) === new Date(currentTime).toISOString().slice(0, 10);
+    const samePeriod = sameQuotePeriod(session, time, current.quoteEvidence?.session, currentTime);
     const next = valueQuotedHolding(current, snapshot, quote, { session, quotedAt, observedAt, samePeriod });
     holdings ??= [...snapshot.holdings];
     holdings[index] = next;
 
     const previous = current.sourceMarketValue;
     const updated = next.sourceMarketValue;
-    const delta = deltas.get(current.symbol) ?? null;
-    deltas.set(current.symbol, previous?.currency === snapshot.total.currency && updated?.currency === snapshot.total.currency
-      ? decimalAdd(delta ?? "0", decimalSubtract(updated.amount, previous.amount)) : delta);
+    if (previous?.currency === snapshot.total.currency && updated?.currency === snapshot.total.currency) {
+      amount = decimalAdd(amount, decimalSubtract(updated.amount, previous.amount));
+      basis = "latest-quotes";
+    }
   }
   if (!holdings) return source;
 
-  let amount = snapshot.total.amount;
-  let basis: "reported" | "latest-quotes" = "reported";
-  for (const symbol of quotes.keys()) {
-    const delta = deltas.get(symbol);
-    if (delta === undefined) continue;
-    amount = decimalAdd(amount, delta ?? "0");
-    basis = delta === null ? "reported" : "latest-quotes";
-  }
   const valued = revalueLongbridgeSnapshot({ ...snapshot, holdings });
   return {
     ...source,
@@ -126,7 +193,8 @@ function valueQuotedHolding(
   const platformProfit = current.costPrice === null
     ? current.platformProfit
     : decimalMultiply(current.quantity, decimalSubtract(price, current.costPrice));
-  const previousClose = quote.prev_close ?? (samePeriod ? current.previousClose?.amount ?? null : null);
+  const previousClose = longbridgeQuotePrice(quote.prev_close) ??
+    (samePeriod ? longbridgeQuotePrice(current.previousClose?.amount) : null);
   const changePercent = previousClose === null || decimalCompare(previousClose, "0") === 0
     ? null
     : decimalMultiply(decimalDivide(decimalSubtract(price, previousClose), previousClose), "100");

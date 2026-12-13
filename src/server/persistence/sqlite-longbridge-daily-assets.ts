@@ -1,6 +1,7 @@
-import { isBookMemberOnDay } from "@/domain/source-investment-book";
+import { dailyAssetRecordId, dailyAssetSourceId } from "@/domain/investment-books";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { dailyAssetAmount, dailyAssetQuery, dailyAssetRecordId, type LongbridgeDailyAsset, type LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
+import { dailyAssetAmount, dailyAssetQuery, type LongbridgeDailyAsset, type LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
 import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteDashboardComposition } from "./sqlite-database-composition";
 
@@ -12,12 +13,20 @@ export class SqliteLongbridgeDailyAssets {
   constructor(private readonly stores: SqliteDashboardComposition) {}
 
   list(now: string) {
-    const { readModel, metadata, database } = this.stores;
+    const { readModel, database } = this.stores;
+    const configured = database.prepare(`
+      SELECT source.id, settings.value FROM asset_sources AS source
+      JOIN schema_metadata AS settings ON settings.key = ? || source.id
+      WHERE source.kind = 'longbridge' AND source.lifecycle IS NOT 'disconnected'
+        AND source.credential_reference IS NOT NULL
+      ORDER BY source.position
+    `).all(key("")) as Array<{ id: string; value: string }>;
+    if (!configured.length) return [];
     const state = this.stores.investmentBooks.stored();
     const today = shanghaiDay(now);
-    return readModel.listSourcesSync().flatMap(source => {
-      const value = metadata.get(key(source.id));
-      if (!value || source.kind !== "longbridge" || source.lifecycle === "disconnected" || !source.credentialReference) return [];
+    return configured.flatMap(({ id, value }) => {
+      const source = readModel.sourceById(id);
+      if (!source || !isRefreshableAssetSource(source) || !value) return [];
       const config = JSON.parse(value) as LongbridgeDailyAssetsConfig;
       if (source.id !== config.sourceId || source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) return [];
       dailyAssetQuery(config.fromDay);
@@ -27,6 +36,7 @@ export class SqliteLongbridgeDailyAssets {
       const days: string[] = [];
       for (let time = Date.parse(config.fromDay); time < Date.parse(today); time += 86_400_000) {
         const day = new Date(time).toISOString().slice(0, 10);
+        if (state && dailyAssetSourceId(state.members, day) !== source.id) continue;
         const record = providerRecords.get(day);
         // 更正或作废保留的原件仍证明已补取，不能因此重新导入并复活旧金额。
         if (imported.get(day) == null || (!record || (!record.voidedAt && imported.get(day) !== record.amount))) days.push(day);
@@ -36,11 +46,15 @@ export class SqliteLongbridgeDailyAssets {
   }
 
   claim(token: string, now: string) { return this.stores.refreshState.claimLease(leaseKey, token, now, 60_000); }
+  owns(token: string, now: string) { return this.stores.refreshState.ownsLease(leaseKey, token, now); }
+  revoke(sourceId?: string) {
+    if (sourceId === undefined || this.stores.metadata.get(key(sourceId)) !== null) this.stores.refreshState.revokeLease(leaseKey);
+  }
   release(token: string) { this.stores.refreshState.releaseLease(leaseKey, token); }
 
   save(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string) {
     const { database, readModel, investmentBooks, metadata, observations } = this.stores;
-    if (token && !this.stores.refreshState.ownsLease(leaseKey, token, now)) throw new Error("长桥历史补取租约已失效");
+    if (token && !this.owns(token, now)) throw new Error("长桥历史补取租约已失效");
     const source = readModel.sourceById(config.sourceId);
     if (!source || source.kind !== "longbridge" || source.lifecycle === "disconnected" ||
         source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) throw new Error("长桥历史目标来源已改变");
@@ -52,27 +66,24 @@ export class SqliteLongbridgeDailyAssets {
       if (existing.fromDay !== config.fromDay || existing.credentialReference !== config.credentialReference || existing.accountId !== config.accountId) throw new Error("长桥历史配置已改变");
     }
     const state = investmentBooks.read();
-    const roster = state.members.filter(member => member.bookId === "us-stocks");
-    const days = new Set(rows.map(row => row.day));
-    if (days.size !== rows.length) throw new Error("长桥每日资产日期重复");
+    const amounts = new Map<string, string>();
     for (const row of rows) {
+      if (amounts.has(row.day)) throw new Error("长桥每日资产日期重复");
       sameAccount(config.account, row.account);
-      dailyAssetAmount(row, now);
-      const members = roster.filter(member => isBookMemberOnDay(member, row.day));
-      if (row.sourceId !== source.id || row.day < config.fromDay || members.length !== 1 ||
-          members[0].sourceId !== source.id || !members[0].confirmed) throw new Error("长桥每日资产与账本来源范围不匹配");
+      amounts.set(row.day, dailyAssetAmount(row, now));
+      if (row.sourceId !== source.id || row.day < config.fromDay ||
+          dailyAssetSourceId(state.members, row.day) !== source.id) throw new Error("长桥每日资产与账本来源范围不匹配");
     }
-    if (state.records.some(row => row.bookId === "us-stocks" && row.kind === "valuation" && days.has(row.day) && row.origin === "import")) throw new Error("需要先核对已有导入资产原件");
     const previousCount = state.records.length;
     const voided = new Set<string>();
     state.records = state.records.filter(row => {
-      if (row.origin !== "provider" || !days.has(row.day) || row.id !== dailyAssetRecordId(source.id, row.day)) return true;
+      if (row.origin !== "provider" || !amounts.has(row.day) || row.id !== dailyAssetRecordId(source.id, row.day)) return true;
       if (row.voidedAt) voided.add(row.day);
       return !!row.voidedAt;
     });
     const removed = previousCount - state.records.length;
     for (const row of rows) {
-      const amount = dailyAssetAmount(row, now);
+      const amount = amounts.get(row.day)!;
       const id = dailyAssetRecordId(source.id, row.day);
       if (!voided.has(row.day)) {
         state.records.push({ id, originKey: id, bookId: "us-stocks", kind: "valuation", day: row.day, amount,

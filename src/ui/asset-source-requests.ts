@@ -1,4 +1,4 @@
-import type { ManualAssetClass } from "@/server/ports";
+import type { ManualAssetClass, ManualAssetRecord } from "@/server/ports";
 import {
   lockOnUnauthorizedResponse,
   OWNER_SESSION_EXPIRED_MESSAGE,
@@ -19,7 +19,7 @@ export type AssetSourceCommand =
   | AssetSourceSettingCommand
   | { action: "disconnect" | "restore" }
   | { action: "delete-source-data"; confirmation: "DELETE_SOURCE_DATA" }
-  | { action: "delete-manual-record"; day: string };
+  | { action: "delete-manual-record"; previous: ManualAssetRecord };
 
 export type AssetSourceCommandResult =
   | { outcome: "confirmed"; cleanupPending?: boolean }
@@ -72,7 +72,7 @@ export async function requestAssetSourceCommand(
   const body = command.action === "delete-source-data"
     ? { confirmation: command.confirmation }
     : command.action === "delete-manual-record"
-      ? { action: "manual-record", day: command.day }
+      ? { action: "manual-record", day: command.previous.day, previous: command.previous }
       : command;
   try {
     const response = await fetch(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {

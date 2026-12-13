@@ -64,15 +64,6 @@ const CAPABILITY_ORDER: readonly AssetProductCoverage["capability"][] = [
   "unknown",
 ];
 
-export function assetHoldingKey(holding: AssetHolding): string {
-  return [
-    holding.sourceAccount ?? "default",
-    holding.sourceProduct ?? "legacy",
-    holding.providerPositionId ?? holding.economicAssetKey ?? "aggregate",
-    holding.sourceAsset ?? holding.symbol,
-  ].join(":");
-}
-
 export { assetHoldingDisplayName };
 
 export function AssetHoldingPositionStatus({

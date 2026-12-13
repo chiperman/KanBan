@@ -18,10 +18,21 @@ for (const cause of ["logout", "timeout-push", "timeout-heartbeat", "abort", "ca
     const services: AppServices = getTestServices();
     services.clock = { now: () => now };
     services.auth = { currentSession: async () => lookupSession(token, now) };
-    services.assetSources.list = async () => [{
+    const active = {
+      id: "active", accountId: "account",
       kind: "longbridge", lifecycle: "connected", credentialReference: "synthetic-reference",
       snapshot: { holdings: [{ symbol: "AUDIT.US" }] },
-    } as AssetSourceSummary];
+    } as AssetSourceSummary;
+    await services.assetSources.replaceAll([
+      active,
+      { ...active, id: "inactive", lifecycle: "disconnected" },
+      { ...active, id: "other", kind: "binance" },
+    ]);
+    const get = services.assetSources.get.bind(services.assetSources);
+    services.assetSources.get = id => {
+      assert.equal(id, active.id);
+      return get(id);
+    };
     let send!: (quote: LongbridgeServeQuote) => void;
     let closed = 0;
     services.longbridgeConnections = { subscribeQuotes(_source: AssetSourceSummary, _symbols: string[], callback: typeof send) {

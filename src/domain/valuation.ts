@@ -13,6 +13,8 @@ import {
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
+import { isIsoInstant } from "@/shared/guards";
+import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import type { AssetExchangeRate, AssetHolding, AssetMoney, AssetSnapshot } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 
@@ -59,6 +61,7 @@ export interface TotalValuation {
   amount: string | null;
   currency: ReportingCurrency;
   incomplete: boolean;
+  missingConversion: boolean;
   unvaluedCount: number;
   expiredCount: number;
   conversion: AssetExchangeRate | null;
@@ -101,33 +104,35 @@ export function reportingExchangeRatesForSources(
   ];
 }
 
-const REPORTING_CURRENCIES = new Set(["CNY", "HKD"]);
+const REPORTING_QUOTES = ["CNY", "HKD"] as const;
 
-function isLongbridgeReportingRate(rate: AssetExchangeRate): boolean {
-  return (
-    (rate.baseCurrency === "USD" &&
-      REPORTING_CURRENCIES.has(rate.quoteCurrency)) ||
-    (rate.quoteCurrency === "USD" &&
-      REPORTING_CURRENCIES.has(rate.baseCurrency))
-  );
+function reportingQuote(rate: AssetExchangeRate) {
+  return REPORTING_QUOTES.find(currency =>
+    (rate.baseCurrency === "USD" && rate.quoteCurrency === currency) ||
+    (rate.quoteCurrency === "USD" && rate.baseCurrency === currency));
 }
 
-/**
- * CNY/HKD 只能使用长桥的 USD 参考观察。来源原生汇率仍可用于先折回 USD，
- * 但不能成为报告货币的替代或后备汇率。
- */
-export function longbridgeReportingExchangeRatesForSources(
-  sources: Array<{
-    kind: AssetSourceSummary["kind"];
-    hasManualRecord?: boolean;
-    snapshot: Pick<AssetSnapshot, "exchangeRates">;
-  }>,
+export function longbridgeReferenceRates(
+  sources: readonly { kind: string; snapshot: Pick<AssetSnapshot, "exchangeRates"> }[],
 ): AssetExchangeRate[] {
-  return sources
-    .filter((source) => source.kind === "longbridge")
-    .flatMap((source) => source.snapshot.exchangeRates)
-    .filter(isLongbridgeReportingRate)
-    .toSorted((left, right) => right.observedAt.localeCompare(left.observedAt));
+  return latestReportingRates(sources.flatMap(source =>
+    source.kind === "longbridge" ? source.snapshot.exchangeRates : []));
+}
+
+/** 同一货币对的正反向报价按观测时间共同择新，保留原始方向用于换算。 */
+export function latestReportingRates(rates: readonly AssetExchangeRate[] = []): AssetExchangeRate[] {
+  const latest = new Map<string, AssetExchangeRate>();
+  for (const rate of rates) {
+    const currency = reportingQuote(rate);
+    if (!currency || typeof rate.source !== "string" || !rate.source.trim() ||
+        !isIsoInstant(rate.observedAt) || typeof rate.rate !== "string" ||
+        !/^\d+(?:\.\d+)?$/.test(rate.rate) || decimalCompare(rate.rate, "0") <= 0) continue;
+    const previous = latest.get(currency);
+    if (!previous || Date.parse(rate.observedAt) > Date.parse(previous.observedAt)) {
+      latest.set(currency, rate);
+    }
+  }
+  return REPORTING_QUOTES.flatMap(currency => latest.get(currency) ?? []);
 }
 
 export function sourceReportingConversionRates(
@@ -139,7 +144,7 @@ export function sourceReportingConversionRates(
   return [
     ...reportingRates,
     ...source.snapshot.exchangeRates.filter(
-      (rate) => !isLongbridgeReportingRate(rate),
+      (rate) => !reportingQuote(rate),
     ),
   ];
 }
@@ -312,7 +317,7 @@ const classLabels = {
 const classOrder = Object.keys(classLabels);
 
 export function reportingRateObservations(reportingRates: AssetExchangeRate[]): AssetExchangeRate[] {
-  return (["CNY", "HKD"] as const).flatMap(quoteCurrency => {
+  return REPORTING_QUOTES.flatMap(quoteCurrency => {
     const observation = rateFor(reportingRates, "USD", quoteCurrency);
     if (!observation) return [];
     const { rate, inverse } = observation;
@@ -364,6 +369,31 @@ export function valueSourceSnapshot(source: ValuationSource, reportingRates: Ass
   };
 }
 
+export function matchingRecordTotals(
+  record: { currency: ReportingCurrency; amount: string | null },
+  total: DailyAssetSourceSnapshot["total"] | undefined,
+) {
+  const native = total?.[record.currency];
+  return native != null && record.amount != null && decimalCompare(native, record.amount) === 0
+    ? total : undefined;
+}
+
+export function historicalRecordTotals(
+  record: { currency: ReportingCurrency; amount: string | null },
+  rates: AssetExchangeRate[] | undefined | (() => AssetExchangeRate[] | undefined),
+  previous?: DailyAssetSourceSnapshot["total"],
+) {
+  const matched = matchingRecordTotals(record, previous);
+  let selected: AssetExchangeRate[] | undefined;
+  function amount(currency: ReportingCurrency) {
+    if (matched?.[currency] != null) return matched[currency];
+    if (record.amount === null || record.currency === currency) return record.amount;
+    selected ??= latestReportingRates(typeof rates === "function" ? rates() : rates);
+    return convertCurrencyAmount(record.amount, record.currency, currency, selected);
+  }
+  return { USD: amount("USD"), CNY: amount("CNY"), HKD: amount("HKD") };
+}
+
 export function sumAvailableSourceTotals(sources: { total: Partial<Record<ReportingCurrency, string | null>> }[]) {
   const sum = (currency: ReportingCurrency) => {
     const values = sources.flatMap(source => source.total[currency] ?? []);
@@ -378,7 +408,7 @@ export function buildTotalValuation(
   dimension: DistributionDimension,
   rateSources: ValuationSource[] = sources,
 ): TotalValuation {
-  const reportingRates = longbridgeReportingExchangeRatesForSources(rateSources);
+  const reportingRates = longbridgeReferenceRates(rateSources);
   const exchangeRateObservations = reportingRateObservations(reportingRates);
   const conversion = exchangeRateObservations.find(rate => rate.quoteCurrency === currency) ?? null;
   let totalInReportingCurrency: string | null = null;
@@ -455,6 +485,7 @@ export function buildTotalValuation(
   return {
     amount: totalInReportingCurrency,
     currency,
+    missingConversion,
     incomplete: missingConversion || coverageIssues.length > 0 || unvaluedCount > 0,
     unvaluedCount,
     expiredCount,

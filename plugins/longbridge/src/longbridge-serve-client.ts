@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
 
-import { longbridgeQuoteTime, longbridgeQuotePeriod, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import { latestLongbridgeSessionQuote, longbridgeQuotePeriod, mergeLongbridgeQuote, parseLongbridgeRealtimeQuote, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import { isRecord } from "@/shared/guards";
 
 export type LongbridgeServeQuote = LongbridgeRealtimeQuote;
 
@@ -81,31 +82,20 @@ const WRITE_METHODS = new Set([
   "trade.replace_order",
 ]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function quoteFrom(value: unknown): LongbridgeServeQuote | null {
-  if (!isRecord(value)) return null;
-  if (typeof value.symbol !== "string" || typeof value.last_done !== "string") {
-    return null;
-  }
-  return value as unknown as LongbridgeServeQuote;
-}
-
 function snapshotQuote(value: unknown): LongbridgeServeQuote | null {
-  const regular = quoteFrom(value);
-  if (!regular || !isRecord(value)) return null;
-  let latest = { ...regular, trade_session: regular.trade_session ?? "Intraday" };
+  if (!isRecord(value)) return null;
+  const regular = parseLongbridgeRealtimeQuote(value);
+  const candidates: LongbridgeServeQuote[] = [];
+  if (regular) candidates.push({ ...regular, trade_session: regular.trade_session ?? "Intraday" });
   for (const [field, session] of [["pre_market_quote", "Pre"], ["post_market_quote", "Post"], ["overnight_quote", "Overnight"]]) {
     const extended = value[field];
     if (!isRecord(extended)) continue;
-    const candidate = quoteFrom({ ...extended, symbol: regular.symbol, trade_session: session, trade_status: regular.trade_status });
-    if (!candidate) continue;
-    const time = longbridgeQuoteTime(candidate.timestamp);
-    if (time !== null && time > (longbridgeQuoteTime(latest.timestamp) ?? 0)) latest = { ...candidate, trade_session: session };
+    const candidate = parseLongbridgeRealtimeQuote({ ...extended, symbol: value.symbol, trade_session: session, trade_status: value.trade_status });
+    if (candidate) candidates.push(candidate);
   }
-  return latest;
+  const latest = latestLongbridgeSessionQuote(candidates);
+  if (!latest) return regular;
+  return latest.ambiguous ? { ...latest.quote, trade_session: "unknown" } : latest.quote;
 }
 
 function quoteList(value: unknown): LongbridgeServeQuote[] {
@@ -288,7 +278,7 @@ export class LongbridgeServeClient {
     if (!isRecord(value)) return;
     const notification = value as JsonRpcNotification;
     if (notification.method === "quote.updated") {
-      const quote = quoteFrom(notification.params);
+      const quote = parseLongbridgeRealtimeQuote(notification.params);
       if (quote) for (const listener of this.listeners) listener(quote);
       return;
     }
@@ -392,19 +382,10 @@ export class LongbridgeServeQuoteHub {
     void this.client.close();
   }
 
-  private receive(quote: LongbridgeServeQuote, pushed = false): void {
-    if (![...this.subscribers.values()].some(s => s.symbols.has(quote.symbol))) return;
-    const time = longbridgeQuoteTime(quote.timestamp);
-    if (time === null) return;
-    const previous = this.latest.get(quote.symbol);
-    const samePeriod = previous && longbridgeQuotePeriod(previous) === longbridgeQuotePeriod(quote);
-    if (previous && time < (longbridgeQuoteTime(previous.timestamp) ?? 0)) {
-      // A slower snapshot can supply the reference price, but never roll back a newer tick.
-      if (!pushed && samePeriod && quote.prev_close !== undefined) quote = { ...previous, prev_close: quote.prev_close };
-      else return;
-    } else if (samePeriod && quote.prev_close === undefined) {
-      quote = { ...quote, prev_close: previous.prev_close };
-    }
+  private receive(incoming: LongbridgeServeQuote, pushed = false): void {
+    if (![...this.subscribers.values()].some(s => s.symbols.has(incoming.symbol))) return;
+    const quote = mergeLongbridgeQuote(this.latest.get(incoming.symbol), incoming, pushed ? "push" : "snapshot");
+    if (!quote) return;
     this.latest.set(quote.symbol, quote);
     for (const subscriber of this.subscribers.values()) {
       if (subscriber.symbols.has(quote.symbol)) subscriber.listener(quote);

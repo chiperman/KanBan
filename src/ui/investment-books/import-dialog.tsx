@@ -1,5 +1,5 @@
-import { investmentBook, type InvestmentBookId } from "@/domain/investment-books";
-import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
+import { investmentBook, prepareBookHistoryImport, type InvestmentBookId } from "@/domain/investment-books";
+import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { bookRequest } from "@/ui/financial-record-requests";
 import { VibeButton } from "@/ui/vibe/vibe-button";
@@ -14,14 +14,11 @@ import { bookMoney } from "./shared";
 export function ImportDialog({ bookId, onClose }: { bookId: InvestmentBookId; onClose(): void }) {
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
   const [text, setText] = useState("");
-  const [preview, setPreview] = useState<ReturnType<typeof parseSourceInvestmentHistory> | null>(
-    null,
-  );
+  const [preview, setPreview] = useState<SourceInvestmentHistory | null>(null);
   const [error, setError] = useState("");
   function inspect() {
     try {
-      const history = parseSourceInvestmentHistory(JSON.parse(text));
-      if (history.currency !== investmentBook(bookId).currency) throw new Error("币种与本账不一致");
+      const { history } = prepareBookHistoryImport(bookId, JSON.parse(text));
       setPreview(history);
       setError("");
     } catch (e) {
@@ -47,6 +44,7 @@ export function ImportDialog({ bookId, onClose }: { bookId: InvestmentBookId; on
         onChange={(e) => {
           setText(e.target.value);
           setPreview(null);
+          setError("");
         }}
         rows={6}
       />

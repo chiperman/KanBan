@@ -1,16 +1,19 @@
 import {
-  activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  validateBookLegacyCoverage, validateInvestmentBookState,
+  activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, prepareBookHistoryImport, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
+  changesBookRecord, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyCashflowReview, legacyFundingKind,
+  bookValuationMoveIssue, linkedFundingRecordIds, manualBookValuations, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
+  type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
-import { isBookMemberOnDay } from "@/domain/source-investment-book";
-import { randomUUID } from "node:crypto";
-import { assertManualAssetRecordNotFuture, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
+import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
+import type { ManualAssetClass } from "@/domain/assets";
+import { isCalendarDay, isIsoInstant } from "@/shared/guards";
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { manualAssetRecordChange, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
-import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
 import { decimalCompare } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { dailyAssetRecordId } from "@/server/asset-sources/longbridge-daily-assets";
 import type { DailyAssetTrendObservation, InvestmentCashflow } from "@/server/ports";
 import { scopeAssetObservations } from "@/domain/total-asset-trend";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
@@ -29,7 +32,8 @@ export interface InvestmentBookFacts {
   listSourceInvestmentRecordsSync(): SourceInvestmentRecord[];
   listInvestmentCashflowsSync(): InvestmentCashflow[];
   listManualAssetRecordsSync(): ManualAssetRecord[];
-  listDailyAssetTrendObservationsSync(day: string): DailyAssetTrendObservation[];
+  manualRecord(sourceId: string, day: string): ManualAssetRecord | undefined;
+  listDailyAssetTrendObservationsSync(day: string | readonly string[]): DailyAssetTrendObservation[];
 }
 
 function valuationConflict(
@@ -37,10 +41,25 @@ function valuationConflict(
   existingLabel: string, incomingLabel: string, evidence: unknown,
 ): BookValuationConflict {
   return {
-    key: JSON.stringify([bookId, day, existingAmount, incomingAmount, evidence]),
+    key: createHash("sha256").update(JSON.stringify([bookId, day, existingAmount, incomingAmount, evidence])).digest("hex"),
     day, currency: investmentBook(bookId).currency,
     existingAmount, incomingAmount, existingLabel, incomingLabel,
   };
+}
+
+function reconcileMember(
+  state: InvestmentBookState, member: BookMember | undefined,
+  sourceId: string, bookId: InvestmentBookId | null, capturedAt: string,
+) {
+  if (!member && bookId) {
+    state.members.push({ bookId, sourceId, fromDay: shanghaiDay(capturedAt), toDay: null, confirmed: false });
+    return true;
+  }
+  if (member?.confirmed && member.toDay === null && member.bookId !== bookId) {
+    member.confirmed = false;
+    return true;
+  }
+  return false;
 }
 
 /** SQLite 与内存适配器共用同一套账本迁移、校验和更正规则。 */
@@ -55,30 +74,55 @@ export class InvestmentBookLedger {
     return this.readWithSources().state;
   }
 
+  private legacyFacts() {
+    return {
+      histories: this.readModel.listSourceInvestmentHistories(),
+      sourceRecords: this.readModel.listSourceInvestmentRecordsSync(),
+      cashflows: this.readModel.listInvestmentCashflowsSync(),
+    };
+  }
+
+  registerSource(source: BookMemberSource, capturedAt: string): void {
+    const bookId = sourceBookId(source);
+    if (bookId) this.prepareMembership(source, bookId, capturedAt);
+  }
+
+  classifyManualSource(source: BookMemberSource | undefined, assetClass: ManualAssetClass | null) {
+    if (!source) throw new Error("资产来源不存在");
+    if (source.kind !== "manual") throw new Error("只有手工资产来源可以设置资产类别");
+    const manualAssetClass = assetClass ?? undefined;
+    const investmentBookId = sourceBookId({ kind: "manual", manualAssetClass });
+    if (investmentBookId !== sourceBookId(source)) {
+      this.prepareMembership(source, investmentBookId, source.snapshot.syncedAt);
+    }
+    return { manualAssetClass, investmentBookId };
+  }
+
+  private prepareMembership(source: BookMemberSource, bookId: InvestmentBookId | null, capturedAt: string) {
+    let state = this.stored();
+    if (!state) {
+      const legacy = this.legacyFacts();
+      // 有旧账原件的未分类来源须先保存类别，待原件都能归属时再迁移。
+      if (!sourceBookId(source) && (legacy.histories.some(row => row.sourceId === source.id) ||
+          legacy.sourceRecords.some(row => row.sourceId === source.id))) return;
+      state = migrateInvestmentBooks({ sources: this.readModel.listBookMemberSourcesSync(), ...legacy });
+    }
+    const member = state.members.find(row => row.sourceId === source.id);
+    if (reconcileMember(state, member, source.id, bookId, capturedAt)) this.write(state);
+  }
+
   private readWithSources() {
     const state = this.stored();
     const sources = this.readModel.listBookMemberSourcesSync();
     if (!state) {
-      const migrated = migrateInvestmentBooks({
-        sources, histories: this.readModel.listSourceInvestmentHistories(),
-        sourceRecords: this.readModel.listSourceInvestmentRecordsSync(),
-        cashflows: this.readModel.listInvestmentCashflowsSync(),
-      });
+      const migrated = migrateInvestmentBooks({ sources, ...this.legacyFacts() });
       this.write(migrated);
       return { state: migrated, sources };
     }
     const members = new Map(state.members.map(member => [member.sourceId, member]));
     let changed = false;
     for (const source of sources) {
-      const bookId = sourceBookId(source);
-      const member = members.get(source.id);
-      if (!member && bookId) {
-        state.members.push({ bookId, sourceId: source.id, fromDay: shanghaiDay(source.snapshot.syncedAt), toDay: null, confirmed: false });
-        changed = true;
-      } else if (member?.confirmed && member.toDay === null && member.bookId !== bookId) {
-        member.confirmed = false;
-        changed = true;
-      }
+      if (reconcileMember(state, members.get(source.id), source.id, sourceBookId(source), source.snapshot.syncedAt)) changed = true;
     }
     if (changed) this.write(state);
     return { state, sources };
@@ -130,9 +174,9 @@ export class InvestmentBookLedger {
     state.unassignedLegacyIds = [...unassigned];
 
     const historyThroughDay: InvestmentBookState["historyThroughDay"] = {};
+    const recordsById = new Map(state.records.map(row => [row.id, row]));
     for (const history of state.imports) {
-      const prefix = `${bookHistoryPrefix(history)}:`;
-      const record = state.records.find(row => row.origin === "import" && row.originKey.startsWith(prefix));
+      const record = recordsById.get(`${bookHistoryPrefix(history)}:opening`);
       if (!record) continue;
       const current = historyThroughDay[record.bookId];
       if (current === undefined || history.reconciliation.asOf > current) {
@@ -142,23 +186,38 @@ export class InvestmentBookLedger {
     state.historyThroughDay = historyThroughDay;
     this.writeCommand(state);
   }
+  private validate(state: InvestmentBookState, cashflows: InvestmentCashflow[]) {
+    const validated = validateInvestmentBookState(state);
+    validateBookLegacyCoverage(validated, cashflows);
+    return validated;
+  }
   write(state: InvestmentBookState): void {
-    validateInvestmentBookState(state);
-    validateBookLegacyCoverage(state, this.readModel.listInvestmentCashflowsSync());
-    this.store.write(state);
+    this.store.write(this.validate(state, this.readModel.listInvestmentCashflowsSync()));
   }
   private writeCommand(state: InvestmentBookState): void {
     const cashflows = this.readModel.listInvestmentCashflowsSync();
-    parseInvestmentBookCommandInput(() => {
-      validateInvestmentBookState(state);
-      validateBookLegacyCoverage(state, cashflows);
+    this.store.write(parseInvestmentBookCommandInput(() => this.validate(state, cashflows)));
+  }
+  save(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): void {
+    this.saveRecord(this.read(), bookId, value, capturedAt, choices);
+  }
+  private automaticAmounts(state: InvestmentBookState, bookId: InvestmentBookId, days: string[], capturedAt: string) {
+    const sources = this.readModel.listSourcesSync();
+    const manualRecords = this.readModel.listManualAssetRecordsSync();
+    const observations = this.readModel.listDailyAssetTrendObservationsSync(days.length === 1 ? days[0] : days);
+    const scoped = scopeAssetObservations({ observations, members: state.members, sources, manualRecords });
+    const requested = new Set(days);
+    const settlements = bookId === "us-stocks"
+      ? state.records.filter(row => row.origin === "provider" && requested.has(row.day)) : [];
+    const ledger = projectInvestmentBook({
+      state, bookId, sources, manualRecords, currentDay: shanghaiDay(capturedAt),
+      automaticValues: automaticBookValues(bookId, state.members, scoped, undefined, settlements),
     });
-    this.store.write(state);
+    const amounts = new Map<string, string>();
+    for (const row of ledger.valuations) if (row.automatic) amounts.set(row.day, row.automatic.amount);
+    return amounts;
   }
-  save(bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
-    this.saveRecord(this.read(), bookId, value, capturedAt);
-  }
-  private saveRecord(state: InvestmentBookState, bookId: InvestmentBookId, value: unknown, capturedAt: string): void {
+  private saveRecord(state: InvestmentBookState, bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): void {
     const book = parseInvestmentBookCommandInput(() => investmentBook(bookId));
     const input = parseInvestmentBookCommandInput(() => parseSourceInvestmentRecordInput(value, capturedAt));
     if (input.currency !== book.currency) throw new InvestmentBookCommandError(`本账使用 ${book.currency} 记账`);
@@ -174,36 +233,54 @@ export class InvestmentBookLedger {
         throw new InvestmentBookCommandError("请选择当天资产金额的来源");
     } else if (valuationSource !== undefined) throw new InvestmentBookCommandError("这条记录不能选择金额来源");
     const original = state.records.find(row => row.id === input.id);
-    if (original) {
-      if (original.bookId === bookId && !original.voidedAt && ["day", "kind", "amount", "currency"].every(key => original[key as keyof BookRecord] === input[key as keyof typeof input]) && original.note === note && original.replacesId === replacedId && original.valuationSource === valuationSource) return;
+    if (original && (original.origin !== "manual" || original.bookId !== bookId || original.voidedAt ||
+        original.day !== input.day || original.kind !== input.kind || original.amount !== input.amount ||
+        original.currency !== input.currency || original.note !== note || original.replacesId !== replacedId ||
+        original.valuationSource !== valuationSource)) {
       throw new InvestmentBookCommandError("记录已保存，修改请创建更正记录");
     }
-    if (valuationSource === "automatic") {
-      const sources = this.readModel.listSourcesSync();
-      const manualRecords = this.readModel.listManualAssetRecordsSync();
-      const scoped = scopeAssetObservations({
-        observations: this.readModel.listDailyAssetTrendObservationsSync(input.day), members: state.members, sources, manualRecords,
-      });
-      const ledger = projectInvestmentBook({
-        state, bookId, sources, manualRecords, currentDay: shanghaiDay(capturedAt),
-        automaticValues: automaticBookValues(bookId, state.members, scoped),
-      });
-      if (!ledger.valuations.some(row => row.day === input.day && row.automatic))
-        throw new InvestmentBookCommandError("当天没有完整的自动同步金额，请刷新后核对");
+    const replaced = replacedId
+      ? state.records.find(row => row.id === replacedId && row.bookId === bookId)
+      : undefined;
+    if (replacedId || raw.previous !== undefined) {
+      if (!replaced) throw new InvestmentBookCommandError("待更正记录不存在，请刷新后重新核对。");
+      const { voidedAt, ...previous } = replaced;
+      if (voidedAt && !original) throw new InvestmentBookCommandError("记录已作废或更正，请刷新后重新核对。");
+      if (!isDeepStrictEqual(previous, raw.previous)) {
+        throw new InvestmentBookCommandError("待更正记录已变化，请刷新后重新核对。");
+      }
     }
-    if (replacedId) {
-      const replaced = state.records.find(row => row.id === replacedId && row.bookId === bookId && !row.voidedAt);
-      if (!replaced) throw new InvestmentBookCommandError("待更正记录不存在或已更正");
+    if (original) return;
+    let conflict: BookValuationConflict | undefined;
+    if (replaced) {
       if (replaced.origin === "provider") throw new InvestmentBookCommandError("不能覆盖自动同步的资产金额");
       if (replaced.kind !== input.kind) throw new InvestmentBookCommandError("更正不能改变记录类型");
-      if (book.automatic && input.kind === "valuation" && replaced.day !== input.day)
-        throw new InvestmentBookCommandError("更正自动账本的资产金额时不能更改日期");
-      replaced.voidedAt = capturedAt;
+      if (input.kind === "valuation" && replaced.day !== input.day) {
+        const issue = bookValuationMoveIssue(state.records, replaced, input.day);
+        if (issue) throw new InvestmentBookCommandError(issue);
+        const members = state.members.filter(member => member.bookId === bookId);
+        const total = manualBookValuations(members, book.currency, this.readModel.listManualAssetRecordsSync()).on(input.day);
+        if (total && decimalCompare(total.amount, input.amount) !== 0) {
+          conflict = valuationConflict(bookId, input.day, total.amount, input.amount,
+            "保留当天手工总额，不更正原记录", `将 ${replaced.day} 的记录移至当天`,
+            [replaced, input.id, note, total.previous]);
+        }
+      }
+      if (!changesBookRecord(replaced, { ...input, note, valuationSource })) {
+        throw new InvestmentBookCommandError("记录内容没有变化，无需更正。");
+      }
     } else if (input.kind === "valuation") {
       if (!book.automatic) throw new InvestmentBookCommandError("请按 A 股账户记录资产金额");
       if (activeBookRecords(state, bookId).some(row => row.kind === "valuation" && row.day === input.day && row.origin !== "provider"))
         throw new InvestmentBookCommandError("当天已有账本金额，请刷新后修改");
     }
+    const resolved = requireValuationChoices(conflict ? [conflict] : [], choices);
+    if (conflict && resolved.get(conflict.key) === "existing") return;
+    if (valuationSource === "automatic" && !keepsAutomaticValuation(replaced, input.day, input.amount) &&
+        !this.automaticAmounts(state, bookId, [input.day], capturedAt).has(input.day)) {
+      throw new InvestmentBookCommandError("当天没有完整的自动同步金额，请刷新后核对");
+    }
+    if (replaced) replaced.voidedAt = capturedAt;
     state.records.push({
       ...input, currency: book.currency, bookId, note, recordedAt: capturedAt, origin: "manual",
       originKey: `manual:${input.id}`, ...(replacedId && { replacesId: replacedId }),
@@ -211,126 +288,150 @@ export class InvestmentBookLedger {
     });
     this.writeCommand(state);
   }
-  /** 返回核验后的来源余额；选择保留已有金额时，整次资产更新不写入。 */
-  saveAsset(sourceId: string, value: unknown, capturedAt: string, choices?: unknown): ManualAssetRecordInput | null {
-    const input = parseInvestmentBookCommandInput(() => {
-      const parsed = parseManualAssetRecordInput(value);
-      assertManualAssetRecordNotFuture(parsed.day, shanghaiDay(capturedAt));
-      return parsed;
-    });
+  /** 只返回需要写入的余额。来源未变化时仍可核对并更正账本总额。 */
+  saveAsset({ entry, sourceId, value, previous, capturedAt, choices }: ManualAssetWrite): ManualAssetRecordInput | null {
+    const input = parseInvestmentBookCommandInput(() => parseManualAssetRecordInput(value));
     const { state, sources } = this.readWithSources();
     const members = state.members.filter(row => row.bookId === "a-shares");
     const member = members.find(row => row.sourceId === sourceId);
     const source = sources.find(row => row.id === sourceId);
-    if (source?.kind !== "manual" || sourceBookId(source) !== "a-shares" || !member?.confirmed ||
-        !isBookMemberOnDay(member, input.day)) {
+    if (source?.kind !== "manual") throw new InvestmentBookCommandError("请选择手工资产来源");
+    const current = this.readModel.manualRecord(sourceId, input.day);
+    const change = parseInvestmentBookCommandInput(() => manualAssetRecordChange(current, previous, input, shanghaiDay(capturedAt)));
+    const included = member?.confirmed && isBookMemberOnDay(member, input.day);
+    if (entry === "source" && !included) {
+      requireValuationChoices([], choices);
+      return change;
+    }
+    if (!included || sourceBookId(source) !== "a-shares") {
       throw new InvestmentBookCommandError("所选来源不在当天账本范围内");
     }
     if (input.currency !== "CNY") throw new InvestmentBookCommandError("A股账本使用 CNY 记账");
-    const records = this.readModel.listManualAssetRecordsSync();
-    const proposed = [
-      ...records.filter(row => row.sourceId !== sourceId || row.day !== input.day),
-      { sourceId, ...input, recordedAt: capturedAt },
-    ];
-    const total = createManualBookBalance(members, input.currency, proposed)(input.day);
     const existing = activeBookRecords(state, "a-shares").find(row => row.kind === "valuation" && row.day === input.day);
-    const conflict = existing && total !== null && decimalCompare(existing.amount, total) !== 0
-      ? valuationConflict("a-shares", input.day, existing.amount, total, "账本已有总额", "本次更新后的账本总额", [existing.id, sourceId, input])
+    const balance = existing && createManualBookBalance(members, input.currency, this.readModel.listManualAssetRecordsSync())(
+      input.day, { sourceId, ...input },
+    );
+    const conflict = existing && balance && decimalCompare(existing.amount, balance.amount) !== 0
+      ? valuationConflict("a-shares", input.day, existing.amount, balance.amount, "账本已有总额", "本次更新后的账本总额",
+        [existing, sourceId, input, balance.previous])
       : null;
     const resolved = requireValuationChoices(conflict ? [conflict] : [], choices);
     if (conflict && existing) {
       if (resolved.get(conflict.key) === "existing") return null;
       this.saveRecord(state, "a-shares", {
-        id: randomUUID(), replacesId: existing.id, day: input.day, kind: "valuation",
-        amount: total, currency: "CNY", note: "按手工来源资产更正",
+        id: randomUUID(), replacesId: existing.id, previous: existing, day: input.day, kind: "valuation",
+        amount: conflict.incomingAmount, currency: "CNY", note: "按手工来源资产更正",
       }, capturedAt);
     }
-    return input;
+    return change;
   }
-  void(bookId: InvestmentBookId, id: string, capturedAt: string): void {
+  void(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): void {
     const state = this.read();
     const row = state.records.find(row => row.id === id && row.bookId === bookId && !row.voidedAt);
     if (!row) throw new InvestmentBookCommandError("记录不存在或已作废");
+    if (!isDeepStrictEqual(row, previous) || !isBookRecordInScope(row, state.members)) {
+      throw new InvestmentBookCommandError("记录或账本范围已变化，请刷新后重新核对。");
+    }
     row.voidedAt = capturedAt;
     this.writeCommand(state);
   }
   import(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): void {
-    const history = parseInvestmentBookCommandInput(() => parseSourceInvestmentHistory(value));
-    const book = parseInvestmentBookCommandInput(() => investmentBook(bookId));
-    if (history.currency !== book.currency) throw new InvestmentBookCommandError("导入币种与账本不一致");
+    const { book, history, records } = parseInvestmentBookCommandInput(() => prepareBookHistoryImport(bookId, value));
+    if (!isIsoInstant(capturedAt) || Date.parse(history.importedAt) > Date.parse(capturedAt)) throw new InvestmentBookCommandError("不能导入未来记录");
     const state = this.read();
     const prefix = bookHistoryPrefix(history);
-    const incoming = new Map(bookHistoryRecords(history, bookId).map(row => [row.id, row]));
+    const incoming = new Map(records.map(row => [row.id, row]));
     const valuations = new Map<string, BookRecord>();
     for (const row of state.records) {
-      const next = incoming.get(row.id);
-      incoming.delete(row.id);
       if (row.bookId === bookId && row.kind === "valuation" && !row.voidedAt &&
-          (row.origin !== "provider" || !valuations.has(row.day))) valuations.set(row.day, row);
-      if (!row.originKey.startsWith(`${prefix}:`)) continue;
+          (row.origin !== "provider" || (!valuations.has(row.day) && isBookRecordInScope(row, state.members)))) valuations.set(row.day, row);
+      if (row.origin !== "import" || !row.originKey.startsWith(`${prefix}:`)) continue;
+      const next = incoming.get(row.id);
       if (row.bookId !== bookId || !next || next.day !== row.day || next.kind !== row.kind ||
           next.currency !== row.currency || decimalCompare(next.amount, row.amount) !== 0) {
         throw new InvestmentBookCommandError("导入包含历史删除、改写或账本冲突");
       }
+      incoming.delete(row.id);
     }
-    if (history.reconciliation.asOf > shanghaiDay(capturedAt)) throw new InvestmentBookCommandError("不能导入未来记录");
+    if (!incoming.size && state.imports.some(old =>
+      old.provider === history.provider && old.accountId === history.accountId && old.sourceId === history.sourceId &&
+      old.records.length === history.records.length && old.openingBasis === history.openingBasis &&
+      old.accountName === history.accountName && old.sourceLabel === history.sourceLabel)) {
+      requireValuationChoices([], choices);
+      return;
+    }
     const additions = [...incoming.values()];
     const manualRecords = bookId === "a-shares" ? this.readModel.listManualAssetRecordsSync() : [];
     const members = state.members.filter(member => member.bookId === bookId);
-    const bySource = new Map(members.map(member => [member.sourceId, member]));
-    const manualByDay = Map.groupBy(manualRecords.filter(record => {
-      const member = bySource.get(record.sourceId);
-      return member && isBookMemberOnDay(member, record.day);
-    }), record => record.day);
-    const balanceOn = createManualBookBalance(members, book.currency, manualRecords);
-    const overlaps = additions.filter(row => row.kind === "valuation").map(row => {
+    const manual = manualBookValuations(members, book.currency, manualRecords);
+    const incomingValues = additions.filter(row => row.kind === "valuation");
+    const autoDays = incomingValues.filter(row => valuations.get(row.day)?.valuationSource === "automatic").map(row => row.day);
+    const automatic = autoDays.length ? this.automaticAmounts(state, bookId, autoDays, capturedAt) : null;
+    const overlaps = incomingValues.map(row => {
       const current = valuations.get(row.day);
-      const sameDayManual = manualByDay.get(row.day);
-      const amount = current?.amount ?? (sameDayManual ? balanceOn(row.day) : null);
+      const balance = current ? null : manual.on(row.day);
+      const selected = current?.valuationSource === "automatic" ? automatic?.get(row.day) : undefined;
+      const amount = selected ?? current?.amount ?? balance?.amount ?? null;
       const conflict = amount !== null && decimalCompare(amount, row.amount) !== 0
         ? valuationConflict(bookId, row.day, amount, row.amount, current ? "账本已有总额" : "已记录的手工资产总额",
-          "本次导入总额", [current?.id ?? sameDayManual, row.id])
+          "本次导入总额", [current ?? balance?.previous, history.sourceId, row.id])
         : null;
       return { row, current, conflict };
     });
     const resolved = requireValuationChoices(overlaps.flatMap(row => row.conflict ? [row.conflict] : []), choices);
     for (const { row, current, conflict } of overlaps) {
-      if (conflict ? resolved.get(conflict.key) === "existing" : current !== undefined) row.voidedAt = capturedAt;
+      if (current?.origin === "provider") {
+        if (conflict && resolved.get(conflict.key) === "existing") {
+          // 使用与手动切回自动同步相同的更正链，保留可再次选用的导入金额。
+          const id = randomUUID();
+          state.records.push({ ...row, id, originKey: `manual:${id}`, origin: "manual", recordedAt: capturedAt,
+            replacesId: row.id, valuationSource: "automatic" });
+          row.voidedAt = capturedAt;
+        }
+      } else if (conflict ? resolved.get(conflict.key) === "existing" : current !== undefined) row.voidedAt = capturedAt;
       else if (current) current.voidedAt = capturedAt;
     }
     state.records.push(...additions);
-    if (!state.imports.some(old => JSON.stringify(old) === JSON.stringify(history))) state.imports.push(history);
+    state.imports.push(history);
     state.historyThroughDay[bookId] = [state.historyThroughDay[bookId] ?? "", history.reconciliation.asOf].sort().at(-1)!;
     this.writeCommand(state);
   }
-  confirmMember(
-    sourceId: string,
-    fromDay: string,
-    toDay: string | null,
-    capturedAt: string,
-  ): void {
+  confirmMember({ bookId, sourceId, fromDay, toDay, previous }: BookMemberChange, capturedAt: string): void {
     const { state, sources } = this.readWithSources();
     const member = state.members.find(row => row.sourceId === sourceId);
-    if (!member) throw new InvestmentBookCommandError("账本来源不存在");
+    if (member?.bookId !== bookId) throw new InvestmentBookCommandError("账本来源不匹配");
+    const keepOpenStart = fromDay === null && member.confirmed && member.fromDay === null;
+    if ((!keepOpenStart && !isCalendarDay(fromDay)) || (toDay !== null && !isCalendarDay(toDay))) {
+      throw new InvestmentBookCommandError("来源范围日期无效");
+    }
+    const currentDay = shanghaiDay(capturedAt);
+    if ((fromDay && fromDay > currentDay) || (toDay && toDay > currentDay)) throw new InvestmentBookCommandError("来源日期不能晚于今天");
+    if (!previous || previous.confirmed !== member.confirmed || previous.fromDay !== member.fromDay || previous.toDay !== member.toDay) {
+      throw new InvestmentBookCommandError("来源范围已变化，请刷新页面后重新核对");
+    }
     const source = sources.find(row => row.id === sourceId);
     if (toDay === null && (!source || sourceBookId(source) !== member.bookId)) throw new InvestmentBookCommandError("来源已删除或类别已改变，请填写退出日期");
-    const currentDay = shanghaiDay(capturedAt);
-    if (fromDay > currentDay || (toDay && toDay > currentDay)) throw new InvestmentBookCommandError("来源日期不能晚于今天");
     member.fromDay = fromDay;
     member.toDay = toDay;
     member.confirmed = true;
     this.writeCommand(state);
   }
-  resolveLegacy(bookId: InvestmentBookId, cashflowId: string, recordId: string | null): void {
+  resolveLegacy(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown): void {
     const state = this.read();
     if (!state.unassignedLegacyIds.includes(cashflowId)) throw new InvestmentBookCommandError("旧资金记录不存在或已确认");
     const flow = this.readModel.listInvestmentCashflowsSync().find(row => row.id === cashflowId);
     if (!flow || flow.currency !== investmentBook(bookId).currency) throw new InvestmentBookCommandError("旧资金币种与账本不一致，请先核对");
-    let row = recordId ? activeBookRecords(state, bookId).find(row => row.id === recordId) : undefined;
-    if (row && state.legacyLinks.some(link => link.recordId === row!.id)) throw new InvestmentBookCommandError("该记录已关联另一笔旧资金，请逐笔核对");
-    const kind = flow.kind === "initial-investment" && (!row || row.kind === "opening") ? "opening" : flow.kind === "external-withdrawal" ? "withdrawal" : "deposit";
-    if (recordId && (!row || row.day !== shanghaiDay(flow.occurredAt) || row.kind !== kind || decimalCompare(row.amount, flow.amount) !== 0)) throw new InvestmentBookCommandError("所选关联记录与旧资金事实不一致");
-    if (!row) {
+    const review = legacyCashflowReview(flow, state, bookId, linkedFundingRecordIds(state));
+    if (!isDeepStrictEqual(previous, review)) {
+      throw new InvestmentBookCommandError("旧资金或可关联流水已变化，请刷新后重新核对。");
+    }
+    let row: BookRecord;
+    if (recordId !== null) {
+      const match = review.candidates.find(row => row.id === recordId);
+      if (!match) throw new InvestmentBookCommandError("所选流水不可关联，请重新核对。");
+      row = match;
+    } else {
+      const kind = legacyFundingKind(flow.kind);
       row = { id: `legacy:${flow.id}`, bookId, day: shanghaiDay(flow.occurredAt), kind, amount: flow.amount, currency: investmentBook(bookId).currency, note: flow.note ?? "", origin: "legacy", originKey: `legacy:${flow.id}`, recordedAt: flow.createdAt };
       state.records.push(row);
     }

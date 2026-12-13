@@ -1,5 +1,5 @@
 import type { SourceAuthorizationResult, SourceConnectionKind } from "@/server/persistence/source-record";
-import type { AssetFullRefreshState, FormalDailySettlements, FormalSettlementExecutions } from "@/server/ports";
+import type { AssetFullRefreshState, FormalDailySettlements, FormalSettlementExecutions, SourceConnection } from "@/server/ports";
 import type { AssetSourceSummary, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Card, CreateManualAssetSourceInput, DailyAssetSnapshot, DailyAssetTrendObservation, EvmWatchAuthorizationResult, ImportedAssetSourceHistoryObservation, LongbridgeAuthorizationResult, ManualAssetClass, ManualAssetRecord, ManualAssetRecordInput, OkxAuthorizationResult } from "@/server/ports";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
 
@@ -40,6 +40,8 @@ export interface AssetCardDatabase {
 /** 来源摘要与来源生命周期持久化所需的最小接口。 */
 export interface AssetSourceDatabase {
   refreshGuard?: import("@/server/ports").AssetSourceRefreshGuard;
+  listSourceConnections(): Promise<SourceConnection[]>;
+  readAssetSource(sourceId: string): Promise<AssetSourceSummary | undefined>;
   listSources(): Promise<AssetSourceSummary[]>;
   replaceSources(sources: AssetSourceSummary[]): Promise<void>;
   updateSource(source: AssetSourceSummary): Promise<void>;
@@ -58,10 +60,7 @@ export interface AssetSourceDatabase {
   ): Promise<void>;
   disconnectAssetSource(sourceId: string): Promise<string | null>;
   restoreAssetSource(sourceId: string, credentialReference: string): Promise<void>;
-  deleteAssetSourceData(
-    sourceId: string,
-    cleanup?: AssetSourceExternalCleanup,
-  ): Promise<string | null>;
+  deleteAssetSourceData(sourceId: string): Promise<string | null>;
 }
 
 /** 每日基准、趋势与来源历史观测持久化所需的最小接口。 */
@@ -93,16 +92,19 @@ export interface ManualAssetRecordDatabase {
     sourceId: string,
     input: ManualAssetRecordInput,
     capturedAt: string,
+    previous?: unknown,
   ): Promise<void>;
   deleteManualAssetSourceRecord(
     sourceId: string,
     day: string,
+    previous: unknown,
     capturedAt: string,
   ): Promise<void>;
 }
 
 /** 来源授权写入持久化所需的最小接口。 */
 export interface AssetSourceConnectionDatabase {
+  rollbackAssetSourceConnection(credentialReference: string): Promise<AssetSourceExternalCleanup | null>;
   connectPlugin?(kind: import("@/server/asset-source-plugins/protocol").AssetSourcePluginId, result: import("@/server/asset-source-plugins/protocol").AssetSourcePluginAuthorization, reference: string, capturedAt: string): Promise<void>;
   connectLongbridge(
     result: LongbridgeAuthorizationResult,

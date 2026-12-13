@@ -50,24 +50,26 @@ test("三本账事务记账、重复导入、更正作废审计、失败回滚�
     await assert.rejects(db.importBookHistory("a-shares", modified, at), /改写/);
     assert.deepEqual(await db.readInvestmentBooks(), imported);
     const old = imported.records.find(row => row.kind === "valuation")!;
-    await db.saveBookRecord("a-shares", { id: "correction", replacesId: old.id, day: old.day, kind: old.kind, amount: "112", currency: "CNY" }, at);
-    await db.voidBookRecord("a-shares", "a-shares-out", at);
+    await db.saveBookRecord("a-shares", { id: "correction", replacesId: old.id, previous: old, day: old.day, kind: old.kind, amount: "112", currency: "CNY" }, at);
+    const withdrawal = imported.records.find(row => row.id === "a-shares-out")!;
+    await db.voidBookRecord("a-shares", withdrawal.id, withdrawal, at);
     const corrected = await db.readInvestmentBooks();
     assert.equal(corrected.records.find(row => row.id === old.id)?.amount, "110");
     assert.ok(corrected.records.find(row => row.id === old.id)?.voidedAt);
     assert.equal(corrected.records.find(row => row.id === "correction")?.amount, "112");
     await db.importBookHistory("a-shares", history, at);
     assert.deepEqual(await db.readInvestmentBooks(), corrected, "再次导入不会复活更正前原件");
-    await assert.rejects(db.saveBookRecord("a-shares", { id: "invalid", replacesId: "a-shares", day: "2026-10-12", kind: "opening", amount: "1", currency: "CNY" }, at), /类型/);
+    const deposit = imported.records.find(row => row.id === "a-shares")!;
+    await assert.rejects(db.saveBookRecord("a-shares", { id: "invalid", replacesId: deposit.id, previous: deposit, day: "2026-10-12", kind: "opening", amount: "1", currency: "CNY" }, at), /类型/);
     assert.deepEqual(await db.readInvestmentBooks(), corrected, "失败操作整体回滚");
-    await backup.exportBackup("after.json");
-    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date(at) }).restore("after.json");
+    const exported = await backup.exportBackup("after.json");
+    await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date(at) }).restore("after.json", exported);
     assert.deepEqual(await restored.readStoredInvestmentBooks(), corrected);
     const preview = await backup.previewRestore("before.json");
     assert.ok(preview.omittedHistory?.investmentBookRecords);
-    await assert.rejects(backup.restore("before.json"), /明确确认/);
+    await assert.rejects(backup.restore("before.json", { checksum: preview.checksum }), /明确确认/);
     await db.saveBookRecord("crypto", { id: "later", day: "2026-10-18", kind: "deposit", amount: "1", currency: "USD" }, at);
-    await assert.rejects(backup.restore("before.json", preview.discardConfirmation), /明确确认/);
+    await assert.rejects(backup.restore("before.json", preview), /明确确认/);
     const document = JSON.parse(await readFile(path.join(root, "after.json"), "utf8"));
     document.payload.investmentBooks.records.find((row: { id: string }) => row.id === old.id).amount = "999";
     const { format, formatVersion, createdAt, payload } = document;
@@ -88,7 +90,6 @@ test("永久删除来源同步清理账本中的来源引用与导入原件", as
   try {
     await db.createManualAssetSource({ label: "A股" }, at);
     const [source] = await db.listSources();
-    await db.setAssetSourceManualClass(source.id, "securities");
     await db.saveSourceInvestmentRecord(source.id, {
       id: "legacy-manual-record", day: "2026-10-12", kind: "deposit", amount: "50", currency: "CNY",
     }, at);
@@ -102,12 +103,16 @@ test("永久删除来源同步清理账本中的来源引用与导入原件", as
       amount: "100", currency: "CNY", note: "外部账户 a",
       amounts: { USD: null, CNY: "100", HKD: null }, exchangeRates: [], createdAt: at, updatedAt: at,
     });
+    await db.setAssetSourceManualClass(source.id, "securities");
     await db.readInvestmentBooks();
     const importedState = await db.readInvestmentBooks();
+    assert.deepEqual(importedState.members, [
+      { sourceId: source.id, bookId: "a-shares", fromDay: null, toDay: null, confirmed: true },
+    ], "已有历史的旧来源保留原账本范围");
     const importedValuation = importedState.records.find(record => record.origin === "import" && record.kind === "valuation");
     assert.ok(importedValuation);
     await db.saveBookRecord("a-shares", {
-      id: "source-correction", replacesId: importedValuation.id, day: importedValuation.day,
+      id: "source-correction", replacesId: importedValuation.id, previous: importedValuation, day: importedValuation.day,
       kind: "valuation", amount: "111", currency: "CNY",
     }, at);
 

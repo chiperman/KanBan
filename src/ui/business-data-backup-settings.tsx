@@ -54,15 +54,18 @@ function omittedHistorySummary(history: NonNullable<BackupRestorePreview["omitte
   const counts = [
     [history.manualAssetRecords, "条手工记录"],
     [history.formalDailySettlements, "条正式日结"],
+    [history.importedAssetSourceHistoryObservations ?? 0, "条来源历史估值"],
     [history.sourceInvestmentHistories ?? 0, "份来源投资历史"],
     [history.sourceInvestmentRecords ?? 0, "条来源手工投资记录"],
     [history.investmentBookRecords ?? 0, "条三本账记录或来源范围"],
     [history.investmentCashflows ?? 0, "条旧资金记录"],
   ] as const;
   const discarded = counts.filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`);
-  return discarded.length > 0
-    ? `本备份缺少的历史域将替换为空：${discarded.join("、")}。确认恢复即确认丢弃这些记录。`
-    : "本备份缺少的历史域将替换为空。";
+  const trends = history.dailyAssetTrendObservations;
+  return [
+    discarded.length ? `恢复后将清除${discarded.join("、")}。` : "",
+    trends ? `现有 ${trends} 天的趋势记录将由备份里的日初快照替换。` : "",
+  ].join("");
 }
 
 export function BusinessDataBackupSettings() {
@@ -177,7 +180,7 @@ export function BusinessDataBackupSettings() {
     const candidate = preview.fileName;
     if (!beginOperation("restore")) return;
     try {
-      const result = await requestBackupRestore(candidate, preview.discardConfirmation);
+      const result = await requestBackupRestore(candidate, preview);
       const restoredPreview = { ...result, fileName: candidate };
       setPreview(null);
       setRestored(restoredPreview);
@@ -186,15 +189,10 @@ export function BusinessDataBackupSettings() {
       clearRefreshState();
       router.refresh();
     } catch (caught) {
-      if (caught instanceof BackupOutcomeUnknown) {
-        // 恢复可能已经生效：关闭确认框并要求重新预演，避免把重放当作唯一出路。
-        setPreview(null);
-        setConfirmOpen(false);
-        setRestoreNeedsCheck(true);
-        setError(caught.message);
-      } else {
-        setError(caught instanceof Error ? caught.message : "恢复业务数据失败");
-      }
+      setPreview(null);
+      setConfirmOpen(false);
+      setRestoreNeedsCheck(caught instanceof BackupOutcomeUnknown);
+      setError(caught instanceof Error ? caught.message : "恢复业务数据失败");
     } finally {
       finishOperation();
     }
@@ -315,7 +313,10 @@ export function BusinessDataBackupSettings() {
           {preview ? (
             <div className="business-data-restore__preview">
               <p>{previewSummary(preview)}</p>
-              <VibeNotice tone="info">{preview.warning}</VibeNotice>
+              <VibeNotice tone="info">
+                {preview.warning}
+                {preview.omittedHistory ? omittedHistorySummary(preview.omittedHistory) : null}
+              </VibeNotice>
               <VibeButton
                 disabled={pending !== null}
                 onClick={() => setConfirmOpen(true)}

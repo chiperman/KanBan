@@ -6,7 +6,7 @@ import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { decimalToFixed } from "@/domain/decimal";
 import { type PortfolioObservation } from "@/domain/investment-performance";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { buildTotalValuation, type ReportingCurrency } from "@/domain/valuation";
+import type { ReportingCurrency, TotalValuation } from "@/domain/valuation";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { formatShanghaiDayLabel, formatShanghaiShortDateTime } from "@/ui/shanghai-date-time";
 import { VibeLink } from "@/ui/vibe/vibe-button";
@@ -35,7 +35,7 @@ export function OverviewSummary({
   sources,
   current,
   currentValuationComplete,
-  usdValuation,
+  valuation,
   remainingChangeIssueSources,
   demoMode,
   realtimeState,
@@ -48,7 +48,7 @@ export function OverviewSummary({
   sources: OverviewSource[];
   current: PortfolioObservation | null;
   currentValuationComplete: boolean;
-  usdValuation: ReturnType<typeof buildTotalValuation>;
+  valuation: TotalValuation;
   remainingChangeIssueSources: ReturnType<typeof buildOverviewSources>["issues"];
   demoMode: boolean;
   realtimeState: LongbridgeRealtimeState;
@@ -64,19 +64,15 @@ export function OverviewSummary({
     todayChange,
   } = comparison;
   const valuationNotice = !currentValuationComplete
-    ? current === null && usdValuation.amount !== null && currency !== "USD"
+    ? valuation.missingConversion
       ? `暂无法折算为 ${currency}`
-      : `总额数据不完整${usdValuation.unvaluedCount > 0 ? `，${usdValuation.unvaluedCount} 项未估值` : ""}`
+      : `总额数据不完整${valuation.unvaluedCount > 0 ? `，${valuation.unvaluedCount} 项未估值` : ""}`
     : null;
-  const freshnessNotice = current && !current.complete && (currentValuationComplete || usdValuation.expiredCount > 0)
-    ? usdValuation.expiredCount > 0 ? "部分来源沿用上次同步数据" : "总额包含历史数据"
+  const freshnessNotice = current && !current.complete && (currentValuationComplete || valuation.expiredCount > 0)
+    ? valuation.expiredCount > 0 ? "部分来源沿用上次同步数据" : "总额包含历史数据"
     : null;
   const hasDataDetails = remainingChangeIssueSources.length > 0 || (!currentValuationComplete && !demoMode);
-  const reportingRate =
-    currency === "USD"
-      ? null
-      : (usdValuation.exchangeRateObservations.find((rate) => rate.quoteCurrency === currency) ??
-        null);
+  const reportingRate = valuation.conversion;
 
   return (
     <div className="daily-overview__snapshot" aria-labelledby="overview-total-title">

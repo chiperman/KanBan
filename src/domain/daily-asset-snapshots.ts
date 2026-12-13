@@ -1,15 +1,19 @@
 import { decimalCompare } from "@/domain/decimal";
 import type { AssetExchangeRate } from "@/domain/assets";
-import { hasManualAssetRecord } from "@/domain/manual-asset-records";
+import { hasManualAssetRecord, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
-  longbridgeReportingExchangeRatesForSources,
+  historicalRecordTotals,
+  latestReportingRates,
+  longbridgeReferenceRates,
+  matchingRecordTotals,
+  sourceReportingConversionRates,
   sumAvailableSourceTotals,
   valueSourceSnapshot,
   holdingMakesTotalIncomplete,
 } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
-import type { AssetTrendClass, DailyAssetClassTotal, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation } from "@/domain/asset-history";
+import { compareObservationTimes, type AssetTrendClass, type DailyAssetClassTotal, type DailyAssetSnapshot, type DailyAssetSourceSnapshot, type DailyAssetTrendObservation } from "@/domain/asset-history";
 
 const shanghaiDayFormatter = new Intl.DateTimeFormat("en", {
   timeZone: "Asia/Shanghai",
@@ -33,6 +37,19 @@ export function shanghaiDay(value: Date | string): string {
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((item) => item.type === type)?.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function hasCurrentAssetBalance(
+  source: Pick<AssetSourceSummary, "kind" | "snapshot" | "sync" | "hasManualRecord"> & { lifecycle?: string },
+  day: string,
+) {
+  const { sync, snapshot } = source;
+  if (source.lifecycle === "disconnected" || sync.status !== "current" || sync.error != null) return false;
+  if (source.kind === "manual") return hasManualAssetRecord(source);
+  const onDay = (time: string) => Number.isFinite(Date.parse(time)) && shanghaiDay(time) === day;
+  return onDay(snapshot.syncedAt) &&
+    (sync.recentAttempts === undefined || sync.recentAttempts.some(attempt =>
+      attempt.mode === "all" && attempt.outcome === "success" && onDay(attempt.attemptedAt)));
 }
 
 export function sourceTrendClass(
@@ -94,6 +111,38 @@ export function sourceTrendClassTotals(
   ) as Record<AssetTrendClass, DailyAssetClassTotal>;
 }
 
+export function manualDailySource(
+  source: SourceTrendIdentity & { label: string },
+  record: ManualAssetRecord,
+  exchangeRates?: AssetExchangeRate[],
+  previous?: DailyAssetSourceSnapshot,
+): DailyAssetSourceSnapshot {
+  const total = historicalRecordTotals(record, exchangeRates, previous?.total);
+  if (previous?.kind === "manual" && previous.capturedAt === record.recordedAt &&
+      previous.complete && previous.status === "complete" && previous.total.USD === total.USD &&
+      previous.total.CNY === total.CNY && previous.total.HKD === total.HKD) return previous;
+
+  const observation: DailyAssetSourceSnapshot = {
+    sourceId: record.sourceId,
+    kind: "manual",
+    label: previous?.label ?? source.label,
+    capturedAt: record.recordedAt,
+    complete: true,
+    status: "complete",
+    total,
+  };
+  observation.assetClassTotals = sourceTrendClassTotals(source, observation);
+  return observation;
+}
+
+export function hasDailyAmount(total: DailyAssetClassTotal["total"]) {
+  return total.USD != null || total.CNY != null || total.HKD != null;
+}
+
+export function hasAllDailyAmounts(total: DailyAssetClassTotal["total"]) {
+  return total.USD != null && total.CNY != null && total.HKD != null;
+}
+
 function sourceSnapshot(
   source: AssetSourceSummary,
   day: string,
@@ -108,7 +157,7 @@ function sourceSnapshot(
   const onlyUnknown = valuation && decimalCompare(source.snapshot.total.amount, "0") === 0 &&
     valuation.holdings.length > 0 && valuation.holdings.every(holdingMakesTotalIncomplete);
   const total = valuation && !onlyUnknown ? valuation.total : { USD: null, CNY: null, HKD: null };
-  const complete = total.USD !== null && !valuation?.hasValueGap;
+  const complete = !valuation?.hasValueGap && hasDailyAmount(total);
   // 历史观测的有效性不随后续同步失败而撤销；实时同步状态另行展示。
   const snapshot = {
     sourceId: source.id,
@@ -125,10 +174,35 @@ function sourceSnapshot(
   };
 }
 
-function dailyTotals(sources: DailyAssetSourceSnapshot[]) {
-  const total = sumAvailableSourceTotals(sources);
-  const complete = sources.length > 0 && sources.every(source => source.complete) &&
-    total.USD !== null && total.HKD !== null;
+export function withDailyConversions(
+  source: DailyAssetSourceSnapshot,
+  observation: Pick<DailyAssetTrendObservation, "day" | "exchangeRates">,
+): DailyAssetSourceSnapshot {
+  const { exchangeRates, day } = observation;
+  if (!exchangeRates?.length || hasAllDailyAmounts(source.total)) return source;
+  const manual = source.kind === "manual";
+  if (!manual && (!source.complete ||
+      !Number.isFinite(Date.parse(source.capturedAt)) || shanghaiDay(source.capturedAt) !== day)) return source;
+  function convert<T extends DailyAssetClassTotal>(row: T): T {
+    const { USD, CNY, HKD } = row.total;
+    if (row.status === "expired" || hasAllDailyAmounts(row.total)) return row;
+    if (!manual && (!row.complete || row.status === "incomplete")) return row;
+    const currency = USD != null ? "USD" : CNY != null ? "CNY" : "HKD";
+    const amount = row.total[currency];
+    if (amount == null) return row;
+    const total = historicalRecordTotals({ currency, amount }, exchangeRates, row.total);
+    if (total.USD === USD && total.CNY === CNY && total.HKD === (HKD ?? null)) return row;
+    return { ...row, complete: true, status: "complete", total };
+  }
+  const converted = convert(source);
+  const classes = source.assetClassTotals;
+  if (converted === source || !classes) return converted;
+  return { ...converted, assetClassTotals: { securities: convert(classes.securities), crypto: convert(classes.crypto) } };
+}
+
+export function dailyTotals(sources: DailyAssetSourceSnapshot[], total = sumAvailableSourceTotals(sources)) {
+  const complete = sources.length > 0 && hasAllDailyAmounts(total) &&
+    sources.every(source => source.complete && source.status !== "incomplete" && hasAllDailyAmounts(source.total));
   const status = sources.some(source => source.status === "expired")
     ? "expired" : complete ? "complete" : "incomplete";
   return { complete, status, total } as const;
@@ -144,9 +218,9 @@ export function buildDailyAssetSnapshot(
     source.lifecycle !== "disconnected" && hasManualAssetRecord(source),
   );
   const exchangeRates = recordedSources.flatMap(
-    (source) => source.snapshot.exchangeRates,
+    source => source.kind === "longbridge" ? source.snapshot.exchangeRates : sourceReportingConversionRates(source, []),
   );
-  const reportingRates = longbridgeReportingExchangeRatesForSources(recordedSources);
+  const reportingRates = longbridgeReferenceRates(recordedSources);
   const sourceSnapshots = recordedSources.map((source) =>
     sourceSnapshot(source, day, reportingRates, successfulSourceIds),
   );
@@ -165,25 +239,45 @@ export function mergeDailyTrendObservation(
   next: DailyAssetTrendObservation,
 ): DailyAssetTrendObservation {
   if (!previous || previous.day !== next.day) return next;
+  const rates = next.exchangeRates ?? [];
+  const retained = previous.exchangeRates?.length
+    ? latestReportingRates([...rates, ...previous.exchangeRates]).filter(rate => !rates.includes(rate))
+    : [];
+  const observation = retained.length ? { ...next, exchangeRates: [...rates, ...retained] } : next;
   const previousBySourceId = new Map(
     previous.sources.map((source) => [source.sourceId, source]),
   );
   // 新观测声明当前参与的来源集合；仅沿用同日有效的来源值。
-  const sources = next.sources.map((source) => {
+  function select(source: DailyAssetSourceSnapshot) {
     const previousSource = previousBySourceId.get(source.sourceId);
-    const previousUsable = previousSource?.complete &&
+    if (!previousSource) return source;
+    const timeOrder = compareObservationTimes(source.capturedAt, previousSource.capturedAt);
+    if (source.kind === "manual") {
+      if (timeOrder < 0 || !hasDailyAmount(source.total)) return previousSource;
+      if (timeOrder !== 0 || hasAllDailyAmounts(source.total)) return source;
+      // 同一笔余额先补齐新取得的汇率，再核对已有读数，避免新币种覆盖另一币种的折算。
+      const prior = withDailyConversions(previousSource, observation);
+      let addsCurrency = false;
+      for (const currency of ["USD", "CNY", "HKD"] as const) {
+        const amount = source.total[currency];
+        if (amount == null) addsCurrency ||= prior.total[currency] != null;
+        else if (!matchingRecordTotals({ currency, amount }, prior.total)) return source;
+      }
+      return addsCurrency ? prior : source;
+    }
+    const previousUsable = previousSource.complete &&
       (previousSource.status ?? "complete") === "complete" &&
-      (previousSource.kind === "manual" || shanghaiDay(previousSource.capturedAt) === next.day);
-    return previousUsable && (!source.complete || source.capturedAt < previousSource.capturedAt)
-      ? previousSource : source;
-  });
+      shanghaiDay(previousSource.capturedAt) === next.day;
+    return previousUsable && (!source.complete || timeOrder < 0) ? previousSource : source;
+  }
+  const sources = next.sources.map(source => withDailyConversions(select(source), observation));
   const capturedAt = sources.reduce(
     (latest, source) =>
-      source.capturedAt > latest ? source.capturedAt : latest,
+      !latest || compareObservationTimes(source.capturedAt, latest) > 0 ? source.capturedAt : latest,
     "",
   ) || next.capturedAt;
   return {
-    ...next,
+    ...observation,
     capturedAt,
     sources,
     ...dailyTotals(sources),

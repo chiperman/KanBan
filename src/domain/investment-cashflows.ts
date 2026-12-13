@@ -1,4 +1,4 @@
-import { createTimeWeightedSum, decimalAdd, decimalCompare, decimalDivide, decimalSubtract } from "@/domain/decimal";
+import { createTimeWeightedSum, decimalAdd, decimalCompare, decimalDivide, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { AssetExchangeRate } from "@/domain/assets";
 
@@ -52,18 +52,29 @@ export function createDailyCashflowTotals(
   return (day: string) => totals(Date.parse(day));
 }
 
+/** 分子和分母同乘区间时长，避免逐笔截断权重把零本金变成极小的正数。 */
+export function modifiedDietzReturn(
+  opening: string,
+  profit: string,
+  flows: ReturnType<ReturnType<typeof createDailyCashflowTotals>>,
+) {
+  if (flows.span === null) return null;
+  const capital = decimalAdd(decimalMultiply(opening, flows.span), flows.weightedSum);
+  return decimalCompare(capital, "0") > 0 ? decimalDivide(decimalMultiply(profit, flows.span), capital) : null;
+}
+
 export function createInvestmentPointCalculator(
   opening: { day: string; amount: string },
   records: readonly Pick<SourceInvestmentRecord, "day" | "kind" | "amount">[],
 ) {
   const totals = createDailyCashflowTotals(records, opening.day, "opening");
   return (day: string, total: string | null) => {
+    if (day < opening.day) return { day, total, netInvestment: null, profit: null, returnRatio: null };
     const flows = totals(day);
     const netInvestment = flows.hasFlows ? decimalAdd(opening.amount, flows.net) : opening.amount;
     const profit = total === null ? null : decimalSubtract(total, netInvestment);
-    const denominator = flows.weighted === null ? null : decimalAdd(opening.amount, flows.weighted);
-    const returnRatio = profit === null ? null : day === opening.day && decimalCompare(profit, "0") === 0 ? "0" :
-      denominator !== null && decimalCompare(denominator, "0") > 0 ? decimalDivide(profit, denominator) : null;
+    const flatOpening = day === opening.day && profit === "0" && decimalCompare(netInvestment, "0") > 0;
+    const returnRatio = profit === null ? null : flatOpening ? "0" : modifiedDietzReturn(opening.amount, profit, flows);
     return { day, total, netInvestment, profit, returnRatio };
   };
 }

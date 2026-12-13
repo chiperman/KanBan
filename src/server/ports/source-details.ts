@@ -3,7 +3,7 @@ import type {
   SourceInvestmentRecord,
   SourceInvestmentRecordInput,
 } from "@/domain/source-investment-records";
-import type { DailyAssetTrendObservation } from "./history";
+import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import type { AssetSourceSummary, ManualAssetRecord } from "./sources";
 
 export interface AssetSourceDetailQuery {
@@ -16,7 +16,9 @@ export interface AssetSourceDetailQuery {
 export interface AssetSourceDetailResult {
   sources: AssetSourceSummary[];
   manualRecords: ManualAssetRecord[];
-  history: DailyAssetTrendObservation[];
+  /** 只含本来源金额，手工余额从区间前沿用时包含该记录日的折算结果。 */
+  history: SourceTrendEntry[];
+  /** 来源趋势的首个资产日期，独立于查询区间和资金记录。 */
   firstDay?: string;
   investmentHistory?: SourceInvestmentHistory | null;
   investmentRecords: SourceInvestmentRecord[];

@@ -106,8 +106,9 @@ function commandCheck(sourceId: string, command: AssetSourceCommand) {
     case "delete-source-data":
       return { href: "/settings?view=data#asset-sources", label: "核对来源列表", continueLabel: "确认未删除" };
     case "delete-manual-record": {
+      const { day } = command.previous;
       const query = new URLSearchParams({
-        interval: "custom", from: command.day, to: command.day, checkDay: command.day,
+        interval: "custom", from: day, to: day, checkDay: day,
       });
       return { href: `${sourceHref}?${query}`, label: "核对最新记录", continueLabel: "确认未删除" };
     }

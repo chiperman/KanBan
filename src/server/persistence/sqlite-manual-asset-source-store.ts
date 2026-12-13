@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { assertManualAssetRecordNotFuture } from "@/domain/manual-asset-records";
-import { applyLatestManualAssetRecord } from "./observations";
+import { assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
+import { manualAssetUpdate, type ManualTrendChange } from "./observations";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
 import type { AssetSourceSummary, CreateManualAssetSourceInput, ManualAssetRecordInput } from "@/server/ports";
@@ -13,7 +11,6 @@ import type { SqliteAssetSourceDataStore } from "./sqlite-asset-source-data-stor
 /** 手工来源与记录派生写入模块；跨表事务由调用方统一控制。 */
 export class SqliteManualAssetSourceStore {
   constructor(
-    private readonly database: DatabaseSync,
     private readonly readModel: SqliteDashboardReadModel,
     private readonly observations: SqliteObservationStore,
     private readonly cards: SqliteAssetCardStore,
@@ -57,8 +54,15 @@ export class SqliteManualAssetSourceStore {
     );
   }
 
+  private applyChange(source: AssetSourceSummary, change: ManualTrendChange, capturedAt: string) {
+    const latest = this.readModel.latestManualRecord(source.id);
+    const { updated, recordedToday, changes } = manualAssetUpdate(source, change, latest, capturedAt);
+    this.data.writeManualDetails(updated);
+    if (recordedToday) this.observations.recordSource(source.id, capturedAt);
+    for (const edit of changes) this.observations.updateManualTrend(updated, edit);
+  }
+
   recordManual(sourceId: string, input: ManualAssetRecordInput, capturedAt: string): void {
-    assertManualAssetRecordNotFuture(input.day, shanghaiDay(capturedAt));
     const source = this.readModel.sourceById(sourceId);
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") {
@@ -66,28 +70,19 @@ export class SqliteManualAssetSourceStore {
     }
     const record = { ...input, sourceId, recordedAt: capturedAt };
     this.manualRecords.upsert(record);
-    const latest = this.readModel.latestManualRecord(sourceId);
-    const updated = applyLatestManualAssetRecord(source, latest, capturedAt);
-    this.data.writeManualDetails(updated);
-    this.observations.recordManual(updated, record, capturedAt);
+    this.applyChange(source, { day: record.day, record }, capturedAt);
   }
 
-  deleteManualRecord(sourceId: string, day: string, capturedAt: string): void {
+  deleteManualRecord(sourceId: string, day: string, previous: unknown, capturedAt: string): void {
     const source = this.readModel.sourceById(sourceId);
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") {
       throw new Error("只有手工资产记录可以删除");
     }
+    assertManualRecordCurrent(this.readModel.manualRecord(sourceId, day), previous);
     if (!this.manualRecords.delete(sourceId, day)) {
-      throw new Error("指定日期没有手工资产记录");
+      throw new InvalidManualAssetRecordError("指定日期没有手工资产记录");
     }
-    const latest = this.readModel.latestManualRecord(sourceId);
-    this.data.writeManualDetails(
-      applyLatestManualAssetRecord(source, latest, capturedAt),
-    );
-    this.database
-      .prepare("DELETE FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?")
-      .run(day, sourceId);
-    this.observations.recalculateTrend(day);
+    this.applyChange(source, { day, record: null }, capturedAt);
   }
 }

@@ -1,10 +1,26 @@
+import type { AssetSourceSummary } from "@/domain/asset-sources";
+
 export interface LongbridgeAccountIdentity {
   memberId: string;
   accountChannel: string;
 }
 
+export function isLongbridgeAccountIdentity(value: unknown): value is LongbridgeAccountIdentity {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const account = value as Partial<LongbridgeAccountIdentity>;
+  return typeof account.memberId === "string" && /^\d+$/.test(account.memberId) &&
+    typeof account.accountChannel === "string" && /^[\w-]+$/.test(account.accountChannel);
+}
+
 export type LongbridgeConnectionMode = "cli" | "sdk" | "both";
 export interface LongbridgeTransportStatus { transport: "cli" | "sdk"; fallback: boolean; at: string }
+export type LongbridgeConnectionSource = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
+export interface LongbridgeConnectionState {
+  sources: LongbridgeConnectionSource[];
+  accounts: Record<string, LongbridgeAccountIdentity>;
+  transports: Record<string, LongbridgeTransportStatus>;
+}
+
 export interface LongbridgeConnection {
   version: 1;
   mode: LongbridgeConnectionMode;
@@ -27,8 +43,7 @@ export function parseConnection(reference: string | null): LongbridgeConnection 
     const value = JSON.parse(Buffer.from(reference.slice(prefix.length), "base64url").toString());
     if (value.version !== 1 || !["cli", "sdk", "both"].includes(value.mode) ||
         typeof value.accountId !== "string" || !value.accountId ||
-        typeof value.account?.memberId !== "string" || !/^\d+$/.test(value.account.memberId) ||
-        typeof value.account?.accountChannel !== "string" || !/^[\w-]+$/.test(value.account.accountChannel) ||
+        !isLongbridgeAccountIdentity(value.account) ||
         (value.mode !== "cli" && (typeof value.sdkReference !== "string" || !value.sdkReference.startsWith("macos-keychain:")))) return null;
     return value as LongbridgeConnection;
   } catch { return null; }

@@ -77,7 +77,7 @@ test("SQLite reopen and credential-free restore preserve retained layout facts",
     });
     const exported = await backup.exportBackup("layout.json");
     await reloaded.replaceAssetCards([]);
-    await backup.restore(exported.fileName);
+    await backup.restore(exported.fileName, exported);
     assert.deepEqual(await open().listAssetCards(), expected);
   } finally {
     for (const database of databases) {

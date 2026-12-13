@@ -5,10 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyLongbridgeRealtimeQuotes,
   type ReceivedQuote,
-  longbridgeQuoteTime,
-  longbridgeQuotePeriod,
-  type LongbridgeRealtimeQuote,
+  mergeLongbridgeQuote,
+  parseLongbridgeRealtimeQuote,
 } from "@/domain/longbridge-realtime";
+import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
 import type { AssetSourceSummary } from "@/server/ports";
 
 export type LongbridgeRealtimeState =
@@ -41,9 +41,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
     const connected = sources.filter((source) =>
       enabled && source.kind === "longbridge" && source.lifecycle !== "disconnected",
     );
-    const symbols = [...new Set(connected.flatMap((source) => source.snapshot.holdings)
-      .filter((holding) => holding.assetClass !== "cash" && !holding.symbol.startsWith("CASH."))
-      .map((holding) => holding.symbol))].sort().join(",");
+    const symbols = longbridgeQuoteSymbols(connected.flatMap(source => source.snapshot.holdings)).sort().join(",");
     return {
       subscriptionKey: symbols ? JSON.stringify([connected.map((source) => source.id).sort(), symbols]) : "",
       symbolsKey: symbols,
@@ -66,18 +64,13 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
     const stream = new EventSource("/api/asset-sources/stream");
     const handleQuote = (event: Event) => {
       try {
-        let quote = JSON.parse((event as MessageEvent<string>).data) as LongbridgeRealtimeQuote;
-        if (!quote || !symbols.has(quote.symbol) || typeof quote.last_done !== "string" ||
-          !/^\d+(?:\.\d+)?$/.test(quote.last_done) || longbridgeQuoteTime(quote.timestamp) === null) return;
+        const incoming = parseLongbridgeRealtimeQuote(JSON.parse((event as MessageEvent<string>).data));
+        if (!incoming || !symbols.has(incoming.symbol)) return;
+        const previous = latest.current.quotes.get(incoming.symbol)?.quote;
+        const quote = mergeLongbridgeQuote(previous, incoming, "push");
+        if (!quote) return;
         lastMessageAt = Date.now();
-        const previous = latest.current.quotes.get(quote.symbol)?.quote;
         if (previous) {
-          const previousAt = longbridgeQuoteTime(previous.timestamp);
-          const nextAt = longbridgeQuoteTime(quote.timestamp);
-          if (nextAt === null || (previousAt !== null && nextAt < previousAt)) return;
-          if (quote.prev_close === undefined && longbridgeQuotePeriod(quote) === longbridgeQuotePeriod(previous)) {
-            quote = { ...quote, prev_close: previous.prev_close };
-          }
           if (previous.last_done === quote.last_done && previous.timestamp === quote.timestamp &&
             previous.prev_close === quote.prev_close && previous.trade_status === quote.trade_status &&
             previous.trade_session === quote.trade_session && previous.open === quote.open &&

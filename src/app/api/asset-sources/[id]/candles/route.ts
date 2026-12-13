@@ -1,3 +1,4 @@
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { withOwner } from "@/server/http/owner-route";
 import { supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
 import type { LongbridgeHoldingCandlePeriod } from "@/server/ports";
@@ -25,13 +26,13 @@ export const GET = withOwner(async (
   { params }: { params: Promise<{ id: string }> },
 ) => {
   const { id } = await params;
-  const source = (await services.assetSources.list()).find((item) => item.id === id);
+  const source = await services.assetSources.get(id);
   if (!source) return Response.json({ error: "资产来源不存在" }, { status: 404 });
   if (source.kind !== "longbridge") {
     return Response.json({ error: "只有长桥证券来源支持查看 K 线" }, { status: 400 });
   }
-  if (source.credentialReference === null || source.lifecycle === "disconnected") {
-    return Response.json({ error: "长桥来源已断开，无法读取 K 线" }, { status: 409 });
+  if (!isRefreshableAssetSource(source)) {
+    return Response.json({ error: "长桥来源已断开或凭据不可用，无法读取 K 线" }, { status: 409 });
   }
 
   const url = new URL(request.url);

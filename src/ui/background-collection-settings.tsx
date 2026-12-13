@@ -12,7 +12,7 @@ const time = (value: string | null) => value && Number.isFinite(Date.parse(value
 
 function collectionSourceState(source: CollectionStatus["sources"][number]) {
   if (source.sync.error !== null) {
-    return { label: "同步失败", tone: "error" as const, reason: sourceSyncFailureReason(source.sync), priority: 2 };
+    return { label: "同步失败", tone: "error" as const, reason: sourceSyncFailureReason(source), priority: 2 };
   }
   if (source.sync.status === "expired") {
     return { label: "待更新", tone: "warning" as const, reason: null, priority: 1 };

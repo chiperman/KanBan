@@ -26,6 +26,7 @@ import type {
 import {
   LongbridgeKeychainSdk,
   type LongbridgeNativeQuote,
+  type LongbridgeQuotePoint,
 } from "./longbridge-keychain-sdk";
 import {
   decimalAdd,
@@ -34,12 +35,17 @@ import {
   decimalMultiply,
 } from "@/domain/decimal";
 import {
+  isLongbridgeQuoteHolding,
   isLongbridgeUsOptionSymbol,
+  longbridgeMarketDay,
+  longbridgePriceRefreshSymbols,
   supportsLongbridgeCandlesticks,
 } from "@/domain/longbridge-symbols";
 import { assetResponseError, AssetRequestError, hasManagedAssetRetry } from "../../sdk/asset-sync-diagnostics";
+import { compareSourceHoldingValue } from "../../sdk/valuation-policy";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
+import { latestLongbridgeSessionQuote, longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
 
 export { isLongbridgeUsOptionSymbol } from "@/domain/longbridge-symbols";
 
@@ -71,28 +77,33 @@ function optionalUnixSecondsIso(value: unknown, field: string): string | null {
       : typeof value === "string" && /^\d+$/.test(value)
         ? Number(value)
         : Number.NaN;
-  if (!Number.isSafeInteger(seconds) || seconds < 0) {
+  const milliseconds = Number.isSafeInteger(seconds) ? longbridgeQuoteTime(seconds) : null;
+  if (milliseconds === null) {
     throw new Error(`长桥响应 ${field} 格式无效`);
   }
-  const timestamp = new Date(seconds * 1000);
-  if (Number.isNaN(timestamp.getTime())) {
-    throw new Error(`长桥响应 ${field} 格式无效`);
-  }
-  return timestamp.toISOString();
+  return new Date(milliseconds).toISOString();
 }
 
 function safeQuoteTimestamp(value: unknown): string | null {
-  try {
-    return optionalUnixSecondsIso(value, "quote.timestamp");
-  } catch {
-    return null;
-  }
+  const time = longbridgeQuoteTime(value);
+  return time === null ? null : new Date(time).toISOString();
 }
 
-function quotePrice(value: unknown): string | null {
-  return typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value)
-    ? value
-    : null;
+function hasNewerQuote(previous: string | null | undefined, incoming: string | null | undefined) {
+  if (!previous) return false;
+  const time = longbridgeQuoteTime(previous);
+  return time !== null && time > (longbridgeQuoteTime(incoming) ?? 0);
+}
+
+function latestQuotesBySymbol(quotes: readonly LongbridgeNativeQuote[]) {
+  const latest = new Map<string, LongbridgeQuoteSelection & { prevClose: string | null }>();
+  for (const quote of quotes) {
+    if (isLongbridgeUsOptionSymbol(quote.symbol)) continue;
+    const selected = selectLongbridgeQuote(quote);
+    if (!selected || hasNewerQuote(latest.get(quote.symbol)?.quotedAt, selected.quotedAt)) continue;
+    latest.set(quote.symbol, { ...selected, prevClose: longbridgeQuotePrice(quote.prevClose) });
+  }
+  return latest;
 }
 
 type LongbridgeQuoteSession = Exclude<
@@ -108,98 +119,37 @@ interface LongbridgeQuoteSelection {
   tradeStatus: string | null;
 }
 
-interface KnownLongbridgeQuoteCandidate extends LongbridgeQuoteSelection {
-  quotedAt: string;
+function longbridgeQuoteCandidate(session: LongbridgeQuoteSession, point?: LongbridgeQuotePoint | null) {
+  return point && longbridgeQuotePrice(point.lastDone) !== null
+    ? { price: point.lastDone, timestamp: point.timestamp, session }
+    : null;
 }
 
-function longbridgeQuoteCandidate(
-  session: Exclude<LongbridgeQuoteSession, "unknown">,
-  quote: { lastDone: string; timestamp: number } | null | undefined,
-  delivery: "delayed" | "unknown",
-  tradeStatus: string | null,
-): KnownLongbridgeQuoteCandidate | null {
-  const price = quotePrice(quote?.lastDone);
-  const quotedAt = safeQuoteTimestamp(quote?.timestamp);
-  return price === null || quotedAt === null
-    ? null
-    : { price, session, quotedAt, delivery, tradeStatus };
-}
-
-/**
- * 当前证券报价只由 Longbridge 返回的交易状态、盘外候选及其时间戳决定。
- * 不读取本机时间、市场日历或标的后缀来推断报价所属时段。
- */
 export function selectLongbridgeQuote(
   quote: LongbridgeNativeQuote,
 ): LongbridgeQuoteSelection | null {
-  const tradeStatus = typeof quote.tradeStatus === "string"
-    ? quote.tradeStatus
-    : null;
+  const tradeStatus = typeof quote.tradeStatus === "string" ? quote.tradeStatus : null;
   const delivery = quote.delivery === "delayed" ? "delayed" : "unknown";
-  const primaryPrice = quotePrice(quote.lastDone);
-  const primaryTimestamp = safeQuoteTimestamp(quote.timestamp);
-  const candidates = [
-    ...(tradeStatus === "NORMAL"
-      ? [
-          longbridgeQuoteCandidate(
-            "regular",
-            quote,
-            delivery,
-            tradeStatus,
-          ),
-        ]
-      : []),
-    longbridgeQuoteCandidate(
-      "pre-market",
-      quote.preMarketQuote,
-      delivery,
-      tradeStatus,
-    ),
-    longbridgeQuoteCandidate(
-      "post-market",
-      quote.postMarketQuote,
-      delivery,
-      tradeStatus,
-    ),
-    longbridgeQuoteCandidate(
-      "overnight",
-      quote.overnightQuote,
-      delivery,
-      tradeStatus,
-    ),
-  ].filter((candidate): candidate is KnownLongbridgeQuoteCandidate => candidate !== null);
-
-  if (candidates.length > 0) {
-    const latestAt = candidates.reduce(
-      (latest, candidate) => latest > candidate.quotedAt ? latest : candidate.quotedAt,
-      candidates[0].quotedAt,
-    );
-    const latest = candidates.filter((candidate) => candidate.quotedAt === latestAt);
-    if (latest.length === 1) return latest[0];
-    if (primaryPrice !== null) {
-      return {
-        price: primaryPrice,
-        session: "unknown",
-        quotedAt: primaryTimestamp,
-        delivery,
-        tradeStatus,
-      };
-    }
+  const primary = longbridgeQuoteCandidate("regular", quote);
+  const latest = latestLongbridgeSessionQuote([
+    tradeStatus === "NORMAL" ? primary : null,
+    longbridgeQuoteCandidate("pre-market", quote.preMarketQuote),
+    longbridgeQuoteCandidate("post-market", quote.postMarketQuote),
+    longbridgeQuoteCandidate("overnight", quote.overnightQuote),
+  ]);
+  if (latest) {
     return {
-      ...latest[0],
-      session: "unknown",
+      price: latest.quote.price,
+      session: latest.ambiguous ? "unknown" : latest.quote.session,
+      quotedAt: new Date(latest.time).toISOString(),
+      delivery,
+      tradeStatus,
     };
   }
-
-  return primaryPrice === null
-    ? null
-    : {
-        price: primaryPrice,
-        session: "unknown",
-        quotedAt: primaryTimestamp,
-        delivery,
-        tradeStatus,
-      };
+  if (!primary) return null;
+  const quotedAt = safeQuoteTimestamp(primary.timestamp);
+  if (primary.timestamp != null && quotedAt === null) return null;
+  return { price: primary.price, session: "unknown", quotedAt, delivery, tradeStatus };
 }
 
 function quoteEvidence(
@@ -252,22 +202,6 @@ function listFromPage(page: unknown): JsonRecord[] {
         : [];
     return entries.map(record);
   });
-}
-
-function compareDecimal(left: string, right: string): number {
-  const normalize = (value: string) => {
-    const [integer = "0", fraction = ""] = value.replace(/^\+/, "").split(".");
-    return { integer: integer.replace(/^0+(?=\d)/, ""), fraction };
-  };
-  const a = normalize(left);
-  const b = normalize(right);
-  if (a.integer.length !== b.integer.length) {
-    return a.integer.length - b.integer.length;
-  }
-  const integerOrder = a.integer.localeCompare(b.integer);
-  if (integerOrder !== 0) return integerOrder;
-  const width = Math.max(a.fraction.length, b.fraction.length);
-  return a.fraction.padEnd(width, "0").localeCompare(b.fraction.padEnd(width, "0"));
 }
 
 function decimalText(value: unknown, field: string): string {
@@ -329,9 +263,7 @@ export function mapLongbridgeSnapshot(input: {
   const account = listFromPage(input.accountPages[0] ?? {}).at(0);
   if (!account) throw new Error("长桥账户预览为空");
   const accountCurrency = text(account.currency, "currency");
-  const quotes = new Map(
-    (input.quotes ?? []).map((quote) => [quote.symbol, quote]),
-  );
+  const quotes = latestQuotesBySymbol(input.quotes ?? []);
   const exchangeRates = mapLongbridgeExchangeRates(
     input.exchangeRates ?? [],
     input.syncedAt,
@@ -342,14 +274,11 @@ export function mapLongbridgeSnapshot(input: {
       const symbol = text(item.symbol, "symbol");
       const quantity = text(item.quantity ?? item.holding_units, "quantity");
       const nativePrice = optionalText(item.current_net_asset_value);
-      const quote = quotes.get(symbol);
-      const selectedQuote = quote && !isLongbridgeUsOptionSymbol(symbol)
-        ? selectLongbridgeQuote(quote)
-        : null;
+      const selectedQuote = quotes.get(symbol);
       const price = nativePrice ?? selectedQuote?.price ?? null;
       const currency = text(item.currency, "currency");
       const marketValue =
-        price ? multiplyDecimal(quantity, price) : optionalText(item.market_value);
+        price ? decimalMultiply(quantity, price) : optionalText(item.market_value);
       const sourceAmount =
         marketValue === null
           ? null
@@ -384,9 +313,7 @@ export function mapLongbridgeSnapshot(input: {
         ...(nativePrice === null && selectedQuote
           ? { quoteEvidence: quoteEvidence(selectedQuote, input.syncedAt) }
           : {}),
-        previousClose: quote
-          ? { amount: quote.prevClose, currency }
-          : null,
+        previousClose: selectedQuote?.prevClose ? { amount: selectedQuote.prevClose, currency } : null,
         marketValue,
         sourceMarketValue:
           sourceAmount === null
@@ -459,11 +386,7 @@ export function mapLongbridgeSnapshot(input: {
         changePercent: null,
       }];
   const holdings = [...positionHoldings, ...cashHoldings]
-    .sort((left, right) => {
-      if (left.sourceMarketValue === null) return right.sourceMarketValue === null ? 0 : 1;
-      if (right.sourceMarketValue === null) return -1;
-      return compareDecimal(right.sourceMarketValue.amount, left.sourceMarketValue.amount);
-    });
+    .sort(compareSourceHoldingValue);
   const reportedTotal = {
     amount: text(account.net_assets, "net_assets"),
     currency: accountCurrency,
@@ -476,29 +399,6 @@ export function mapLongbridgeSnapshot(input: {
     syncedAt: input.syncedAt,
   });
 }
-
-function multiplyDecimal(left: string, right: string): string {
-  const parts = (value: string) => {
-    const negative = value.startsWith("-");
-    const unsigned = value.replace(/^[+-]/, "");
-    const [integer = "0", fraction = ""] = unsigned.split(".");
-    return {
-      negative,
-      digits: BigInt(`${integer}${fraction}` || "0"),
-      scale: fraction.length,
-    };
-  };
-  const a = parts(left);
-  const b = parts(right);
-  const scale = a.scale + b.scale;
-  const sign = a.negative !== b.negative ? "-" : "";
-  const digits = (a.digits * b.digits).toString().padStart(scale + 1, "0");
-  if (scale === 0) return `${sign}${digits}`;
-  const integer = digits.slice(0, -scale);
-  const fraction = digits.slice(-scale).replace(/0+$/, "");
-  return fraction ? `${sign}${integer}.${fraction}` : `${sign}${integer}`;
-}
-
 
 const LONGBRIDGE_AUTHORIZATION_ENDPOINT =
   "https://openapi.longbridge.com/oauth2/authorize";
@@ -960,7 +860,8 @@ async function keychainSnapshot(
 ): Promise<AssetSnapshot> {
   return withKeychainAuthenticationRetry(async () => {
     const assets = await sdk.readAssets("USD");
-    const quotes = await sdk.readQuotes(stockSymbols(assets.stockPage));
+    const symbols = stockSymbols(assets.stockPage);
+    const quotes = symbols.length ? await sdk.readQuotes(symbols) : [];
     return mapLongbridgeSnapshot({
       accountPages: [assets.accountPage],
       positionPages: [assets.stockPage, assets.fundPage],
@@ -971,59 +872,61 @@ async function keychainSnapshot(
   });
 }
 
+function valuePositionQuote(
+  holding: AssetHolding,
+  snapshot: AssetSnapshot,
+  price: string,
+  evidence: AssetQuoteEvidence,
+  previousClose: AssetHolding["previousClose"],
+  retainedValuation?: AssetHolding["valuation"],
+): AssetHolding {
+  const marketValue = decimalMultiply(holding.quantity, price);
+  const currency = snapshot.total.currency;
+  const amount = convertLongbridgeAmount(marketValue, holding.currency, currency, snapshot.exchangeRates);
+  return {
+    ...holding,
+    currentPrice: { amount: price, currency: holding.currency },
+    quoteEvidence: evidence,
+    previousClose,
+    marketValue,
+    sourceMarketValue: amount === null ? null : { amount, currency },
+    valuation: amount === null
+      ? { status: "unvalued", reason: `缺少 ${holding.currency}/${currency} 来源汇率` }
+      : retainedValuation?.status === "valued"
+        ? retainedValuation
+        : { status: "valued", priceSource: "Longbridge 行情", pricedAt: evidence.quotedAt ?? evidence.observedAt },
+  };
+}
+
+function usableQuoteEvidence(holding: AssetHolding) {
+  return holding.currentPrice?.currency === holding.currency && holding.quoteEvidence?.freshness !== "unavailable"
+    ? holding.quoteEvidence
+    : undefined;
+}
+
 export function snapshotWithQuotes(
   snapshot: AssetSnapshot,
   quotes: LongbridgeNativeQuote[],
   syncedAt: string,
 ): AssetSnapshot {
-  const bySymbol = new Map(quotes.map((quote) => [quote.symbol, quote]));
+  const bySymbol = latestQuotesBySymbol(quotes);
   return revalueLongbridgeSnapshot({
-    ...revalueLongbridgeSnapshot(snapshot),
+    ...snapshot,
     syncedAt,
-    holdings: snapshot.holdings.map((holding) => {
-      const quote = bySymbol.get(holding.symbol);
-      const selectedQuote = quote && !isLongbridgeUsOptionSymbol(holding.symbol)
-        ? selectLongbridgeQuote(quote)
-        : null;
-      if (!quote || !selectedQuote) {
-        return holding.quoteEvidence === undefined
-          ? holding
-          : {
-              ...holding,
-              quoteEvidence: {
-                ...holding.quoteEvidence,
-                freshness: "retained",
-              },
-            };
+    holdings: snapshot.holdings.map<AssetHolding>((holding) => {
+      if (!isLongbridgeQuoteHolding(holding)) return holding;
+      const selectedQuote = bySymbol.get(holding.symbol);
+      const evidence = usableQuoteEvidence(holding);
+      if (!selectedQuote || hasNewerQuote(evidence?.quotedAt, selectedQuote.quotedAt)) {
+        return evidence?.freshness === "current"
+          ? { ...holding, quoteEvidence: { ...evidence, freshness: "retained" } }
+          : holding;
       }
-      const marketValue = multiplyDecimal(holding.quantity, selectedQuote.price);
-      const pricedAt = selectedQuote.quotedAt ?? syncedAt;
-      const sourceAmount = convertLongbridgeAmount(
-        marketValue, holding.currency, snapshot.total.currency, snapshot.exchangeRates,
+      return valuePositionQuote(
+        holding, snapshot, selectedQuote.price, quoteEvidence(selectedQuote, syncedAt),
+        selectedQuote.prevClose ? { amount: selectedQuote.prevClose, currency: holding.currency } : null,
       );
-      return {
-        ...holding,
-        currentPrice: { amount: selectedQuote.price, currency: holding.currency },
-        quoteEvidence: quoteEvidence(selectedQuote, syncedAt),
-        previousClose: { amount: quote.prevClose, currency: holding.currency },
-        marketValue,
-        sourceMarketValue:
-          sourceAmount === null
-            ? null
-            : { amount: sourceAmount, currency: snapshot.total.currency },
-        valuation:
-          sourceAmount !== null
-            ? {
-              status: "valued" as const,
-                priceSource: "Longbridge 行情",
-                pricedAt,
-              }
-            : {
-                status: "unvalued" as const,
-                reason: `缺少 ${holding.currency}/${snapshot.total.currency} 来源汇率`,
-              },
-      };
-    }),
+    }).sort(compareSourceHoldingValue),
   });
 }
 
@@ -1035,57 +938,30 @@ export function snapshotRetainingMissingQuotes(
   snapshot: AssetSnapshot,
   previous: AssetSnapshot,
 ): AssetSnapshot {
-  const previousBySymbol = new Map(
-    previous.holdings.map((holding) => [holding.symbol, holding]),
-  );
+  const key = (holding: AssetHolding) => JSON.stringify([holding.symbol, holding.currency]);
+  const previousQuotes = new Map<string, AssetHolding>();
+  for (const holding of previous.holdings) {
+    const evidence = usableQuoteEvidence(holding);
+    if (!evidence || !isLongbridgeQuoteHolding(holding)) continue;
+    const id = key(holding);
+    if (!hasNewerQuote(previousQuotes.get(id)?.quoteEvidence?.quotedAt, evidence.quotedAt)) {
+      previousQuotes.set(id, holding);
+    }
+  }
   return revalueLongbridgeSnapshot({
-    ...revalueLongbridgeSnapshot(snapshot),
-    holdings: snapshot.holdings.map((holding) => {
-      if (holding.currentPrice !== null || holding.quoteEvidence !== undefined) {
-        return holding;
-      }
-      const retained = previousBySymbol.get(holding.symbol);
-      if (
-        retained?.currentPrice === null ||
-        retained?.currentPrice === undefined ||
-        retained.quoteEvidence === undefined
-      ) {
-        return holding;
-      }
-      const marketValue = multiplyDecimal(
-        holding.quantity,
-        retained.currentPrice.amount,
+    ...snapshot,
+    holdings: snapshot.holdings.map<AssetHolding>((holding) => {
+      if (!isLongbridgeQuoteHolding(holding) || (holding.currentPrice && !holding.quoteEvidence)) return holding;
+      const retained = previousQuotes.get(key(holding));
+      if (!retained?.currentPrice || !retained.quoteEvidence) return holding;
+      const evidence = usableQuoteEvidence(holding);
+      if (evidence && !hasNewerQuote(retained.quoteEvidence.quotedAt, evidence.quotedAt)) return holding;
+      return valuePositionQuote(
+        holding, snapshot, retained.currentPrice.amount, { ...retained.quoteEvidence, freshness: "retained" },
+        retained.previousClose?.currency === holding.currency ? retained.previousClose : null,
+        retained.valuation,
       );
-      const sourceAmount = convertLongbridgeAmount(
-        marketValue,
-        holding.currency,
-        snapshot.total.currency,
-        snapshot.exchangeRates,
-      );
-      return {
-        ...holding,
-        currentPrice: retained.currentPrice,
-        quoteEvidence: {
-          ...retained.quoteEvidence,
-          freshness: "retained",
-        },
-        previousClose: retained.previousClose ?? holding.previousClose,
-        marketValue,
-        sourceMarketValue:
-          sourceAmount === null
-            ? null
-            : { amount: sourceAmount, currency: snapshot.total.currency },
-        valuation:
-          sourceAmount !== null && retained.valuation.status === "valued"
-            ? retained.valuation
-            : {
-                status: "unvalued" as const,
-                reason: sourceAmount === null
-                  ? `保留的 Longbridge 行情缺少 ${holding.currency}/${snapshot.total.currency} 来源汇率`
-                  : "保留的 Longbridge 行情此前不可估值",
-              },
-      };
-    }),
+    }).sort(compareSourceHoldingValue),
   });
 }
 
@@ -1191,13 +1067,10 @@ export class KeychainLongbridgeSourceRefresher implements AssetSourceRefresher {
       throw new Error("长桥来源不是 macOS Keychain 凭证，请重新连接");
     }
     if (mode === "prices") {
-      const quotes = await withKeychainAuthenticationRetry(() =>
-        this.sdk.readQuotes(
-          source.snapshot.holdings
-            .map((holding) => holding.symbol)
-            .filter((symbol) => !isLongbridgeUsOptionSymbol(symbol)),
-        ),
-      );
+      const symbols = longbridgePriceRefreshSymbols(source.snapshot.holdings);
+      const quotes = symbols.length
+        ? await withKeychainAuthenticationRetry(() => this.sdk.readQuotes(symbols))
+        : [];
       return { snapshot: snapshotWithQuotes(source.snapshot, quotes, attemptedAt) };
     }
     const snapshot = await keychainSnapshot(this.sdk, attemptedAt);
@@ -1253,48 +1126,23 @@ function candleValue(value: unknown, field: string): string {
   return value;
 }
 
-function marketTimeZone(symbol: string): string {
-  const market = symbol.split(".").at(-1)?.toUpperCase();
-  switch (market) {
-    case "US": return "America/New_York";
-    case "HK": return "Asia/Hong_Kong";
-    case "SG": return "Asia/Singapore";
-    case "SH":
-    case "SZ": return "Asia/Shanghai";
-    default: return "Asia/Shanghai";
-  }
-}
-
-function marketTradeDate(time: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(time));
-  const field = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value;
-  const year = field("year");
-  const month = field("month");
-  const day = field("day");
-  if (!year || !month || !day) throw new Error("长桥近五日走势日期格式无效");
-  return `${year}-${month}-${day}`;
+function orderedHoldingHistory<T extends { time: string }>(points: T[]): T[] {
+  const byTime = new Map<string, T>();
+  for (const point of points) byTime.set(point.time, point);
+  return [...byTime.values()].sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0);
 }
 
 function latestFiveTradingDayTrend(
   points: LongbridgeHoldingTrendPoint[],
   symbol: string,
 ): LongbridgeHoldingTrendPoint[] {
-  const sorted = [...points].sort((left, right) =>
-    Date.parse(left.time) - Date.parse(right.time),
-  );
-  const timeZone = marketTimeZone(symbol);
-  const dates = new Set<string>();
-  for (const point of [...sorted].reverse()) {
-    dates.add(marketTradeDate(point.time, timeZone));
-    if (dates.size === 5) break;
+  const sorted = orderedHoldingHistory(points);
+  const days = new Set<string>();
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    days.add(longbridgeMarketDay(symbol, Date.parse(sorted[i].time)));
+    if (days.size > 5) return sorted.slice(i + 1);
   }
-  return sorted.filter((point) => dates.has(marketTradeDate(point.time, timeZone)));
+  return sorted;
 }
 
 /**
@@ -1324,7 +1172,7 @@ export class ServeLongbridgeHoldingCandlestickReader
       input.period,
       LONG_BRIDGE_CANDLE_COUNTS[input.period],
     );
-    return candles.map((candle) => ({
+    return orderedHoldingHistory(candles.map((candle) => ({
       time: optionalUnixSecondsIso(candle.timestamp, "candlestick.timestamp")
         ?? (() => { throw new Error("长桥 K 线缺少时间"); })(),
       open: candleValue(candle.open, "open"),
@@ -1333,7 +1181,7 @@ export class ServeLongbridgeHoldingCandlestickReader
       close: candleValue(candle.close, "close"),
       volume: candleValue(candle.volume, "volume"),
       turnover: candleValue(candle.turnover, "turnover"),
-    }));
+    })));
   }
 
   async readFiveDayTrend(input: {

@@ -1,5 +1,13 @@
 import type { SqliteMetadataStore } from "./sqlite-metadata-store";
 
+export const sourceRefreshLeaseKey = (sourceId: string) => `asset_source_refresh:${sourceId}`;
+
+interface RefreshLease {
+  token: string;
+  expiresAt: number;
+  revoked?: boolean;
+}
+
 export interface SqliteAssetFullRefreshState {
   attemptedAt: string | null;
   inProgressAt: string | null;
@@ -79,21 +87,26 @@ export class SqliteRefreshStateStore {
     );
   }
 
+  private lease(key: string): RefreshLease | null {
+    const value = this.metadataStore.get(key);
+    return value === null ? null : JSON.parse(value);
+  }
+
   claimLease(key: string, token: string, now: string, leaseMs: number): boolean {
-    const previous = this.metadataStore.get(key);
-    if (previous !== null) {
-      const lease = JSON.parse(previous) as { expiresAt: number };
-      if (lease.expiresAt > Date.parse(now)) return false;
-    }
+    const lease = this.lease(key);
+    if (lease && lease.expiresAt > Date.parse(now)) return false;
     this.metadataStore.set(key, JSON.stringify({ token, expiresAt: Date.parse(now) + leaseMs }));
     return true;
   }
 
   ownsLease(key: string, token: string, now: string): boolean {
-    const value = this.metadataStore.get(key);
-    if (value === null) return false;
-    const lease = JSON.parse(value) as { token: string; expiresAt: number };
-    return lease.token === token && lease.expiresAt > Date.parse(now);
+    const lease = this.lease(key);
+    return lease?.token === token && !lease.revoked && lease.expiresAt > Date.parse(now);
+  }
+
+  revokeLease(key: string): void {
+    const lease = this.lease(key);
+    if (lease && !lease.revoked) this.metadataStore.set(key, JSON.stringify({ ...lease, revoked: true }));
   }
 
   releaseLease(key: string, token: string): void {

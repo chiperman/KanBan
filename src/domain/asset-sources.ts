@@ -31,3 +31,27 @@ export interface AssetSourceSummary {
 }
 
 export type WorkbenchSource = Omit<AssetSourceSummary, "credentialReference" | "permissions">;
+export type SourceConnection = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
+
+export function matchesSourceConnection(
+  current: SourceConnection,
+  expected: SourceConnection,
+): boolean {
+  return current.lifecycle !== "disconnected" &&
+    current.id === expected.id && current.kind === expected.kind &&
+    current.accountId === expected.accountId && current.credentialReference === expected.credentialReference;
+}
+
+export function hasSourceCredential(source: { credentialReference?: string | null }): boolean {
+  return Boolean(source.credentialReference?.trim());
+}
+
+export function isRefreshableAssetSource(source: {
+  kind: string;
+  lifecycle?: AssetSourceSummary["lifecycle"];
+  credentialReference?: string | null;
+  credentialAvailable?: boolean;
+}): boolean {
+  return source.kind !== "manual" && source.lifecycle !== "disconnected" &&
+    (source.credentialAvailable ?? hasSourceCredential(source));
+}

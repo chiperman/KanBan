@@ -1,3 +1,4 @@
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import type { AssetRefreshIntent } from "@/server/ports";
@@ -49,14 +50,9 @@ export const POST = ownerWrite(async (services, request) => {
       ? [parsedIntent.sourceId]
       : []
   );
-  const sources = await services.assetSources.list();
-  const invalidTarget = targetIds.some((id) => {
-    const source = sources.find((item) => item.id === id);
-    return source === undefined ||
-      source.lifecycle === "disconnected" ||
-      source.credentialReference === null;
-  });
-  if (invalidTarget) {
+  const sources = new Map((await services.assetSources.listConnections()).filter(isRefreshableAssetSource)
+    .map(source => [source.id, source.kind]));
+  if (targetIds.some(id => !sources.has(id))) {
     return Response.json(
       { error: "资产来源未连接或只读凭证不可用" },
       { status: 409 },
@@ -69,6 +65,10 @@ export const POST = ownerWrite(async (services, request) => {
       ? { sourceIds: normalizedSourceIds }
       : {}),
   });
+  if (!report.skipped && report.sourceResults?.some(result =>
+    result.outcome !== "superseded" && sources.get(result.sourceId) === "longbridge")) {
+    await services.longbridgeDailyAssets?.run();
+  }
   return Response.json(report);
 });
 

@@ -11,6 +11,8 @@ import type {
   LongbridgeAuthorizationResult,
   OkxAuthorizationResult,
 } from "@/server/ports";
+import type { InMemoryInvestmentBooks } from "./investments";
+import { isRefreshableAssetSource } from "@/domain/asset-sources";
 
 export class InMemoryAssetSourceConnections implements AssetSourceConnections {
   private failMessage: string | null = null;
@@ -22,6 +24,7 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
     private readonly dailySnapshots: InMemoryDailyAssetSnapshots,
     private readonly clock: Clock,
     private readonly fullRefreshState: AssetFullRefreshState,
+    private readonly investmentBooks: InMemoryInvestmentBooks,
   ) {}
 
   failNext(message: string | undefined): void {
@@ -83,25 +86,15 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
       ? currentSources.map((source) =>
           source.id === sourceId ? connected : source,
         )
-      : [
-          ...currentSources,
-          {
-        id: sourceId,
-            kind: config.kind,
-            label: result.account.label,
-            accountId: result.account.id,
-            permissions: result.permissions,
-            credentialReference,
-            snapshot: result.snapshot,
-            lifecycle: "connected",
-            sync: {
-              status: "current",
-              lastSuccessfulAt: result.snapshot.syncedAt,
-              lastAttemptAt: result.snapshot.syncedAt,
-              error: null,
-            },
-          },
-        ];
+      : [...currentSources, connected];
+    if (!existing) {
+      try {
+        await this.investmentBooks.registerSource(connected, this.clock.now().toISOString());
+      } catch (error) {
+        await this.secrets.remove(credentialReference);
+        throw error;
+      }
+    }
     await this.sources.replaceAll(updatedSources);
     if (!existing) {
       await this.cards.replaceAll([
@@ -116,18 +109,13 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
         },
       ]);
     }
-    const isFirstAutomaticSource = !currentSources.some(
-      (source) =>
-        source.kind !== "manual" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-    );
-    const observation = buildDailyAssetSnapshot(
-      updatedSources,
-      this.clock.now().toISOString(),
-    );
-    if (isFirstAutomaticSource && observation.complete) {
-      await this.dailySnapshots.record(observation, true);
+    const isFirstAutomaticSource = !currentSources.some(isRefreshableAssetSource);
+    if (!existing) {
+      await this.dailySnapshots.record(buildDailyAssetSnapshot(
+        updatedSources,
+        this.clock.now().toISOString(),
+        new Set([sourceId]),
+      ), true);
     }
     if (isFirstAutomaticSource) {
       await this.fullRefreshState.initialize(this.clock.now().toISOString());
@@ -230,7 +218,6 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
 import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
-import type { InvestmentBookStore } from "@/domain/investment-books";
 import { FakeAssetSources, InMemoryAssetCardStore, InMemoryDailyAssetSnapshots } from "./stores";
 import { InMemorySecretStore } from "./credentials";
 
@@ -241,16 +228,11 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     private readonly secrets: InMemorySecretStore,
     private readonly dailySnapshots: InMemoryDailyAssetSnapshots,
     private readonly fullRefreshState: AssetFullRefreshState,
-    private readonly investmentBooks: InvestmentBookStore,
+    private readonly investmentBooks: InMemoryInvestmentBooks,
   ) {}
 
   private async clearCycleWhenNoRefreshableSources(): Promise<void> {
-    const hasRefreshableSource = (await this.sources.list()).some(
-      (source) =>
-        source.kind !== "manual" &&
-        source.lifecycle !== "disconnected" &&
-        source.credentialReference !== null,
-    );
+    const hasRefreshableSource = (await this.sources.list()).some(isRefreshableAssetSource);
     if (!hasRefreshableSource) await this.fullRefreshState.clear();
   }
 
@@ -291,15 +273,8 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     const sources = await this.sources.list();
     const source = sources.find((item) => item.id === sourceId);
     if (!source) throw new Error("资产来源不存在");
-    if (source.kind !== "manual") {
-      throw new Error("只有手工资产来源可以设置资产类别");
-    }
-    if (assetClass === null) {
-      const { manualAssetClass: _manualAssetClass, ...rest } = source;
-      await this.sources.update(rest);
-      return;
-    }
-    await this.sources.update({ ...source, manualAssetClass: assetClass });
+    const classification = await this.investmentBooks.classifyManualSource(source, assetClass);
+    await this.sources.update({ ...source, ...classification });
   }
 
   async setEvmTokenPreference(

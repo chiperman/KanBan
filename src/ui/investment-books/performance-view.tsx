@@ -15,7 +15,7 @@ import { VibeMetric } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useMemo } from "react";
 
-import { buildBookChartPoints, buildBookFundingEvents, buildBookRange } from "./model";
+import { buildBookChartFunding, buildBookChartPoints, buildBookRange } from "./model";
 import { bookMoney, type InvestmentBookSource } from "./shared";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
@@ -55,15 +55,13 @@ export function BookPerformanceView({
   );
   const bookId = analysis.book.id;
   const current = analysis.summary;
-  const firstValuationDay = analysis.points.find((point) => point.total !== null)?.day;
-  const startPoint = analysis.points.find((point) => point.day === startDay);
-  const endPoint = analysis.points.find((point) => point.day === endDay);
+  const { firstValuationDay, fundingProjection } = analysis;
   const analyzeInterval = useMemo(
     () => createInvestmentBookIntervalAnalyzer({ points: analysis.points, state, bookId, startDay }),
     [analysis.points, state, bookId, startDay],
   );
   const interval = useMemo(() => analyzeInterval(endDay), [analyzeInterval, endDay]);
-  const fundingEvents = useMemo(() => buildBookFundingEvents(analysis), [analysis]);
+  const funding = useMemo(() => buildBookChartFunding(analysis.records, state.records), [analysis.records, state.records]);
   const selectedPoints = useMemo(
     () => !days.length ? [] : isInterval
       ? analysis.points.filter(point => point.day >= startDay && point.day <= endDay)
@@ -80,14 +78,17 @@ export function BookPerformanceView({
   });
   const points = useMemo(
     () => buildBookChartPoints({
-      days, isInterval, startDay, analysis, analyzeInterval, curve, fundingEvents,
+      days, isInterval, startDay, analysis, analyzeInterval, curve, funding,
     }),
-    [days, isInterval, startDay, analysis, analyzeInterval, curve, fundingEvents],
+    [days, isInterval, startDay, analysis, analyzeInterval, curve, funding],
   );
+  const performance = isInterval ? interval : current;
+  const returnRatio = performance?.returnRatio;
+  const onlyRateUnavailable = performance?.profit != null && returnRatio == null;
   const metrics = [
     {
       label: isInterval ? "期末资产" : "资产总额",
-      value: isInterval ? interval.total : (current?.total ?? null),
+      value: performance?.total,
       unit: analysis.book.currency,
     },
     {
@@ -97,19 +98,35 @@ export function BookPerformanceView({
     },
     {
       label: isInterval ? "区间收益" : "累计收益",
-      value: isInterval ? interval.profit : (current?.profit ?? null),
+      value: performance?.profit,
       unit: analysis.book.currency,
     },
     {
       label: isInterval ? "区间收益率" : "累计收益率",
-      value:
-        (isInterval ? interval.returnRatio : current?.returnRatio) == null
-          ? null
-          : decimalMultiply((isInterval ? interval.returnRatio : current?.returnRatio)!, "100"),
+      value: returnRatio == null ? null : decimalMultiply(returnRatio, "100"),
+      unavailableLabel: onlyRateUnavailable ? "暂不可算" : undefined,
       unit: "%",
     },
   ];
   const chartRange = { ...trendRange, currentDay, firstDay: analysis.firstTrendDay ?? undefined };
+  const fundingNotice = isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason;
+  let performanceNotice: string | null = null;
+  if (onlyRateUnavailable) {
+    if (!isInterval && current?.day === analysis.opening?.day) {
+      performanceNotice = "估值与期初本金在同一天。计算累计收益率需要正的加权本金和之后的完整估值。";
+    } else if (showSensitiveInfo) {
+      performanceNotice = "按出入金时间加权后，本金为零或负数，无法计算收益率。";
+    }
+  } else if (isInterval && interval.profit === null) {
+    const start = selectedPoints[0];
+    if (analysis.opening && startDay < analysis.opening.day) {
+      performanceNotice = `区间起点早于期初本金日 ${analysis.opening.day}。请从该日起选择两个有完整估值的日期。`;
+    } else if (start?.day !== startDay || start.total === null || interval.total === null) {
+      performanceNotice = "所选起止日期缺少完整资产估值，区间收益暂不可算。可调整日期，或在记账记录中补齐估值。";
+    } else if (startDay === endDay) {
+      performanceNotice = "计算区间收益需选择至少两个日期。";
+    }
+  }
 
   return (
     <section className="source-performance" aria-label={`${analysis.book.name}投资表现`}>
@@ -120,7 +137,7 @@ export function BookPerformanceView({
               <h2 className="investment-books__metric-title">{metric.label}</h2>
             ) : <p className="investment-books__metric-label">{metric.label}</p>}
             {metric.value == null ? (
-              <p className="investment-books__metric-unavailable">数据不足</p>
+              <p className="investment-books__metric-unavailable">{metric.unavailableLabel ?? "数据不足"}</p>
             ) : (
               <VibeMetric
                 animate={false}
@@ -137,20 +154,8 @@ export function BookPerformanceView({
           </article>
         ))}
       </div>
-      {(isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason) ? (
-        <VibeNotice tone="info" role="status">
-          {isInterval ? analysis.fundingMissingReason : analysis.summaryMissingReason}
-        </VibeNotice>
-      ) : null}
-      {isInterval && (startPoint?.total == null || endPoint?.total == null) ? (
-        <VibeNotice tone="info" role="status">
-          所选起止日期缺少完整资产估值，区间收益暂不可算。可调整日期，或在记账记录中补齐估值。
-        </VibeNotice>
-      ) : isInterval && startDay === endDay ? (
-        <VibeNotice tone="info" role="status">
-          计算区间收益需选择至少两个日期。
-        </VibeNotice>
-      ) : null}
+      {fundingNotice ? <VibeNotice tone="info" role="status">{fundingNotice}</VibeNotice> : null}
+      {performanceNotice ? <VibeNotice tone="info" role="status">{performanceNotice}</VibeNotice> : null}
       {showSensitiveInfo && historyComparison ? (
         <VibeDisclosure className="daily-trend-details investment-books__reconciliation" summary={<>
             <span className="investment-books__reconciliation-label">
@@ -224,6 +229,7 @@ export function BookPerformanceView({
           formatDay={formatShanghaiDayLabel}
           dateAxisPresentation="compact"
           chartHeight={320}
+          emptyMessage={curve === "total" ? "所选区间暂无资产估值" : "所选区间暂无可计算的收益率"}
           points={points}
           isSensitiveHidden={!showSensitiveInfo}
           showLineGlow={false}
@@ -240,12 +246,12 @@ export function BookPerformanceView({
               returnLabel={isInterval ? "区间收益率" : "累计收益率"}
             />
           ) : null}
-          {analysis.fundingProjectionAvailable &&
-          analysis.firstRecordDay &&
-          (!firstValuationDay || analysis.firstRecordDay < firstValuationDay) &&
-          (!firstValuationDay || days[0] < firstValuationDay) ? (
+          {fundingProjection && endDay >= fundingProjection.from &&
+          (!fundingProjection.until || startDay < fundingProjection.until) ? (
             <p className="trend-note">
-              {curve === "total"
+              {fundingProjection.until && fundingProjection.until !== firstValuationDay
+                ? `${formatShanghaiFullDayLabel(fundingProjection.until)} 前的总资产按累计资金推算，推算金额不计入收益率。`
+                : curve === "total"
                 ? firstValuationDay
                   ? `资产估值始于 ${formatShanghaiFullDayLabel(firstValuationDay)}；此前总资产按累计资金推算。`
                   : "当前没有真实资产估值，总资产按累计资金推算。"
@@ -259,7 +265,7 @@ export function BookPerformanceView({
       <VibeDisclosure className="daily-trend-details" summary="计算口径">
         <div className="daily-trend-details-content">
           <p>
-            累计指标截至最近完整估值日。总资产图在首次估值前按累计资金推算。{analysis.book.automatic
+            累计指标截至最近完整估值日。首次估值前，总资产按期初本金和累计出入金推算。{analysis.book.automatic
               ? "数据不完整时，图中沿用此前的金额。可在记账记录中补录当天总额。"
               : "两次记录之间沿用上次的资产金额。"}
             推算和沿用的金额只供查看。区间收益需要起止日都有完整估值。

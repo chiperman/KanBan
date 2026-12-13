@@ -1,3 +1,44 @@
+import type { AssetHolding } from "@/domain/assets";
+
+export function longbridgeMarketTimeZone(symbol: string): string {
+  switch (symbol.split(".").at(-1)?.toUpperCase()) {
+    case "US": return "America/New_York";
+    case "HK": return "Asia/Hong_Kong";
+    case "SG": return "Asia/Singapore";
+    default: return "Asia/Shanghai";
+  }
+}
+
+const marketDateFormats = new Map<string, Intl.DateTimeFormat>();
+
+export function longbridgeMarketDay(symbol: string, time: number): string {
+  const timeZone = longbridgeMarketTimeZone(symbol);
+  let format = marketDateFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    marketDateFormats.set(timeZone, format);
+  }
+  const parts = format.formatToParts(time);
+  const value = (type: string) => parts.find((part) => part.type === type)!.value;
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
+export function isLongbridgeQuoteHolding(holding: AssetHolding): boolean {
+  return holding.assetClass !== "cash" && holding.symbol !== `CASH.${holding.currency}` && holding.symbol.trim() !== "";
+}
+
+export function longbridgeQuoteSymbols(holdings: readonly AssetHolding[]): string[] {
+  const symbols = new Set<string>();
+  for (const holding of holdings) {
+    if (isLongbridgeQuoteHolding(holding)) symbols.add(holding.symbol);
+  }
+  return [...symbols];
+}
+
+export function longbridgePriceRefreshSymbols(holdings: readonly AssetHolding[]): string[] {
+  return longbridgeQuoteSymbols(holdings).filter(symbol => !isLongbridgeUsOptionSymbol(symbol));
+}
+
 /** 长桥美股期权代码：标的、YYMMDD、C/P 与可变长度行权价。 */
 export function isLongbridgeUsOptionSymbol(symbol: string): boolean {
   const match = /^(?:[A-Z0-9.^_-]+)(\d{6})[CP]\d+\.US$/i.exec(symbol);

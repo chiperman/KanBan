@@ -70,7 +70,8 @@ test("SQLite 同日断开后全量观测移除旧来源，手工增量保留其�
   assert.equal(trend.total.USD, "160");
   assert.equal(trend.status, "complete");
   assert.equal((await state.database.listSources()).find(source => source.id === "beta")?.snapshot.total.amount, "200", "断开继续保留当前来源金额");
-  await state.database.recordManualAssetSource(manualId, { day: "2026-10-02", amount: "70", currency: "USD" }, "2026-10-02T03:00:00.000Z");
+  const [previous] = await state.database.listManualAssetRecords();
+  await state.database.recordManualAssetSource(manualId, { day: "2026-10-02", amount: "70", currency: "USD" }, "2026-10-02T03:00:00.000Z", previous);
   [trend] = await state.snapshots.listTrendObservations();
   assert.equal(trend.total.USD, "180");
   assert.equal(trend.sources.find(source => source.sourceId === "alpha")?.capturedAt, "2026-10-02T02:00:00.000Z");
@@ -89,7 +90,8 @@ test("SQLite 部分失败保留成功来源并更新新成功值，手工增量�
   assert.equal(trend.total.USD, "360");
   assert.equal(trend.status, "complete");
   assert.equal(trend.sources.find(source => source.sourceId === "alpha")?.total.USD, "110");
-  await state.database.recordManualAssetSource(manualId, { day: "2026-10-02", amount: "70", currency: "USD" }, "2026-10-02T03:00:00.000Z");
+  const [previous] = await state.database.listManualAssetRecords();
+  await state.database.recordManualAssetSource(manualId, { day: "2026-10-02", amount: "70", currency: "USD" }, "2026-10-02T03:00:00.000Z", previous);
   [trend] = await state.snapshots.listTrendObservations();
   assert.equal(trend.total.USD, "380");
   assert.equal(trend.status, "complete");

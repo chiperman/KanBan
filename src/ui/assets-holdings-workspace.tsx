@@ -4,12 +4,12 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { useMemo, useState, type ReactNode } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { longbridgeReferenceRates } from "@/domain/investment-performance";
 import { decimalCompare } from "@/domain/decimal";
 import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import {
   compareNullableDecimalDescending,
   convertCurrencyAmount,
+  longbridgeReferenceRates,
   sourceReportingConversionRates,
   type ReportingCurrency,
 } from "@/domain/valuation";
@@ -17,7 +17,6 @@ import type { AssetHolding } from "@/server/ports";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import {
   assetHoldingDisplayName,
-  assetHoldingKey,
   AssetHoldingPositionStatus,
 } from "@/ui/asset-product-coverage";
 import {
@@ -25,7 +24,7 @@ import {
   formatAssetQuantity,
   formatAssetUnitPrice,
 } from "@/ui/asset-price-display";
-import { createHoldingSearch } from "@/ui/asset-holding-display";
+import { assetHoldingKeys, createHoldingSearch } from "@/ui/asset-holding-display";
 import { holdingFloatingProfit, holdingTodayProfit } from "@/ui/asset-source-card/holding-detail-model";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { signedAmount } from "@/ui/signed-amount";
@@ -53,6 +52,7 @@ type AssetClassFilter = "all" | "securities" | "crypto" | "cash" | "other";
 type ValuationFilter = "all" | "valued" | "attention";
 
 type HoldingObservation = {
+  observationKey: string;
   holding: AssetHolding;
   source: WorkbenchSource;
   sourceRates: ReturnType<typeof sourceReportingConversionRates>;
@@ -211,7 +211,9 @@ export function AssetsHoldingsWorkspace({
       liveSources.flatMap((source) => {
         if (source.kind === "manual") return [];
         const sourceRates = sourceReportingConversionRates(source, reportingRates);
+        const holdingKeys = assetHoldingKeys(source.id, source.snapshot.holdings);
         return activeSourceHoldings(source).map((holding) => ({
+          observationKey: holdingKeys.get(holding)!,
           holding,
           source,
           sourceRates,
@@ -346,7 +348,7 @@ export function AssetsHoldingsWorkspace({
                   <th scope="col">数据状态</th>
                 </tr>
               </thead>
-              {filteredObservations.map(({ holding, source, sourceRates, marketValue }) => {
+              {filteredObservations.map(({ observationKey, holding, source, sourceRates, marketValue }) => {
                 const showSourceMarketValue =
                   showSensitiveInfo && holding.sourceMarketValue !== null &&
                   holding.sourceMarketValue !== undefined && (
@@ -360,7 +362,6 @@ export function AssetsHoldingsWorkspace({
                 const convertedProfit = floatingProfit === null ? null : convertCurrencyAmount(
                   floatingProfit, holding.currency, currency, sourceRates,
                 );
-                const observationKey = `${source.id}:${assetHoldingKey(holding)}`;
                 const isEvidenceOpen = expandedEvidenceKeys.includes(observationKey);
                 return (
                   <Collapsible

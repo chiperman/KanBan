@@ -251,7 +251,7 @@ function historyFor({
   currentObservedAt: string;
   manualRecords: ManualAssetRecord[];
 }): DailyAssetTrendObservation[] {
-  const recordOn = indexManualRecords(manualRecords);
+  const manualBySource = indexManualRecords(manualRecords);
   const dailyChangeBySource = new Map([
     ["demo-longbridge", 680],
     ["demo-binance", -420],
@@ -290,7 +290,7 @@ function historyFor({
             Math.cos(daysBeforeToday * 0.43 + volatility.phase) *
             volatility.amplitude * 0.38;
         const manualRecord = source.kind === "manual"
-          ? recordOn(source.id, day)
+          ? manualBySource.get(source.id)?.(day)
           : null;
         if (source.kind === "manual" && !manualRecord) {
           throw new Error("演示手工来源缺少期初记录");

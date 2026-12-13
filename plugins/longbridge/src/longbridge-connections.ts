@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { hasSourceCredential, isRefreshableAssetSource } from "@/domain/asset-sources";
+import { longbridgeQuotePrice } from "@/domain/longbridge-realtime";
 import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
 import type { AssetSourceRefresher, AssetSourceSummary, LongbridgeAuthorizationResult, LongbridgeOAuth, LongbridgeHoldingCandlestickReader, LongbridgeBenchmarkCandlestickReader, FormalSettlementCandleReader, FormalSettlementTradingCalendar } from "@/server/ports";
 import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
 import { cliIdentity, sameAccount } from "./longbridge-cli-identity";
-import { connectionReference, parseConnection, type LongbridgeConnection, type LongbridgeConnectionMode, type LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
+import { connectionReference, parseConnection, type LongbridgeConnection, type LongbridgeConnectionMode, type LongbridgeConnectionSource, type LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
 import { KeychainLongbridgeOAuth, KeychainLongbridgeSourceRefresher, ServeLongbridgeHoldingCandlestickReader, ServeLongbridgeBenchmarkCandlestickReader, ServeLongbridgeFormalSettlementCandleReader, selectLongbridgeQuote } from "./longbridge";
 import { ServeLongbridgeSourceRefresher } from "./longbridge-serve-assets";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
@@ -15,7 +17,7 @@ import { dailyAssetQuery, LONG_BRIDGE_DAILY_PATH } from "../../sdk/longbridge-da
 
 const runFile = promisify(execFile);
 interface ConnectionStore {
-  listSources(): Promise<AssetSourceSummary[]>;
+  listSources(): Promise<LongbridgeConnectionSource[]>;
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null;
   pinLongbridgeAccount(sourceId: string, account: LongbridgeAccountIdentity): void;
   longbridgeTransport(sourceId: string): LongbridgeTransportStatus | null;
@@ -40,8 +42,8 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   private cliMarket: { reference: string; reader: LongbridgeServeMarketData } | null = null;
   constructor(private readonly store: ConnectionStore) {}
 
-  private binding(source: AssetSourceSummary): LongbridgeConnection {
-    if (source.kind !== "longbridge" || !source.credentialReference) throw new Error("长桥来源不存在或未连接");
+  private binding(source: LongbridgeConnectionSource): LongbridgeConnection {
+    if (source.kind !== "longbridge" || !source.credentialReference?.trim()) throw new Error("长桥来源不存在或未连接");
     const current = parseConnection(source.credentialReference);
     if (current) {
       if (current.accountId !== source.accountId) throw new Error("长桥账户绑定已改变");
@@ -59,7 +61,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   async prepareSdkAuthorization(): Promise<void> {
     // 必须在 OAuth 覆盖 Keychain 前固定旧来源身份。
     for (const source of await this.store.listSources()) {
-      if (source.kind === "longbridge" && source.credentialReference && !parseConnection(source.credentialReference)) this.binding(source);
+      if (source.kind === "longbridge" && hasSourceCredential(source) && !parseConnection(source.credentialReference)) this.binding(source);
     }
   }
 
@@ -136,7 +138,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
 
   async sdkAuthorizationExpiry(): Promise<number | null> {
     const sources = (await this.store.listSources()).filter(source => source.kind === "longbridge" &&
-      source.lifecycle !== "disconnected" && source.credentialReference &&
+      isRefreshableAssetSource(source) &&
       (parseConnection(source.credentialReference)?.mode ?? "both") !== "cli");
     if (!sources.length) return null;
     for (const source of sources) await this.check(this.binding(source), "sdk", new AbortController().signal);
@@ -187,7 +189,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   }
 
   private async firstSource() {
-    const source = (await this.store.listSources()).find(source => source.kind === "longbridge" && source.lifecycle !== "disconnected" && source.credentialReference);
+    const source = (await this.store.listSources()).find(source => source.kind === "longbridge" && isRefreshableAssetSource(source));
     if (!source) throw new Error("请先连接长桥");
     return source;
   }
@@ -198,7 +200,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
     if (current) void current.reader.close();
   }
 
-  private async market<T>(source: AssetSourceSummary, operation: (reader: LongbridgeServeMarketData | LongbridgeKeychainSdk) => Promise<T>) {
+  private async market<T>(source: LongbridgeConnectionSource, operation: (reader: LongbridgeServeMarketData | LongbridgeKeychainSdk) => Promise<T>) {
     const reference = source.credentialReference!;
     if (this.cliMarket?.reference !== reference) this.closeCliMarket();
     return this.read(reference, this.binding(source), async signal => {
@@ -290,7 +292,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
         if (!selected?.quotedAt) continue;
         const sessions = { regular: "intraday", "pre-market": "pre", "post-market": "post", overnight: "overnight", unknown: "unknown" };
         listener({ symbol: quote.symbol, last_done: selected.price, timestamp: selected.quotedAt,
-          ...(selected.session === "regular" ? { prev_close: quote.prevClose } : {}),
+          ...(selected.session === "regular" ? { prev_close: longbridgeQuotePrice(quote.prevClose) ?? undefined } : {}),
           trade_session: sessions[selected.session], trade_status: quote.tradeStatus });
       }
       if (closed) return;

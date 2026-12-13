@@ -1,5 +1,6 @@
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { ManualAssetClass } from "@/domain/assets";
+import { decimalCompare } from "@/domain/decimal";
 import { isRecord } from "@/shared/guards";
 
 export interface ManualAssetRecordInput {
@@ -14,6 +15,13 @@ export interface ManualAssetRecord extends ManualAssetRecordInput {
   sourceId: string;
   /** 本次新增或编辑的实际保存时间。 */
   recordedAt: string;
+}
+
+/** 单个来源按日期倒序排列。跨区间沿用余额时，只需额外读取这笔记录当天的折算依据。 */
+export function manualTrendOpeningDay(records: readonly ManualAssetRecord[], from?: string) {
+  if (!from) return undefined;
+  const day = records.find(record => record.day <= from)?.day;
+  return day === from ? undefined : day;
 }
 
 export function createManualRecordLookup<T extends { day: string }>(records: readonly T[]) {
@@ -44,8 +52,7 @@ export function indexManualRecords(records: readonly ManualAssetRecord[]) {
     if (group) group.push(record);
     else bySource.set(record.sourceId, [record]);
   }
-  const lookups = new Map([...bySource].map(([id, rows]) => [id, createManualRecordLookup(rows)]));
-  return (sourceId: string, day: string) => lookups.get(sourceId)?.(day);
+  return new Map([...bySource].map(([id, rows]) => [id, createManualRecordLookup(rows)]));
 }
 
 export interface CreateManualAssetSourceInput {
@@ -53,6 +60,15 @@ export interface CreateManualAssetSourceInput {
 }
 
 export class InvalidManualAssetRecordError extends Error {}
+
+export function assertManualRecordCurrent(current: ManualAssetRecord | undefined, previous: unknown) {
+  if (!current && previous == null) return;
+  if (current && isRecord(previous) &&
+      current.sourceId === previous.sourceId && current.day === previous.day &&
+      current.recordedAt === previous.recordedAt && current.currency === previous.currency &&
+      current.amount === previous.amount && current.note === previous.note) return;
+  throw new InvalidManualAssetRecordError("当天的资产记录已变化，请刷新页面后重新核对");
+}
 
 export function hasManualAssetRecord(
   source: Pick<AssetSourceSummary, "kind" | "hasManualRecord">,
@@ -119,13 +135,15 @@ export function parseManualAssetRecordDay(value: unknown): string {
   return day;
 }
 
-export function assertManualAssetRecordNotFuture(
-  day: string,
-  currentDay: string,
-): void {
-  if (day > currentDay) {
-    throw new InvalidManualAssetRecordError("记录日期不能晚于今天");
-  }
+export function manualAssetRecordChange(
+  current: ManualAssetRecord | undefined, previous: unknown, input: ManualAssetRecordInput, currentDay: string,
+): ManualAssetRecordInput | null {
+  if (input.day > currentDay) throw new InvalidManualAssetRecordError("记录日期不能晚于今天");
+  assertManualRecordCurrent(current, previous);
+  if (current && current.currency === input.currency &&
+      (input.note === undefined || input.note === (current.note ?? "")) &&
+      decimalCompare(current.amount, input.amount) === 0) return null;
+  return input;
 }
 
 export function parseManualAssetClass(

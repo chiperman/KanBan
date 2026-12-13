@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { longbridgeQuoteSession, longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
 import type { LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
-import { holdingMarketTimeZone } from "@/ui/holding-candlestick-live";
+import { longbridgeMarketTimeZone } from "@/domain/longbridge-symbols";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
@@ -39,8 +39,9 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
   const end = clamp(anchoredEnd < 0 ? total : anchoredEnd, count, total);
   const start = end - count;
   const visible = useMemo(() => series.slice(start, end), [series, start, end]);
-  const [selection, setSelection] = useState<{ time: string; x: number | null; y: number | null } | null>(null);
-  const selectedIndex = selection ? clamp(series.findIndex((entry) => entry.time === selection.time), start, end - 1) : end - 1;
+  const [selection, setSelection] = useState<{ time: string; y: number | null } | null>(null);
+  const selectedOffset = selection ? visible.findIndex(entry => entry.time === selection.time) : -1;
+  const selectedIndex = selectedOffset < 0 ? end - 1 : start + selectedOffset;
   const selected = series[selectedIndex];
   const quoteTime = longbridgeQuoteTime(realtimeQuote?.timestamp);
   // 主报价始终跟随持仓；历史选点只改变下方读数。
@@ -78,7 +79,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
   }, []);
 
   const timeFormat = useMemo(() => {
-    const timeZone = holdingMarketTimeZone(symbol);
+    const timeZone = longbridgeMarketTimeZone(symbol);
     const intraday = isTrend || period === "min-1";
     return {
       day: new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }),
@@ -123,6 +124,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
 
   // 按交易所交易日分组；五日图每个实际交易日都有日期和分隔线。
   const days = useMemo(() => {
+    if (!isTrend) return [];
     const groups: { day: string; first: number; last: number }[] = [];
     visible.forEach((entry, index) => {
       const day = timeFormat.day.format(new Date(entry.time));
@@ -131,7 +133,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
       else groups.push({ day, first: index, last: index });
     });
     return groups;
-  }, [visible, timeFormat]);
+  }, [isTrend, visible, timeFormat]);
 
   function setView(nextCount: number, nextEnd: number) {
     setWindowRange({ count: nextCount === total ? null : nextCount, endTime: nextEnd === total ? null : series[nextEnd - 1].time });
@@ -167,14 +169,15 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
     const x = (event.clientX - rect.left) * size.width / rect.width;
     const y = (event.clientY - rect.top) * size.height / rect.height;
     const index = start + clamp(Math.floor((x - geometry.left) / geometry.step), 0, count - 1);
-    setSelection({ time: series[index].time, x: clamp(x, geometry.left, geometry.left + geometry.width), y: y <= geometry.priceBottom ? clamp(y, geometry.top, geometry.priceBottom) : null });
+    setSelection({ time: series[index].time, y: y <= geometry.priceBottom ? y : null });
   }
 
-  const reference = showQuote ? Number(realtimeQuote.prev_close ?? NaN) : isTrend ? series[0].close : latest.open!;
+  const reference = showQuote ? Number(realtimeQuote.prev_close ?? NaN)
+    : !isTrend ? latest.open! : total > 1 ? series[0].close : NaN;
   const change = !Number.isFinite(reference) || reference === 0 ? null : (displayPrice - reference) / reference * 100;
   const direction = change === null || change === 0 ? "neutral" : change > 0 ? "positive" : "negative";
-  const crossX = selection?.x ?? geometry.x(selectedIndex - start);
-  const crossY = selection?.y ?? geometry.y(selected.close);
+  const crossX = geometry.x(selectedIndex - start);
+  const crossY = selection?.y == null ? geometry.y(selected.close) : clamp(selection.y, geometry.top, geometry.priceBottom);
   const crossPrice = geometry.upper - (crossY - geometry.top) / (geometry.priceBottom - geometry.top) * (geometry.upper - geometry.lower);
   const dateTickCount = Math.min(count, clamp(Math.floor(geometry.width / 110) + 1, 2, 8));
   const dateIndices = Array.from({ length: dateTickCount }, (_, index) => Math.round(index * (count - 1) / Math.max(1, dateTickCount - 1)));
@@ -221,7 +224,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
             const index = event.key === "Home" ? 0 : event.key === "End" ? total - 1 : clamp(selectedIndex + (event.key === "ArrowLeft" ? -1 : 1), 0, total - 1);
             if (index < start) setView(count, index + count);
             if (index >= end) setView(count, index + 1);
-            setSelection({ time: series[index].time, x: null, y: null });
+            setSelection({ time: series[index].time, y: null });
           }}
           onPointerCancel={() => { pointers.current.clear(); pinch.current = null; drag.current = null; setSelection(null); }}
           onPointerDown={(event) => {
@@ -282,7 +285,12 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
             <g aria-hidden="true" className="holding-candlestick-chart__day-dividers">
               {days.slice(1).map((day) => <line key={day.day} x1={geometry.x(day.first) - geometry.step / 2} x2={geometry.x(day.first) - geometry.step / 2} y1={geometry.top} y2={geometry.bottom} />)}
             </g>
-            {days.map((day) => <path key={day.day} className="holding-candlestick-chart__trend" d={visible.slice(day.first, day.last + 1).map((entry, index) => `${index === 0 ? "M" : "L"}${geometry.x(day.first + index)},${geometry.y(entry.close)}`).join(" ")} />)}
+            {days.map(({ day, first, last }) => first === last
+              ? <circle key={day} cx={geometry.x(first)} cy={geometry.y(visible[first].close)} r={3} fill="var(--primary)" />
+              : <path key={day} className="holding-candlestick-chart__trend" d={visible.slice(first, last + 1).map((entry, index) =>
+                  `${index === 0 ? "M" : "L"}${geometry.x(first + index)},${geometry.y(entry.close)}`,
+                ).join(" ")} />
+            )}
           </> : visible.map((entry, index) => {
             const rising = entry.close >= entry.open!;
             const bodyWidth = Math.max(1, Math.min(14, geometry.step * 0.66));
@@ -301,7 +309,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
               : dateIndices.map((index, position) => <text key={index} textAnchor={position === 0 ? "start" : position === dateIndices.length - 1 ? "end" : "middle"} x={geometry.x(index)} y={size.height - 8}>{timeFormat.axis.format(new Date(visible[index].time))}</text>)}
           </g>
           <g aria-hidden="true" className="holding-candlestick-chart__last-price"><line x1={geometry.left} x2={geometry.left + geometry.width} y1={geometry.y(guidePrice)} y2={geometry.y(guidePrice)} /></g>
-          {selection ? <g aria-hidden="true" className="holding-candlestick-chart__crosshair">
+          {selectedOffset >= 0 ? <g aria-hidden="true" className="holding-candlestick-chart__crosshair">
             <line x1={crossX} x2={crossX} y1={geometry.top} y2={geometry.bottom} /><line x1={geometry.left} x2={geometry.left + geometry.width} y1={crossY} y2={crossY} />
             <circle cx={crossX} cy={geometry.y(selected.close)} r={3} />
             <rect x={geometry.left + geometry.width + 2} y={crossY - 10} width={size.width - geometry.left - geometry.width - 4} height={20} rx={2} />
