@@ -198,7 +198,7 @@ export interface AssetSourceConnections {
 export interface ManualAssetRecords {
   create(input: CreateManualAssetSourceInput): Promise<void>;
   list(): Promise<ManualAssetRecord[]>;
-  record(sourceId: string, input: ManualAssetRecordInput): Promise<void>;
+  record(sourceId: string, input: ManualAssetRecordInput, previous?: unknown): Promise<void>;
   delete(sourceId: string, day: string, previous: unknown): Promise<void>;
 }
 

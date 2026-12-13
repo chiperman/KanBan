@@ -91,6 +91,7 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
         listSourceInvestmentHistories: () => histories,
         listSourceInvestmentRecordsSync: () => sourceRecords,
         listManualAssetRecordsSync: () => manualRecords,
+        manualRecord: (id, day) => manualRecords.find(record => record.sourceId === id && record.day === day),
         listDailyAssetTrendObservationsSync: day => {
           const days = new Set(typeof day === "string" ? [day] : day);
           return observations.filter(row => days.has(row.day));
@@ -112,7 +113,7 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
   saveManualAsset(command: ManualAssetWrite) {
     return this.run(async ledger => {
       const input = ledger.saveAsset(command);
-      if (input) await this.manualRecords.record(command.sourceId, input);
+      if (input) await this.manualRecords.record(command.sourceId, input, command.previous);
     });
   }
   voidBookRecord(bookId: InvestmentBookId, id: string, capturedAt: string) {

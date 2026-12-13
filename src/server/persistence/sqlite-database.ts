@@ -10,6 +10,7 @@ import type { BookMemberChange, InvestmentBookId, InvestmentBookStore, ManualAss
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDashboard, type SqliteDashboardComposition } from "./sqlite-database-composition";
+import { assertManualRecordCurrent } from "@/domain/manual-asset-records";
 import { SqliteLongbridgeDailyAssets } from "./sqlite-longbridge-daily-assets";
 import { sourceRefreshLeaseKey } from "./sqlite-refresh-state-store";
 import type { LongbridgeDailyAsset, LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
@@ -443,8 +444,12 @@ export class SqliteDashboardDatabase
     sourceId: string,
     input: ManualAssetRecordInput,
     capturedAt: string,
+    previous?: unknown,
   ): Promise<void> {
-    this.transaction(() => this.stores.manualSources.recordManual(sourceId, input, capturedAt));
+    this.transaction(() => {
+      assertManualRecordCurrent(this.stores.readModel.manualRecord(sourceId, input.day), previous);
+      this.stores.manualSources.recordManual(sourceId, input, capturedAt);
+    });
   }
 
   async deleteManualAssetSourceRecord(

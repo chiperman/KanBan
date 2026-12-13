@@ -43,11 +43,13 @@ export class DatabaseManualAssetRecords implements ManualAssetRecords {
   record(
     sourceId: string,
     input: ManualAssetRecordInput,
+    previous?: unknown,
   ): Promise<void> {
     return this.database.recordManualAssetSource(
       sourceId,
       input,
       this.clock.now().toISOString(),
+      previous,
     );
   }
 

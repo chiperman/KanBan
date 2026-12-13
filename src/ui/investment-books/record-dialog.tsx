@@ -55,8 +55,9 @@ export function RecordDialog({
       ? selection.sourceId : available[0]?.value ?? "";
     const valuation = kind === "valuation" ? byDay?.get(day) : undefined;
     const manual = valuation?.record?.origin === "provider" ? undefined : valuation?.record;
-    const saved = record ?? manual ?? (!book.automatic && kind === "valuation"
-      ? manualRecords.find(row => row.sourceId === sourceId && row.day === day) : undefined);
+    const previous = !book.automatic && !record && kind === "valuation"
+      ? manualRecords.find(row => row.sourceId === sourceId && row.day === day) : undefined;
+    const saved = record ?? manual ?? previous;
     const previousCurrency = saved && saved.currency !== book.currency ? saved.currency : null;
     const amount = saved && !previousCurrency ? saved.amount : "";
     const note = saved?.note ?? "";
@@ -64,7 +65,7 @@ export function RecordDialog({
       valuation?.automatic && (!manual || manual.valuationSource === "automatic") ? "automatic" : "manual";
     return {
       id: crypto.randomUUID(), kind, day, sourceId, manual, amount, note, source,
-      original: { amount, note, hasSaved: !!saved, previousCurrency, source, record: valuation?.record },
+      original: { amount, note, previous, previousCurrency, source, record: valuation?.record },
     };
   }
   const [draft, setDraft] = useState(() => load({ kind: record?.kind ?? "valuation", day: startDay, sourceId: "" }));
@@ -94,7 +95,7 @@ export function RecordDialog({
     : kind === "opening" ? "设置期初本金" : "新增记录";
   const amountLabel = asset || bookAmount ? "资产总额" : kind === "deposit" || kind === "withdrawal" ? `${labels[kind]}金额` : labels[kind];
   const modified = amount !== original.amount || note !== original.note || draft.source !== original.source;
-  const hidden = !showSensitiveInfo && (bookAmount || original.hasSaved);
+  const hidden = !showSensitiveInfo && (bookAmount || !!replacing || !!original.previous);
   const checkQuery = asset
     ? new URLSearchParams({ recordFilter: "valuations", recordDay: day, recordSource: sourceId })
     : new URLSearchParams({ recordFilter: kind === "valuation" ? "valuations" : "funds", recordId: id });
@@ -145,7 +146,7 @@ export function RecordDialog({
       } : undefined}
       submit={(signal, valuationChoices) => {
         const fields = { day, amount, currency: book.currency, note };
-        if (asset) return bookRequest({ action: "asset", bookId: book.id, sourceId, ...fields, valuationChoices }, signal);
+        if (asset) return bookRequest({ action: "asset", bookId: book.id, sourceId, ...fields, previous: original.previous, valuationChoices }, signal);
         return bookRequest({
           action: "save", bookId: book.id,
           record: {

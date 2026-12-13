@@ -547,6 +547,7 @@ export function AssetSourceDetail({
         member={member}
         currentDay={currentDay}
         defaultCurrency={defaultCurrency}
+        records={source.manualRecords ?? []}
         record={editingRecord}
         onClose={() => setEditingRecord(null)} /> : null}
 

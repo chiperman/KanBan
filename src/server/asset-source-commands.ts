@@ -94,12 +94,12 @@ export async function executeAssetSourcePatch(
     }
     if (context.services.investmentBooks) {
       await context.services.investmentBooks.saveManualAsset({
-        entry: "source", sourceId: context.id, value: body,
+        entry: "source", sourceId: context.id, value: body, previous: body.previous,
         capturedAt: context.services.clock.now().toISOString(), choices: body.valuationChoices,
       });
     } else {
       requireValuationChoices([], body.valuationChoices);
-      await context.services.manualAssetRecords.record(context.id, parseManualAssetRecordInput(body));
+      await context.services.manualAssetRecords.record(context.id, parseManualAssetRecordInput(body), body.previous);
     }
     return true;
   }

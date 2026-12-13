@@ -7,7 +7,7 @@ import {
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { createHash, randomUUID } from "node:crypto";
-import { assertManualAssetRecordNotFuture, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
+import { assertManualAssetRecordNotFuture, assertManualRecordCurrent, parseManualAssetRecordInput, type ManualAssetRecord, type ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import { parseSourceInvestmentHistory } from "@/domain/source-investment-history";
 import { decimalCompare } from "@/domain/decimal";
@@ -30,6 +30,7 @@ export interface InvestmentBookFacts {
   listSourceInvestmentRecordsSync(): SourceInvestmentRecord[];
   listInvestmentCashflowsSync(): InvestmentCashflow[];
   listManualAssetRecordsSync(): ManualAssetRecord[];
+  manualRecord(sourceId: string, day: string): ManualAssetRecord | undefined;
   listDailyAssetTrendObservationsSync(day: string | readonly string[]): DailyAssetTrendObservation[];
 }
 
@@ -218,7 +219,7 @@ export class InvestmentBookLedger {
     this.writeCommand(state);
   }
   /** 返回核验后的来源余额；选择保留已有金额时，整次资产更新不写入。 */
-  saveAsset({ entry, sourceId, value, capturedAt, choices }: ManualAssetWrite): ManualAssetRecordInput | null {
+  saveAsset({ entry, sourceId, value, previous, capturedAt, choices }: ManualAssetWrite): ManualAssetRecordInput | null {
     const input = parseInvestmentBookCommandInput(() => {
       const parsed = parseManualAssetRecordInput(value);
       assertManualAssetRecordNotFuture(parsed.day, shanghaiDay(capturedAt));
@@ -229,6 +230,8 @@ export class InvestmentBookLedger {
     const member = members.find(row => row.sourceId === sourceId);
     const source = sources.find(row => row.id === sourceId);
     if (source?.kind !== "manual") throw new InvestmentBookCommandError("请选择手工资产来源");
+    const current = this.readModel.manualRecord(sourceId, input.day);
+    parseInvestmentBookCommandInput(() => assertManualRecordCurrent(current, previous));
     const included = member?.confirmed && isBookMemberOnDay(member, input.day);
     if (entry === "source" && !included) {
       requireValuationChoices([], choices);

@@ -90,6 +90,7 @@ export interface ManualAssetRecordDatabase {
     sourceId: string,
     input: ManualAssetRecordInput,
     capturedAt: string,
+    previous?: unknown,
   ): Promise<void>;
   deleteManualAssetSourceRecord(
     sourceId: string,

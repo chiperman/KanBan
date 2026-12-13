@@ -1,4 +1,4 @@
-import type { ManualAssetRecordInput } from "@/domain/manual-asset-records";
+import type { ManualAssetRecord, ManualAssetRecordInput } from "@/domain/manual-asset-records";
 import { isBookValuationConflict, type BookValuationChoice, type BookValuationConflict } from "@/domain/investment-books";
 import {
   lockOnUnauthorizedResponse,
@@ -70,7 +70,8 @@ export function bookRequest(body: object, cancellation: AbortSignal) {
 }
 
 export function manualAssetRecordRequest(
-  sourceId: string, input: ManualAssetRecordInput, cancellation: AbortSignal, valuationChoices?: BookValuationChoice[],
+  sourceId: string, input: ManualAssetRecordInput & { previous: ManualAssetRecord | undefined },
+  cancellation: AbortSignal, valuationChoices?: BookValuationChoice[],
 ) {
   return saveRecordRequest(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {
     method: "PATCH",

@@ -81,7 +81,7 @@ export default async function AssetSourceDetailPage({
         history={history}
         profitColorScheme={profitColorScheme}
         reportingExchangeRates={overview ? longbridgeReferenceRates(sources) : []}
-        source={manual && overview ? { ...source, manualRecords, trendHistory } : source}
+        source={manual ? { ...source, manualRecords, trendHistory } : source}
       />
     </WorkbenchPage>
   );

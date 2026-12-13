@@ -53,6 +53,7 @@ export type ManualAssetWrite = {
   entry: "source" | "book";
   sourceId: string;
   value: unknown;
+  previous: unknown;
   capturedAt: string;
   choices?: unknown;
 };

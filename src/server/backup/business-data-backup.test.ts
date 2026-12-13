@@ -340,7 +340,8 @@ test("恢复后手工记录仍可编辑，同日唯一，删除最新值回退",
     await f.backup.restore("editable.json", exported);
     await f.backup.restore("editable.json", exported);
     const [source] = await f.database.listSources();
-    await f.database.recordManualAssetSource(source.id, {day:"2026-08-02",amount:"99",currency:"USD"}, "2026-08-03T12:00:00.000Z");
+    const [previous] = await f.database.listManualAssetRecords();
+    await f.database.recordManualAssetSource(source.id, {day:"2026-08-02",amount:"99",currency:"USD"}, "2026-08-03T12:00:00.000Z", previous);
     const records = await f.database.listManualAssetRecords();
     assert.equal(records.length, 2);
     assert.equal((await f.database.listSources())[0].snapshot.total.amount, "99");

@@ -320,6 +320,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
   async record(
     sourceId: string,
     input: ManualAssetRecordInput,
+    previous?: unknown,
   ): Promise<void> {
     const capturedAt = this.clock.now().toISOString();
     assertManualAssetRecordNotFuture(input.day, shanghaiDay(capturedAt));
@@ -329,8 +330,10 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     if (source.kind !== "manual") {
       throw new Error("只有手工资产记录可以编辑今日总额");
     }
+    const current = this.records.find(row => row.sourceId === sourceId && row.day === input.day);
+    assertManualRecordCurrent(current, previous);
     const record: ManualAssetRecord = { sourceId, ...input, recordedAt: capturedAt };
-    const note = input.note ?? this.records.find(row => row.sourceId === sourceId && row.day === input.day)?.note;
+    const note = input.note ?? current?.note;
     if (note) record.note = note;
     else delete record.note;
     this.records = [

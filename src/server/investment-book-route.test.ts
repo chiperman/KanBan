@@ -74,7 +74,8 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
     const asset = { action: "asset", bookId: "a-shares", sourceId: source.id, day: "2026-10-18", amount: "120", currency: "CNY" };
     assert.equal((await POST(request({ ...asset, currency: "USD" }))).status, 400);
     assert.equal((await POST(request(asset))).status, 200);
-    assert.equal((await POST(request({ ...asset, amount: "125" }))).status, 200);
+    const [previous] = await db.listManualAssetRecords();
+    assert.equal((await POST(request({ ...asset, amount: "125", previous }))).status, 200);
     assert.equal((await db.listManualAssetRecords()).length, 1);
     assert.equal((await db.listManualAssetRecords())[0].amount, "125");
     assert.equal((await db.readInvestmentBooks()).records.length, 1, "资产更新不会隐含新增本金");
