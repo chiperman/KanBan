@@ -6,7 +6,7 @@ import type {
   AssetSourceConnections,
   AssetSourceDetails,
   AssetSourceLifecycle,
-  AssetSources,
+  AssetSourceDirectory,
   AssetSynchronization,
   BinanceReadOnly,
   BitgetReadOnly,
@@ -41,7 +41,7 @@ export interface AssetServices {
   assetSourcePlugins?: import("@/server/asset-source-plugins/manager").AssetSourcePluginManager;
   investmentBooks: InvestmentBookStore;
   assetCards: AssetCardStore;
-  assetSources: AssetSources;
+  assetSources: AssetSourceDirectory;
   assetSourceDetails: AssetSourceDetails;
   assetSourceLifecycle: AssetSourceLifecycle;
   assetSourceConnections: AssetSourceConnections;

@@ -2,7 +2,7 @@ import type {
   AssetCardStore,
   AssetFullRefreshState,
   AssetSourceSummary,
-  AssetSources,
+  AssetSourceDirectory,
   Card,
   Clock,
   CreateManualAssetSourceInput,
@@ -67,8 +67,17 @@ export class InMemoryInvestmentCashflowStore
   }
 }
 
-export class FakeAssetSources implements AssetSources {
+export class FakeAssetSources implements AssetSourceDirectory {
   private sources: AssetSourceSummary[] = [];
+
+  async get(sourceId: string) {
+    return this.sources.find(source => source.id === sourceId);
+  }
+
+  async listConnections() {
+    return this.sources.map(({ id, kind, accountId, credentialReference, lifecycle }) =>
+      ({ id, kind, accountId, credentialReference, lifecycle }));
+  }
 
   async list(): Promise<AssetSourceSummary[]> {
     return this.sources;

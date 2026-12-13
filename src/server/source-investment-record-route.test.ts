@@ -11,6 +11,7 @@ const hook = registerHooks({ resolve(specifier, context, nextResolve) {
   return nextResolve(specifier === "next/headers" ? "next/headers.js" : specifier, context);
 } });
 const { SqliteDashboardDatabase } = await import("./persistence/sqlite-database");
+const { DatabaseAssetSources } = await import("./persistence/adapters");
 const { getTestServices, resetTestServices } = await import("./testing/composition");
 const { PATCH, DELETE } = await import("../app/api/asset-sources/[id]/route");
 hook.deregister();
@@ -29,7 +30,7 @@ test("旧投资记录 API 身份与来源隔离、跨站拒绝、原件只读", 
     resetTestServices();
     const services: AppServices = getTestServices();
     services.clock = { now: () => new Date(now) };
-    services.assetSources.list = () => db.listSources();
+    services.assetSources = new DatabaseAssetSources(db);
     services.assetSourceDetails = db;
     services.investmentBooks = db;
     let signedIn = false;

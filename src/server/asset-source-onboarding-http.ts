@@ -180,7 +180,7 @@ async function reauthorizeSource(id: string) {
   if ((await services.auth.currentSession()) === null) {
     return { response: Response.json({ error: "需要所有者身份" }, { status: 401 }) };
   }
-  const source = (await services.assetSources.list()).find((item) => item.id === id);
+  const source = (await services.assetSources.listConnections()).find((item) => item.id === id);
   if (source === undefined) {
     return { response: Response.json({ error: "资产来源不存在" }, { status: 404 }) };
   }

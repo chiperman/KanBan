@@ -50,7 +50,7 @@ export const POST = ownerWrite(async (services, request) => {
       ? [parsedIntent.sourceId]
       : []
   );
-  const sources = new Map((await services.assetSources.list()).filter(isRefreshableAssetSource)
+  const sources = new Map((await services.assetSources.listConnections()).filter(isRefreshableAssetSource)
     .map(source => [source.id, source.kind]));
   if (targetIds.some(id => !sources.has(id))) {
     return Response.json(

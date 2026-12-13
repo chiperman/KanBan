@@ -3,9 +3,9 @@ import { normalizeIgnoredAssetKeys, withEffectiveEvmSnapshotCoverage } from "@/d
 import type { BookMemberSource } from "@/domain/investment-books";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
-import type { SourceConnection, SqliteRow } from "@/server/persistence/contracts";
+import type { SqliteRow } from "@/server/persistence/contracts";
 import { migrateAssetSource } from "@/server/persistence/migrations";
-import type { AssetSourceSummary, ManualAssetClass, ManualAssetRecord } from "@/server/ports";
+import type { AssetSourceSummary, ManualAssetClass, ManualAssetRecord, SourceConnection } from "@/server/ports";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 function decodeConnection(row: Record<string, SQLOutputValue>): SourceConnection {

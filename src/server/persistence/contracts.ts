@@ -1,5 +1,5 @@
 import type { SourceAuthorizationResult, SourceConnectionKind } from "@/server/persistence/source-record";
-import type { AssetFullRefreshState, FormalDailySettlements, FormalSettlementExecutions } from "@/server/ports";
+import type { AssetFullRefreshState, FormalDailySettlements, FormalSettlementExecutions, SourceConnection } from "@/server/ports";
 import type { AssetSourceSummary, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Card, CreateManualAssetSourceInput, DailyAssetSnapshot, DailyAssetTrendObservation, EvmWatchAuthorizationResult, ImportedAssetSourceHistoryObservation, LongbridgeAuthorizationResult, ManualAssetClass, ManualAssetRecord, ManualAssetRecordInput, OkxAuthorizationResult } from "@/server/ports";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
 
@@ -37,12 +37,11 @@ export interface AssetCardDatabase {
   setAssetCardHidden(sourceId: string, hidden: boolean): Promise<void>;
 }
 
-export type SourceConnection = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
-
 /** 来源摘要与来源生命周期持久化所需的最小接口。 */
 export interface AssetSourceDatabase {
   refreshGuard?: import("@/server/ports").AssetSourceRefreshGuard;
   listSourceConnections(): Promise<SourceConnection[]>;
+  readAssetSource(sourceId: string): Promise<AssetSourceSummary | undefined>;
   listSources(): Promise<AssetSourceSummary[]>;
   replaceSources(sources: AssetSourceSummary[]): Promise<void>;
   updateSource(source: AssetSourceSummary): Promise<void>;

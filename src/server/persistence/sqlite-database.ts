@@ -250,6 +250,10 @@ export class SqliteDashboardDatabase
     return this.stores.readModel.listSourceConnections();
   }
 
+  async readAssetSource(sourceId: string) {
+    return this.stores.transactions.read(() => this.stores.readModel.sourceById(sourceId));
+  }
+
   async listSources(): Promise<AssetSourceSummary[]> {
     return this.stores.transactions.read(() => this.stores.readModel.listSourcesSync());
   }

@@ -1,4 +1,4 @@
-import type { AssetSourceSummary } from "@/server/ports";
+import type { SourceConnection } from "@/server/ports";
 import type { AppServices, AssetServices } from "@/server/app-services";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import { InvalidEvmTokenPreferenceError } from "@/domain/evm-token-preferences";
@@ -50,7 +50,7 @@ type SourceCommandServices = Pick<
 type SourceCommandContext = {
   id: string;
   services: SourceCommandServices;
-  source: AssetSourceSummary;
+  source: SourceConnection;
 };
 
 function requireDetails(services: Partial<Pick<AssetServices, "assetSourceDetails">>) {

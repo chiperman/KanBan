@@ -29,9 +29,7 @@ export default async function AssetSourceSettingsPage({
 
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
-  const source = (await services.assetSources.list()).find(
-    (item) => item.id === id,
-  );
+  const source = await services.assetSources.get(id);
   if (!source || !source.kind.startsWith("evm-watch-")) notFound();
 
   const name = assetSourceDisplayName(source);

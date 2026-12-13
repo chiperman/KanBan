@@ -203,6 +203,13 @@ export interface ManualAssetRecords {
 }
 
 /** 外部资产来源仅保存服务端凭证引用；凭证正文只能进入 SecretStore。 */
+export type SourceConnection = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
+
+export interface AssetSourceDirectory extends AssetSources {
+  listConnections(): Promise<SourceConnection[]>;
+  get(sourceId: string): Promise<AssetSourceSummary | undefined>;
+}
+
 export interface AssetSources {
   list(): Promise<AssetSourceSummary[]>;
   replaceAll(sources: AssetSourceSummary[]): Promise<void>;

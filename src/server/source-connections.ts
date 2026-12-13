@@ -47,9 +47,7 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
     assetKeys: string[],
     status: "included" | "ignored" | "unrecognized",
   ): Promise<void> {
-    const source = (await this.database.listSources()).find(
-      (item) => item.id === sourceId,
-    );
+    const source = await this.database.readAssetSource(sourceId);
     if (!source) throw new Error("资产来源不存在");
     const preferences = updateEvmTokenPreferences(
       source,

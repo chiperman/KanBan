@@ -14,7 +14,7 @@ const dailyCandles = new WeakMap<AppServices, {
 }>();
 
 export const GET = withOwner(async (services) => {
-  const connectedLongbridge = (await services.assetSources.list()).filter((source) =>
+  const connectedLongbridge = (await services.assetSources.listConnections()).filter((source) =>
     source.kind === "longbridge" && isRefreshableAssetSource(source)
   );
   if (connectedLongbridge.length === 0) {

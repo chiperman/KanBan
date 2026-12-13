@@ -26,7 +26,7 @@ export const GET = withOwner(async (
   { params }: { params: Promise<{ id: string }> },
 ) => {
   const { id } = await params;
-  const source = (await services.assetSources.list()).find((item) => item.id === id);
+  const source = await services.assetSources.get(id);
   if (!source) return Response.json({ error: "资产来源不存在" }, { status: 404 });
   if (source.kind !== "longbridge") {
     return Response.json({ error: "只有长桥证券来源支持查看 K 线" }, { status: 400 });

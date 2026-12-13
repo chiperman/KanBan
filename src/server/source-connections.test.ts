@@ -65,7 +65,7 @@ test("设置 EVM 偏好不会用旧来源覆盖并发刷新的最新快照", asy
   let current = source();
   let updateSourceCalls = 0;
   const database = {
-    listSources: async () => [current],
+    readAssetSource: async (sourceId: string) => sourceId === current.id ? current : undefined,
     setAssetSourceEvmTokenPreferences: async (
       sourceId: string,
       ignoredAssetKeys: string[],

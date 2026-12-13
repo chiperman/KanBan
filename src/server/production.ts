@@ -53,7 +53,7 @@ export function createProductionServices(
   );
   const secretRecovery = secrets.recover(async () =>
     new Set(
-      (await database.listSources()).flatMap((source) =>
+      (await database.listSourceConnections()).flatMap((source) =>
         source.credentialReference === null
           ? []
           : [source.credentialReference],
