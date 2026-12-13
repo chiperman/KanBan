@@ -1,6 +1,6 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, bookHistoryRecords, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
-  dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyCashflowReview, legacyFundingKind,
+  changesBookRecord, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyCashflowReview, legacyFundingKind,
   linkedFundingRecordIds, manualRecordsForBook, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
@@ -216,6 +216,9 @@ export class InvestmentBookLedger {
       if (replaced.kind !== input.kind) throw new InvestmentBookCommandError("更正不能改变记录类型");
       if (book.automatic && input.kind === "valuation" && replaced.day !== input.day)
         throw new InvestmentBookCommandError("更正自动账本的资产金额时不能更改日期");
+      if (!changesBookRecord(replaced, { ...input, note, valuationSource })) {
+        throw new InvestmentBookCommandError("记录内容没有变化，无需更正。");
+      }
     } else if (input.kind === "valuation") {
       if (!book.automatic) throw new InvestmentBookCommandError("请按 A 股账户记录资产金额");
       if (activeBookRecords(state, bookId).some(row => row.kind === "valuation" && row.day === input.day && row.origin !== "provider"))

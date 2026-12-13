@@ -19,9 +19,13 @@ export function isFundingBeforeOpening(row: Pick<SourceInvestmentRecord, "day" |
   return row.kind !== "valuation" && row.day < openingDay;
 }
 
+export function isSourceInvestmentRecordAmount(value: unknown, kind: SourceInvestmentRecordKind): value is string {
+  return typeof value === "string" && /^(?:0|[1-9]\d{0,17})(?:\.\d{1,8})?$/.test(value) &&
+    ((kind !== "deposit" && kind !== "withdrawal") || /[1-9]/.test(value));
+}
+
 export function parseSourceInvestmentRecordAmount(value: unknown, kind: SourceInvestmentRecordKind): string {
-  if (typeof value !== "string" || !/^(?:0|[1-9]\d{0,17})(?:\.\d{1,8})?$/.test(value) ||
-      ((kind === "deposit" || kind === "withdrawal") && !/[1-9]/.test(value))) throw new InvalidSourceInvestmentRecordError("来源投资记录金额无效");
+  if (!isSourceInvestmentRecordAmount(value, kind)) throw new InvalidSourceInvestmentRecordError("来源投资记录金额无效");
   return value;
 }
 

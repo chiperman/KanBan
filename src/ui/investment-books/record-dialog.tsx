@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalCompare } from "@/domain/decimal";
-import { bookFundingDateIssue, keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
+import { bookFundingDateIssue, changesBookRecord, keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
 import { isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -104,7 +104,9 @@ export function RecordDialog({
   const action = record ? "更正记录" : fixedDay ? (valuation?.amount == null ? "补录资产金额" : "修改资产金额")
     : kind === "opening" ? "设置期初本金" : "新增记录";
   const amountLabel = asset || bookAmount ? "资产总额" : kind === "deposit" || kind === "withdrawal" ? `${labels[kind]}金额` : labels[kind];
-  const modified = amount !== original.amount || note !== original.note || draft.source !== original.source;
+  const modified = replacing
+    ? changesBookRecord(replacing, { day, amount, currency: book.currency, note, valuationSource: draft.source })
+    : amount !== original.amount || note !== original.note || draft.source !== original.source;
   const hidden = !showSensitiveInfo && (bookAmount || !!replacing || !!original.previous);
   const checkQuery = asset
     ? new URLSearchParams({ recordFilter: "valuations", recordDay: inputDay, recordSource: sourceId })
@@ -136,7 +138,7 @@ export function RecordDialog({
       checkHref={`/performance?book=${book.id}&view=records&${checkQuery}`}
       dirty={modified || dateCleared || (kind !== "valuation" && day !== startDay)}
       disabled={dateCleared || !!fundingIssue || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
-        (bookAmount && (!amount || !modified || needsChoice))}
+        ((!!record || bookAmount) && !modified) || (bookAmount && (!amount || needsChoice))}
       onClose={onClose}
       secondaryAction={fixedDay && !hidden && original.record ? (
         <VibeButton className="book-valuation__void" type="button" variant="text" tone="danger"

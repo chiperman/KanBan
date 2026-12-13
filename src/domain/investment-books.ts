@@ -3,7 +3,7 @@ import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/d
 import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
-import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
+import { isSourceInvestmentRecordAmount, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import { createDailyCashflowTotals, createInvestmentPointCalculator, modifiedDietzReturn, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
@@ -103,8 +103,22 @@ export function investmentBook(id: unknown) {
 }
 export const sourceBookId = sourceInvestmentBookId;
 
+function sameBookAmount(previous: BookRecord, amount: string) {
+  return previous.amount === amount ||
+    (isSourceInvestmentRecordAmount(amount, previous.kind) && decimalCompare(previous.amount, amount) === 0);
+}
+
+export function changesBookRecord(
+  previous: BookRecord, next: Pick<BookRecord, "day" | "amount" | "currency" | "note" | "valuationSource">,
+) {
+  return previous.day !== next.day || previous.currency !== next.currency ||
+    previous.note.trim() !== next.note.trim() ||
+    (previous.valuationSource ?? "manual") !== (next.valuationSource ?? "manual") ||
+    !sameBookAmount(previous, next.amount);
+}
+
 export function keepsAutomaticValuation(previous: BookRecord | undefined, day: string, amount: string) {
-  return previous?.valuationSource === "automatic" && previous.day === day && previous.amount === amount;
+  return previous?.valuationSource === "automatic" && previous.day === day && sameBookAmount(previous, amount);
 }
 
 export async function bookVoidCheckKey(row: BookRecord) {
