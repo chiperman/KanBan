@@ -1,3 +1,21 @@
+import type { AssetHolding } from "@/domain/assets";
+
+export function isLongbridgeQuoteHolding(holding: AssetHolding): boolean {
+  return holding.assetClass !== "cash" && holding.symbol !== `CASH.${holding.currency}` && holding.symbol.trim() !== "";
+}
+
+export function longbridgeQuoteSymbols(holdings: readonly AssetHolding[]): string[] {
+  const symbols = new Set<string>();
+  for (const holding of holdings) {
+    if (isLongbridgeQuoteHolding(holding)) symbols.add(holding.symbol);
+  }
+  return [...symbols];
+}
+
+export function longbridgePriceRefreshSymbols(holdings: readonly AssetHolding[]): string[] {
+  return longbridgeQuoteSymbols(holdings).filter(symbol => !isLongbridgeUsOptionSymbol(symbol));
+}
+
 /** 长桥美股期权代码：标的、YYMMDD、C/P 与可变长度行权价。 */
 export function isLongbridgeUsOptionSymbol(symbol: string): boolean {
   const match = /^(?:[A-Z0-9.^_-]+)(\d{6})[CP]\d+\.US$/i.exec(symbol);

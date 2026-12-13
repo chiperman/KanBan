@@ -34,7 +34,9 @@ import {
   decimalMultiply,
 } from "@/domain/decimal";
 import {
+  isLongbridgeQuoteHolding,
   isLongbridgeUsOptionSymbol,
+  longbridgePriceRefreshSymbols,
   supportsLongbridgeCandlesticks,
 } from "@/domain/longbridge-symbols";
 import { assetResponseError, AssetRequestError, hasManagedAssetRetry } from "../../sdk/asset-sync-diagnostics";
@@ -960,7 +962,8 @@ async function keychainSnapshot(
 ): Promise<AssetSnapshot> {
   return withKeychainAuthenticationRetry(async () => {
     const assets = await sdk.readAssets("USD");
-    const quotes = await sdk.readQuotes(stockSymbols(assets.stockPage));
+    const symbols = stockSymbols(assets.stockPage);
+    const quotes = symbols.length ? await sdk.readQuotes(symbols) : [];
     return mapLongbridgeSnapshot({
       accountPages: [assets.accountPage],
       positionPages: [assets.stockPage, assets.fundPage],
@@ -981,6 +984,7 @@ export function snapshotWithQuotes(
     ...revalueLongbridgeSnapshot(snapshot),
     syncedAt,
     holdings: snapshot.holdings.map((holding) => {
+      if (!isLongbridgeQuoteHolding(holding)) return holding;
       const quote = bySymbol.get(holding.symbol);
       const selectedQuote = quote && !isLongbridgeUsOptionSymbol(holding.symbol)
         ? selectLongbridgeQuote(quote)
@@ -1191,13 +1195,10 @@ export class KeychainLongbridgeSourceRefresher implements AssetSourceRefresher {
       throw new Error("长桥来源不是 macOS Keychain 凭证，请重新连接");
     }
     if (mode === "prices") {
-      const quotes = await withKeychainAuthenticationRetry(() =>
-        this.sdk.readQuotes(
-          source.snapshot.holdings
-            .map((holding) => holding.symbol)
-            .filter((symbol) => !isLongbridgeUsOptionSymbol(symbol)),
-        ),
-      );
+      const symbols = longbridgePriceRefreshSymbols(source.snapshot.holdings);
+      const quotes = symbols.length
+        ? await withKeychainAuthenticationRetry(() => this.sdk.readQuotes(symbols))
+        : [];
       return { snapshot: snapshotWithQuotes(source.snapshot, quotes, attemptedAt) };
     }
     const snapshot = await keychainSnapshot(this.sdk, attemptedAt);

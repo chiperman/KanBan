@@ -1,4 +1,4 @@
-import { isLongbridgeUsOptionSymbol } from "@/domain/longbridge-symbols";
+import { isLongbridgeUsOptionSymbol, longbridgePriceRefreshSymbols } from "@/domain/longbridge-symbols";
 import { longbridgeQuoteTime } from "@/domain/longbridge-realtime";
 import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity, type LongbridgeNativeQuote } from "./longbridge-keychain-sdk";
 import { mapLongbridgeSnapshot, snapshotRetainingMissingQuotes, snapshotWithQuotes } from "./longbridge";
@@ -102,8 +102,7 @@ export class ServeLongbridgeSourceRefresher implements AssetSourceRefresher {
       let snapshot;
       if (input.mode === "prices") {
         if (!input.previousSnapshot) throw new Error("长桥价格刷新缺少原快照");
-        const symbols = input.previousSnapshot.holdings.map((holding) => holding.symbol)
-          .filter((symbol) => !symbol.startsWith("CASH.") && !isLongbridgeUsOptionSymbol(symbol));
+        const symbols = longbridgePriceRefreshSymbols(input.previousSnapshot.holdings);
         const quotes = symbols.length ? list(await call("quote.quote", { symbols })).map(quote) : [];
         snapshot = snapshotWithQuotes(input.previousSnapshot, quotes, input.attemptedAt);
       } else {

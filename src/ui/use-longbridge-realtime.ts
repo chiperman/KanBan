@@ -9,6 +9,7 @@ import {
   longbridgeQuotePeriod,
   type LongbridgeRealtimeQuote,
 } from "@/domain/longbridge-realtime";
+import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
 import type { AssetSourceSummary } from "@/server/ports";
 
 export type LongbridgeRealtimeState =
@@ -41,9 +42,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
     const connected = sources.filter((source) =>
       enabled && source.kind === "longbridge" && source.lifecycle !== "disconnected",
     );
-    const symbols = [...new Set(connected.flatMap((source) => source.snapshot.holdings)
-      .filter((holding) => holding.assetClass !== "cash" && !holding.symbol.startsWith("CASH."))
-      .map((holding) => holding.symbol))].sort().join(",");
+    const symbols = longbridgeQuoteSymbols(connected.flatMap(source => source.snapshot.holdings)).sort().join(",");
     return {
       subscriptionKey: symbols ? JSON.stringify([connected.map((source) => source.id).sort(), symbols]) : "",
       symbolsKey: symbols,

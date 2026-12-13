@@ -7,6 +7,7 @@ import {
 } from "@/domain/decimal";
 import { convertCurrencyAmount } from "@/domain/valuation";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
+import { isLongbridgeQuoteHolding } from "@/domain/longbridge-symbols";
 import type { AssetHolding, AssetQuoteSession, AssetSnapshot } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 
@@ -60,7 +61,7 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
   const deltas = new Map<string, string | null>();
   let holdings: AssetHolding[] | undefined;
   for (const [index, current] of snapshot.holdings.entries()) {
-    if (current.assetClass === "cash") continue;
+    if (!isLongbridgeQuoteHolding(current)) continue;
     const received = quotes.get(current.symbol);
     if (!received) continue;
     const { quote, observedAt } = received;

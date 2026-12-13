@@ -1,4 +1,5 @@
 import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
+import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
 import { getServices } from "@/server/composition";
 import { readCookie } from "@/server/auth/cookies";
 import { lookupSession, onSessionInvalidated, SESSION_COOKIE } from "@/server/auth/session";
@@ -27,12 +28,9 @@ export async function GET(request: Request): Promise<Response> {
     const source = await services.assetSources.get(connection.id);
     return source && matchesSourceConnection(source, connection) ? source : undefined;
   }))).filter(source => source !== undefined);
-  const symbols = [...new Set(
-    sources
-      .flatMap((source) => source.snapshot.holdings)
-      .map((holding) => holding.symbol)
-      .filter((symbol) => symbol.length > 0 && !symbol.includes("CASH.")),
-  )];
+  const targets = sources.map(source => ({ source, symbols: longbridgeQuoteSymbols(source.snapshot.holdings) }))
+    .filter(target => target.symbols.length > 0);
+  const symbols = [...new Set(targets.flatMap(target => target.symbols))];
 
   const encoder = new TextEncoder();
   let subscription: { close(): void } | null = null;
@@ -78,11 +76,10 @@ export async function GET(request: Request): Promise<Response> {
           }
         };
         const subscriptions: { close(): void }[] = [];
-        for (const source of sources) {
+        for (const target of targets) {
           if (closed) break;
           try {
-            const item = services.longbridgeConnections?.subscribeQuotes(source,
-              source.snapshot.holdings.map(holding => holding.symbol).filter(symbol => symbols.includes(symbol)),
+            const item = services.longbridgeConnections?.subscribeQuotes(target.source, target.symbols,
               quote => send("quote", quote), status => send("stream-status", status));
             if (item) subscriptions.push(item);
           } catch {
