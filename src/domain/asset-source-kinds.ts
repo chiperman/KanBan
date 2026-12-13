@@ -11,6 +11,12 @@ export type BuiltinAssetSourceKind =
 
 export type AssetSourceKind = BuiltinAssetSourceKind | `plugin:${string}`;
 
+export function unavailableSourceMessage(kind: string): string {
+  return kind.startsWith("plugin:")
+    ? "来源插件不可用，请在插件市场检查安装和启用状态"
+    : "官方集成不可用，请升级或重新构建 KanBan";
+}
+
 export interface AssetSourceKindMetadata {
   code: string;
   isManual: boolean;

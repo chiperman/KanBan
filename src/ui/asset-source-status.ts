@@ -1,14 +1,18 @@
+import { unavailableSourceMessage } from "@/domain/asset-source-kinds";
 import type { AssetSourceSummary, AssetSourceSyncState } from "@/server/ports";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 
 type SourceWithSync = {
   sync: Pick<AssetSourceSyncState, "status" | "lastSuccessfulAt" | "error" | "diagnostic">;
-  kind?: string;
+  kind: string;
   lifecycle?: "connected" | "disconnected";
 };
 
-export function sourceSyncFailureReason(sync: Pick<AssetSourceSyncState, "diagnostic">): string {
-  switch (sync.diagnostic?.category) {
+export function sourceSyncFailureReason(source: {
+  kind: string;
+  sync?: Pick<AssetSourceSyncState, "diagnostic">;
+}): string {
+  switch (source.sync?.diagnostic?.category) {
     case "network": return "网络连接异常";
     case "timeout": return "请求超时";
     case "rate-limit": return "请求过于频繁，请稍后重试";
@@ -18,7 +22,9 @@ export function sourceSyncFailureReason(sync: Pick<AssetSourceSyncState, "diagno
     case "restricted": return "来源访问受限";
     case "cancelled": return "同步已取消";
     case "invalid-response": return "来源返回的数据无法识别";
-    default: return "原因尚未确认";
+    case "plugin-unavailable": return unavailableSourceMessage(source.kind);
+    case "unknown":
+    case undefined: return "原因尚未确认";
   }
 }
 
@@ -33,6 +39,9 @@ export function sourceRecoveryAction(source: {
   const diagnostic = source.sync?.diagnostic;
   if (source.kind === "manual" || source.lifecycle === "disconnected" || source.credentialAvailable === false) {
     return { label: "来源管理", href: manage };
+  }
+  if (diagnostic?.category === "plugin-unavailable") {
+    return { label: "插件市场", href: "/settings?view=plugins" };
   }
   if (diagnostic?.stage !== "persist" &&
       (diagnostic?.category === "authentication" || diagnostic?.category === "permission")) {
@@ -72,7 +81,7 @@ export function sourceSyncStatus(
     : "保留已有资产数据，最近成功时间未知";
   if (source.sync.error !== null) {
     return {
-      label: `同步失败：${sourceSyncFailureReason(source.sync)}。${retained}`,
+      label: `同步失败：${sourceSyncFailureReason(source)}。${retained}`,
       tone: "error",
     };
   }

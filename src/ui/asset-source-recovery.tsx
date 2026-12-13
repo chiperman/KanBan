@@ -28,7 +28,7 @@ export function AssetSourceRecoveryAction({ source, emphasis = false, hideManage
 
 function issueDetail(source: RefreshableAssetSource): string {
   const reason = source.sync?.error != null
-    ? sourceSyncFailureReason(source.sync)
+    ? sourceSyncFailureReason(source)
     : source.sync?.status === "expired" ? "数据待更新" : "刷新未完成";
   const lastSuccess = source.sync?.lastSuccessfulAt;
   return lastSuccess !== undefined && Number.isFinite(Date.parse(lastSuccess))

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { unavailableSourceMessage } from "@/domain/asset-source-kinds";
 import {
   abortableSyncDelay,
   abortableSyncOperation,
@@ -127,7 +128,10 @@ export class SourceRefreshExecutor {
             ...current.sync, lastAttemptAt: attemptedAt, recentAttempts,
           } : {
             ...current.sync, status: "expired", lastAttemptAt: attemptedAt,
-            error: assetSyncErrorMessage(diagnostic!), failedMode: mode,
+            error: diagnostic?.category === "plugin-unavailable"
+              ? unavailableSourceMessage(source.kind)
+              : assetSyncErrorMessage(diagnostic!),
+            failedMode: mode,
             diagnostic, recentAttempts,
           },
         }, false);

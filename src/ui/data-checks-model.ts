@@ -48,7 +48,7 @@ export function diagnoseSources(sources: DataHealthSource[]) {
     if (source.sync.error !== null) {
       const sync = sourceSyncStatus(source);
       if (sync) reasons.unshift({
-        label: `同步失败：${sourceSyncFailureReason(source.sync)}`,
+        label: `同步失败：${sourceSyncFailureReason(source)}`,
         tone: sync.tone,
         recovery: true,
       });

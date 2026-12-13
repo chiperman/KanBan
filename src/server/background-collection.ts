@@ -63,6 +63,7 @@ export interface CollectionStatus {
   firstCompleteAt: string | null;
   sources: {
     id: string;
+    kind: AssetSourceSummary["kind"];
     label: string;
     observedAt: string | null;
     sync: Pick<AssetSourceSyncState, "status" | "lastSuccessfulAt" | "error" | "diagnostic">;
@@ -147,6 +148,7 @@ export class BackgroundAssetCollection {
         const { status, lastSuccessfulAt, error, diagnostic } = source.sync;
         return {
           id: source.id,
+          kind: source.kind,
           label: source.displayName || source.label,
           observedAt: observation?.capturedAt ?? null,
           sync: { status, lastSuccessfulAt, error, diagnostic },

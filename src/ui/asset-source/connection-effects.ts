@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { unavailableSourceMessage } from "@/domain/asset-source-kinds";
 import {
   pluginProviderDescription,
   type AssetSourcePluginDescription,
@@ -54,8 +55,8 @@ export function useSourceProviderCatalog({
         setProviders(descriptions);
         const reauthorizingPlugin = descriptions.find((p) => p.id === reauthorization?.provider);
         if (reauthorizingPlugin) setFields(initialAssetSourceFields(reauthorizingPlugin));
-        if (reauthorization && !installed.some((p) => p.id === reauthorization.provider))
-          setError("官方集成不可用，请升级或重新构建 KanBan 后再打开接入页面。");
+        if (reauthorization && !reauthorizingPlugin)
+          setError(`${unavailableSourceMessage(reauthorization.provider)}。请在恢复后重新打开接入页面。`);
       })
       .catch((caught) => {
         if (active) setError(
