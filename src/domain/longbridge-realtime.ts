@@ -58,7 +58,8 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
 ): T {
   if (source.kind !== "longbridge" || !quotes.size) return source;
   const { snapshot } = source;
-  const deltas = new Map<string, string | null>();
+  let amount = snapshot.total.amount;
+  let basis = snapshot.longbridgeValuation?.basis ?? "reported";
   let holdings: AssetHolding[] | undefined;
   for (const [index, current] of snapshot.holdings.entries()) {
     if (!isLongbridgeQuoteHolding(current)) continue;
@@ -80,20 +81,13 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
 
     const previous = current.sourceMarketValue;
     const updated = next.sourceMarketValue;
-    const delta = deltas.get(current.symbol) ?? null;
-    deltas.set(current.symbol, previous?.currency === snapshot.total.currency && updated?.currency === snapshot.total.currency
-      ? decimalAdd(delta ?? "0", decimalSubtract(updated.amount, previous.amount)) : delta);
+    if (previous?.currency === snapshot.total.currency && updated?.currency === snapshot.total.currency) {
+      amount = decimalAdd(amount, decimalSubtract(updated.amount, previous.amount));
+      basis = "latest-quotes";
+    }
   }
   if (!holdings) return source;
 
-  let amount = snapshot.total.amount;
-  let basis: "reported" | "latest-quotes" = "reported";
-  for (const symbol of quotes.keys()) {
-    const delta = deltas.get(symbol);
-    if (delta === undefined) continue;
-    amount = decimalAdd(amount, delta ?? "0");
-    basis = delta === null ? "reported" : "latest-quotes";
-  }
   const valued = revalueLongbridgeSnapshot({ ...snapshot, holdings });
   return {
     ...source,
