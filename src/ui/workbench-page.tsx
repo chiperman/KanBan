@@ -7,19 +7,21 @@ import { WorkbenchShell } from "@/ui/workbench-shell";
 export function WorkbenchPage({
   children,
   className = "page-workbench-destination",
+  currentDay,
   mainClassName,
   refreshEnabled = false,
   refreshRegistration,
 }: {
   children: ReactNode;
   className?: string;
+  currentDay?: string;
   mainClassName?: string;
   refreshEnabled?: boolean;
   refreshRegistration?: AssetRefreshRegistration;
 }) {
   return (
     <SessionGuard>
-      <WorkbenchShell refreshEnabled={refreshEnabled} refreshRegistration={refreshRegistration}>
+      <WorkbenchShell currentDay={currentDay} refreshEnabled={refreshEnabled} refreshRegistration={refreshRegistration}>
         <div className={`page ${className}`}>
           <a className="skip-link" href="#main-content">
             跳到主要内容

@@ -157,6 +157,7 @@ export default async function AssetDashboardPage({
 
   return (
     <WorkbenchPage
+      currentDay={currentDay}
       className="page-dashboard"
       refreshEnabled
       refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}

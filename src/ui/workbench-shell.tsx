@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   type ReactNode,
   useEffect,
@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
+import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
 import { CommandMenu } from "@/ui/command-menu";
 import { LogoutButton } from "@/ui/logout-button";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
@@ -121,17 +122,44 @@ function WorkbenchUtilities({ refreshEnabled }: { refreshEnabled: boolean }) {
 
 export function WorkbenchShell({
   children,
+  currentDay,
   refreshRegistration,
   refreshEnabled,
 }: {
   children: ReactNode;
+  currentDay?: string;
   refreshRegistration?: AssetRefreshRegistration;
   refreshEnabled: boolean;
 }) {
   const { register } = useAssetRefresh();
   const { sidebarCollapsed, toggleSidebar } = useWorkbenchDisplayPreferences();
   const pathname = usePathname();
+  const router = useRouter();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!currentDay) return;
+    const midnight = nextShanghaiMidnight(currentDay);
+    let timer: number | undefined;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (document.visibilityState !== "visible") return;
+      timer = window.setTimeout(() => {
+        if (Date.now() < midnight) schedule();
+        else if (document.visibilityState === "visible") router.refresh();
+      }, Math.max(0, midnight - Date.now()));
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("pageshow", schedule);
+    window.addEventListener("focus", schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("pageshow", schedule);
+      window.removeEventListener("focus", schedule);
+    };
+  }, [currentDay, router]);
 
   // App Router 无加载反馈；点击侧栏后保持该反馈，直到 pathname 真正变化或超时兜底。
   useEffect(() => {

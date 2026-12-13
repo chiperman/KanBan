@@ -13,6 +13,7 @@ import { lockOnUnauthorizedResponse } from "@/ui/owner-request-lock";
 import { buildInvestmentBookBenchmarkComparison } from "@/domain/investment-book-benchmark";
 import type { BookPoint, BookRecord } from "@/domain/investment-books";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
 import type { AssetSourceSummary } from "@/server/ports";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 
@@ -122,7 +123,7 @@ function useMarketBenchmarkCandles(visible: boolean, sources: readonly Benchmark
         if (active && requestRevision === revision) setState({ scope, value });
       });
       clearTimeout(timer);
-      const nextDay = Date.parse(`${shanghaiDay(new Date())}T00:00:00+08:00`) + 86_400_000;
+      const nextDay = nextShanghaiMidnight(shanghaiDay(new Date()));
       timer = setTimeout(refresh, Math.max(1, nextDay - Date.now()));
     }
     function lock() {

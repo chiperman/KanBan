@@ -64,6 +64,7 @@ export default async function AssetSourceDetailPage({
 
   return (
     <WorkbenchPage
+      currentDay={currentDay}
       className="page-workbench-destination page-asset-source-detail"
       refreshRegistration={assetRefreshRegistration(fullRefreshState, sources)}
     >

@@ -33,6 +33,10 @@ export function formatShanghaiShortDateTime(value: string | Date): string {
   return `${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
+export function nextShanghaiMidnight(day: string): number {
+  return Date.parse(`${day}T00:00:00+08:00`) + 86_400_000;
+}
+
 export function formatShanghaiDayLabel(day: string): string {
   return `${day.slice(5, 7)}月${day.slice(8, 10)}日`;
 }

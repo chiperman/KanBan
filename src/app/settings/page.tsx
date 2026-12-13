@@ -84,8 +84,10 @@ export default async function SettingsPage({
     view === "data" ? services.externalServices.status() : null,
   ]);
 
+  const currentDay = shanghaiDay(services.clock.now());
   return (
     <WorkbenchPage
+      currentDay={view === "data" ? currentDay : undefined}
       className="page-settings"
       mainClassName={`settings-main settings-main--${view}`}
       refreshEnabled={view === "data"}
@@ -149,7 +151,7 @@ export default async function SettingsPage({
         <section className="data-maintenance-section" aria-labelledby="data-checks-title">
           <h2 id="data-checks-title">数据检查</h2>
           <DataChecksSettings
-            currentDay={shanghaiDay(services.clock.now())}
+            currentDay={currentDay}
             history={history}
             sources={storedSources.map(({ credentialReference: _credential, ...source }) => source)}
           />

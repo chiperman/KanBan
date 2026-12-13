@@ -23,7 +23,7 @@ export default async function PerformancePage({
   await redirectLoopbackIpToLocalhost("/performance", searchParams);
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
-  const now = services.clock.now();
+  const currentDay = shanghaiDay(services.clock.now());
   const query = await searchParams;
   const book = INVESTMENT_BOOKS.find(book => book.id === query?.book) ?? INVESTMENT_BOOKS[0];
   const [
@@ -48,15 +48,16 @@ export default async function PerformancePage({
     ? (await services.investmentCashflows.list()).filter(flow => unassigned.has(flow.id))
     : [];
   const automaticValues = automaticBookValues(book.id, members,
-    scopeAssetObservations({ observations: trendObservations, sources, members, manualRecords }), shanghaiDay(now), records);
+    scopeAssetObservations({ observations: trendObservations, sources, members, manualRecords }), currentDay, records);
   let initialRecordDay: string | undefined;
   try {
     const day = parseManualAssetRecordDay(query?.recordDay);
-    if (day <= shanghaiDay(now)) initialRecordDay = day;
+    if (day <= currentDay) initialRecordDay = day;
   } catch { /* 无效核对日期沿用全部历史，不据此判断记录缺失。 */ }
 
   return (
     <WorkbenchPage
+      currentDay={currentDay}
       refreshEnabled
       refreshRegistration={assetRefreshRegistration(fullRefreshState, sources)}
     >
@@ -73,7 +74,7 @@ export default async function PerformancePage({
           manualRecords={book.automatic ? manualRecords.filter(row => row.sourceId === query?.recordSource) : manualRecords}
           unassignedCashflows={unassignedCashflows}
           linkedRecordIds={linked ? records.filter(row => !row.voidedAt && linked.has(row.id)).map(row => row.id) : []}
-          currentDay={shanghaiDay(now)}
+          currentDay={currentDay}
         />
     </WorkbenchPage>
   );
