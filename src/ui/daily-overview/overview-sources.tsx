@@ -4,7 +4,6 @@ import { VibeLiveCounter } from "@/ui/vibe/vibe-live-counter";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { type ReportingCurrency } from "@/domain/valuation";
-import type { DailyAssetTrendObservation } from "@/server/ports";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
@@ -19,7 +18,7 @@ export function OverviewSources({
   sourceComparisonLabel,
   showSensitiveInfo,
   profitColorScheme,
-  priorObservation,
+  hasPrior,
 }: {
   currency: ReportingCurrency;
   demoMode: boolean;
@@ -27,7 +26,7 @@ export function OverviewSources({
   sourceComparisonLabel: string;
   showSensitiveInfo: boolean;
   profitColorScheme: ProfitColorScheme;
-  priorObservation: DailyAssetTrendObservation | null;
+  hasPrior: boolean;
 }) {
   return (
     <section
@@ -107,7 +106,7 @@ export function OverviewSources({
                       )}
                     </div>
                     <span className="daily-overview__source-previous">
-                      {priorObservation === null ? (
+                      {!hasPrior ? (
                         "暂无可比记录"
                       ) : (
                         <>

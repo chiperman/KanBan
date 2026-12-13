@@ -1,5 +1,6 @@
 import { decimalSubtract } from "@/domain/decimal";
 import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
+import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { PortfolioObservation } from "@/domain/investment-performance";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import type { BookMember } from "@/domain/source-investment-book";
@@ -10,7 +11,6 @@ import type { AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
-import type { OverviewSource } from "./sources-model";
 
 export function prepareOverviewTrend(
   observations: DailyAssetTrendObservation[], currentDay: string, members: BookMember[] = [],
@@ -27,7 +27,19 @@ export function prepareOverviewTrend(
       if (row.day < currentDay && (!prior || row.day > prior.day ||
           (row.day === prior.day && compareObservationTimes(row.capturedAt, prior.capturedAt) > 0))) prior = row;
     }
-    return { prior, today, firstDay };
+    return {
+      firstDay,
+      prior: prior && {
+        day: prior.day,
+        amount: prior.total[currency]!,
+        sources: prior.sources.map(({ sourceId, complete, status, total }) =>
+          [sourceId, complete && (status ?? "complete") === "complete" ? total[currency] ?? null : null] as const),
+      },
+      today: today && {
+        observation: { amount: today.total[currency]!, complete: true, observedAt: today.capturedAt },
+        sourceIds: today.sources.map(source => source.sourceId),
+      },
+    };
   }
   return {
     USD: endpoints("USD"), CNY: endpoints("CNY"), HKD: endpoints("HKD"),
@@ -36,6 +48,7 @@ export function prepareOverviewTrend(
 }
 
 export type OverviewTrend = ReturnType<typeof prepareOverviewTrend>;
+export type OverviewPrior = OverviewTrend[ReportingCurrency]["prior"];
 
 function daysBetweenShanghaiDays(startDay: string, endDay: string): number {
   const start = Date.parse(`${startDay}T00:00:00.000Z`);
@@ -49,7 +62,7 @@ export function buildOverviewTotal({
   valuation,
 }: {
   currentObservedAt: string;
-  recordedSources: OverviewSource[];
+  recordedSources: WorkbenchSource[];
   valuation: TotalValuation;
 }): PortfolioObservation | null {
   if (valuation.amount === null || valuation.missingConversion) return null;
@@ -70,19 +83,10 @@ export function compareOverviewObservations({
   currentDay: string;
   current: PortfolioObservation | null;
   history: OverviewTrend;
-  recordedSources: OverviewSource[];
+  recordedSources: WorkbenchSource[];
 }) {
-  const { today: recordedTodayObservation, prior: priorObservation } = history[currency];
-  const recordedTodayTotal = recordedTodayObservation?.total[currency] ?? null;
-  const changeEndpoint = current?.complete
-    ? current
-    : recordedTodayObservation !== null && recordedTodayTotal !== null
-      ? {
-          amount: recordedTodayTotal,
-          complete: true,
-          observedAt: recordedTodayObservation.capturedAt,
-        }
-      : null;
+  const { today, prior: priorObservation } = history[currency];
+  const changeEndpoint = current?.complete ? current : today?.observation ?? null;
   const usesRecordedTodayObservation = !current?.complete && changeEndpoint !== null;
   const daysSincePriorObservation =
     priorObservation === null ? null : daysBetweenShanghaiDays(priorObservation.day, currentDay);
@@ -93,19 +97,14 @@ export function compareOverviewObservations({
       : intervalFallback
         ? formatShanghaiDayLabel(priorObservation.day)
         : "昨日";
-  const comparisonTotal = priorObservation?.total[currency];
-  const changeSourceIds = new Set(
-    current?.complete
-      ? recordedSources.map((source) => source.id)
-      : recordedTodayObservation?.sources.map((source) => source.sourceId),
-  );
+  const changeSourceIds = new Set(current?.complete ? recordedSources.map(source => source.id) : today?.sourceIds);
   const hasSameSourceScope =
     priorObservation !== null &&
     changeSourceIds.size === priorObservation.sources.length &&
-    priorObservation.sources.every((source) => changeSourceIds.has(source.sourceId));
+    priorObservation.sources.every(([sourceId]) => changeSourceIds.has(sourceId));
   const todayChange =
-    changeEndpoint !== null && hasSameSourceScope && comparisonTotal != null
-      ? decimalSubtract(changeEndpoint.amount, comparisonTotal)
+    changeEndpoint !== null && hasSameSourceScope
+      ? decimalSubtract(changeEndpoint.amount, priorObservation.amount)
       : null;
 
   return {
@@ -124,7 +123,6 @@ export function buildOverviewTrend({
   current,
   currentDay,
   currentValuationComplete,
-  priorObservation,
   history,
   trendRange,
 }: {
@@ -132,11 +130,10 @@ export function buildOverviewTrend({
   current: PortfolioObservation | null;
   currentDay: string;
   currentValuationComplete: boolean;
-  priorObservation: DailyAssetTrendObservation | null;
   history: OverviewTrend;
   trendRange: Pick<AssetTrendRangeSelection, "preset" | "customRange">;
 }) {
-  const priorAmount = priorObservation?.total[currency];
+  const { prior, firstDay } = history[currency];
   const tooltipReference: AssetTrendChartPoint["tooltipReference"] = current !== null
     ? {
         amount: current.amount,
@@ -144,10 +141,10 @@ export function buildOverviewTrend({
           ? current.complete ? "complete" : "expired"
           : "incomplete",
       }
-    : priorObservation !== null && priorAmount != null
-      ? { amount: priorAmount, status: "complete", day: priorObservation.day }
+    : prior !== null
+      ? { amount: prior.amount, status: "complete", day: prior.day }
       : undefined;
-  const firstTrendDay = history[currency].firstDay ?? (tooltipReference ? currentDay : undefined);
+  const firstTrendDay = firstDay ?? (tooltipReference ? currentDay : undefined);
   const days = rangeDays(trendRange.preset, currentDay, firstTrendDay, trendRange.customRange);
   let index = -1;
   const points = days.map((day): AssetTrendChartPoint => {

@@ -82,10 +82,9 @@ export function DailyOverviewWorkspace({
   const trend = useMemo(
     () => buildOverviewTrend({
       currency, current, currentDay, currentValuationComplete,
-      priorObservation: comparison.priorObservation,
       history, trendRange,
     }),
-    [currency, current, currentDay, currentValuationComplete, comparison.priorObservation,
+    [currency, current, currentDay, currentValuationComplete,
       history, trendRange.preset, trendRange.customRange],
   );
   const { sourceSummaries, issues } = useMemo(
@@ -196,7 +195,7 @@ export function DailyOverviewWorkspace({
             sourceComparisonLabel={comparison.sourceComparisonLabel}
             showSensitiveInfo={showSensitiveInfo}
             profitColorScheme={profitColorScheme}
-            priorObservation={comparison.priorObservation}
+            hasPrior={comparison.priorObservation !== null}
           />
         </>
       )}

@@ -8,11 +8,8 @@ import {
   sourceValuationInputs,
   type ReportingCurrency,
 } from "@/domain/valuation";
-import type {
-  DailyAssetSourceSnapshot,
-  DailyAssetTrendObservation,
-} from "@/server/ports";
 import { sourceSyncStatus } from "@/ui/asset-source-status";
+import type { OverviewPrior } from "./model";
 
 export type OverviewSource = WorkbenchSource;
 
@@ -58,20 +55,17 @@ function sourceHealth(source: OverviewSource, current: boolean): {
 function sourceComparison(
   currentAmount: string | null,
   currentComparable: boolean,
-  priorObservation: DailyAssetTrendObservation | null,
-  priorSource: DailyAssetSourceSnapshot | undefined,
-  currency: ReportingCurrency,
+  priorAmounts: ReadonlyMap<string, string | null> | null,
+  sourceId: string,
 ): SourceComparison {
-  if (priorObservation === null) {
+  if (priorAmounts === null) {
     return { state: "unavailable" };
   }
-  if (priorSource === undefined) {
+  const previousAmount = priorAmounts.get(sourceId);
+  if (previousAmount === undefined) {
     return { state: "scope-change" };
   }
-  const previousAmount = priorSource.total[currency] ?? null;
-  const previousComplete =
-    priorSource.complete && (priorSource.status === undefined || priorSource.status === "complete");
-  if (!previousComplete || previousAmount === null) {
+  if (previousAmount === null) {
     return { state: "unavailable" };
   }
   if (!currentComparable || currentAmount === null) {
@@ -94,12 +88,10 @@ export function buildOverviewSources({
   currentDay: string;
   currency: ReportingCurrency;
   longbridgeRates: ReturnType<typeof longbridgeReferenceRates>;
-  priorObservation: DailyAssetTrendObservation | null;
+  priorObservation: OverviewPrior;
   recordedSources: OverviewSource[];
 }) {
-  const priorSourcesById = new Map(
-    priorObservation?.sources.map((source) => [source.sourceId, source]),
-  );
+  const priorAmounts = priorObservation && new Map(priorObservation.sources);
   const sourceSummaries = recordedSources
     .map((source) => {
       const current = hasCurrentAssetBalance(source, currentDay);
@@ -115,9 +107,8 @@ export function buildOverviewSources({
         comparison: sourceComparison(
           sourceAmount,
           current && !incomplete,
-          priorObservation,
-          priorSourcesById.get(source.id),
-          currency,
+          priorAmounts,
+          source.id,
         ),
       };
     })
