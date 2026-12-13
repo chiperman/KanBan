@@ -77,7 +77,7 @@ export interface LongbridgeSdkAssets {
 export interface LongbridgeNativeQuote {
   symbol: string;
   lastDone: string;
-  prevClose: string;
+  prevClose: string | null;
   timestamp: number;
   /** 原生 SDK 原样传递的交易状态枚举；未知枚举保持原值。 */
   tradeStatus?: string;

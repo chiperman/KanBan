@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
 
-import { longbridgeQuoteTime, longbridgeQuotePeriod, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import { longbridgeQuoteTime, longbridgeQuotePeriod, parseLongbridgeRealtimeQuote, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import { isRecord } from "@/shared/guards";
 
 export type LongbridgeServeQuote = LongbridgeRealtimeQuote;
 
@@ -81,29 +82,17 @@ const WRITE_METHODS = new Set([
   "trade.replace_order",
 ]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function quoteFrom(value: unknown): LongbridgeServeQuote | null {
-  if (!isRecord(value)) return null;
-  if (typeof value.symbol !== "string" || typeof value.last_done !== "string") {
-    return null;
-  }
-  return value as unknown as LongbridgeServeQuote;
-}
-
 function snapshotQuote(value: unknown): LongbridgeServeQuote | null {
-  const regular = quoteFrom(value);
-  if (!regular || !isRecord(value)) return null;
-  let latest = { ...regular, trade_session: regular.trade_session ?? "Intraday" };
+  if (!isRecord(value)) return null;
+  const regular = parseLongbridgeRealtimeQuote(value);
+  let latest = regular && { ...regular, trade_session: regular.trade_session ?? "Intraday" };
   for (const [field, session] of [["pre_market_quote", "Pre"], ["post_market_quote", "Post"], ["overnight_quote", "Overnight"]]) {
     const extended = value[field];
     if (!isRecord(extended)) continue;
-    const candidate = quoteFrom({ ...extended, symbol: regular.symbol, trade_session: session, trade_status: regular.trade_status });
+    const candidate = parseLongbridgeRealtimeQuote({ ...extended, symbol: value.symbol, trade_session: session, trade_status: value.trade_status });
     if (!candidate) continue;
     const time = longbridgeQuoteTime(candidate.timestamp);
-    if (time !== null && time > (longbridgeQuoteTime(latest.timestamp) ?? 0)) latest = { ...candidate, trade_session: session };
+    if (time !== null && time > (longbridgeQuoteTime(latest?.timestamp) ?? 0)) latest = { ...candidate, trade_session: session };
   }
   return latest;
 }
@@ -288,7 +277,7 @@ export class LongbridgeServeClient {
     if (!isRecord(value)) return;
     const notification = value as JsonRpcNotification;
     if (notification.method === "quote.updated") {
-      const quote = quoteFrom(notification.params);
+      const quote = parseLongbridgeRealtimeQuote(notification.params);
       if (quote) for (const listener of this.listeners) listener(quote);
       return;
     }

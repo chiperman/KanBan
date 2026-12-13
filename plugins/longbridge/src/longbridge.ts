@@ -42,6 +42,7 @@ import {
 import { assetResponseError, AssetRequestError, hasManagedAssetRetry } from "../../sdk/asset-sync-diagnostics";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
+import { longbridgeQuotePrice } from "@/domain/longbridge-realtime";
 
 export { isLongbridgeUsOptionSymbol } from "@/domain/longbridge-symbols";
 
@@ -91,10 +92,9 @@ function safeQuoteTimestamp(value: unknown): string | null {
   }
 }
 
-function quotePrice(value: unknown): string | null {
-  return typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value)
-    ? value
-    : null;
+function previousClose(quote: LongbridgeNativeQuote | undefined, currency: string) {
+  const amount = longbridgeQuotePrice(quote?.prevClose);
+  return amount === null ? null : { amount, currency };
 }
 
 type LongbridgeQuoteSession = Exclude<
@@ -120,7 +120,7 @@ function longbridgeQuoteCandidate(
   delivery: "delayed" | "unknown",
   tradeStatus: string | null,
 ): KnownLongbridgeQuoteCandidate | null {
-  const price = quotePrice(quote?.lastDone);
+  const price = longbridgeQuotePrice(quote?.lastDone);
   const quotedAt = safeQuoteTimestamp(quote?.timestamp);
   return price === null || quotedAt === null
     ? null
@@ -138,7 +138,7 @@ export function selectLongbridgeQuote(
     ? quote.tradeStatus
     : null;
   const delivery = quote.delivery === "delayed" ? "delayed" : "unknown";
-  const primaryPrice = quotePrice(quote.lastDone);
+  const primaryPrice = longbridgeQuotePrice(quote.lastDone);
   const primaryTimestamp = safeQuoteTimestamp(quote.timestamp);
   const candidates = [
     ...(tradeStatus === "NORMAL"
@@ -386,9 +386,7 @@ export function mapLongbridgeSnapshot(input: {
         ...(nativePrice === null && selectedQuote
           ? { quoteEvidence: quoteEvidence(selectedQuote, input.syncedAt) }
           : {}),
-        previousClose: quote
-          ? { amount: quote.prevClose, currency }
-          : null,
+        previousClose: previousClose(quote, currency),
         marketValue,
         sourceMarketValue:
           sourceAmount === null
@@ -1009,7 +1007,7 @@ export function snapshotWithQuotes(
         ...holding,
         currentPrice: { amount: selectedQuote.price, currency: holding.currency },
         quoteEvidence: quoteEvidence(selectedQuote, syncedAt),
-        previousClose: { amount: quote.prevClose, currency: holding.currency },
+        previousClose: previousClose(quote, holding.currency),
         marketValue,
         sourceMarketValue:
           sourceAmount === null

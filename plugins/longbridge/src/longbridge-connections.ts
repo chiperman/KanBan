@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { hasSourceCredential, isRefreshableAssetSource } from "@/domain/asset-sources";
+import { longbridgeQuotePrice } from "@/domain/longbridge-realtime";
 import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
 import type { AssetSourceRefresher, AssetSourceSummary, LongbridgeAuthorizationResult, LongbridgeOAuth, LongbridgeHoldingCandlestickReader, LongbridgeBenchmarkCandlestickReader, FormalSettlementCandleReader, FormalSettlementTradingCalendar } from "@/server/ports";
 import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
@@ -291,7 +292,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
         if (!selected?.quotedAt) continue;
         const sessions = { regular: "intraday", "pre-market": "pre", "post-market": "post", overnight: "overnight", unknown: "unknown" };
         listener({ symbol: quote.symbol, last_done: selected.price, timestamp: selected.quotedAt,
-          ...(selected.session === "regular" ? { prev_close: quote.prevClose } : {}),
+          ...(selected.session === "regular" ? { prev_close: longbridgeQuotePrice(quote.prevClose) ?? undefined } : {}),
           trade_session: sessions[selected.session], trade_status: quote.tradeStatus });
       }
       if (closed) return;

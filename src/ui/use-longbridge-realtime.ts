@@ -7,7 +7,7 @@ import {
   type ReceivedQuote,
   longbridgeQuoteTime,
   longbridgeQuotePeriod,
-  type LongbridgeRealtimeQuote,
+  parseLongbridgeRealtimeQuote,
 } from "@/domain/longbridge-realtime";
 import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
 import type { AssetSourceSummary } from "@/server/ports";
@@ -65,9 +65,8 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
     const stream = new EventSource("/api/asset-sources/stream");
     const handleQuote = (event: Event) => {
       try {
-        let quote = JSON.parse((event as MessageEvent<string>).data) as LongbridgeRealtimeQuote;
-        if (!quote || !symbols.has(quote.symbol) || typeof quote.last_done !== "string" ||
-          !/^\d+(?:\.\d+)?$/.test(quote.last_done) || longbridgeQuoteTime(quote.timestamp) === null) return;
+        let quote = parseLongbridgeRealtimeQuote(JSON.parse((event as MessageEvent<string>).data));
+        if (!quote || !symbols.has(quote.symbol) || longbridgeQuoteTime(quote.timestamp) === null) return;
         lastMessageAt = Date.now();
         const previous = latest.current.quotes.get(quote.symbol)?.quote;
         if (previous) {

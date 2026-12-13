@@ -1,5 +1,5 @@
 import { isLongbridgeUsOptionSymbol, longbridgePriceRefreshSymbols } from "@/domain/longbridge-symbols";
-import { longbridgeQuoteTime } from "@/domain/longbridge-realtime";
+import { longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
 import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity, type LongbridgeNativeQuote } from "./longbridge-keychain-sdk";
 import { mapLongbridgeSnapshot, snapshotRetainingMissingQuotes, snapshotWithQuotes } from "./longbridge";
 import { LongbridgeServeClient } from "./longbridge-serve-client";
@@ -53,7 +53,7 @@ function quote(value: unknown): LongbridgeNativeQuote {
     return { lastDone: text(data.last_done), timestamp: quoteTimestamp(data.timestamp) };
   };
   return {
-    symbol: text(raw.symbol), lastDone: text(raw.last_done), prevClose: text(raw.prev_close),
+    symbol: text(raw.symbol), lastDone: text(raw.last_done), prevClose: longbridgeQuotePrice(raw.prev_close),
     timestamp: quoteTimestamp(raw.timestamp),
     tradeStatus: raw.trade_status === "Normal" ? "NORMAL" : typeof raw.trade_status === "string" ? raw.trade_status : undefined,
     delivery: "unknown",

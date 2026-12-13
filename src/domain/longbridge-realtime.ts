@@ -8,6 +8,7 @@ import {
 import { convertCurrencyAmount } from "@/domain/valuation";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
 import { isLongbridgeQuoteHolding } from "@/domain/longbridge-symbols";
+import { isRecord } from "@/shared/guards";
 import type { AssetHolding, AssetQuoteSession, AssetSnapshot } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 
@@ -23,6 +24,24 @@ export interface LongbridgeRealtimeQuote {
   timestamp?: number | string;
   trade_status?: string;
   trade_session?: string | number;
+}
+
+export function longbridgeQuotePrice(value: unknown): string | null {
+  return typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) ? value : null;
+}
+
+export function parseLongbridgeRealtimeQuote(value: unknown): LongbridgeRealtimeQuote | null {
+  if (!isRecord(value) || typeof value.symbol !== "string" || !value.symbol.trim()) return null;
+  const price = longbridgeQuotePrice(value.last_done);
+  if (price === null) return null;
+  const { prev_close, trade_session, trade_status, ...fields } = value;
+  const previousClose = longbridgeQuotePrice(prev_close);
+  return {
+    ...fields, symbol: value.symbol, last_done: price,
+    ...(previousClose !== null && { prev_close: previousClose }),
+    ...((typeof trade_session === "string" || typeof trade_session === "number") && { trade_session }),
+    ...(typeof trade_status === "string" && { trade_status }),
+  };
 }
 
 /** serve uses RFC3339; the OpenAPI protocol also accepts Unix seconds. */
@@ -66,7 +85,7 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
     const received = quotes.get(current.symbol);
     if (!received) continue;
     const { quote, observedAt } = received;
-    if (quote.symbol !== current.symbol || !/^\d+(?:\.\d+)?$/.test(quote.last_done)) continue;
+    if (quote.symbol !== current.symbol || longbridgeQuotePrice(quote.last_done) === null) continue;
     const time = longbridgeQuoteTime(quote.timestamp);
     const currentTime = longbridgeQuoteTime(current.quoteEvidence?.quotedAt);
     if (time === null || (currentTime !== null && time < currentTime)) continue;
@@ -121,7 +140,8 @@ function valueQuotedHolding(
   const platformProfit = current.costPrice === null
     ? current.platformProfit
     : decimalMultiply(current.quantity, decimalSubtract(price, current.costPrice));
-  const previousClose = quote.prev_close ?? (samePeriod ? current.previousClose?.amount ?? null : null);
+  const previousClose = longbridgeQuotePrice(quote.prev_close) ??
+    (samePeriod ? longbridgeQuotePrice(current.previousClose?.amount) : null);
   const changePercent = previousClose === null || decimalCompare(previousClose, "0") === 0
     ? null
     : decimalMultiply(decimalDivide(decimalSubtract(price, previousClose), previousClose), "100");
