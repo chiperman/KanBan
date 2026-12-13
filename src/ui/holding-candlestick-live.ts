@@ -1,3 +1,4 @@
+import { decimalCompare } from "@/domain/decimal";
 import { longbridgeMarketDay } from "@/domain/longbridge-symbols";
 import { longbridgeHoldingQuoteTimes, longbridgeQuotePrice, longbridgeQuoteSession, longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
 import type { AssetHolding, LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
@@ -23,12 +24,21 @@ export function holdingCandleBucket(symbol: string, period: LongbridgeHoldingCan
   return day;
 }
 
+export function chartDecimal(value: unknown): string | null {
+  const price = longbridgeQuotePrice(value);
+  return price !== null && Number.isFinite(Number(price)) ? price : null;
+}
+
+function quoteField(value: unknown): string | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? String(value) : chartDecimal(value);
+}
+
 export function holdingChartQuote(holding: AssetHolding, quote?: LongbridgeRealtimeQuote): LongbridgeRealtimeQuote | null {
-  if (!quote || quote.symbol !== holding.symbol) return null;
+  if (!quote || quote.symbol !== holding.symbol || chartDecimal(quote.last_done) === null) return null;
   if (longbridgeHoldingQuoteTimes(holding, quote)) return quote;
   const { currentPrice, previousClose, currency, quoteEvidence: evidence } = holding;
   if (evidence?.freshness !== "current" || !evidence.quotedAt || longbridgeQuoteTime(evidence.quotedAt) === null ||
-      currentPrice?.currency !== currency || longbridgeQuotePrice(currentPrice.amount) === null) return null;
+      currentPrice?.currency !== currency || chartDecimal(currentPrice.amount) === null) return null;
   return {
     symbol: holding.symbol,
     last_done: currentPrice.amount,
@@ -53,26 +63,34 @@ export function holdingQuotePeriod(data: HoldingChartData, period: LongbridgeHol
 /** 只投影已存在的当前周期；缺失周期交给历史接口，不用报价猜开盘和成交量。 */
 export function applyHoldingChartQuote(data: HoldingChartData, period: LongbridgeHoldingCandlePeriod, quote: LongbridgeRealtimeQuote): HoldingChartData {
   const target = holdingQuotePeriod(data, period, quote);
-  if (!target || target.missingKey) return data;
+  if (!target || target.missingKey || chartDecimal(quote.last_done) === null) return data;
   const { time, last } = target;
   if (period === "five-day") return { ...data, quoteAt: time, trend: [...data.trend.slice(0, -1), { time: last.time, price: quote.last_done }] };
   const candle = data.candles.at(-1)!;
-  const number = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? String(value)
-    : typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) ? value : null;
   const daily = period === "day";
-  const high = number(quote.high);
-  const low = number(quote.low);
+  const open = daily ? quoteField(quote.open) ?? candle.open : candle.open;
+  let { high, low } = candle;
+  for (const price of [open, quote.last_done]) {
+    if (decimalCompare(price, high) > 0) high = price;
+    if (decimalCompare(price, low) < 0) low = price;
+  }
+  if (period !== "min-1") {
+    const dayHigh = quoteField(quote.high);
+    const dayLow = quoteField(quote.low);
+    if (dayHigh !== null && decimalCompare(dayHigh, high) > 0) high = dayHigh;
+    if (dayLow !== null && decimalCompare(dayLow, low) < 0) low = dayLow;
+  }
   return {
     ...data, quoteAt: time,
     candles: [...data.candles.slice(0, -1), {
       ...candle,
-      open: daily ? number(quote.open) ?? candle.open : candle.open,
-      high: String(Math.max(Number(candle.high), Number(quote.last_done), ...(high && period !== "min-1" ? [Number(high)] : []))),
-      low: String(Math.min(Number(candle.low), Number(quote.last_done), ...(low && period !== "min-1" ? [Number(low)] : []))),
+      open,
+      high,
+      low,
       close: quote.last_done,
       // 日内累计量不能充当分钟或周/月/年成交量；跨周期后补回真实 OHLCV。
-      volume: daily ? number(quote.volume) ?? "" : "",
-      turnover: daily ? number(quote.turnover) ?? "" : "",
+      volume: daily ? quoteField(quote.volume) ?? "" : "",
+      turnover: daily ? quoteField(quote.turnover) ?? "" : "",
     }],
   };
 }

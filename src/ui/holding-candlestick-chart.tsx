@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
 import type { AssetHolding, LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
-import { applyHoldingChartQuote, holdingChartQuote, holdingQuotePeriod, type HoldingChartData } from "@/ui/holding-candlestick-live";
+import { applyHoldingChartQuote, chartDecimal, holdingChartQuote, holdingQuotePeriod, type HoldingChartData } from "@/ui/holding-candlestick-live";
 import { HoldingCandlestickPlot } from "@/ui/holding-candlestick-plot";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
@@ -32,10 +32,6 @@ const PERIODS: ReadonlyArray<{ value: LongbridgeHoldingCandlePeriod; label: stri
 ];
 
 type LoadedData = HoldingChartData;
-
-function validNumber(value: string): boolean {
-  return value.trim() !== "" && Number.isFinite(Number(value));
-}
 
 /** 只在本次弹窗内缓存和合并请求；切换周期不取消仍可复用的读取。 */
 function createChartSession(sourceId: string, symbol: string) {
@@ -89,10 +85,10 @@ function createChartSession(sourceId: string, symbol: string) {
         if (!response.ok || result === null) throw new Error(result?.error ?? "长桥 K 线读取失败");
         const candles = (result.candles ?? []).filter((candle) =>
           Number.isFinite(Date.parse(candle.time)) &&
-          [candle.open, candle.high, candle.low, candle.close].every(validNumber),
+          [candle.open, candle.high, candle.low, candle.close].every(value => chartDecimal(value) !== null),
         );
         const trend = (result.trend ?? []).filter((point) =>
-          Number.isFinite(Date.parse(point.time)) && validNumber(point.price),
+          Number.isFinite(Date.parse(point.time)) && chartDecimal(point.price) !== null,
         );
         if (period === "five-day" ? trend.length === 0 : candles.length === 0) {
           throw new Error(period === "five-day" ? "长桥暂未返回可展示的近五日走势" : "长桥暂未返回可展示的 K 线数据");
