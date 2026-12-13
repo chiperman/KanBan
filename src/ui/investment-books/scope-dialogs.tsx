@@ -1,10 +1,13 @@
 import {
+  bookFundingDateIssue,
   investmentBook,
   INVESTMENT_BOOKS,
   legacyCashflowReview,
+  legacyFundingKind,
   type InvestmentBookId,
   type BookViewState,
 } from "@/domain/investment-books";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { BookMember } from "@/domain/source-investment-book";
 import type { InvestmentCashflow } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
@@ -120,9 +123,13 @@ export function ResolveDialog({
   const validTarget = books.some(book => book.id === target);
   const review = legacyCashflowReview(flow, state, target, new Set(linkedRecordIds));
   const matching = validTarget ? review.candidates : [];
+  const independentIssue = validTarget ? bookFundingDateIssue(state.records, target, {
+    kind: legacyFundingKind(flow.kind), day: shanghaiDay(flow.occurredAt),
+  }) : null;
   const selectionExpired = choice !== null && (choice.review.candidates.length !== matching.length ||
     matching.some((row, index) => row.id !== choice.review.candidates[index].id));
-  const recordId = selectionExpired ? null : choice?.recordId ?? (matching.length ? null : "");
+  const recordId = selectionExpired || (independentIssue && !choice?.recordId)
+    ? null : choice?.recordId ?? (matching.length ? null : "");
   return (
     <ActionDialog
       checkBookId={target}
@@ -163,11 +170,11 @@ export function ResolveDialog({
       <VibeSelectField
         fieldId="book-resolve-record"
         label="计账方式"
-        disabled={!validTarget}
+        disabled={!validTarget || (!!independentIssue && !matching.length)}
         value={recordId}
         onValueChange={recordId => setChoice({ recordId, review })}
         options={[
-          { value: "", label: "作为一笔独立资金计入" },
+          { value: "", label: "作为一笔独立资金计入", disabled: !!independentIssue },
           ...matching.map((row, index) => {
             const amount = `${showSensitiveInfo ? row.amount : "••••••"} ${row.currency}`;
             if (matching.length === 1) {
@@ -184,6 +191,10 @@ export function ResolveDialog({
       {!validTarget ? (
         <VibeNotice tone="info" role="status">
           {books.length ? `请选择以 ${flow.currency} 记账的账本。` : `没有以 ${flow.currency} 记账的账本，这笔旧资金仍待核对。`}
+        </VibeNotice>
+      ) : independentIssue && !recordId ? (
+        <VibeNotice tone="info" role="status">
+          {independentIssue}{matching.length ? "可选择关联已有流水。" : "请核对归属账本和记账记录。"}
         </VibeNotice>
       ) : selectionExpired ? (
         <VibeNotice tone="info" role="status">可关联流水已变化，请重新选择计账方式。</VibeNotice>

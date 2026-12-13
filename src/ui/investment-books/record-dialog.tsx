@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalCompare } from "@/domain/decimal";
-import { keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
+import { bookFundingDateIssue, keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
 import { isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -72,6 +72,10 @@ export function RecordDialog({
   const [pending, setPending] = useState<Selection | null>(null);
   const [dateCleared, setDateCleared] = useState(false);
   const { id, kind, day, sourceId, amount, note, manual, original } = draft;
+  const fundingIssue = useMemo(() => {
+    if (kind === "valuation" || dateCleared) return null;
+    return bookFundingDateIssue(records, book.id, { kind, day, replacesId: record?.id });
+  }, [book.id, dateCleared, day, kind, record?.id, records]);
   const bookAmount = book.automatic && kind === "valuation";
   const valuation = bookAmount ? byDay?.get(day) : undefined;
   const automatic = valuation?.automatic;
@@ -131,7 +135,7 @@ export function RecordDialog({
       checkBookId={book.id}
       checkHref={`/performance?book=${book.id}&view=records&${checkQuery}`}
       dirty={modified || (kind !== "valuation" && day !== startDay)}
-      disabled={dateCleared || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
+      disabled={dateCleared || !!fundingIssue || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
         (bookAmount && (!amount || !modified || needsChoice))}
       onClose={onClose}
       secondaryAction={fixedDay && !hidden && original.record ? (
@@ -166,6 +170,7 @@ export function RecordDialog({
       <VibeDateField fieldId="book-record-day" label="记录日期" max={currentDay}
         disabled={fixedDay}
         value={dateCleared ? "" : day} onValueChange={changeDay} />
+      {fundingIssue ? <VibeNotice tone="warning" role="status">{fundingIssue}</VibeNotice> : null}
       {!record && !fixedDay && kind !== "opening" ? (
         <div className="vibe-field">
           <span className="vibe-field__label">操作</span>
@@ -217,7 +222,7 @@ export function RecordDialog({
                 : "出入金只改变净投入。买卖、分红和同一本账内的互转无需记录。"}
         </p> : null}
       </>}
-      {!opening && !record && !fixedDay ? (
+      {(!opening || kind === "opening") && !record && !fixedDay ? (
         <VibeButton type="button" variant="text" onClick={() => request({ kind: kind === "opening" ? "valuation" : "opening" })}>
           {kind === "opening" ? "返回记账" : "设置期初本金"}
         </VibeButton>

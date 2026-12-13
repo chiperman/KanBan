@@ -3,7 +3,7 @@ import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/d
 import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
-import { isFundingBeforeOpening, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
+import { parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import { createDailyCashflowTotals, createInvestmentPointCalculator, modifiedDietzReturn, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
@@ -164,6 +164,28 @@ export function activeBookRecords(state: Pick<BookViewState, "records">, bookId:
   return state.records.filter(row => row.bookId === bookId && !row.voidedAt);
 }
 
+export function bookFundingDateIssue(
+  rows: readonly BookRecord[], bookId: InvestmentBookId, draft?: Pick<BookRecord, "day" | "kind" | "replacesId">,
+) {
+  let opening = draft?.kind === "opening" ? draft.day : undefined;
+  let first = draft?.kind === "deposit" || draft?.kind === "withdrawal" ? draft.day : undefined;
+  for (const row of rows) {
+    if (row.bookId !== bookId || row.voidedAt || row.id === draft?.replacesId || row.kind === "valuation") continue;
+    if (row.kind === "opening") {
+      if (opening) {
+        const dates = opening === row.day ? opening : [opening, row.day].sort().join(" 和 ");
+        return `期初本金只能设置一次，请核对 ${dates} 的记录。`;
+      }
+      opening = row.day;
+    } else if (!first || row.day < first) {
+      first = row.day;
+    }
+  }
+  return opening && first && first < opening
+    ? `首笔出入金（${first}）早于期初本金（${opening}），请核对日期。`
+    : null;
+}
+
 export function linkedFundingRecordIds(state: Pick<InvestmentBookState, "records" | "legacyLinks">) {
   const linked = new Set<string>();
   if (!state.legacyLinks.length) return linked;
@@ -256,8 +278,8 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   }
   for (const book of INVESTMENT_BOOKS) {
     const rows = activeBookRecords(state, book.id);
-    const openings = rows.filter(row => row.kind === "opening");
-    if (openings.length > 1 || (openings[0] && rows.some(row => isFundingBeforeOpening(row, openings[0].day)))) throw new InvalidInvestmentBookError("每本账期初本金必须唯一且不晚于其他资金记录");
+    const issue = bookFundingDateIssue(rows, book.id);
+    if (issue) throw new InvalidInvestmentBookError(issue);
     const days = rows.filter(row => row.kind === "valuation" && row.origin !== "provider").map(row => row.day);
     if (new Set(days).size !== days.length) throw new InvalidInvestmentBookError("同本账同日只能有一条有效账本总额");
   }
