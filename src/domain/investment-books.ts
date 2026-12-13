@@ -175,13 +175,13 @@ export function createManualBookBalance(
   currency: ManualAssetRecord["currency"],
   records: readonly ManualAssetRecord[],
 ) {
-  const recordOn = indexManualRecords(records);
+  const manualBySource = indexManualRecords(records);
   return (day: string, update?: Pick<ManualAssetRecord, "sourceId" | "currency" | "amount">) => {
     const amounts: string[] = [];
     const previous: ManualAssetRecord[] = [];
     for (const member of members) {
       if (!isBookMemberOnDay(member, day)) continue;
-      const record = recordOn(member.sourceId, day);
+      const record = manualBySource.get(member.sourceId)?.(day);
       const selected = member.sourceId === update?.sourceId ? update : record;
       if (!member.confirmed || selected?.currency !== currency) return null;
       if (record) previous.push(record);

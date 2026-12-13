@@ -52,8 +52,7 @@ export function indexManualRecords(records: readonly ManualAssetRecord[]) {
     if (group) group.push(record);
     else bySource.set(record.sourceId, [record]);
   }
-  const lookups = new Map([...bySource].map(([id, rows]) => [id, createManualRecordLookup(rows)]));
-  return (sourceId: string, day: string) => lookups.get(sourceId)?.(day);
+  return new Map([...bySource].map(([id, rows]) => [id, createManualRecordLookup(rows)]));
 }
 
 export interface CreateManualAssetSourceInput {

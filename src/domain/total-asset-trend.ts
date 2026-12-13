@@ -26,7 +26,7 @@ export function scopeAssetObservations(input: {
   const membersById = new Map((input.members ?? []).map(member => [member.sourceId, member]));
   // 无范围证据的旧记录保守要求已知来源；持久化会冻结该集合，后续接入不追溯扩张。
   const legacyScope = input.sources.filter(hasManualAssetRecord).map(source => source.id);
-  const recordOn = indexManualRecords(input.manualRecords);
+  const manualBySource = indexManualRecords(input.manualRecords);
   const datedMembers = (input.members ?? []).filter(member => member.confirmed &&
     (member.fromDay !== null || member.toDay !== null) && sourcesById.has(member.sourceId))
     .map(member => member.sourceId);
@@ -45,11 +45,17 @@ export function scopeAssetObservations(input: {
       .map(row => [row.sourceId, row]));
     for (const sourceId of expected) {
       const row = byId.get(sourceId);
-      const source = sourcesById.get(sourceId) ?? row;
+      const known = sourcesById.get(sourceId);
+      const source = known ?? row;
       if (source?.kind !== "manual") continue;
-      const record = recordOn(sourceId, observation.day);
+      const recordOn = manualBySource.get(sourceId);
+      const record = recordOn?.(observation.day);
       if (!record) {
         byId.delete(sourceId);
+        // 删除首笔后，旧观测仍可能列出该来源。已确认的账本范围和缺少依据的历史仍要求覆盖。
+        if (known && !membersById.get(sourceId)?.confirmed && (recordOn || known.hasManualRecord === false)) {
+          expected.delete(sourceId);
+        }
         continue;
       }
       byId.set(sourceId, manualDailySource(source, record, observation.exchangeRates, row));
