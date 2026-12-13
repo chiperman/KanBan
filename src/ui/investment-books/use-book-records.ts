@@ -40,8 +40,8 @@ export function useBookRecords(
   const query = search.text.trim().toLowerCase();
   const unresolved = unassignedLegacyIds.length > 0;
   const timeline = useMemo(
-    () => ledger && buildBookTimeline(ledger, manualRecords, sources, unresolved),
-    [ledger, manualRecords, sources, unresolved],
+    () => ledger && buildBookTimeline(ledger, manualRecords, sources, unresolved, records),
+    [ledger, manualRecords, sources, unresolved, records],
   );
   const matches = useMemo(() => {
     if (!timeline || (!query && recordFilter === "all")) return timeline;

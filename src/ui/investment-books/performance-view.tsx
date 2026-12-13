@@ -61,7 +61,7 @@ export function BookPerformanceView({
     [analysis.points, state, bookId, startDay],
   );
   const interval = useMemo(() => analyzeInterval(endDay), [analyzeInterval, endDay]);
-  const funding = useMemo(() => buildBookChartFunding(analysis.records), [analysis.records]);
+  const funding = useMemo(() => buildBookChartFunding(analysis.records, state.records), [analysis.records, state.records]);
   const selectedPoints = useMemo(
     () => !days.length ? [] : isInterval
       ? analysis.points.filter(point => point.day >= startDay && point.day <= endDay)

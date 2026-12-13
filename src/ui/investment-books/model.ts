@@ -47,16 +47,33 @@ export function buildBookRange({
   };
 }
 
-function orderedFunding(records: BookRecord[]) {
-  return records
-    .filter((row): row is BookRecord & { kind: AssetTrendEvent["kind"] } => row.kind !== "valuation")
-    .sort((a, b) => a.day.localeCompare(b.day) ||
-      Number(b.kind === "opening") - Number(a.kind === "opening") ||
-      compareObservationTimes(a.recordedAt, b.recordedAt) || a.id.localeCompare(b.id));
+function orderedFunding(records: BookRecord[], history: BookRecord[]) {
+  const rows = records.filter((row): row is BookRecord & { kind: AssetTrendEvent["kind"] } => row.kind !== "valuation");
+  const corrected = rows.filter(row => row.replacesId);
+  const positions = new Map<BookRecord, BookRecord>();
+  if (corrected.length) {
+    const byId = new Map(history.map(row => [row.id, row]));
+    for (const row of corrected) {
+      let first: BookRecord = row;
+      while (first.replacesId) {
+        const previous = byId.get(first.replacesId);
+        if (previous?.day !== row.day) break;
+        first = previous;
+      }
+      positions.set(row, first);
+    }
+  }
+  return rows.sort((a, b) => {
+    const left = positions.get(a) ?? a;
+    const right = positions.get(b) ?? b;
+    return left.day.localeCompare(right.day) ||
+      Number(right.kind === "opening") - Number(left.kind === "opening") ||
+      compareObservationTimes(left.recordedAt, right.recordedAt) || left.id.localeCompare(right.id);
+  });
 }
 
-export function buildBookChartFunding(records: BookRecord[]) {
-  const rows = orderedFunding(records);
+export function buildBookChartFunding(records: BookRecord[], history: BookRecord[]) {
+  const rows = orderedFunding(records, history);
   const byDay = new Map<string, AssetTrendEvent[]>();
   for (const record of rows) {
     const events = byDay.get(record.day) ?? [];
@@ -151,6 +168,7 @@ export function buildBookChartPoints({
 
 export function buildBookTimeline(
   analysis: BookLedger, manualRecords: ManualAssetRecord[], sources: InvestmentBookSource[], unresolved: boolean,
+  history: BookRecord[],
 ) {
   const notes = new Map<string, string>();
   if (!analysis.book.automatic) {
@@ -164,7 +182,7 @@ export function buildBookTimeline(
     }
   }
   let total: string | null = null;
-  const funding = orderedFunding(analysis.records).map(row => {
+  const funding = orderedFunding(analysis.records, history).map(row => {
     if (row.kind === "opening") total = unresolved ? null : row.amount;
     else if (row.currency !== analysis.book.currency) total = null;
     else if (total !== null) total = decimalAdd(total, signedFundingAmount(row));
