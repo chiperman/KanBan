@@ -61,6 +61,15 @@ export interface CreateManualAssetSourceInput {
 
 export class InvalidManualAssetRecordError extends Error {}
 
+export function assertManualRecordCurrent(current: ManualAssetRecord | undefined, previous: unknown) {
+  if (!current && previous == null) return;
+  if (current && isRecord(previous) &&
+      current.sourceId === previous.sourceId && current.day === previous.day &&
+      current.recordedAt === previous.recordedAt && current.currency === previous.currency &&
+      current.amount === previous.amount && current.note === previous.note) return;
+  throw new InvalidManualAssetRecordError("当天的资产记录已变化，请刷新页面后重新核对");
+}
+
 export function hasManualAssetRecord(
   source: Pick<AssetSourceSummary, "kind" | "hasManualRecord">,
 ): boolean {

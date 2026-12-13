@@ -94,6 +94,7 @@ export interface ManualAssetRecordDatabase {
   deleteManualAssetSourceRecord(
     sourceId: string,
     day: string,
+    previous: unknown,
     capturedAt: string,
   ): Promise<void>;
 }

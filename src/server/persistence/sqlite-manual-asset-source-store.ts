@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { assertManualAssetRecordNotFuture } from "@/domain/manual-asset-records";
+import { assertManualAssetRecordNotFuture, assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
 import { applyLatestManualAssetRecord } from "./observations";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
@@ -74,14 +74,15 @@ export class SqliteManualAssetSourceStore {
     }
   }
 
-  deleteManualRecord(sourceId: string, day: string, capturedAt: string): void {
+  deleteManualRecord(sourceId: string, day: string, previous: unknown, capturedAt: string): void {
     const source = this.readModel.sourceById(sourceId);
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") {
       throw new Error("只有手工资产记录可以删除");
     }
+    assertManualRecordCurrent(this.readModel.manualRecord(sourceId, day), previous);
     if (!this.manualRecords.delete(sourceId, day)) {
-      throw new Error("指定日期没有手工资产记录");
+      throw new InvalidManualAssetRecordError("指定日期没有手工资产记录");
     }
     const latest = this.readModel.latestManualRecord(sourceId);
     const updated = applyLatestManualAssetRecord(source, latest, capturedAt);

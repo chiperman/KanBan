@@ -51,10 +51,11 @@ export class DatabaseManualAssetRecords implements ManualAssetRecords {
     );
   }
 
-  delete(sourceId: string, day: string): Promise<void> {
+  delete(sourceId: string, day: string, previous: unknown): Promise<void> {
     return this.database.deleteManualAssetSourceRecord(
       sourceId,
       day,
+      previous,
       this.clock.now().toISOString(),
     );
   }

@@ -24,6 +24,7 @@ export interface AssetSourceCommandBody {
   addresses?: unknown;
   recordId?: unknown;
   confirmation?: unknown;
+  previous?: unknown;
   valuationChoices?: unknown;
 }
 
@@ -177,6 +178,7 @@ export async function executeAssetSourceDelete(
     await context.services.manualAssetRecords.delete(
       context.id,
       parseManualAssetRecordDay(body.day),
+      body.previous,
     );
     return "handled";
   }

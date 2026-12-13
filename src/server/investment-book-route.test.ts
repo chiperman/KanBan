@@ -34,7 +34,7 @@ test("三本账 API 拒绝未登录、跨站及错误资产入口，资金与资
       create: input => db.createManualAssetSource(input, at),
       list: () => db.listManualAssetRecords(),
       record: (id, input) => db.recordManualAssetSource(id, input, at),
-      delete: (id, day) => db.deleteManualAssetSourceRecord(id, day, at),
+      delete: (id, day, previous) => db.deleteManualAssetSourceRecord(id, day, previous, at),
     };
     let signedIn = false;
     services.auth = { currentSession: async () => signedIn ? {

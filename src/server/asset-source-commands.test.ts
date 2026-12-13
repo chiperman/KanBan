@@ -36,9 +36,10 @@ test("来源命令只依赖局部服务，省略详情能力仍可管理手工�
   }), true);
   assert.equal((await all.assetSources.list())[0].displayName, "Renamed source");
   assert.equal((await all.assetCards.list())[0].hidden, true);
-  assert.equal((await all.manualAssetRecords.list())[0].amount, "100");
+  const [previous] = await all.manualAssetRecords.list();
+  assert.equal(previous.amount, "100");
   assert.equal(await executeAssetSourceDelete(context, {
-    action: "manual-record", day: "2026-01-01",
+    action: "manual-record", day: "2026-01-01", previous,
   }), "handled");
   assert.deepEqual(await all.manualAssetRecords.list(), []);
 });

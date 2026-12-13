@@ -199,7 +199,7 @@ export interface ManualAssetRecords {
   create(input: CreateManualAssetSourceInput): Promise<void>;
   list(): Promise<ManualAssetRecord[]>;
   record(sourceId: string, input: ManualAssetRecordInput): Promise<void>;
-  delete(sourceId: string, day: string): Promise<void>;
+  delete(sourceId: string, day: string, previous: unknown): Promise<void>;
 }
 
 /** 外部资产来源仅保存服务端凭证引用；凭证正文只能进入 SecretStore。 */

@@ -101,7 +101,7 @@ function ManualRecordDeleteDialog({
   const name = assetSourceDisplayName(source);
 
   async function remove() {
-    await operation.run(source.id, { action: "delete-manual-record", day: record.day }, onClose);
+    await operation.run(source.id, { action: "delete-manual-record", previous: record }, onClose);
   }
 
   return (

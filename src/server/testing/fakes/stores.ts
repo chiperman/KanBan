@@ -26,7 +26,7 @@ import {
   mergeDailyTrendObservation,
   shanghaiDay,
 } from "@/domain/daily-asset-snapshots";
-import { assertManualAssetRecordNotFuture } from "@/domain/manual-asset-records";
+import { assertManualAssetRecordNotFuture, assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
 
 export class InMemoryAssetCardStore implements AssetCardStore {
   private cards: Card[] = [];
@@ -393,15 +393,16 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     );
   }
 
-  async delete(sourceId: string, day: string): Promise<void> {
-    const index = this.records.findIndex(
-      (record) => record.sourceId === sourceId && record.day === day,
-    );
-    if (index === -1) throw new Error("指定日期没有手工资产记录");
-    this.records.splice(index, 1);
+  async delete(sourceId: string, day: string, previous: unknown): Promise<void> {
     const sources = await this.sources.list();
     const source = sources.find((item) => item.id === sourceId);
     if (!source || source.kind !== "manual") throw new Error("只有手工资产记录可以删除");
+    const index = this.records.findIndex(
+      (record) => record.sourceId === sourceId && record.day === day,
+    );
+    assertManualRecordCurrent(this.records[index], previous);
+    if (index === -1) throw new InvalidManualAssetRecordError("指定日期没有手工资产记录");
+    this.records.splice(index, 1);
     const latest = this.records
       .filter((record) => record.sourceId === sourceId)
       .toSorted((left, right) => right.day.localeCompare(left.day))[0];

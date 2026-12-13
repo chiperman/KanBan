@@ -127,16 +127,19 @@ export class SqliteSourceReadStore {
     });
   }
 
-  listManualAssetRecordsSync(sourceId?: string, latestOnly = false): ManualAssetRecord[] {
+  listManualAssetRecordsSync(query?: { sourceId: string; day?: string; latestOnly?: boolean }): ManualAssetRecord[] {
+    const params = query ? [query.sourceId] : [];
+    if (query?.day !== undefined) params.push(query.day);
     const rows = this.database
       .prepare(`
         SELECT source_id, day, amount, currency, recorded_at, note
         FROM manual_asset_records
-        ${sourceId === undefined ? "" : "WHERE source_id = ?"}
+        ${query ? "WHERE source_id = ?" : ""}
+        ${query?.day === undefined ? "" : "AND day = ?"}
         ORDER BY source_id, day DESC
-        ${latestOnly ? "LIMIT 1" : ""}
+        ${query?.latestOnly ? "LIMIT 1" : ""}
       `)
-      .all(...(sourceId === undefined ? [] : [sourceId])) as SqliteRow[];
+      .all(...params) as SqliteRow[];
     return rows.map((row) => ({
       sourceId: row.source_id as string,
       day: row.day as string,

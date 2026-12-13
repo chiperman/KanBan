@@ -54,7 +54,11 @@ export class SqliteDashboardReadModel {
   }
 
   latestManualRecord(sourceId: string) {
-    return this.sources.listManualAssetRecordsSync(sourceId, true)[0] ?? null;
+    return this.sources.listManualAssetRecordsSync({ sourceId, latestOnly: true })[0] ?? null;
+  }
+
+  manualRecord(sourceId: string, day: string) {
+    return this.sources.listManualAssetRecordsSync({ sourceId, day })[0];
   }
 
   listInvestmentCashflowsSync(): InvestmentCashflow[] {
@@ -75,7 +79,7 @@ export class SqliteDashboardReadModel {
 
   readSourceDetail(query: AssetSourceDetailQuery) {
     const sources = this.sources.listSourcesSync(query.sourceId);
-    const manualRecords = this.sources.listManualAssetRecordsSync(query.sourceId);
+    const manualRecords = this.sources.listManualAssetRecordsSync({ sourceId: query.sourceId });
     if (query.includeHistory === false) {
       return { sources, manualRecords, history: [], investmentRecords: [] };
     }

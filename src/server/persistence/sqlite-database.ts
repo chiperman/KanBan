@@ -450,9 +450,10 @@ export class SqliteDashboardDatabase
   async deleteManualAssetSourceRecord(
     sourceId: string,
     day: string,
+    previous: unknown,
     capturedAt: string,
   ): Promise<void> {
-    this.transaction(() => this.stores.manualSources.deleteManualRecord(sourceId, day, capturedAt));
+    this.transaction(() => this.stores.manualSources.deleteManualRecord(sourceId, day, previous, capturedAt));
   }
 
   private revokeSourceRequests(sourceId: string): void {
