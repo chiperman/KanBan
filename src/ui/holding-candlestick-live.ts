@@ -17,10 +17,18 @@ export function holdingMarketTimeZone(symbol: string): string {
   }
 }
 
+const marketDateFormats = new Map<string, Intl.DateTimeFormat>();
+
 /** 按交易所日期对齐周期，不用浏览器本地日期划分周/月/年。 */
 export function holdingCandleBucket(symbol: string, period: LongbridgeHoldingCandlePeriod, time: number): string {
   if (period === "min-1" || period === "five-day") return String(Math.floor(time / (period === "min-1" ? 60_000 : 300_000)));
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: holdingMarketTimeZone(symbol), year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(time);
+  const timeZone = holdingMarketTimeZone(symbol);
+  let format = marketDateFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    marketDateFormats.set(timeZone, format);
+  }
+  const parts = format.formatToParts(time);
   const value = (type: string) => parts.find((part) => part.type === type)!.value;
   const day = `${value("year")}-${value("month")}-${value("day")}`;
   if (period === "year") return day.slice(0, 4);
