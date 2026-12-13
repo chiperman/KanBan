@@ -1,6 +1,6 @@
 import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import type { AssetExchangeRate } from "@/domain/assets";
-import { withDailyConversions } from "@/domain/daily-asset-snapshots";
+import { hasDailyAmount, withDailyConversions } from "@/domain/daily-asset-snapshots";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { historicalRecordTotals } from "@/domain/valuation";
 
@@ -94,7 +94,11 @@ export function sourceTrendEntries(
     const source = row && withDailyConversions(row, { day, exchangeRates });
     const record = manual.get(day);
     const total = record ? historicalRecordTotals(record, exchangeRates, source?.total) : source?.total;
-    if (total) entries.push({ day, total, status: source && sourceTrendObservationStatus(source) });
+    if (!total) continue;
+    const status = record || source?.kind === "manual"
+      ? hasDailyAmount(total) ? "complete" : "incomplete"
+      : source && sourceTrendObservationStatus(source);
+    entries.push({ day, total, status });
   }
   return entries;
 }

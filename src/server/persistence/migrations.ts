@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { assertPluginSnapshot } from "@/server/asset-source-plugins/snapshot-validation";
-import { dailyTotals, shanghaiDay, sourceTrendClassTotals } from "@/domain/daily-asset-snapshots";
+import { dailyTotals, hasDailyAmount, shanghaiDay, sourceTrendClassTotals } from "@/domain/daily-asset-snapshots";
+import type { DailyAssetClassTotal } from "@/domain/asset-history";
 import { decimalCompare, decimalDivide } from "@/domain/decimal";
 import { normalizeIgnoredAssetKeys } from "@/domain/evm-token-preferences";
 import { parseAssetCards } from "@/server/asset-cards";
@@ -132,6 +133,13 @@ export function migrateAssetSource(raw: unknown): AssetSourceSummary {
   };
 }
 
+function normalizeClassTotal(row: DailyAssetClassTotal, manual: boolean): DailyAssetClassTotal {
+  const total = { ...row.total, HKD: row.total.HKD ?? null };
+  if (!manual) return { ...row, total };
+  const complete = hasDailyAmount(total);
+  return { ...row, complete, status: complete ? "complete" : "incomplete", total };
+}
+
 export function migrateDailyObservation<T extends DailyAssetSnapshot>(
   observation: T,
 ): T {
@@ -141,14 +149,8 @@ export function migrateDailyObservation<T extends DailyAssetSnapshot>(
   };
   const sources: DailyAssetSnapshot["sources"] = observation.sources.map((source) => {
     const manual = source.kind === "manual";
-    const complete = manual || source.complete;
-    const status = manual
-      ? "complete"
-      : source.status === "expired"
-        ? "expired"
-        : complete
-          ? "complete"
-          : "incomplete";
+    const complete = manual ? hasDailyAmount(source.total) : source.complete;
+    const status = !manual && source.status === "expired" ? "expired" : complete ? "complete" : "incomplete";
     const normalizedTotal = {
       ...source.total,
       HKD: source.total.HKD ?? null,
@@ -161,20 +163,8 @@ export function migrateDailyObservation<T extends DailyAssetSnapshot>(
           )
         : undefined
       : {
-          securities: {
-            ...source.assetClassTotals.securities,
-            total: {
-              ...source.assetClassTotals.securities.total,
-              HKD: source.assetClassTotals.securities.total.HKD ?? null,
-            },
-          },
-          crypto: {
-            ...source.assetClassTotals.crypto,
-            total: {
-              ...source.assetClassTotals.crypto.total,
-              HKD: source.assetClassTotals.crypto.total.HKD ?? null,
-            },
-          },
+          securities: normalizeClassTotal(source.assetClassTotals.securities, manual),
+          crypto: normalizeClassTotal(source.assetClassTotals.crypto, manual),
         };
     return {
       ...source,

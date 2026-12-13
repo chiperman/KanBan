@@ -135,6 +135,10 @@ export function manualDailySource(
   return observation;
 }
 
+export function hasDailyAmount(total: DailyAssetClassTotal["total"]) {
+  return total.USD != null || total.CNY != null || total.HKD != null;
+}
+
 function sourceSnapshot(
   source: AssetSourceSummary,
   day: string,
@@ -149,7 +153,7 @@ function sourceSnapshot(
   const onlyUnknown = valuation && decimalCompare(source.snapshot.total.amount, "0") === 0 &&
     valuation.holdings.length > 0 && valuation.holdings.every(holdingMakesTotalIncomplete);
   const total = valuation && !onlyUnknown ? valuation.total : { USD: null, CNY: null, HKD: null };
-  const complete = total.USD !== null && !valuation?.hasValueGap;
+  const complete = !valuation?.hasValueGap && (source.kind === "manual" ? hasDailyAmount(total) : total.USD !== null);
   // 历史观测的有效性不随后续同步失败而撤销；实时同步状态另行展示。
   const snapshot = {
     sourceId: source.id,
@@ -250,15 +254,17 @@ export function mergeDailyTrendObservation(
     if (!previousSource) return source;
     const timeOrder = compareObservationTimes(source.capturedAt, previousSource.capturedAt);
     if (source.kind === "manual") {
-      if (timeOrder < 0) return previousSource;
-      if (source.complete) return source;
-      // 更正原币余额后即使缺少折算汇率，也不能把旧余额保留为当天观测。
-      const changed = (["USD", "CNY", "HKD"] as const).some(currency => {
+      if (timeOrder < 0 || !hasDailyAmount(source.total)) return previousSource;
+      if (timeOrder !== 0 || valued(source.total)) return source;
+      // 同一笔余额先补齐新取得的汇率，再核对已有读数，避免新币种覆盖另一币种的折算。
+      const prior = withDailyConversions(previousSource, observation);
+      let addsCurrency = false;
+      for (const currency of ["USD", "CNY", "HKD"] as const) {
         const amount = source.total[currency];
-        return amount != null && (timeOrder > 0 ||
-          !matchingRecordTotals({ currency, amount }, previousSource.total));
-      });
-      return changed ? source : previousSource;
+        if (amount == null) addsCurrency ||= prior.total[currency] != null;
+        else if (!matchingRecordTotals({ currency, amount }, prior.total)) return source;
+      }
+      return addsCurrency ? prior : source;
     }
     const previousUsable = previousSource.complete &&
       (previousSource.status ?? "complete") === "complete" &&
