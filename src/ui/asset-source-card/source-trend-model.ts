@@ -49,7 +49,7 @@ export function assetSourceTrendModel(
       }
       const amount = record.currency === reportingCurrency
         ? record.amount
-        : sourceOn(record.day)?.total[reportingCurrency] ?? null;
+        : sourceOn(day)?.total[reportingCurrency] ?? sourceOn(record.day)?.total[reportingCurrency] ?? null;
       if (amount === null) missingRateDays.add(record.day);
       return {
         day,

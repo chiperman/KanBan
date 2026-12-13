@@ -86,23 +86,36 @@ export class SqliteObservationReadStore {
     const byDay = new Map<string, DailyAssetSourceSnapshot>(rows.map(row => [row.day as string, sourceFields(row)]));
     for (const row of this.listImportedSourceHistoryObservationsSync(query)) byDay.set(row.day, row);
 
-    // 原币记录或日结可能没有对应分项。仅取这些日期缺少的折算依据。
-    const rateDays = new Set<string>();
-    for (const { day } of records) {
-      if (day === opening || ((!query.from || day >= query.from) && (!query.to || day <= query.to))) rateDays.add(day);
-    }
-    for (const [day, { total }] of byDay) {
-      if (hasDailyAmount(total) && !hasAllDailyAmounts(total)) rateDays.add(day);
-    }
     const rates = new Map<string, AssetExchangeRate[]>();
-    if (rateDays.size) {
+    const filter = this.sourceRateDays(query, byDay, records, opening);
+    if (filter) {
       const rows = this.database.prepare(`
-        SELECT day, exchange_rates_json FROM daily_asset_trend_observations
-        WHERE day IN (SELECT value FROM json_each(?))
-      `).all(JSON.stringify([...rateDays]));
+        SELECT day, exchange_rates_json FROM daily_asset_trend_observations ${filter.where}
+      `).all(...filter.args);
       for (const row of rows) rates.set(row.day as string, JSON.parse(row.exchange_rates_json as string));
     }
     return sourceTrendEntries(byDay, rates, records);
+  }
+
+  private sourceRateDays(
+    query: AssetSourceDetailQuery,
+    byDay: ReadonlyMap<string, DailyAssetSourceSnapshot>,
+    records: readonly ManualAssetRecord[],
+    opening: string | undefined,
+  ) {
+    const firstRecord = records.at(-1);
+    if (firstRecord) {
+      const start = query.from && query.from > firstRecord.day ? query.from : firstRecord.day;
+      return {
+        where: `WHERE (day >= ? ${query.to ? "AND day <= ?" : ""}) ${opening ? "OR day = ?" : ""}`,
+        args: [start, ...(query.to ? [query.to] : []), ...(opening ? [opening] : [])],
+      };
+    }
+    const days: string[] = [];
+    for (const [day, { total }] of byDay) {
+      if (hasDailyAmount(total) && !hasAllDailyAmounts(total)) days.push(day);
+    }
+    return days.length ? observationFilters(undefined, days) : null;
   }
 
   firstSourceObservationDay(sourceId: string): string | undefined {
