@@ -10,10 +10,10 @@ const { outputFiles: [output] } = await build({
   stdin: {
     contents: `
       import "@ui-sdk/web/button";
-      import "@ui-sdk/web/collapsible";
       import "@ui-sdk/web/dialog";
       import "@ui-sdk/web/field";
       import "@ui-sdk/web/input";
+      import "@ui-sdk/web/popover";
       import "@ui-sdk/web/radio";
       import "@ui-sdk/web/select";
       import "@ui-sdk/web/tabs";
