@@ -1,3 +1,15 @@
+@import "@radix-ui/colors/violet.css";
+@import "@radix-ui/colors/violet-dark.css";
+@import "@radix-ui/colors/sand.css";
+@import "@radix-ui/colors/sand-dark.css";
+@import "@radix-ui/colors/cyan.css";
+@import "@radix-ui/colors/cyan-dark.css";
+@import "@radix-ui/colors/orange.css";
+@import "@radix-ui/colors/orange-dark.css";
+@import "@radix-ui/colors/iris.css";
+@import "@radix-ui/colors/iris-dark.css";
+@import "@radix-ui/colors/teal.css";
+@import "@radix-ui/colors/teal-dark.css";
 @import "@radix-ui/colors/gray.css";
 @import "@radix-ui/colors/gray-dark.css";
 @import "@radix-ui/colors/red.css";
@@ -26,36 +38,77 @@
   font-weight: 100 900;
 }
 
+/* 数字、常用拉丁字母及符号先用小字库。扩展字符再加载原字体，中文沿用系统回退。 */
 @font-face {
   font-family: "Geist";
-  src: url("/fonts/nothing-open/Geist-Regular.ttf") format("truetype");
+  src: url("/fonts/nothing-open/Geist-Regular-latin.woff2") format("woff2");
   font-display: swap;
   font-style: normal;
   font-weight: 400;
+  unicode-range: U+0000-00FF, U+2000-22FF;
 }
 
 @font-face {
   font-family: "Geist";
-  src: url("/fonts/nothing-open/Geist-SemiBold.ttf") format("truetype");
+  src: url("/fonts/nothing-open/Geist-Regular.woff2") format("woff2");
+  font-display: swap;
+  font-style: normal;
+  font-weight: 400;
+  unicode-range: U+0100-1FFF, U+2326-27FF, U+3003, U+301C, U+A78B-A78C, U+F8FF, U+FB01-FB02;
+}
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/nothing-open/Geist-SemiBold-latin.woff2") format("woff2");
   font-display: swap;
   font-style: normal;
   font-weight: 600;
+  unicode-range: U+0000-00FF, U+2000-22FF;
+}
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/nothing-open/Geist-SemiBold.woff2") format("woff2");
+  font-display: swap;
+  font-style: normal;
+  font-weight: 600;
+  unicode-range: U+0100-1FFF, U+2326-27FF, U+3003, U+301C, U+A78B-A78C, U+F8FF, U+FB01-FB02;
 }
 
 @font-face {
   font-family: "Geist Mono";
-  src: url("/fonts/nothing-open/GeistMono-Regular.ttf") format("truetype");
+  src: url("/fonts/nothing-open/GeistMono-Regular-latin.woff2") format("woff2");
   font-display: swap;
   font-style: normal;
   font-weight: 400;
+  unicode-range: U+0000-00FF, U+2000-22FF;
 }
 
 @font-face {
   font-family: "Geist Mono";
-  src: url("/fonts/nothing-open/GeistMono-Medium.ttf") format("truetype");
+  src: url("/fonts/nothing-open/GeistMono-Regular.woff2") format("woff2");
+  font-display: swap;
+  font-style: normal;
+  font-weight: 400;
+  unicode-range: U+0100-1FFF, U+2326-27FF, U+3003, U+301C, U+A78B-A78C, U+F8FF, U+FB01-FB02;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/nothing-open/GeistMono-Medium-latin.woff2") format("woff2");
   font-display: swap;
   font-style: normal;
   font-weight: 500;
+  unicode-range: U+0000-00FF, U+2000-22FF;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/nothing-open/GeistMono-Medium.woff2") format("woff2");
+  font-display: swap;
+  font-style: normal;
+  font-weight: 500;
+  unicode-range: U+0100-1FFF, U+2326-27FF, U+3003, U+301C, U+A78B-A78C, U+F8FF, U+FB01-FB02;
 }
 
 @font-face {
@@ -147,3 +200,16 @@
   --vibe-duration-fast: 250ms;
   --vibe-duration-theme: 0ms;
 }
+
+/* 来源类别色独立于金额排名和涨跌偏好。 */
+[data-source-tone="broker"] { --source-ink: var(--blue-11); }
+[data-source-tone="securities"] { --source-ink: var(--green-11); }
+[data-source-tone="binance"] { --source-ink: var(--violet-11); }
+[data-source-tone="okx"] { --source-ink: var(--sand-11); }
+[data-source-tone="bitget"] { --source-ink: var(--cyan-11); }
+[data-source-tone="bit"] { --source-ink: var(--orange-11); }
+[data-source-tone="ethereum"] { --source-ink: var(--iris-11); }
+[data-source-tone="bsc"] { --source-ink: var(--amber-11); }
+[data-source-tone="wallet"] { --source-ink: var(--teal-11); }
+[data-source-tone="manual"] { --source-ink: var(--gray-11); }
+[data-source-tone="plugin"] { --source-ink: var(--gray-11); }

@@ -31,7 +31,7 @@ body {
   transition: none;
 }
 
-.skip-link:focus {
+.skip-link:focus-visible {
   transform: translateY(0);
 }
 
@@ -128,23 +128,11 @@ body {
   box-shadow: none;
 }
 
-.asset-refresh-controls {
-  min-height: 52px;
-  margin: 0 0 var(--vibe-space-3);
-  padding: var(--vibe-space-2);
-  border-radius: var(--r-md);
-  background: var(--surface);
-}
-
-.asset-refresh-controls button,
 .command-menu-trigger {
   min-height: 40px;
 }
 
 .workbench-shell {
-  --workbench-rail-width: calc(
-    var(--vibe-space-16) * 2 + var(--vibe-space-2) * 4
-  );
   --workbench-mobile-navigation-height: calc(
     var(--vibe-control-height) + var(--vibe-space-4)
   );
@@ -153,7 +141,6 @@ body {
 
 .workbench-shell-content {
   min-width: 0;
-  padding-inline-start: var(--workbench-rail-width);
 }
 
 .workbench-navigation {
@@ -161,13 +148,7 @@ body {
 }
 
 .workbench-sidebar {
-  position: fixed;
-  z-index: 40;
-  top: 0;
-  bottom: 0;
-  inset-inline-start: 0;
   display: flex;
-  width: var(--workbench-rail-width);
   flex-direction: column;
   gap: var(--vibe-space-4);
   overflow-y: auto;
@@ -227,11 +208,6 @@ body {
   gap: var(--vibe-space-2);
 }
 
-.workbench-utility-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--vibe-space-2);
-}
 
 .workbench-shell > .workbench-utilities {
   display: none;
@@ -796,7 +772,6 @@ body {
   letter-spacing: 0.06em;
 }
 
-.asset-refresh-controls p,
 .asset-sync-status,
 .asset-sync-error,
 .asset-updated,

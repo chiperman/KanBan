@@ -27,6 +27,8 @@ interface VibeButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 interface VibeLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
+  prefetch?: ComponentProps<typeof Link>["prefetch"];
+  onNavigate?: ComponentProps<typeof Link>["onNavigate"];
   children: ReactNode;
   variant?: VibeButtonVariant;
   size?: VibeButtonSize;
@@ -102,6 +104,8 @@ export function VibeToggle({ children, onPressedChange, pressed, value, ...props
 
 export function VibeLink({
   children,
+  onNavigate,
+  prefetch,
   className,
   variant = "outline",
   size = "regular",
@@ -114,6 +118,8 @@ export function VibeLink({
   if (typeof props.href === "string" && props.href.startsWith("/")) {
     return (
       <Link
+        onNavigate={onNavigate}
+        prefetch={prefetch}
         className={classNames}
         data-vibe-component="link"
         data-vibe-variant={variant}
