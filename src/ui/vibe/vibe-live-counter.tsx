@@ -6,17 +6,20 @@ const COUNTER_DURATION_MS = 1_200;
 const EASING_PRECISION = 1_000_000;
 
 interface ParsedCounterValue {
+  symbol: string;
   forcePlus: boolean;
   grouped: boolean;
+  suffix: string;
+  minus: string;
   scale: number;
   scaledValue: bigint;
 }
 
 function parseCounterValue(value: string): ParsedCounterValue | null {
-  const match = /^([+-]?)(\d+(?:,\d{3})*)(?:\.(\d+))?$/.exec(value);
+  const match = /^([+−-]?)(HK\$|\$|¥)?(\d+(?:,\d{3})*)(?:\.(\d+))?(%?)$/.exec(value);
   if (!match) return null;
 
-  const [, sign, integer, fraction = ""] = match;
+  const [, sign, symbol = "", integer, fraction = ""] = match;
   if (integer.includes(",") && !/^\d{1,3}(?:,\d{3})+$/.test(integer)) {
     return null;
   }
@@ -25,10 +28,13 @@ function parseCounterValue(value: string): ParsedCounterValue | null {
   const magnitude = BigInt(digits);
 
   return {
+    symbol,
+    suffix: match[5],
+    minus: sign === "−" ? "−" : "-",
     forcePlus: sign === "+",
     grouped: integer.includes(","),
     scale: fraction.length,
-    scaledValue: sign === "-" ? -magnitude : magnitude,
+    scaledValue: sign === "-" || sign === "−" ? -magnitude : magnitude,
   };
 }
 
@@ -53,9 +59,9 @@ function formatCounterValue(
     ? rawInteger.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
     : rawInteger;
   const fraction = style.scale > 0 ? `.${padded.slice(integerEnd)}` : "";
-  const sign = negative ? "-" : style.forcePlus ? "+" : "";
+  const sign = negative ? style.minus : style.forcePlus ? "+" : "";
 
-  return `${sign}${integer}${fraction}`;
+  return `${sign}${style.symbol}${integer}${fraction}${style.suffix}`;
 }
 
 function zeroValue(style: ParsedCounterValue): ParsedCounterValue {

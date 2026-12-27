@@ -95,6 +95,7 @@ interface VibeMetricProps extends HTMLAttributes<HTMLDivElement> {
   masked?: boolean;
   unit: string;
   unitTransitionDurationMs?: number;
+  currencySymbol?: string;
   value: string;
 }
 
@@ -106,12 +107,14 @@ export function VibeMetric({
   className,
   masked = false,
   unit,
+  currencySymbol,
   unitTransitionDurationMs,
   value,
   ...props
 }: VibeMetricProps) {
   // Tabular placeholders reserve space without duplicating sensitive digits.
-  const sizingValue = value.replace(/[0-9]/g, "0");
+  const displayed = currencySymbol ? value.replace(/^([+-]?)/, (_, sign) => sign + currencySymbol) : value;
+  const sizingValue = displayed.replace(/[0-9]/g, "0");
   const suffix = unit === "%" ? unit : "";
   const unitTransition = unitTransitionDurationMs === undefined
     ? undefined
@@ -122,7 +125,7 @@ export function VibeMetric({
       animationKey={animationKey}
       resetKey={unitTransition ? undefined : unit}
       transition={unitTransition}
-      value={masked ? METRIC_MASK : value}
+      value={masked ? METRIC_MASK : displayed}
     />
   );
   return (
@@ -136,7 +139,7 @@ export function VibeMetric({
         <span aria-hidden="true" className="vibe-metric__sizer">{METRIC_MASK}{suffix}</span>
         {suffix ? <span className="vibe-metric__ratio">{digits}{suffix}</span> : digits}
       </span>
-      {suffix ? null : <>{" "}<span className="vibe-metric__unit">{unit}</span></>}
+      {suffix || currencySymbol ? null : <>{" "}<span className="vibe-metric__unit">{unit}</span></>}
     </div>
   );
 }

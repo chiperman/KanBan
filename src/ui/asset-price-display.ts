@@ -2,6 +2,8 @@ import type { AssetHolding } from "@/server/ports";
 
 import { decimalCompare, decimalToFixed } from "@/domain/decimal";
 
+export const currencySymbols = { USD: "$", HKD: "HK$", CNY: "¥" } as const;
+
 function grouped(value: string): string {
   const [integer, fraction] = value.split(".");
   const formattedInteger = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",");

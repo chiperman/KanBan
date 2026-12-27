@@ -1,3 +1,10 @@
+import Settings from "kubai-icons-react/line/icons/settings";
+import LogOut from "kubai-icons-react/line/icons/log-out";
+import ChevronDown from "kubai-icons-react/line/icons/chevron-down";
+import Check from "kubai-icons-react/line/icons/check";
+import ArrowUpRight from "kubai-icons-react/line/icons/arrow-up-right";
+import Fullscreen from "kubai-icons-react/line/icons/fullscreen";
+import Sliders from "kubai-icons-react/line/icons/sliders";
 import ArrowLeft from "kubai-icons-react/line/icons/arrow-left";
 import ArrowRight from "kubai-icons-react/line/icons/arrow-right";
 import Calendar from "kubai-icons-react/line/icons/calendar";
@@ -21,7 +28,20 @@ import Upload from "kubai-icons-react/line/icons/upload";
 import Wallet from "kubai-icons-react/line/icons/wallet";
 import X from "kubai-icons-react/line/icons/x";
 
+import Card from "kubai-icons-react/line/icons/credit-card";
+import Plugin from "kubai-icons-react/line/icons/puzzle";
+
 const icons = {
+  settings: Settings,
+  logout: LogOut,
+  chevron: ChevronDown,
+  check: Check,
+  "arrow-up-right": ArrowUpRight,
+  fullscreen: Fullscreen,
+  sliders: Sliders,
+  card: Card,
+  plugin: Plugin,
+
   overview: LayoutGrid,
   holdings: Wallet,
   performance: TrendingUp,
@@ -38,11 +58,11 @@ const icons = {
   "eye-off": EyeOff,
   key: Key,
   lock: Lock,
+  "panel-left": PanelLeftClose,
+  "panel-right": PanelLeftOpen,
   sun: Sun,
   moon: Moon,
   computer: Monitor,
-  "panel-left": PanelLeftClose,
-  "panel-right": PanelLeftOpen,
   upload: Upload,
 };
 
