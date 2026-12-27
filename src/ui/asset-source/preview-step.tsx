@@ -1,3 +1,9 @@
+import type { ManualAssetClass } from "@/domain/assets";
+import { investmentBook, type InvestmentBookId } from "@/domain/investment-books";
+import { MANUAL_ASSET_CLASS_OPTIONS } from "../source-manual-asset-class-form";
+import { VibeDateField } from "../vibe/vibe-date-field";
+import { VibeSelectField } from "../vibe/vibe-field";
+import { useWorkbenchDisplayPreferences } from "../workbench-display-preferences";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 
 import {
@@ -16,6 +22,7 @@ import {
 } from "./shared";
 
 export function SourcePreviewStep({
+  manualClass, onManualClass, currentDay, bookId, fromDay, onFromDay,
   providerId,
   savedProviders,
   manualLabel,
@@ -30,6 +37,12 @@ export function SourcePreviewStep({
   confirm,
   isReauthorizing,
 }: {
+  manualClass: ManualAssetClass | "";
+  onManualClass(value: ManualAssetClass | ""): void;
+  currentDay?: string;
+  bookId: InvestmentBookId | null;
+  fromDay: string;
+  onFromDay(day:string): void;
   providerId: ProviderSelectionId | "";
   savedProviders: AssetSourceProviderId[];
   manualLabel: string;
@@ -44,6 +57,7 @@ export function SourcePreviewStep({
   confirm(): Promise<void>;
   isReauthorizing: boolean;
 }) {
+  const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
   return (
     <section aria-labelledby="source-flow-preview-title" className="asset-source-flow__panel">
       <h2 id="source-flow-preview-title" tabIndex={-1}>
@@ -63,10 +77,6 @@ export function SourcePreviewStep({
             <div className="vibe-data-row">
               <dt>来源名称</dt>
               <dd>{manualLabel}</dd>
-            </div>
-            <div className="vibe-data-row">
-              <dt>记录方式</dt>
-              <dd>仅记录总额</dd>
             </div>
           </dl>
         </>
@@ -93,7 +103,7 @@ export function SourcePreviewStep({
                     ) : null}
                     {description.previewScope(current.accountMode)}，{" "}
                     <AssetFinancialValue unit={current.total.currency}>
-                      {formatAmount(current.total.amount, current.provider !== "longbridge")}
+                      {showSensitiveInfo ? formatAmount(current.total.amount, current.provider !== "longbridge") : "••••••"}
                     </AssetFinancialValue>
                   </dd>
                 </div>
@@ -102,6 +112,17 @@ export function SourcePreviewStep({
           </dl>
         </>
       )}
+      {!reauthorization && <div className="slim-section source-enrollment">
+        {providerId === "manual" && <VibeSelectField fieldId="new-source-class" label="资产类别"
+          disabled={pending} value={manualClass} onValueChange={onManualClass} options={MANUAL_ASSET_CLASS_OPTIONS} />}
+        <div className="slim-row">
+          <span>收益归属</span>
+          <strong>{bookId ? investmentBook(bookId).name : "仅计入资产"}</strong>
+        </div>
+        {bookId && currentDay && <VibeDateField fieldId="new-source-from" label="纳入日期"
+          value={fromDay} max={currentDay} disabled={pending || savedProviders.length > 0} onValueChange={onFromDay} />}
+        {bookId && providerId !== "manual" && <small>已接入的账户沿用原有账本范围。</small>}
+      </div>}
       <div className="asset-source-flow__actions">
         <VibeButton
           disabled={pending || recovery === "check"}
@@ -119,7 +140,7 @@ export function SourcePreviewStep({
           <VibeLink
             href={
               reauthorization === undefined
-                ? "/settings?view=data#asset-sources"
+                ? "/assets?picker=open"
                 : `/asset-sources/${encodeURIComponent(reauthorization.sourceId)}?view=manage`
             }
             variant="primary"
@@ -138,7 +159,7 @@ export function SourcePreviewStep({
         ) : (
           <VibeButton
             aria-busy={operation === "save"}
-            disabled={pending || (providerId !== "manual" && previews.length === 0)}
+            disabled={pending || (!!bookId && (!fromDay || !!currentDay && fromDay > currentDay)) || (providerId !== "manual" && previews.length === 0)}
             onClick={() => void confirm()}
             type="button"
             variant="primary"

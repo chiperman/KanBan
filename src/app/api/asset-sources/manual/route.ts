@@ -1,3 +1,4 @@
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { ownerWrite } from "@/server/http/owner-route";
 import {
   InvalidManualAssetRecordError,
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const POST = ownerWrite(async (services, request) => {
   try {
     const input = parseCreateManualAssetSourceInput(
-      await request.json().catch(() => null),
+      await request.json().catch(() => null), shanghaiDay(services.clock.now()),
     );
     await services.manualAssetRecords.create(input);
   } catch (error) {

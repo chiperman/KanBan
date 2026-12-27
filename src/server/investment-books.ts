@@ -5,7 +5,7 @@ import {
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
-import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
+import { isBookMemberOnDay, isSourceEnrollment, type SourceEnrollment, type BookMember } from "@/domain/source-investment-book";
 import type { ManualAssetClass } from "@/domain/assets";
 import { isCalendarDay, isIsoInstant } from "@/shared/guards";
 import { createHash, randomUUID } from "node:crypto";
@@ -82,9 +82,20 @@ export class InvestmentBookLedger {
     };
   }
 
-  registerSource(source: BookMemberSource, capturedAt: string): void {
+  registerSource(source: BookMemberSource, capturedAt: string, enrollment?: SourceEnrollment): void {
     const bookId = sourceBookId(source);
-    if (bookId) this.prepareMembership(source, bookId, capturedAt);
+    if (enrollment) {
+      if (!isSourceEnrollment(enrollment, shanghaiDay(capturedAt)) || enrollment.bookId !== bookId) {
+        throw new InvestmentBookCommandError("收益归属已变化，请重新核对账本与纳入日期");
+      }
+      // 只在新建来源的事务里确认。重新授权和已存在的账户都沿用原有历史范围。
+      const state = this.read();
+      if (state.members.some(row => row.sourceId === source.id)) {
+        throw new InvestmentBookCommandError("该来源已有账本范围，请在来源设置中核对");
+      }
+      state.members.push({ sourceId: source.id, bookId, fromDay: enrollment.fromDay, toDay: null, confirmed: true });
+      this.writeCommand(state);
+    } else if (bookId) this.prepareMembership(source, bookId, capturedAt);
   }
 
   classifyManualSource(source: BookMemberSource | undefined, assetClass: ManualAssetClass | null) {

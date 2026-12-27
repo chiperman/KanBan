@@ -1,3 +1,4 @@
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { redirect } from "next/navigation";
 
 import {
@@ -21,7 +22,7 @@ export default async function NewAssetSourcePage({
 
   return (
     <WorkbenchPage className="page-workbench-destination page-asset-source-flow">
-      <AssetSourceFlow />
+      <AssetSourceFlow currentDay={shanghaiDay(services.clock.now())} />
     </WorkbenchPage>
   );
 }

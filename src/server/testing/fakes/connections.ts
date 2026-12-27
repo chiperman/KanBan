@@ -32,13 +32,13 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
   }
 
   private async connect(
-    result:
+    result: (
       | LongbridgeAuthorizationResult
       | BinanceAuthorizationResult
       | OkxAuthorizationResult
       | BitgetAuthorizationResult
       | BitAuthorizationResult
-      | EvmWatchAuthorizationResult,
+      | EvmWatchAuthorizationResult) & { enrollment?: import("@/domain/source-investment-book").SourceEnrollment },
     config: { kind: AssetSourceSummary["kind"]; title: string; body: string },
     reconnectSourceId?: string,
   ): Promise<void> {
@@ -89,7 +89,7 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
       : [...currentSources, connected];
     if (!existing) {
       try {
-        await this.investmentBooks.registerSource(connected, this.clock.now().toISOString());
+        await this.investmentBooks.registerSource(connected, this.clock.now().toISOString(), result.enrollment);
       } catch (error) {
         await this.secrets.remove(credentialReference);
         throw error;

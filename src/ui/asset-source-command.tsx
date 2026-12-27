@@ -68,8 +68,8 @@ export function useAssetSourceCommand() {
           if (command.action === "delete-source-data") {
             router.push(
               result.outcome === "confirmed" && result.cleanupPending
-                ? "/settings?view=data&notice=source-cleanup-pending#asset-sources"
-                : "/settings?view=data#asset-sources",
+                ? "/asset-sources?notice=source-cleanup-pending"
+                : "/assets?picker=open",
             );
           }
           router.refresh();
@@ -104,7 +104,7 @@ function commandCheck(sourceId: string, command: AssetSourceCommand) {
   const sourceHref = `/asset-sources/${encodeURIComponent(sourceId)}`;
   switch (command.action) {
     case "delete-source-data":
-      return { href: "/settings?view=data#asset-sources", label: "核对来源列表", continueLabel: "确认未删除" };
+      return { href: "/assets?picker=open", label: "核对来源列表", continueLabel: "确认未删除" };
     case "delete-manual-record": {
       const { day } = command.previous;
       const query = new URLSearchParams({

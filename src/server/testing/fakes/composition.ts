@@ -114,6 +114,7 @@ export function createTestServices(): TestServices {
     assetCards,
     dailyAssetSnapshots,
     clock,
+    (source, now, enrollment): Promise<void> => investmentBooks.registerSource(source, now, enrollment),
   );
   const assetSourceDetails = new InMemoryAssetSourceDetails(assetSources, manualAssetRecords, dailyAssetSnapshots);
   const investmentBooks = new InMemoryInvestmentBooks(assetSources, investmentCashflows, assetSourceDetails, manualAssetRecords, dailyAssetSnapshots);

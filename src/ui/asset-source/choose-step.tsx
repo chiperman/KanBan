@@ -1,4 +1,5 @@
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
+import { SourceSymbol } from "@/ui/source-symbol";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
 import type { ProviderSelectionId } from "./shared";
@@ -24,7 +25,12 @@ export function SourceChooseStep({
             type="button"
             variant="outline"
           >
-            <span>{description.label}</span>
+            <span className="portfolio-source-name">
+              {description.id === "evm" ? <VibeIcon name="holdings" still /> :
+                <SourceSymbol source={{ kind: description.id === "ethereum" || description.id === "bsc"
+                  ? `evm-watch-${description.id}` : description.id }} />}
+              {description.label}
+            </span>
             <VibeIcon name="arrow-right" />
           </VibeButton>
         ))}

@@ -1,6 +1,7 @@
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { ManualAssetClass } from "@/domain/assets";
 import { decimalCompare } from "@/domain/decimal";
+import { isSourceEnrollment, sourceInvestmentBookId, type SourceEnrollment } from "./source-investment-book";
 import { isRecord } from "@/shared/guards";
 
 export interface ManualAssetRecordInput {
@@ -57,6 +58,8 @@ export function indexManualRecords(records: readonly ManualAssetRecord[]) {
 
 export interface CreateManualAssetSourceInput {
   label: string;
+  manualAssetClass?: ManualAssetClass;
+  enrollment?: SourceEnrollment;
 }
 
 export class InvalidManualAssetRecordError extends Error {}
@@ -184,14 +187,18 @@ export function parseManualAssetRecordInput(
 }
 
 export function parseCreateManualAssetSourceInput(
-  value: unknown,
+  value: unknown, today: string,
 ): CreateManualAssetSourceInput {
   if (!isRecord(value)) {
     throw new InvalidManualAssetRecordError("手工资产记录格式无效");
   }
-  return {
-    label: normalizeLabel(value.label),
-  };
+  const manualAssetClass = parseManualAssetClass(value.manualAssetClass ?? null) ?? undefined;
+  const bookId = sourceInvestmentBookId({kind:"manual", manualAssetClass});
+  const enrollment = value.enrollment;
+  if (enrollment !== undefined && (!isSourceEnrollment(enrollment, today) || enrollment.bookId !== bookId)) {
+    throw new InvalidManualAssetRecordError("请核对收益账本与纳入日期，日期不能晚于今天");
+  }
+  return { label: normalizeLabel(value.label), manualAssetClass, enrollment };
 }
 
 export function defaultManualAssetRecordCurrency(

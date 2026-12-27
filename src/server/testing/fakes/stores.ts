@@ -289,6 +289,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     private readonly cards: InMemoryAssetCardStore,
     private readonly dailySnapshots: InMemoryDailyAssetSnapshots,
     private readonly clock: Clock,
+    private readonly register: (source: AssetSourceSummary, now: string, enrollment?: CreateManualAssetSourceInput["enrollment"]) => Promise<void>,
   ) {}
 
   async create(input: CreateManualAssetSourceInput): Promise<void> {
@@ -298,6 +299,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
       id: sourceId,
       kind: "manual",
       label: input.label,
+      manualAssetClass: input.manualAssetClass,
       hasManualRecord: false,
       accountId: `manual:${sourceId}`,
       permissions: [],
@@ -315,6 +317,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
         error: null,
       },
     };
+    await this.register(source, capturedAt, input.enrollment);
     const sources = [...(await this.sources.list()), source];
     await this.sources.replaceAll(sources);
     await this.cards.replaceAll([

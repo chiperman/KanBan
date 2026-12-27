@@ -450,7 +450,8 @@ export class SqliteDashboardDatabase
     input: CreateManualAssetSourceInput,
     capturedAt: string,
   ): Promise<void> {
-    this.transaction(() => this.stores.manualSources.createManual(input, capturedAt));
+    this.transaction(() => this.stores.manualSources.createManual(input, capturedAt, source =>
+      this.stores.investmentBooks.registerSource(source, capturedAt, input.enrollment)));
   }
 
   async recordManualAssetSource(
@@ -622,7 +623,7 @@ export class SqliteDashboardDatabase
   ): void {
     this.transaction(() => {
       const connected = buildConnectedSource(sourceKind, result, credentialReference);
-      this.stores.investmentBooks.registerSource(connected.source, capturedAt);
+      this.stores.investmentBooks.registerSource(connected.source, capturedAt, result.enrollment);
       this.stores.sourceConnections.connect(connected, capturedAt);
     });
   }

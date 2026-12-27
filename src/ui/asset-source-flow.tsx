@@ -51,7 +51,10 @@ import {
   type FlowStep,
 } from "./asset-source/shared";
 
-export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reauthorization }) {
+import { previewBookId, sourceInvestmentBookId } from "@/domain/source-investment-book";
+import type { ManualAssetClass } from "@/domain/assets";
+
+export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorization?: Reauthorization; currentDay?: string }) {
   const router = useRouter();
   const [providers, setProviders] = useState<AssetSourceProviderDescription[]>([]);
   const providerOptions = [
@@ -88,6 +91,12 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
   const [longbridgeReady, setLongbridgeReady] = useState(false);
   const [fields, setFields] = useState(initialAssetSourceFields);
   const [manualLabel, setManualLabel] = useState("");
+  const [manualClass, setManualClass] = useState<ManualAssetClass | "">("");
+  const [fromDay, setFromDay] = useState(currentDay ?? "");
+  const bookId = reauthorization ? null : providerId === "manual" ?
+    sourceInvestmentBookId({kind:"manual", manualAssetClass:manualClass || undefined}) :
+    previews.length ? previewBookId(previews[0].provider, previews[0].investmentBookId) : null;
+  const enrollment = bookId ? {bookId, fromDay} : undefined;
   const [evmServiceStatus, setEvmServiceStatus] =
     useState<ExternalServiceConfigurationStatus | null>(null);
 
@@ -155,6 +164,7 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
 
   function chooseProvider(id: ProviderSelectionId) {
     setProviderId(id);
+    setFromDay(currentDay ?? "");
     setFields(initialAssetSourceFields(providers.find((p) => p.id === id)));
     setError("");
     setStep("configure");
@@ -164,7 +174,7 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
     leavingFlow.current = true;
     router.push(
       reauthorization === undefined
-        ? "/settings?view=data#asset-sources"
+        ? "/assets?picker=open"
         : `/asset-sources/${encodeURIComponent(reauthorization.sourceId)}?view=manage`,
     );
   }
@@ -340,7 +350,7 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
     const response = await fetch("/api/asset-sources/manual", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ label: manualLabel }),
+      body: JSON.stringify({ label: manualLabel, manualAssetClass: manualClass, enrollment }),
       signal,
     });
     if (lockOnUnauthorizedResponse(response)) {
@@ -371,7 +381,7 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: current.id, provider: current.provider }),
+          body: JSON.stringify({ id: current.id, provider: current.provider, enrollment }),
           signal,
         },
       );
@@ -565,6 +575,12 @@ export function AssetSourceFlow({ reauthorization }: { reauthorization?: Reautho
 
       {step === "preview" ? (
         <SourcePreviewStep
+          manualClass={manualClass}
+          onManualClass={setManualClass}
+          bookId={bookId}
+          fromDay={fromDay}
+          currentDay={currentDay}
+          onFromDay={setFromDay}
           providerId={providerId}
           savedProviders={savedProviders}
           manualLabel={manualLabel}

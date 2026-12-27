@@ -9,6 +9,8 @@ import type {
 export type AssetSourceProvider = AssetSourceProviderId;
 
 export interface AssetSourceAuthorization {
+  /** 仅由所有者确认预览时附加，不接受插件代填。 */
+  enrollment?: import("@/domain/source-investment-book").SourceEnrollment;
   provider: AssetSourceProvider;
   credentials: string;
   permissions: AssetPermission[];
@@ -20,6 +22,7 @@ export interface AssetSourceAuthorization {
 }
 
 export interface AssetSourceOnboardingPreview {
+  investmentBookId?: import("@/domain/source-investment-book").InvestmentBookId | null;
   id: string;
   provider: AssetSourceProvider;
   account: { id: string; label: string };

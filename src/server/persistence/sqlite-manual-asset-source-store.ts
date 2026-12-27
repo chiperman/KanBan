@@ -18,12 +18,14 @@ export class SqliteManualAssetSourceStore {
     private readonly data: SqliteAssetSourceDataStore,
   ) {}
 
-  createManual(input: CreateManualAssetSourceInput, capturedAt: string): void {
+  createManual(input: CreateManualAssetSourceInput, capturedAt: string,
+    register?: (source: AssetSourceSummary) => void): void {
     const sourceId = randomUUID();
     const source: AssetSourceSummary = {
       id: sourceId,
       kind: "manual",
       label: input.label,
+      manualAssetClass: input.manualAssetClass,
       hasManualRecord: false,
       accountId: `manual:${sourceId}`,
       permissions: [],
@@ -41,6 +43,7 @@ export class SqliteManualAssetSourceStore {
         error: null,
       },
     };
+    register?.(source);
     this.data.insert(source, this.data.count());
     this.cards.append(
       {

@@ -1,3 +1,4 @@
+import { previewBookId, type SourceEnrollment } from "@/domain/source-investment-book";
 import { AssetSourcePreviewStore } from "@/server/asset-source-onboarding/preview-store";
 import {
   AssetSourceOnboardingError,
@@ -75,6 +76,7 @@ export class AssetSourceOnboarding {
     id: string,
     observedAt: string,
     expectedReauthorizationSourceId?: string,
+    enrollment?: SourceEnrollment,
   ): Promise<void> {
     await this.previews.consume(provider, id, async (original, reauthorization) => {
       const adapter = this.adapter(original.provider);
@@ -105,7 +107,13 @@ export class AssetSourceOnboarding {
       ) {
         throw new Error("输入的公开地址或账户与此来源不一致；请新建资产来源。");
       }
-      await adapter.connect(revalidated, reauthorization?.sourceId);
+      if (enrollment && (reauthorization || enrollment.bookId !== previewBookId(provider, revalidated.investmentBookId))) {
+        throw new AssetSourceOnboardingError("scope-changed", "收益归属已变化，请重新验证来源");
+      }
+      const confirmed = { ...revalidated };
+      delete confirmed.enrollment;
+      if (enrollment) confirmed.enrollment = enrollment;
+      await adapter.connect(confirmed, reauthorization?.sourceId);
     });
   }
 

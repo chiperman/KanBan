@@ -93,7 +93,9 @@ export class AssetSourcePluginManager implements AssetSourceRefresher {
         },
         connect: async (authorization, sourceId?: string) => {
           available();
-          await connect(p.manifest.id, check(authorization as AssetSourcePluginAuthorization), sourceId);
+          const result = check(authorization as AssetSourcePluginAuthorization);
+          const connection = authorization.enrollment ? { ...result, enrollment: authorization.enrollment } : result;
+          await connect(p.manifest.id, connection, sourceId);
         },
       };
     });

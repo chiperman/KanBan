@@ -9,6 +9,7 @@ import { decimalToFixed } from "@/domain/decimal";
 import type { AssetMoney, AssetPermission, BitgetAccountMode } from "@/server/ports";
 
 export interface Preview {
+  investmentBookId?: import("@/domain/source-investment-book").InvestmentBookId | null;
   id: string;
   provider: AssetSourceProviderId;
   account: { id: string; label: string };
