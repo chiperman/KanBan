@@ -1,8 +1,4 @@
-import { ReferenceLine } from "recharts";
-
-import { marketBenchmarkLabel } from "@/domain/market-benchmark";
-
-import { CurveLine } from "./plot-parts";
+import type { TrendLine } from "./plot-parts";
 import {
   benchmarkAssetLabel,
   trendScale,
@@ -31,31 +27,22 @@ export function benchmarkPlot(props: AssetTrendChartProps) {
     ...enabledSymbols.flatMap((symbol) => point[symbol] === null ? [] : [point[symbol]]),
   ]);
   const assetsLabel = benchmarkAssetLabel(benchmark);
-  const last = data.findLast((point) => point.assets !== null);
+  const lines: TrendLine[] = [];
+  const type = props.lineType === "linear" ? "linear" : "monotone";
+  if (enabledSymbols.includes(".SPX.US") && !comparison.carriedFrom?.[".SPX.US"]) {
+    lines.push({ type, stroke: "var(--benchmark-spx)", values: data.map(point => point[".SPX.US"]) });
+  }
+  if (enabledSymbols.includes(".NDX.US") && !comparison.carriedFrom?.[".NDX.US"]) {
+    lines.push({ type, stroke: "var(--benchmark-ndx)", strokeDasharray: "1 6", strokeWidth: 2.8,
+      values: data.map(point => point[".NDX.US"]) });
+  }
   return {
     dataKey: "assets" as const,
     data,
     ariaLabel: `${assetsLabel}与市场价格指数趋势`,
-    name: `我的${assetsLabel}`,
     ...trendScale(Math.min(...values), Math.max(...values), "ratio"),
-    tooltip: renderTrendTooltip(data, (point) => benchmarkTooltipRows(point, props, benchmark)),
-    end: last && { day: last.day, value: last.assets!, events: last.events },
-    referenceLine: <ReferenceLine stroke="var(--line-2)" strokeWidth={1} y={0} />,
-    spxLine: enabledSymbols.includes(".SPX.US") ? (
-      <CurveLine
-        dataKey=".SPX.US"
-        name={marketBenchmarkLabel(".SPX.US")}
-        stroke="var(--benchmark-spx)"
-      />
-    ) : null,
-    ndxLine: enabledSymbols.includes(".NDX.US") ? (
-      <CurveLine
-        dataKey=".NDX.US"
-        name={marketBenchmarkLabel(".NDX.US")}
-        stroke="var(--benchmark-ndx)"
-        strokeDasharray="1 6"
-        strokeWidth={2.8}
-      />
-    ) : null,
+    tooltip: renderTrendTooltip(data, point => benchmarkTooltipRows(point, props, benchmark)),
+    values: data.map(point => point.assets),
+    lines,
   };
 }

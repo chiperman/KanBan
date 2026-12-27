@@ -1,41 +1,8 @@
-import { XAxis, usePlotArea, type XAxisTickContentProps } from "recharts";
-
-import type { AssetTrendChartPoint } from "./shared";
-
-export function AssetTrendDateTick({
-  x,
-  y,
-  index,
-  visibleTicksCount,
-  payload,
-  tickFormatter,
-}: XAxisTickContentProps) {
-  return (
-    <text
-      className="recharts-cartesian-axis-tick-value"
-      x={x}
-      y={y}
-      dy="0.71em"
-      fill="var(--secondary)"
-      fontFamily="var(--f-mono)"
-      fontSize={12}
-      textAnchor={
-        visibleTicksCount === 1
-          ? "middle"
-          : index === 0
-            ? "start"
-            : index === visibleTicksCount - 1
-              ? "end"
-              : "middle"
-      }
-    >
-      {tickFormatter ? tickFormatter(payload.value, index) : payload.value}
-    </text>
-  );
-}
+import { memo } from "react";
+import type { TrendBounds } from "./layout";
 
 type CalendarDateTick = {
-  day: string;
+  index: number;
   label: string;
   year: string | null;
   textAnchor: "start" | "middle" | "end";
@@ -95,7 +62,7 @@ export function calendarAssetTrendTicks(
     selected.push(candidate);
   }
   return selected.map(({ day, index }, tickIndex) => ({
-    day,
+    index,
     label: monthly ? `${Number(day.slice(5, 7))}月` : day.slice(5).replace("-", "."),
     year:
       tickIndex === 0 || day.slice(0, 4) !== selected[tickIndex - 1].day.slice(0, 4)
@@ -110,40 +77,22 @@ export function calendarAssetTrendTicks(
   }));
 }
 
-export function CompactAssetTrendDateTick(
-  props: XAxisTickContentProps & { dateTicks: CalendarDateTick[] },
-) {
-  const dateTick = props.dateTicks.find((tick) => tick.day === String(props.payload.value));
-  if (!dateTick) return null;
-  const tick = AssetTrendDateTick(props);
+export const TrendDateAxis = memo(function TrendDateAxis({ days, bounds }: { days: string[]; bounds: TrendBounds }) {
+  const { left, right, bottom, x } = bounds;
+  const ticks = calendarAssetTrendTicks(days, right - left);
   return (
-    <text {...tick.props} textAnchor={dateTick.textAnchor}>
-      <tspan x={props.x}>{dateTick.label}</tspan>
-      {dateTick.year ? (
-        <tspan x={props.x} dy="1.5em">
-          {dateTick.year}
-        </tspan>
-      ) : null}
-    </text>
+    <g className="recharts-xAxis" fontFamily="var(--f-mono)" fontSize={12} fill="var(--secondary)">
+      <line x1={left} x2={right} y1={bottom} y2={bottom} stroke="var(--line-2)" />
+      {ticks.map(({ index, label, textAnchor, year }) => {
+        const at = x(index);
+        return <g key={days[index]}>
+          <line x1={at} x2={at} y1={bottom} y2={bottom + 6} stroke="var(--line-2)" />
+          <text className="recharts-cartesian-axis-tick-value" x={at} y={bottom + 8} dy="0.71em" textAnchor={textAnchor}>
+            <tspan x={at}>{label}</tspan>
+            {year && <tspan x={at} dy="1.5em">{year}</tspan>}
+          </text>
+        </g>;
+      })}
+    </g>
   );
-}
-
-export function CalendarAssetTrendXAxis({ points }: { points: AssetTrendChartPoint[] }) {
-  const plotArea = usePlotArea();
-  const dateTicks = calendarAssetTrendTicks(
-    points.map((point) => point.day),
-    plotArea?.width ?? 0,
-  );
-  return (
-    <XAxis
-      axisLine={{ stroke: "var(--line-2)" }}
-      dataKey="day"
-      height={44}
-      interval={0}
-      ticks={dateTicks.map((tick) => tick.day)}
-      tick={(props) => <CompactAssetTrendDateTick {...props} dateTicks={dateTicks} />}
-      tickFormatter={(day) => dateTicks.find((tick) => tick.day === day)?.label ?? day}
-      tickLine={{ stroke: "var(--line-2)" }}
-    />
-  );
-}
+});

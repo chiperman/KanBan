@@ -11,7 +11,6 @@ import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { CURRENCY_OPTIONS } from "@/ui/reporting-currency-options";
-import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 import { VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -171,9 +170,7 @@ export function DailyOverviewWorkspace({
                   ariaLabel="总资产趋势"
                   chartHeight={320}
                   currency={currency}
-                  dateAxisPresentation="compact"
                   formatAmount={amount}
-                  formatDay={formatShanghaiDayLabel}
                   isSensitiveHidden={!showSensitiveInfo}
                   points={trend.points}
                   emptyMessage={trend.emptyMessage}

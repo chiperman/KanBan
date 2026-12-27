@@ -159,8 +159,7 @@ body {
   font-size: var(--vibe-type-caption);
 }
 
-.command-menu-trigger,
-.asset-refresh-controls button {
+.command-menu-trigger {
   min-height: 44px;
 }
 
@@ -185,25 +184,6 @@ body {
 
 .page-dashboard .page-header {
   margin-bottom: var(--vibe-space-8);
-}
-
-.asset-refresh-controls {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.asset-refresh-controls {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.asset-refresh-controls p {
-  color: var(--secondary);
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-micro);
 }
 
 .asset-refresh-status:not(.is-visible) {
@@ -263,7 +243,26 @@ body {
   letter-spacing: 0.08em;
 }
 
+.asset-trend-initial {
+  position: absolute;
+  pointer-events: none;
+  font: var(--vibe-type-caption) var(--f-mono);
+}
+
+.asset-trend-ruler {
+  position: absolute;
+  visibility: hidden;
+  width: 10ch;
+  font: var(--vibe-type-caption) var(--f-mono);
+}
+
+.total-trend-chart-wrap > svg {
+  display: block;
+  touch-action: pan-y pinch-zoom;
+}
+
 .total-trend-chart-wrap {
+  position: relative;
   min-width: 0;
   overflow: hidden;
 }
@@ -271,21 +270,6 @@ body {
 .asset-trend-comparison {
   display: grid;
   gap: var(--vibe-space-3);
-}
-
-/* 曲线绘制完成后再显示端点与资金标记，避免标记悬空。 */
-.asset-trend-comparison g.recharts-reference-dot {
-  animation: asset-trend-marker-in var(--vibe-duration-fast) var(--ease) 480ms both;
-}
-
-@keyframes asset-trend-marker-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
 }
 
 .asset-trend-event-legend {
@@ -297,25 +281,12 @@ body {
   font-size: var(--vibe-type-caption);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .asset-trend-comparison g.recharts-reference-dot {
-    animation: none;
-  }
-}
-
 .asset-trend-event-legend > span {
   display: inline-flex;
   align-items: center;
   gap: var(--vibe-space-1);
 }
 
-.asset-trend-tooltip {
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-label);
-  letter-spacing: 0.08em;
-}
-
-.asset-trend-extent-labels,
 .asset-trend-axis-tick {
   font-family: var(--f-mono);
   font-variant-numeric: tabular-nums;
@@ -332,9 +303,23 @@ body {
   }
 }
 
+.asset-trend-tooltip-anchor {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .asset-trend-tooltip-anchor {
+    transition: transform 250ms ease-out;
+  }
+}
+
 .asset-trend-tooltip {
+  font: 400 var(--vibe-type-label) var(--f-mono);
+  border-radius: var(--r-md);
   display: grid;
-  gap: var(--vibe-space-1);
+  gap: var(--vibe-space-2);
   width: max-content;
   max-width: calc(100vw - 2 * var(--vibe-space-6));
   padding: var(--vibe-space-3);
@@ -735,12 +720,23 @@ body {
 }
 
 .holding-candlestick-chart__periods {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--vibe-space-1);
-  width: 100%;
-  max-width: calc(var(--vibe-space-24) * 5);
+  container-type: inline-size;
+  width: min(100%, calc(4 * var(--vibe-space-24)));
   margin-inline: auto;
+}
+
+.holding-candlestick-chart__periods .vibe-segmented {
+  width: 100%;
+}
+
+.holding-candlestick-chart__periods .vibe-segmented__item {
+  flex-basis: 0;
+}
+
+@container (max-width: 19rem) {
+  .holding-candlestick-chart__periods .vibe-segmented__item {
+    flex-basis: 30%;
+  }
 }
 
 .holding-candlestick-chart__readout {
@@ -996,9 +992,6 @@ body {
     column-gap: var(--vibe-space-4);
   }
 
-  .holding-candlestick-chart__periods {
-    gap: var(--vibe-space-1);
-  }
 }
 
 .empty-state {
@@ -1228,32 +1221,13 @@ body {
     padding-block: var(--vibe-space-16);
   }
 
-  .asset-refresh-controls {
-    justify-content: flex-start;
-  }
-
   .asset-trend {
     grid-column: 1;
   }
 }
 
-@media (max-width: 1199px) {
-  .workbench-shell-content {
-    padding-bottom: calc(
-      var(--workbench-mobile-navigation-height) +
-        var(--vibe-control-height) +
-        var(--vibe-space-8) +
-        env(safe-area-inset-bottom)
-    );
-    padding-inline-start: 0;
-  }
-
+@media (max-width: 639px) {
   .workbench-desktop-navigation {
-    display: none;
-  }
-
-  .workbench-shell:has([data-workbench-utilities-slot])
-    > .workbench-utilities {
     display: none;
   }
 
@@ -1264,7 +1238,7 @@ body {
     bottom: max(var(--vibe-space-4), env(safe-area-inset-bottom));
     left: var(--vibe-space-4);
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--vibe-space-1);
     padding:
       var(--vibe-space-2)
@@ -1274,36 +1248,6 @@ body {
     border-radius: var(--r-md);
     background: var(--surface);
   }
-
-  .workbench-utilities {
-    right: var(--vibe-space-4);
-    bottom: calc(
-      var(--workbench-mobile-navigation-height) +
-        var(--vibe-space-8) +
-        env(safe-area-inset-bottom)
-    );
-    left: auto;
-    width: auto;
-    display: flex;
-    align-items: stretch;
-    gap: var(--vibe-space-3);
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .workbench-privacy-toggle.vibe-button {
-    width: auto;
-}
-
-  .workbench-shell .workbench-command .command-menu-trigger.vibe-button {
-
-    width: auto;
-
-    min-height: var(--vibe-control-height-compact);
-    padding-inline: var(--vibe-space-3);
-}
 
   .workbench-mobile-navigation .workbench-navigation-link {
 
@@ -1315,37 +1259,6 @@ body {
 }
 
 @media (min-width: 640px) and (max-width: 1199px) {
-  .workbench-mobile-navigation {
-    right: max(
-      var(--vibe-space-4),
-      calc((100vw - 760px) / 2)
-    );
-    left: max(
-      var(--vibe-space-4),
-      calc((100vw - 760px) / 2)
-    );
-    width: auto;
-    transform: none;
-  }
-
-  .workbench-utilities {
-    right: max(
-      var(--vibe-space-4),
-      calc((100vw - 760px) / 2)
-    );
-  }
-
-  .workbench-shell:has(
-      [data-workbench-utilities-slot] > .workbench-utilities
-    )
-    .workbench-shell-content {
-    padding-bottom: calc(
-      var(--workbench-mobile-navigation-height) +
-        var(--vibe-space-8) +
-        env(safe-area-inset-bottom)
-    );
-  }
-
   .workbench-page-header {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
@@ -1363,17 +1276,6 @@ body {
     padding-bottom: calc(
       var(--workbench-mobile-navigation-height) +
         var(--vibe-control-height) +
-        var(--vibe-space-12) +
-        env(safe-area-inset-bottom)
-    );
-  }
-
-  .workbench-shell:has(
-      [data-workbench-utilities-slot] > .workbench-utilities
-    )
-    .workbench-shell-content {
-    padding-bottom: calc(
-      var(--workbench-mobile-navigation-height) +
         var(--vibe-space-12) +
         env(safe-area-inset-bottom)
     );
@@ -1423,10 +1325,6 @@ body {
 
   .login-actions {
     align-items: stretch;
-  }
-
-  .asset-refresh-controls {
-    align-items: flex-start;
   }
 
   .setup-panel {

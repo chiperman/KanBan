@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   type MarketBenchmarkComparison,
   type MarketBenchmarkSymbol,
@@ -47,12 +48,10 @@ export type AssetTrendBenchmark = {
 };
 
 export const TREND_CHART_ANIMATION_DURATION = 600;
-// Recharts rounds measured axis widths; leave room for fractional glyph bounds.
+// 等宽数字按整像素为纵轴留位，边缘保留小数像素的余量。
 export const TREND_CHART_AXIS_INSET = 4;
 // The rolling readout can retain a digit and separator after the target axis narrows.
 export const TREND_CHART_COUNTER_AXIS_INSET = TREND_CHART_AXIS_INSET + 16;
-// Keep event shapes above the cursor and active dot.
-export const FUNDING_EVENT_Z_INDEX = 1300;
 
 export function missingRateLabel(day: string) {
   return `缺少 ${day} 的汇率`;
@@ -104,26 +103,70 @@ export function percentage(value: number, signed = false): string {
 }
 
 export type AssetTrendChartProps = {
+  hoverDay?: string;
+  selectedDay?: string;
+  selectedFrom?: string;
+  onStepDay?(direction: -1 | 1): void;
+  onToggleExpand?(): void;
+  onHoverDay?(day?: string): void;
+  onSelectDay?(day: string): void;
+  onSelectRange?(startDay: string, endDay: string): void;
   animateCurrencyChange?: boolean;
   ariaLabel: string;
   benchmark?: AssetTrendBenchmark | null;
   chartHeight?: number;
   currency: string;
   currentDay: string;
-  dateAxisPresentation?: "default" | "compact";
+  valueAxisSide?: "left" | "right";
   formatAmount(value: string): string;
-  formatDay(day: string): string;
   isSensitiveHidden?: boolean;
   historicalSeries?: {
     label: string;
     points: AssetTrendChartPoint[];
   } | null;
-  emptyMessage?: string;
+  emptyMessage?: ReactNode;
   points: AssetTrendChartPoint[];
   showCurrency?: boolean;
   showDotFill?: boolean;
   showLineGlow?: boolean;
   lineType?: "linear" | "monotone" | "stepAfter";
-  plotPresentation?: "default" | "minimal";
   variant?: "source" | "total";
 };
+
+export const CALENDAR_AXIS_HEIGHT = 44;
+export const MASKED_TICK = "••••••";
+
+export function trendValues({ historicalSeries, points, currency }: AssetTrendChartProps) {
+  const historicalByDay = new Map(
+    historicalSeries?.points.map((point) => [point.day, point.amount]),
+  );
+  const data: ChartDatum[] = points.map((point) => {
+    const historicalAmount = historicalByDay.get(point.day) ?? null;
+    return {
+      ...point,
+      historicalAmount,
+      historicalLabel: historicalAmount === null ? null : (historicalSeries?.label ?? null),
+      historicalValue: historicalAmount === null ? null : Number(historicalAmount),
+      value: point.amount === null ? null : Number(point.amount),
+    };
+  });
+  const values = data.flatMap(({ value, historicalValue }) => [
+    ...(value === null ? [] : [value]),
+    ...(historicalValue === null ? [] : [historicalValue]),
+  ]);
+  if (!values.length) return { data };
+  const scale = trendScale(Math.min(...values), Math.max(...values), currency === "%" ? "percent" : "amount");
+  return { data, scale };
+}
+
+export function trendFrame({ chartHeight, variant }: AssetTrendChartProps, animated: boolean) {
+  return {
+    height: chartHeight ?? (variant === "source" ? 168 : 300),
+    margin: {
+      top: 12,
+      right: variant === "source" ? 12 : 20,
+      bottom: 6,
+      left: animated ? TREND_CHART_COUNTER_AXIS_INSET : TREND_CHART_AXIS_INSET,
+    },
+  };
+}

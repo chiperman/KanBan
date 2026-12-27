@@ -9,7 +9,7 @@ import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { AssetTrendPanel, AssetTrendRangeControls } from "@/ui/asset-trend-panel";
 import { useInvestmentBookBenchmarkComparison } from "@/ui/market-benchmark";
 import { MarketBenchmarkControls } from "@/ui/market-benchmark-controls";
-import { formatShanghaiDayLabel, formatShanghaiFullDayLabel } from "@/ui/shanghai-date-time";
+import { formatShanghaiFullDayLabel } from "@/ui/shanghai-date-time";
 import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeMetric } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
@@ -213,21 +213,19 @@ export function BookPerformanceView({
               : null
           }
           range={chartRange}
-          showRangeControls={false}
+          hideRange
           metricControls={
             <header className="investment-books__chart-toolbar">
               <VibeRadioGroup className="investment-books__curve-options" label="趋势指标" value={curve} onValueChange={setCurve}>
                 <VibeRadio value="total" variant="tab" size="compact">总资产</VibeRadio>
                 <VibeRadio value="return" variant="tab" size="compact">收益率</VibeRadio>
               </VibeRadioGroup>
-              <AssetTrendRangeControls range={chartRange} showCustomRangeLabel={false} />
+              <AssetTrendRangeControls range={chartRange} />
             </header>
           }
           ariaLabel={`${analysis.book.name}${curve === "return" ? "收益率走势" : "总资产趋势"}`}
           currency={curve === "return" ? "%" : analysis.book.currency}
           formatAmount={bookMoney}
-          formatDay={formatShanghaiDayLabel}
-          dateAxisPresentation="compact"
           chartHeight={320}
           emptyMessage={curve === "total" ? "所选区间暂无资产估值" : "所选区间暂无可计算的收益率"}
           points={points}
@@ -240,10 +238,8 @@ export function BookPerformanceView({
               assetScopeLabel={analysis.book.name}
               dataState={benchmarkDataState}
               enabledSymbols={enabledSymbols}
-              formatDay={formatShanghaiFullDayLabel}
               onEnabledSymbolsChange={setEnabledSymbols}
-              returnComparison
-              returnLabel={isInterval ? "区间收益率" : "累计收益率"}
+              startDay={startDay}
             />
           ) : null}
           {fundingProjection && endDay >= fundingProjection.from &&

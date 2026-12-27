@@ -21,8 +21,8 @@ export function TrendDotPattern({
           cy={top + row * spacing + spacing / 2}
           r={1}
           style={{
-            fill: "var(--display)",
-            opacity: 0.72 * (1 - row / rows),
+            fill: "var(--trend-ink, var(--display))",
+            opacity: 0.5 * (1 - row / rows) ** 1.5,
           }}
         />
       ))}

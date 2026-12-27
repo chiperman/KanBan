@@ -61,7 +61,6 @@ function isMarketBenchmarkCandles(value: unknown): value is MarketBenchmarkCandl
 }
 
 function readCandles(cache: CandlesCache): Promise<MarketBenchmarkCandlesState> {
-  if (cache.state) return Promise.resolve(cache.state);
   if (cache.request) return cache.request;
   // 请求不随图表隐藏而中断，让再次勾选指数及其他消费者复用同一次读取。
   const request = (async (): Promise<MarketBenchmarkCandlesState> => {
@@ -118,8 +117,12 @@ function useMarketBenchmarkCandles(visible: boolean, sources: readonly Benchmark
       const key = cacheKey(scope);
       if (candlesCache?.key !== key) candlesCache = { key };
       const requestRevision = ++revision;
-      setState({ scope, value: candlesCache.state ?? { kind: "loading" } });
-      void readCandles(candlesCache).then(value => {
+      const cached = candlesCache.state;
+      setState(previous => {
+        if (previous.scope === scope && (cached ? previous.value === cached : previous.value.kind === "loading")) return previous;
+        return { scope, value: cached ?? { kind: "loading" } };
+      });
+      if (!cached) void readCandles(candlesCache).then(value => {
         if (active && requestRevision === revision) setState({ scope, value });
       });
       clearTimeout(timer);
@@ -156,7 +159,8 @@ function useMarketBenchmarkCandles(visible: boolean, sources: readonly Benchmark
 
 export function useInvestmentBookBenchmarkComparison(input: {
   enabledSymbols: MarketBenchmarkSymbol[];
-  points: BookPoint[];
+  points: Pick<BookPoint, "day" | "total" | "netInvestment">[];
+  combinedRatio?(start: string, end: string): string | null;
   records: BookRecord[];
   sources: readonly BenchmarkSource[];
   visible: boolean;
@@ -168,14 +172,13 @@ export function useInvestmentBookBenchmarkComparison(input: {
     if (candlesState.kind !== "ready") return candlesState;
     const missing = input.enabledSymbols.filter(symbol => !hasMarketBenchmarkPrices(candlesState.candles[symbol]));
     if (missing.length) return { kind: "missing", symbols: missing };
-    return {
-      kind: "ready",
-      comparison: buildInvestmentBookBenchmarkComparison({
-        candles: candlesState.candles,
-        enabledSymbols: input.enabledSymbols,
-        points: input.points,
-        records: input.records,
-      }),
-    };
-  }, [visible, candlesState, input.enabledSymbols, input.points, input.records]);
+    const comparison = buildInvestmentBookBenchmarkComparison({
+      candles: candlesState.candles,
+      enabledSymbols: input.enabledSymbols,
+      points: input.points,
+      records: input.records,
+      combinedRatio: input.combinedRatio,
+    });
+    return { kind: "ready", comparison };
+  }, [visible, candlesState, input.enabledSymbols, input.points, input.records, input.combinedRatio]);
 }

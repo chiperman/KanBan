@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -13,13 +14,17 @@ import {
 import type { ReportingCurrency } from "@/domain/valuation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 
+type TrendLine = "auto" | "monotone" | "linear";
+
 type WorkbenchDisplayPreferences = {
+  sidebarCollapsed: boolean;
+  toggleSidebar(): void;
+  trendLine: TrendLine;
+  setTrendLine(value: TrendLine): void;
   currency: ReportingCurrency;
   setCurrency(currency: ReportingCurrency): void;
   showSensitiveInfo: boolean;
   toggleSensitiveInfo(): void;
-  sidebarCollapsed: boolean;
-  toggleSidebar(): void;
   showTrendDots: boolean;
   setShowTrendDots(show: boolean): void;
 };
@@ -77,6 +82,7 @@ export function WorkbenchDisplayPreferencesProvider({
     !persist || initialSensitiveInfoPreference === "shown",
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [trendLine, setCurrentTrendLine] = useState<TrendLine>("auto");
   const [showTrendDots, setCurrentTrendDots] = useState(true);
 
   useEffect(() => {
@@ -84,24 +90,30 @@ export function WorkbenchDisplayPreferencesProvider({
       setCurrentCurrency("USD");
       setShowSensitiveInfo(true);
       setSidebarCollapsed(false);
-      setCurrentTrendDots(true);
       document.documentElement.dataset.sidebarCollapsed = "false";
+      setCurrentTrendDots(true);
+      setCurrentTrendLine("auto");
       return;
     }
-    setCurrentCurrency(storedCurrency());
     if (initialSensitiveInfoPreference === null) {
       const nextShowSensitiveInfo = !sensitiveInfoIsHidden();
       setShowSensitiveInfo(nextShowSensitiveInfo);
       storeSensitiveInfoPreference(nextShowSensitiveInfo);
     }
-    try {
-      setCurrentTrendDots(window.localStorage.getItem("pad-trend-dots") !== "false");
-      const collapsed = window.localStorage.getItem("pad-sidebar-collapsed") === "true";
-      setSidebarCollapsed(collapsed);
-      document.documentElement.dataset.sidebarCollapsed = String(collapsed);
-    } catch {
-      // 存储不可用时保留默认显示偏好。
-    }
+    // 恢复本地显示偏好可以让位给首次点击。隐私设置、手动切换和会话锁定仍立即处理。
+    startTransition(() => {
+      setCurrentCurrency(storedCurrency());
+      try {
+        const collapsed = window.localStorage.getItem("pad-sidebar-collapsed") === "true";
+        setSidebarCollapsed(collapsed);
+        document.documentElement.dataset.sidebarCollapsed = String(collapsed);
+        const line = window.localStorage.getItem("pad-trend-line");
+        setCurrentTrendLine(line === "linear" || line === "monotone" ? line : "auto");
+        setCurrentTrendDots(window.localStorage.getItem("pad-trend-dots") !== "false");
+      } catch {
+        // 存储不可用时保留默认显示偏好。
+      }
+    });
   }, [initialSensitiveInfoPreference, persistenceEnabled]);
 
   useEffect(() => {
@@ -161,6 +173,16 @@ export function WorkbenchDisplayPreferencesProvider({
     }
   }, [persistenceEnabled, sidebarCollapsed]);
 
+  const setTrendLine = useCallback((next: TrendLine) => {
+    setCurrentTrendLine(next);
+    if (!persistenceEnabled) return;
+    try {
+      window.localStorage.setItem("pad-trend-line", next);
+    } catch {
+      // 本地存储不可用时仍在本次会话内生效。
+    }
+  }, [persistenceEnabled]);
+
   const setShowTrendDots = useCallback((show: boolean) => {
     setCurrentTrendDots(show);
     if (!persistenceEnabled) return;
@@ -179,10 +201,12 @@ export function WorkbenchDisplayPreferencesProvider({
       toggleSensitiveInfo,
       sidebarCollapsed,
       toggleSidebar,
+      trendLine,
+      setTrendLine,
       showTrendDots,
       setShowTrendDots,
     }),
-    [currency, setCurrency, showSensitiveInfo, toggleSensitiveInfo, sidebarCollapsed, toggleSidebar, showTrendDots, setShowTrendDots],
+    [currency, setCurrency, showSensitiveInfo, toggleSensitiveInfo, sidebarCollapsed, toggleSidebar, trendLine, setTrendLine, showTrendDots, setShowTrendDots],
   );
 
   return (
@@ -198,4 +222,12 @@ export function useWorkbenchDisplayPreferences(): WorkbenchDisplayPreferences {
     throw new Error("显示偏好只能在所有者工作台中使用");
   }
   return value;
+}
+
+export function useTrendAppearance(defaultLine: "stepAfter" | "monotone" | "linear" = "monotone") {
+  const { trendLine, showTrendDots } = useWorkbenchDisplayPreferences();
+  return {
+    lineType: defaultLine === "stepAfter" || trendLine === "auto" ? defaultLine : trendLine,
+    showDotFill: showTrendDots,
+  };
 }

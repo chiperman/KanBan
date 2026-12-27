@@ -1,107 +1,71 @@
 "use client";
 
 import { ToggleGroup } from "@ui-sdk/react/toggle";
-import type { ReactNode } from "react";
 
-import {
-  MARKET_BENCHMARKS,
-  marketBenchmarkLabel,
-  type MarketBenchmarkSymbol,
-} from "@/domain/market-benchmark";
-import { retryMarketBenchmarkCandles, type MarketBenchmarkDataState } from "@/ui/market-benchmark";
-import { VibeButton, VibeToggle } from "@/ui/vibe/vibe-button";
+import { decimalCompare, decimalMultiply, decimalSubtract, decimalToFixed } from "@/domain/decimal";
+import { MARKET_BENCHMARKS, marketBenchmarkLabel, type MarketBenchmarkSymbol } from "@/domain/market-benchmark";
+import { AssetFinancialValue } from "./asset-financial-value";
+import { periodAmount } from "./investment-books/period-values";
+import { retryMarketBenchmarkCandles, type MarketBenchmarkDataState } from "./market-benchmark";
+import { VibeButton, VibeToggle } from "./vibe/vibe-button";
+import { VibeTooltip } from "./vibe/vibe-tooltip";
 
-function assetLabel(assetScopeLabel: string): string {
-  return assetScopeLabel.endsWith("资产")
-    ? assetScopeLabel
-    : `${assetScopeLabel}资产`;
+function comparisonHint(asset: string | null | undefined, index: string | null | undefined) {
+  if (asset == null || index == null) return null;
+  const difference = decimalToFixed(decimalMultiply(decimalSubtract(asset, index), "100"), 2);
+  const direction = decimalCompare(difference, "0");
+  return direction === 0 ? "与指数持平" :
+    `${direction > 0 ? "跑赢" : "落后"} ${difference.replace(/^-/, "")} 个百分点`;
 }
 
-function BenchmarkState({
-  children,
-  title,
-  tone,
-}: {
-  children?: ReactNode;
-  title: string;
-  tone: "error" | "warning" | "muted";
-}) {
-  return (
-    <div className="investment-performance__benchmark-state" data-vibe-tone={tone} role="status">
-      <strong>{title}</strong>
-      {children ? <span>{children}</span> : null}
-    </div>
-  );
+function comparisonStatus(state: MarketBenchmarkDataState, enabled: number) {
+  switch (state.kind) {
+    case "idle": return null;
+    case "loading": return "正在加载指数…";
+    case "unavailable": return "接入长桥行情后可对比。";
+    case "failed": return "指数加载失败。";
+    case "missing": {
+      const names = state.symbols.map(marketBenchmarkLabel).join("、");
+      return state.symbols.length < enabled
+        ? `${names} 暂无行情，取消勾选后可对比其他指数。`
+        : `${names} 暂无行情。`;
+    }
+    case "ready": return state.comparison.reason;
+  }
 }
 
 export function MarketBenchmarkControls({
   assetScopeLabel,
   dataState,
   enabledSymbols,
-  formatDay,
   onEnabledSymbolsChange,
-  returnComparison = false,
-  returnLabel = "累计收益率",
+  startDay,
+  focusDay,
 }: {
   assetScopeLabel: string;
   dataState: MarketBenchmarkDataState;
   enabledSymbols: MarketBenchmarkSymbol[];
-  formatDay(day: string): string;
   onEnabledSymbolsChange(symbols: MarketBenchmarkSymbol[]): void;
-  returnComparison?: boolean;
-  returnLabel?: string;
+  startDay: string;
+  focusDay?: string;
 }) {
-  const assetsLabel = assetLabel(assetScopeLabel);
-
-  const comparisonReady = enabledSymbols.length > 0 &&
-    dataState.kind === "ready" && dataState.comparison.reason === null;
-  const stateTitle = returnComparison
-    ? comparisonReady ? "区间收益率" : returnLabel
-    : comparisonReady ? "资产变化率" : "资产金额";
-  const retryable = enabledSymbols.length > 0 && (dataState.kind === "failed" || dataState.kind === "missing");
-  let tone: "error" | "warning" | "muted" = "muted";
-  let stateDescription: string | undefined;
-  if (dataState.kind === "idle") {
-    stateDescription = returnComparison
-      ? undefined
-      : "未选指数，选择至少一个指数即可查看市场对比。";
-  } else if (comparisonReady) {
-    stateDescription = returnComparison
-      ? undefined
-      : `${assetsLabel}与指数从共同起点比较；资产变化包含资金进出。`;
-  } else if (dataState.kind === "loading") {
-    stateDescription = "正在加载指数…";
-  } else if (dataState.kind === "unavailable") {
-    stateDescription = "接入长桥行情后可对比。";
-  } else if (dataState.kind === "failed") {
-    tone = "error";
-    stateDescription = "指数加载失败。";
-  } else if (dataState.kind === "missing") {
-    tone = "warning";
-    const names = dataState.symbols.map(marketBenchmarkLabel).join("、");
-    stateDescription = dataState.symbols.length < enabledSymbols.length
-      ? `${names} 暂无行情，取消勾选后可对比其他指数。`
-      : `${names} 暂无行情。`;
-  } else {
-    tone = "warning";
-    stateDescription = dataState.comparison.reason!;
-  }
+  const comparison = dataState.kind === "ready" ? dataState.comparison : null;
+  const baseline = comparison?.baselineDay;
+  const point = comparison?.points.find(row => row.day === focusDay);
+  const description = comparisonStatus(dataState, enabledSymbols.length);
+  const retryable = dataState.kind === "failed" || dataState.kind === "missing";
 
   return (
     <div className="investment-performance__benchmark" data-testid="performance-benchmark">
       <div className="investment-performance__benchmark-heading">
-        <div>
-          <strong>市场对比</strong>
-        </div>
-        <span
-          aria-atomic="true"
-          className="investment-performance__benchmark-baseline"
-          role="status"
-        >
-          {comparisonReady && dataState.kind === "ready" && dataState.comparison.baselineDay !== null
-            ? `基准起点 ${formatDay(dataState.comparison.baselineDay)}`
-            : "\u00a0"}
-        </span>
+        {baseline && startDay !== baseline && (
+          <span className="investment-performance__benchmark-baseline">对比自 {baseline}</span>
+        )}
+        <strong>
+          <span className="benchmark-color-swatch benchmark-color-swatch--assets" aria-hidden="true" />
+          {assetScopeLabel}
+          {point?.assets != null && <AssetFinancialValue>{periodAmount(point.assets, undefined, true)}</AssetFinancialValue>}
+        </strong>
       </div>
       <ToggleGroup<MarketBenchmarkSymbol>
         aria-label="市场指数"
@@ -110,29 +74,35 @@ export function MarketBenchmarkControls({
         value={enabledSymbols}
         onValueChange={onEnabledSymbolsChange}
       >
-        {MARKET_BENCHMARKS.map((benchmark) => (
-            <VibeToggle
-              value={benchmark.symbol}
-              className="investment-performance__benchmark-toggle"
-              key={benchmark.symbol}
-              variant="outline"
-            >
-              <span
-                aria-hidden="true"
-                className={`benchmark-color-swatch benchmark-color-swatch--${benchmark.symbol === ".SPX.US" ? "spx" : "ndx"}`}
-              />
-              {benchmark.label}
-            </VibeToggle>
-        ))}
+        {MARKET_BENCHMARKS.map(({ label, symbol }) => {
+          const value = point?.[symbol];
+          const action = enabledSymbols.includes(symbol) ? "隐藏" : "显示";
+          const carried = comparison?.carriedFrom?.[symbol];
+          const difference = comparisonHint(point?.assets, value);
+          const hint = carried ? `区间内没有新的收盘价，沿用 ${carried} 收盘 · 点击隐藏`
+            : difference ? `${assetScopeLabel}${difference} · 点击隐藏` : `${action}${label}`;
+          return (
+            <VibeTooltip key={symbol} label={hint}>
+              <VibeToggle
+                value={symbol}
+                aria-label={label}
+                className="investment-performance__benchmark-toggle"
+                variant="tab" size="compact"
+              >
+                <span aria-hidden="true" className={`benchmark-color-swatch benchmark-color-swatch--${symbol === ".SPX.US" ? "spx" : "ndx"}`} />
+                {label}
+                {carried ? <span className="investment-performance__benchmark-baseline">沿用 {carried.slice(5)}</span> : value != null && <AssetFinancialValue>{periodAmount(value, undefined, true)}</AssetFinancialValue>}
+              </VibeToggle>
+            </VibeTooltip>
+          );
+        })}
       </ToggleGroup>
-      {!returnComparison || stateDescription ? (
-        <BenchmarkState title={stateTitle} tone={tone}>
-          {stateDescription}
-          {retryable ? (
-            <VibeButton onClick={retryMarketBenchmarkCandles} type="button" variant="text">重试</VibeButton>
-          ) : null}
-        </BenchmarkState>
-      ) : null}
+      {description && (
+        <div className="investment-performance__benchmark-state" role="status">
+          {description}
+          {retryable && <VibeButton onClick={retryMarketBenchmarkCandles} type="button" variant="text">重试</VibeButton>}
+        </div>
+      )}
     </div>
   );
 }
