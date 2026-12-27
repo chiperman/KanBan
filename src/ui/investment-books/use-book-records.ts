@@ -6,32 +6,21 @@ import { labels, type InvestmentBookSource } from "./shared";
 import type { BookViewState } from "@/domain/investment-books";
 import { useTablePagination } from "@/ui/vibe/vibe-table-pagination";
 import { buildBookTimeline, type BookLedger } from "./model";
-
-type RecordFilter = "all" | "funds" | "valuations";
-
-function changeFilter(value: RecordFilter, keepRecordId: boolean) {
-  const url = new URL(window.location.href);
-  url.searchParams.set("recordFilter", value);
-  if (!keepRecordId) {
-    url.searchParams.delete("recordId");
-    url.searchParams.delete("voidCheck");
-  }
-  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-}
+import { setEarningsParams, type RecordFilter } from "./navigation";
 
 export function useBookRecords(
-  ledger: BookLedger | null, { records, unassignedLegacyIds }: BookViewState, showSensitiveInfo: boolean,
+  ledgers: BookLedger[] | null, { records, unassignedLegacyIds }: BookViewState, showSensitiveInfo: boolean,
   manualRecords: ManualAssetRecord[], sources: InvestmentBookSource[],
   voidCheck?: { key: string; id: string },
 ) {
   const params = useSearchParams();
   const filter = params.get("recordFilter");
   const recordFilter: RecordFilter = filter === "all" || filter === "valuations" ? filter : "funds";
-  const voidKey = ledger ? params.get("voidCheck") : null;
-  const recordId = !ledger ? null : voidKey === null ? params.get("recordId")
+  const voidKey = ledgers ? params.get("voidCheck") : null;
+  const recordId = !ledgers ? null : voidKey === null ? params.get("recordId")
     : voidCheck?.key === voidKey ? voidCheck.id : null;
-  const bookId = ledger?.book.id;
-  const scope = JSON.stringify([bookId, showSensitiveInfo]);
+  const bookId = ledgers?.length === 1 ? ledgers[0].book.id : undefined;
+  const scope = JSON.stringify([bookId, recordFilter, showSensitiveInfo]);
   const [search, setSearch] = useState({ scope, recordId, text: "" });
   if (search.scope !== scope || search.recordId !== recordId) {
     const keepText = search.scope === scope && recordId === null;
@@ -40,8 +29,12 @@ export function useBookRecords(
   const query = search.text.trim().toLowerCase();
   const unresolved = unassignedLegacyIds.length > 0;
   const timeline = useMemo(
-    () => ledger && buildBookTimeline(ledger, manualRecords, sources, unresolved, records),
-    [ledger, manualRecords, sources, unresolved, records],
+    () => ledgers && ledgers.flatMap(ledger =>
+      buildBookTimeline(ledger, manualRecords, sources, unresolved, records).map(row => ({
+        ...row, book: ledger.book, key: `${ledger.book.id}:${row.key}`,
+      })),
+    ).sort((a, b) => b.day.localeCompare(a.day)),
+    [ledgers, manualRecords, sources, unresolved, records],
   );
   const matches = useMemo(() => {
     if (!timeline || (!query && recordFilter === "all")) return timeline;
@@ -52,7 +45,7 @@ export function useBookRecords(
       if (!terms.length) return true;
       const note = showSensitiveInfo ? row.note : "";
       const type = valuation ? `${row.label} 资产估值` : row.label;
-      const text = `${row.day} ${type} ${row.basis} ${note}`.toLowerCase();
+      const text = `${row.book.name} ${row.day} ${type} ${row.basis} ${note}`.toLowerCase();
       return terms.every(term => text.includes(term));
     });
   }, [timeline, recordFilter, query, showSensitiveInfo]);
@@ -81,13 +74,12 @@ export function useBookRecords(
       const status = voidKey !== null ? `${stored.day} 的这笔${labels[stored.kind]}尚未作废` : "这笔记录已保存";
       check = {
         message: status + (hidden ? "，当前筛选未包含它。" : index < 0 ? "，当前列表未显示。" : "。"),
-        reveal: hidden ? () => changeFilter(hidden.kind === "valuation" ? "valuations" : "funds", true) : undefined,
+        reveal: hidden ? () => setEarningsParams({ recordFilter: hidden.kind === "valuation" ? "valuations" : "funds" }) : undefined,
       };
     }
   }
   return {
     recordFilter,
-    setRecordFilter: (value: RecordFilter) => changeFilter(value, false),
     text: search.text,
     setText: (text: string) => setSearch({ scope, recordId, text }),
     recordPagination,

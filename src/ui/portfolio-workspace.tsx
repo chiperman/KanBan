@@ -5,17 +5,35 @@ import { AssetsHoldingsWorkspace as Assets } from "./assets-holdings-workspace";
 import { PortfolioRealtimeContext } from "./longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "./use-longbridge-realtime";
 import { WorkbenchPage } from "./workbench-page";
+import { useMemo } from "react";
+import { prepareBookIndexes } from "./investment-books/portfolio-indexes";
+import { InvestmentBooksWorkspace } from "./investment-books-workspace";
+import { PortfolioDetails } from "./portfolio-details";
 
 export function PortfolioWorkspace({ data }: { data: PortfolioData }) {
-  const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory } = data;
-  const realtime = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: true });
+  const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, performance } = data;
+  const realtime = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: !performance });
   const common = { currentDay, profitColorScheme };
   const { liveSources } = realtime;
+  const { ledgers, state } = performance ?? {};
+  const readIndexes = useMemo(
+    () => ledgers && state && prepareBookIndexes({ ledgers, state }, { currentDay, sources, manualRecords }),
+    [ledgers, state, currentDay, sources, manualRecords],
+  );
+
+  function view() {
+    if (performance && readIndexes) {
+      const { snapshots: _calendar, ...analysis } = performance;
+      return <InvestmentBooksWorkspace {...common} {...analysis} sources={sources} liveSources={liveSources}
+        manualRecords={manualRecords} allIndexes={readIndexes(liveSources)} />;
+    }
+    return <Assets {...common} sources={sources} liveSources={liveSources} manualRecords={manualRecords} members={members} bookHistory={bookHistory} />;
+  }
 
   return (
     <WorkbenchPage currentDay={currentDay} refreshEnabled refreshRegistration={data.registration}>
       <PortfolioRealtimeContext value={realtime}>
-        <Assets {...common} sources={sources} liveSources={liveSources} manualRecords={manualRecords} members={members} bookHistory={bookHistory} />
+        <PortfolioDetails value={{ balances: performance?.snapshots }}>{view()}</PortfolioDetails>
       </PortfolioRealtimeContext>
     </WorkbenchPage>
   );

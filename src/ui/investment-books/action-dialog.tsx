@@ -1,5 +1,6 @@
 import { type InvestmentBookId } from "@/domain/investment-books";
 import { FinancialRecordDialog, type FinancialRecordDialogProps } from "@/ui/financial-record-dialog";
+import { managedRecordsHref } from "./navigation";
 
 export function ActionDialog({
   checkBookId,
@@ -13,7 +14,7 @@ export function ActionDialog({
     <FinancialRecordDialog
       {...props}
       titleId="book-action-title"
-      checkHref={checkHref ?? `/performance?book=${checkBookId}&view=records&recordFilter=all`}
+      checkHref={checkHref ?? managedRecordsHref("all", checkBookId)}
     />
   );
 }
