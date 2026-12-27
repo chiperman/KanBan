@@ -10,6 +10,7 @@ import { CalendarDetail, type CalendarContext } from "./calendar-detail";
 import { clearIntervalFilter, flowPeriod, setEarningsParams } from "./navigation";
 import { PeriodValue, periodAmount, withdrawalMagnitude } from "./period-values";
 import { useBookReporting } from "./reporting";
+import { PeriodNotice } from "./period-notice";
 
 const weeks = ["周一","周二","周三","周四","周五","周六","周日"];
 
@@ -115,6 +116,8 @@ export function EarningsCalendar(props: CalendarContext) {
           onValueChange={next => choose(date,next === "year")} />
       </div>
     </header>
+    {visible && !showFunds && summary.profit === null && detail.profit !== null &&
+      <PeriodNotice result={summary} actions={props.actions} />}
     <div className="calendar-body">
       <div className="calendar-main">
         {!yearly && <div className="calendar-weeks">{weeks.map(week => <small key={week}>{week}</small>)}</div>}
