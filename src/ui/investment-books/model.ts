@@ -1,7 +1,7 @@
 import { compareObservationTimes } from "@/domain/asset-history";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
-import { createBookCarryLimit } from "@/domain/source-investment-book";
+import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { decimalAdd } from "@/domain/decimal";
 import {
@@ -16,6 +16,14 @@ import { fundingRecordBasis, labels, type InvestmentBookSource } from "./shared"
 
 export type BookLedger = ReturnType<typeof projectInvestmentBook>;
 export type BookAnalysis = ReturnType<typeof analyzeInvestmentBook>;
+
+export function manualAccountsOn({ book, members }: Pick<BookLedger, "book" | "members">,
+  sources: InvestmentBookSource[], day: string) {
+  const eligible = new Set(members.filter(member => member.confirmed && isBookMemberOnDay(member, day))
+    .map(member => member.sourceId));
+  return sources.flatMap(source => eligible.has(source.id) && source.kind === "manual" && sourceInvestmentBookId(source) === book.id
+    ? [{ value: source.id, label: assetSourceDisplayName(source) }] : []);
+}
 
 function orderedFunding(records: BookRecord[], history: BookRecord[]) {
   const rows = records.filter((row): row is BookRecord & { kind: AssetTrendEvent["kind"] } => row.kind !== "valuation");

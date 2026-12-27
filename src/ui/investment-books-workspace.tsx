@@ -38,6 +38,8 @@ import { lazy, Suspense, useMemo, useState } from "react";
 
 import { EarningsCalendar } from "./investment-books/calendar";
 import { BookPerformanceView } from "./investment-books/performance-view";
+import { manualAccountsOn } from "./investment-books/model";
+import type { PeriodActions } from "./investment-books/period-notice";
 import { useBookRecords } from "./investment-books/use-book-records";
 import { bookMoney, labels, legacyCashflowLabel, type InvestmentBookSource } from "./investment-books/shared";
 
@@ -160,6 +162,15 @@ export function InvestmentBooksWorkspace({
     if (bookId && !analysis?.opening) opening(bookId);
     else setDialog({kind:"settings",target:bookId});
   }
+  const periodActions: PeriodActions = {
+    opening, manage, settings,
+    valuation: (target, day) => setDialog({ kind: "record", target, day }),
+    importHistory: target => setDialog({ kind: "import", target }),
+    canRecord(target, day) {
+      const { ledger } = allIndexes.find(row => row.ledger.book.id === target)!;
+      return ledger.book.automatic || manualAccountsOn(ledger, sources, day).length > 0;
+    },
+  };
   return (
     <BookReporting.Provider value={reporting}>
     <div className="investment-books slim-section" data-testid="earnings-workspace">
@@ -252,9 +263,9 @@ export function InvestmentBooksWorkspace({
         onYear={year => setEarningsParams({year, range:undefined, start:undefined, end:undefined, ...clearIntervalFilter})}
         indexes={indexes} scheme={profitColorScheme} history={state.records}
         sources={sources} visible={showSensitiveInfo} currentDay={currentDay} trendRange={trendRange}
-        onFunds={funds} onBook={chooseBook} onSettings={settings} onManage={manage} />}
+        onFunds={funds} onBook={chooseBook} actions={periodActions} />}
       {view === "records" && <EarningsCalendar indexes={indexes} sources={sources}
-        scheme={profitColorScheme} visible={showSensitiveInfo} currentDay={currentDay} onManage={manage}
+        scheme={profitColorScheme} visible={showSensitiveInfo} currentDay={currentDay} actions={periodActions}
         onEdit={row => setDialog({...record(row.bookId),record:row})} />}
       <Suspense fallback={<p role="status" className="slim-empty">正在读取记录…</p>}>
         {view === "manage" ? <section className="slim-section slim-enter">
@@ -279,9 +290,9 @@ export function InvestmentBooksWorkspace({
             checkSource={checkSource}
             manualRecords={manualRecords}
             list={recordList}
-            onImport={() => setDialog({ kind: "import", target: bookId })}
+            onImport={() => periodActions.importHistory(bookId)}
             onEdit={record => setDialog({ kind: "record", target: record.bookId, record })}
-            onUpdateAsset={(target, day) => setDialog({ kind: "record", target, day })}
+            onUpdateAsset={periodActions.valuation}
             setVoiding={setVoiding}
           />
         </section> : null}

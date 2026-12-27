@@ -17,6 +17,7 @@ import { VibeIcon } from "../vibe/vibe-icon";
 import { VibeSegmentedControl } from "../vibe/vibe-segmented-control";
 import { BookComposition, type FlowKind } from "./composition";
 import { buildBookChartFunding } from "./model";
+import { PeriodNotice, type PeriodActions } from "./period-notice";
 import { PeriodValue } from "./period-values";
 import { useBookReporting } from "./reporting";
 import { bookMoney, type InvestmentBookSource } from "./shared";
@@ -34,8 +35,7 @@ type Props = {
   trendRange: AssetTrendRangeSelection;
   onBook(id: InvestmentBookId): void;
   onFunds(period: Period, kind: FlowKind, day?: string): void;
-  onSettings(): void;
-  onManage(): void;
+  actions: PeriodActions;
 };
 
 function BookBreakdown({ result, visible, scheme, onBook }: Pick<Props, "visible" | "scheme" | "onBook"> & {result: InvestmentPeriod}) {
@@ -111,7 +111,7 @@ function PerformanceChart({ label, scope, latestDay, startDay, comparisonInput, 
 }
 
 export function BookPerformanceView({ year, years, onYear, indexes, history, trendRange, currentDay, visible, sources, onFunds, onBook,
-  scheme, onSettings, onManage }: Props) {
+  scheme, actions }: Props) {
   const single = indexes.length === 1 ? indexes[0].ledger : undefined;
   const label = single?.book.name ?? "全部账本";
   const reporting = useBookReporting();
@@ -169,18 +169,19 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
   }, [read, year, basis, byDay]);
   const lastPoint = series.findLast(row => row.returnRatio != null);
   const benchmarkVisible = rate && visible && !!lastPoint;
-  const active = result.rows.filter(row => row.active);
-  const missing = active.filter(row => row.issue);
-  const needOpening = indexes.some((index, i) => !index.ledger.opening && (result.rows[i].active || !active.length));
-  const firstComparable = benchmarkRows.find(row => row.total != null && row.netInvestment != null)?.day;
-  const lastComparable = benchmarkRows.findLast(row => row.total != null && row.netInvestment != null)?.day;
-  const canAdjust = firstComparable && lastComparable && firstComparable < lastComparable &&
-    (firstComparable !== basis.start || lastComparable !== end);
-  const missingReason = !active.length ? "这个区间还没有账本记录。" :
-    result.missingFX && active.length > 1 ? "缺少期末汇率，暂无法汇总不同币种。" :
-    missing.length ? missing.map(row => (single ? "" : row.book.name + " ") + row.issue).join("，") + "。" :
-    result.profit === null ? "请选择两个不同的估值日期。" :
-    result.returnRatio == null ? "区间不足一天或加权本金不为正，暂无收益率。" : null;
+  const comparable = useMemo(() => {
+    if (!visible || result.profit !== null) return null;
+    const complete = (row: InvestmentPeriod) => row.total !== null && row.netInvestment !== null;
+    const last = series.findLast(complete);
+    if (!last) return null;
+    // 起止两天各自完整，仍可能包含中途才开始记账的账本。按按钮实际使用的普通区间再算一次。
+    const earliest = indexes.flatMap(({ ledger }, i) =>
+      last.rows[i].active && ledger.opening ? [ledger.opening.day] : []).sort().at(-1) ?? start;
+    const from = series.find(row => row.period.end >= earliest && complete(row))?.period.end;
+    const to = last.period.end;
+    if (!from || from >= to || read({ start: from, end: to, includeStart: false }).profit === null) return null;
+    return { startDay: from, endDay: to };
+  }, [visible, result, series, indexes, start, read]);
   const historyComparison = single?.historyComparison;
   const activeSourceIds = new Set(indexes.flatMap(({ ledger }) => ledger.members
     .filter(member => member.confirmed && isBookMemberOnDay(member, currentDay))
@@ -221,14 +222,13 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
           <PeriodValue currency={result.currency} value={result.net} signed visible={visible} live />
         </VibeButton>
       </div>
-      {missingReason && visible && <div className="earnings-note" role="status">{missingReason}
-        {canAdjust && !needOpening && <VibeButton type="button" variant="text" size="compact"
-          onClick={() => selection.chart.range.onChange("custom", { startDay:firstComparable, endDay:lastComparable })}>
-          查看 {dateSpan(firstComparable,lastComparable)}</VibeButton>}
-        {needOpening ? !single && <VibeButton type="button" variant="text" size="compact" onClick={onSettings}>设置期初本金</VibeButton> :
-          <VibeButton type="button" variant="text" size="compact" onClick={onManage}>核对记录</VibeButton>}
-      </div>}
-      {result.missingFX && active.length === 1 && visible && <small>缺少期末汇率，金额按账本原币 {result.currency} 显示。</small>}
+      {visible && <PeriodNotice result={result} actions={actions}>
+        {comparable && <VibeButton type="button" variant="text" size="compact"
+          onClick={() => selection.chart.range.onChange("custom", comparable)}>
+          查看可计算区间 {dateSpan(comparable.startDay, comparable.endDay)}</VibeButton>}
+      </PeriodNotice>}
+      {visible && result.missingFX && result.rows.filter(row => row.active).length === 1 &&
+        <small>缺少期末汇率，金额按账本原币 {result.currency} 显示。</small>}
     </section>
     {!single && <BookBreakdown result={result} visible={visible} scheme={scheme} onBook={onBook} />}
     <section className="earnings-chart" aria-label="投资走势">
@@ -255,7 +255,7 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
     {visible && single && historyComparison && <details className="slim-evidence">
       <summary>{historyComparison.day} 历史与同步差额 · {bookMoney(historyComparison.difference)} {single.book.currency}</summary>
       <p>历史总额 {bookMoney(historyComparison.historicalTotal)}，自动汇总 {bookMoney(historyComparison.automaticTotal)}。差额不计入出入金。</p>
-      <VibeButton type="button" variant="text" onClick={onManage}>核对记录</VibeButton>
+      <VibeButton type="button" variant="text" onClick={actions.manage}>核对记录</VibeButton>
     </details>}
   </section>;
 }

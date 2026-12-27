@@ -1,10 +1,12 @@
-import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "./decimal";
+import { decimalAdd, decimalMultiply, decimalSubtract } from "./decimal";
 import { createDailyCashflowTotals, modifiedDietzReturn } from "./investment-cashflows";
 import { firstUnconvertedFundingDay, type analyzeInvestmentBook, type BookRecord } from "./investment-books";
+import { isBookMemberOnDay, type BookMember } from "./source-investment-book";
 import type { ReportingCurrency } from "./valuation";
 
 type Ledger = ReturnType<typeof analyzeInvestmentBook>;
 type Conversion = (amount: string, from: string, day: string) => string | null;
+type PeriodIssue = "unassigned" | "funding-rate" | "opening" | "before-opening" | "valuation";
 export type Period = { start: string; end: string; includeStart: boolean; calendar?: boolean };
 
 export function calendarPeriod(first: string, last: string): Period {
@@ -43,12 +45,21 @@ function indexFunding(records: BookRecord[], start: string) {
   };
 }
 
+function hasMemberInPeriod(members: BookMember[], period: Period) {
+  if (!members.length) return false;
+  const first = periodLabelStart(period);
+  return members.some(member => {
+    // 无起始日的来源覆盖全部历史。只检查交集的第一天，加入当天退出的范围为空。
+    const day = member.fromDay && member.fromDay > first ? member.fromDay : first;
+    return day <= period.end && isBookMemberOnDay(member, day);
+  });
+}
+
 export function indexInvestmentBook(ledger: Ledger, unresolved: boolean) {
   const { records, opening, book } = ledger;
   const points = new Map(ledger.points.map(row => [row.day, row]));
   const pending = firstUnconvertedFundingDay(records, book.currency);
-  const firstDay = [ledger.firstRecordDay, ledger.firstValuationDay, opening?.day,
-    ...ledger.members.map(member => member.fromDay)].filter((day): day is string => !!day).sort()[0];
+  const firstDay = [ledger.firstRecordDay, ledger.firstValuationDay].filter((day): day is string => !!day).sort()[0];
   const funding = indexFunding(records, ledger.firstTrendDay ?? "1970-01-01");
   function read(period: Period) {
     const { start, end, includeStart } = period;
@@ -59,23 +70,20 @@ export function indexInvestmentBook(ledger: Ledger, unresolved: boolean) {
     const total = point?.total ?? null;
     // 对比资格只取决于这一天的估值和已确认本金，不依赖区间第一天是否恰好有快照。
     const netInvestment = unresolved ? null : point?.netInvestment ?? null;
-    const active = !!firstDay && firstDay <= end;
+    const active = (!!firstDay && firstDay <= end) || hasMemberInPeriod(ledger.members, period);
     const flows = active && !unresolved && (!pending || pending > end) ? funding(period) : null;
     const ready = opening && (enters || (!includeStart && opening.day <= start));
     const profit = ready && flows && total !== null && openingBalance !== null &&
       (effective < end || enters) ? decimalSubtract(decimalSubtract(total, openingBalance), flows.net) : null;
     const span = end > effective ? String(Date.parse(end) - Date.parse(effective)) : null;
     const returnRatio = profit === null || openingBalance === null || !flows ? null :
-      enters && !span && decimalCompare(profit, "0") === 0 && decimalCompare(decimalAdd(openingBalance, flows.net), "0") > 0
-        ? "0" : modifiedDietzReturn(openingBalance, profit, {
-          span, net: flows.net, weightedSum: flows.weighted, hasFlows: true,
-        });
-    const issue = !active ? "未开始记账" : unresolved ? "资金归属待确认" :
-      pending && pending <= end ? "结单汇率待补齐" :
-      !opening ? "未设置期初本金" : !ready ? "区间早于期初本金" :
-      openingBalance == null && total == null ? "期初和期末均缺估值" :
-      openingBalance == null ? start + " 缺少期初估值" :
-      total == null ? end + " 缺少期末估值" : null;
+      modifiedDietzReturn(openingBalance, profit, {
+        span, net: flows.net, weightedSum: flows.weighted, hasFlows: true,
+      }, enters && effective === end);
+    const issue: PeriodIssue | null = !active ? null : unresolved ? "unassigned" :
+      pending && pending <= end ? "funding-rate" :
+      !opening ? "opening" : !ready ? "before-opening" :
+      openingBalance === null || total === null ? "valuation" : null;
     return { book, active, issue, effective, openingBalance, total, netInvestment, profit, returnRatio, net: flows?.net ?? null,
       incoming: flows?.incoming ?? null, outgoing: flows?.outgoing ?? null, weighted: flows?.weighted ?? null };
   }
@@ -117,7 +125,7 @@ export function readInvestmentPeriod(indexes: Index[], period: Period, unit: Rep
     const delay = included.map(row => decimalMultiply(row.openingBalance!, String(Date.parse(row.effective) - Date.parse(start))));
     returnRatio = modifiedDietzReturn(openingBalance, profit, {
       span, weightedSum: decimalSubtract(weighted, decimalAdd(...delay)), net, hasFlows: true,
-    });
+    }, start === period.end && (period.includeStart || !!period.calendar));
   }
   return { period, rows, currency, profit, returnRatio, openingBalance, net, incoming: combine("incoming"),
     outgoing: combine("outgoing"), total: combine("total"), netInvestment: combine("netInvestment"), missingFX };

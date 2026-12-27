@@ -17,6 +17,7 @@ import { VibeIcon } from "../vibe/vibe-icon";
 import { useBookReporting } from "./reporting";
 import { labels, type InvestmentBookSource } from "./shared";
 import { PeriodValue, withdrawalMagnitude } from "./period-values";
+import { PeriodNotice, type PeriodActions } from "./period-notice";
 import { clearIntervalFilter, setEarningsParams } from "./navigation";
 
 type Snapshot = Pick<DailyAssetSourceSnapshot,"sourceId"|"total"|"label"|"status"|"complete">;
@@ -50,10 +51,10 @@ export type CalendarContext = {
   visible: boolean;
   currentDay: string;
   onEdit(record: BookRecord): void;
-  onManage(): void;
+  actions: PeriodActions;
 };
 
-export function CalendarDetail({ indexes, result, sources, currentDay, scheme, visible, onEdit, onManage,
+export function CalendarDetail({ indexes, result, sources, currentDay, scheme, visible, onEdit, actions,
   yearly, interval, date, selectMonth, flows, showFunds }: CalendarContext & {
     result: InvestmentPeriod;
     yearly: boolean;
@@ -103,6 +104,7 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
         <article><small>收益率</small><PeriodValue value={result.returnRatio} visible={visible} scheme={scheme} /></article>
       </>}
     </div>
+    {visible && !showFunds && result.profit === null && <PeriodNotice result={result} actions={actions} />}
     <dl>
       {showFunds ? <>
         <div><dt>入金</dt><dd><PeriodValue value={result.incoming} currency={currency} visible={visible} /></dd></div>
@@ -153,6 +155,6 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
         {!filtered.length && <p className="slim-empty">{heading}没有{filter === "all" ? "出入金" : labels[filter]}</p>}
       </>}
     </div>
-    <VibeButton type="button" variant="text" size="compact" onClick={onManage}>管理记录 <VibeIcon name="arrow-right" /></VibeButton>
+    <VibeButton type="button" variant="text" size="compact" onClick={actions.manage}>管理记录 <VibeIcon name="arrow-right" /></VibeButton>
   </aside>;
 }

@@ -57,8 +57,13 @@ export function modifiedDietzReturn(
   opening: string,
   profit: string,
   flows: ReturnType<ReturnType<typeof createDailyCashflowTotals>>,
+  openingDay = false,
 ) {
-  if (flows.span === null) return null;
+  if (flows.span === null) {
+    // 期初当天没有可加权的时长。只有正净投入与真实估值相等时才有零收益率。
+    return openingDay && decimalCompare(profit, "0") === 0 && decimalCompare(decimalAdd(opening, flows.net), "0") > 0
+      ? "0" : null;
+  }
   const capital = decimalAdd(decimalMultiply(opening, flows.span), flows.weightedSum);
   return decimalCompare(capital, "0") > 0 ? decimalDivide(decimalMultiply(profit, flows.span), capital) : null;
 }
@@ -73,8 +78,7 @@ export function createInvestmentPointCalculator(
     const flows = totals(day);
     const netInvestment = flows.hasFlows ? decimalAdd(opening.amount, flows.net) : opening.amount;
     const profit = total === null ? null : decimalSubtract(total, netInvestment);
-    const flatOpening = day === opening.day && profit === "0" && decimalCompare(netInvestment, "0") > 0;
-    const returnRatio = profit === null ? null : flatOpening ? "0" : modifiedDietzReturn(opening.amount, profit, flows);
+    const returnRatio = profit === null ? null : modifiedDietzReturn(opening.amount, profit, flows, day === opening.day);
     return { day, total, netInvestment, profit, returnRatio };
   };
 }

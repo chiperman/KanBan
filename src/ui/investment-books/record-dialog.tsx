@@ -1,8 +1,6 @@
 import { useMemo, useState } from "react";
-import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalCompare } from "@/domain/decimal";
 import { INVESTMENT_BOOKS, type InvestmentBookId, bookFundingDateIssue, bookValuationMoveIssue, changesBookRecord, keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
-import { isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { useRecordVisibility } from "@/ui/financial-record-dialog";
 import { bookRequest } from "@/ui/financial-record-requests";
@@ -16,7 +14,7 @@ import { VibeSegmentedControl } from "@/ui/vibe/vibe-segmented-control";
 import { ActionDialog } from "./action-dialog";
 import { managedRecordsHref } from "./navigation";
 import { ValuationChoice } from "./valuation-choice";
-import type { BookLedger } from "./model";
+import { manualAccountsOn, type BookLedger } from "./model";
 import { labels, type InvestmentBookSource } from "./shared";
 
 type Selection = { bookId?: InvestmentBookId; kind: BookRecord["kind"]; day: string; sourceId: string };
@@ -41,16 +39,7 @@ export function RecordDialog({
   const fixedDay = book.automatic && initialDay !== undefined;
   const byDay = useMemo(() => book.automatic ? new Map(valuations.map(row => [row.day, row])) : null, [book, valuations]);
   const startDay = record?.day ?? initialDay ?? entryDay ?? currentDay;
-  const accounts = useMemo(() => {
-    if (book.automatic || record) return [];
-    const byId = new Map(members.map(member => [member.sourceId, member]));
-    return sources.flatMap(source => {
-      const member = byId.get(source.id);
-      return member?.confirmed && source.kind === "manual" && sourceInvestmentBookId(source) === book.id
-        ? [{ member, value: source.id, label: assetSourceDisplayName(source) }] : [];
-    });
-  }, [book, members, record, sources]);
-  const accountsOn = (day: string) => accounts.filter(({ member }) => isBookMemberOnDay(member, day));
+  const accountsOn = (day: string) => book.automatic || record ? [] : manualAccountsOn({ book, members }, sources, day);
 
   function load(selection: Selection) {
     const { kind, day } = selection;
