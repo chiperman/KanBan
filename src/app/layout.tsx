@@ -8,6 +8,7 @@ import "./design-tokens.css";
 import "./command-menu.css";
 import "./product-layout.css";
 import "./vibe-components.css";
+import { HoldingsHistoryProvider } from "@/ui/holdings/navigation";
 import { ThemeInitializer } from "@/ui/theme-switcher";
 import { THEME_BOOTSTRAP_SCRIPT } from "@/ui/theme-bootstrap";
 import { AssetRefreshProvider } from "@/ui/asset-refresh-provider";
@@ -45,7 +46,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         >
           <AssetRefreshProvider>
             <ThemeInitializer />
-            {children}
+            <HoldingsHistoryProvider>{children}</HoldingsHistoryProvider>
           </AssetRefreshProvider>
         </WorkbenchDisplayPreferencesProvider>
       </body>

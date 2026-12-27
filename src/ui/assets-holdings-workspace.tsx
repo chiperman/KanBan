@@ -1,499 +1,212 @@
 "use client";
 
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { useMemo, useState, type ReactNode } from "react";
-
+import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { decimalCompare } from "@/domain/decimal";
-import { activeSourceHoldings } from "@/domain/evm-token-preferences";
-import {
-  compareNullableDecimalDescending,
-  convertCurrencyAmount,
-  longbridgeReferenceRates,
-  sourceReportingConversionRates,
-  type ReportingCurrency,
-} from "@/domain/valuation";
-import type { AssetHolding } from "@/server/ports";
 import type { WorkbenchSource } from "@/domain/asset-sources";
-import {
-  assetHoldingDisplayName,
-  AssetHoldingPositionStatus,
-} from "@/ui/asset-product-coverage";
-import {
-  formatAssetAmount,
-  formatAssetQuantity,
-  formatAssetUnitPrice,
-} from "@/ui/asset-price-display";
-import { assetHoldingKeys, createHoldingSearch } from "@/ui/asset-holding-display";
-import { holdingFloatingProfit, holdingTodayProfit } from "@/ui/asset-source-card/holding-detail-model";
-import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
-import { signedAmount } from "@/ui/signed-amount";
-import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
-import { VibeButton, VibeLink, VibeButtonSurface } from "@/ui/vibe/vibe-button";
-import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
-import {
-  VibeSearchField,
-  VibeSelect,
-  type VibeSelectOption,
-} from "@/ui/vibe/vibe-field";
-import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
-import {
-  useWorkbenchDisplayPreferences,
-} from "@/ui/workbench-display-preferences";
-import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
-import { LongbridgeRealtimeNotice, LongbridgeRealtimeStatus } from "@/ui/longbridge-realtime-notice";
-import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
-import { useAssetSourceFilter } from "@/ui/use-asset-source-filter";
-import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
-import { CURRENCY_OPTIONS } from "@/ui/reporting-currency-options";
+import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
+import { decimalCompare } from "@/domain/decimal";
+import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
+import type { PortfolioData } from "@/server/portfolio";
+import { buildTotalValuation, compareNullableDecimalDescending } from "@/domain/valuation";
+import { AssetFinancialValue } from "./asset-financial-value";
+import { createHoldingSearch } from "./asset-holding-display";
+import { formatAssetAmount } from "./asset-price-display";
+import { AssetGlobalRefreshControl } from "./asset-refresh-controls";
+import { AddSourceLink, PortfolioToolbar } from "./assets-header";
+import { useHoldingsNavigation } from "./holdings/navigation";
+import { categoryOf, groupPositions, positionsFor, share, sumKnown, type SourceCategory } from "./holdings/model";
+import { CategoryStrip, SourceSelector } from "./holdings/source-selector";
+import { HoldingsTable, PositionAmount, useHoldingsTable } from "./holdings/table";
+import { PortfolioRealtimeNotice } from "./longbridge-realtime-notice";
+import { usePortfolioNavigation } from "./portfolio-navigation-context";
+import { accountHref, portfolioReturn } from "./portfolio-navigation";
+import type { ProfitColorScheme } from "./profit-color-scheme";
+import { SourceSymbol } from "./source-symbol";
+import { VibeButton, VibeLink } from "./vibe/vibe-button";
+import { VibeSearchField } from "./vibe/vibe-field";
+import { VibeIcon } from "./vibe/vibe-icon";
+import { VibeLiveCounter } from "./vibe/vibe-live-counter";
+import { useWorkbenchDisplayPreferences } from "./workbench-display-preferences";
 
-type AssetClassFilter = "all" | "securities" | "crypto" | "cash" | "other";
-type ValuationFilter = "all" | "valued" | "attention";
+const AccountView = dynamic(() => import("./holdings/account-view").then(module => module.AccountView));
+const PositionView = dynamic(() => import("./holdings/position-view").then(module => module.PositionView));
 
-type HoldingObservation = {
-  observationKey: string;
-  holding: AssetHolding;
-  source: WorkbenchSource;
-  sourceRates: ReturnType<typeof sourceReportingConversionRates>;
-  marketValue: string | null;
-};
-
-const ASSET_CLASS_OPTIONS: readonly VibeSelectOption<AssetClassFilter>[] = [
-  { value: "all", label: "全部类别" },
-  { value: "securities", label: "证券" },
-  { value: "crypto", label: "加密资产" },
-  { value: "cash", label: "现金" },
-  { value: "other", label: "其他" },
-];
-
-const VALUATION_OPTIONS: readonly VibeSelectOption<ValuationFilter>[] = [
-  { value: "all", label: "全部估值状态" },
-  { value: "valued", label: "可估值" },
-  { value: "attention", label: "需关注" },
-];
-
-function money(value: string): string {
-  return formatAssetAmount(value);
-}
-
-function signedPercent(value: string): string {
-  const comparison = decimalCompare(value, "0");
-  return `${comparison > 0 ? "+" : ""}${money(value)}%`;
-}
-
-function HoldingValue({ value, unit }: { value: string; unit?: string }) {
-  return (
-    <>
-      <span className="assets-holdings__number asset-financial-number">{value}</span>
-      {unit ? <> <span className="vibe-metric__unit">{unit}</span></> : null}
-    </>
-  );
-}
-
-function displayPrice(
-  value: string,
-  fromCurrency: string,
-  reportingCurrency: ReportingCurrency,
-  rates: WorkbenchSource["snapshot"]["exchangeRates"],
-  assetClass: AssetHolding["assetClass"],
-): ReactNode {
-  const converted = convertCurrencyAmount(
-    value,
-    fromCurrency,
-    reportingCurrency,
-    rates,
-  );
-  return converted === null
-    ? "无法折算"
-    : <HoldingValue value={formatAssetUnitPrice(converted, assetClass)} unit={reportingCurrency} />;
-}
-
-function holdingMarketValue(
-  holding: AssetHolding,
-  reportingCurrency: ReportingCurrency,
-  rates: WorkbenchSource["snapshot"]["exchangeRates"],
-): string | null {
-  const value = holding.sourceMarketValue ??
-    (holding.marketValue === null
-      ? null
-      : { amount: holding.marketValue, currency: holding.currency });
-  return value === null
-    ? null
-    : convertCurrencyAmount(
-      value.amount,
-      value.currency,
-      reportingCurrency,
-      rates,
-    );
-}
-
-function holdingStatus(holding: AssetHolding): {
-  label: string;
-  tone: "success" | "warning" | "error" | "muted";
-} {
-  if (holding.valuation.status === "unvalued") {
-    return { label: "未估值", tone: "error" };
-  }
-  if (holding.valuation.status === "quote-unavailable") {
-    return { label: "持仓行情未接入", tone: "muted" };
-  }
-  if (holding.quoteEvidence?.freshness === "retained") {
-    return {
-      label: holding.quoteEvidence.delivery === "delayed"
-        ? "保留行情，延迟行情"
-        : "保留行情",
-      tone: "warning",
-    };
-  }
-  if (holding.quoteEvidence?.delivery === "delayed") {
-    return { label: "延迟行情", tone: "warning" };
-  }
-  return { label: "价格可用", tone: "success" };
-}
-
-function priceEvidence(holding: AssetHolding): string {
-  if (holding.currentPrice === null) {
-    return holding.valuation.status === "unvalued"
-      ? holding.valuation.reason
-      : "来源未提供可用价格";
-  }
-  const valuation = holding.valuation.status === "valued"
-    ? holding.valuation
-    : null;
-  const observedAt = holding.quoteEvidence?.quotedAt ??
-    holding.quoteEvidence?.observedAt ??
-    valuation?.pricedAt;
-  return [
-    valuation?.priceSource ?? "来源行情",
-    holding.quoteEvidence?.delivery === "delayed" ? "延迟行情" : null,
-    observedAt ? formatShanghaiDateTime(observedAt) : "时间不可用",
-  ]
-    .filter(Boolean)
-    .join("，");
-}
-
-export function AssetsHoldingsWorkspace({
-  sources,
-  profitColorScheme,
-}: {
+type AssetsProps = {
+  currentDay: string;
+  liveSources: WorkbenchSource[];
+  members: PortfolioData["members"];
+  bookHistory: PortfolioData["bookHistory"];
+  manualRecords: ManualAssetRecord[];
   sources: WorkbenchSource[];
   profitColorScheme: ProfitColorScheme;
+};
+
+function ReturnLink({ href }: {href: string}) {
+  const navigate = usePortfolioNavigation();
+  const {pathname, searchParams} = new URL(href, "https://localhost");
+  const label = pathname === "/settings" ? "数据检查"
+    : pathname === "/performance" ? searchParams.get("view") === "records" ? "每日记录" : "收益分析"
+    : pathname === "/assets" ? searchParams.has("day") ? "历史资产" : "资产"
+    : "总览";
+  return <VibeLink href={href} variant="text" size="compact" onNavigate={event => {
+    if (navigate?.(href)) event.preventDefault();
+  }}><VibeIcon name="arrow-left" />{label}</VibeLink>;
+}
+
+export function HistoricalAccount({ day, source, archived, fallback, manualRecords }: {
+  day: string;
+  source?: WorkbenchSource;
+  archived?: DailyAssetSourceSnapshot;
+  fallback?: SourceTrendEntry;
+  manualRecords: ManualAssetRecord[];
 }) {
-  const {
-    currency,
-    setCurrency,
-    showSensitiveInfo,
-  } = useWorkbenchDisplayPreferences();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [assetClass, setAssetClass] = useState<AssetClassFilter>("all");
-  const [valuation, setValuation] = useState<ValuationFilter>("all");
-  const [expandedEvidenceKeys, setExpandedEvidenceKeys] = useState<string[]>([]);
-  const { active: realtimeActive, liveSources, state: realtimeState, retry } = useLongbridgeRealtime(
-    sources, true, { immediateInitialQuotes: true },
-  );
-  const { sourceId, setSourceId, selectedSource, sourceOptions } = useAssetSourceFilter(liveSources);
+  const params = useSearchParams();
+  const id = params.get("source") ?? "";
+  const from = portfolioReturn(params.get("from"), "/assets");
+  const { showSensitiveInfo: visible, currency } = useWorkbenchDisplayPreferences();
+  const manual = source?.kind === "manual" ? indexManualRecords(manualRecords).get(id)?.(day) : null;
+  const exact = archived ?? fallback;
+  const amount = exact?.total[currency] ?? manual?.amount;
+  const unit = exact?.total[currency] != null ? currency : manual?.currency ?? currency;
+  const name = archived?.label || (source && assetSourceDisplayName(source));
+  return <section className="slim-section slim-enter">
+    <PortfolioToolbar />
+    <div className="slim-row"><ReturnLink href={from} />
+      {source && <VibeLink variant="outline" href={accountHref(id, "/assets?" + params.toString())}>查看当前资产</VibeLink>}
+    </div>
+    <h1>{source && <SourceSymbol source={source} />}{name ?? "历史资产"}</h1>
+    <div className="slim-total slim-stats"><small>{day} · 历史余额{exact?.status === "expired" ? "（沿用上次同步）" : exact?.status === "incomplete" ? "（不完整）" : ""}</small>
+      <div><PositionAmount visible={visible} value={amount ?? null} unit={unit} /></div></div>
+    <p className="trend-note">{amount == null ? "这一天没有可用的余额记录。" :
+      manual ? `采用 ${manual.day} 记录的手工余额。` : "当日快照仅保存来源余额，未保存逐项持仓。"}</p>
+  </section>;
+}
 
-  const recordedSources = useMemo(
-    () =>
-      liveSources.filter(
-        (source) => source.kind !== "manual" || source.hasManualRecord !== false,
-      ),
-    [liveSources],
-  );
-  const reportingRates = useMemo(
-    () => longbridgeReferenceRates(recordedSources),
-    [recordedSources],
-  );
+export function AssetsHoldingsWorkspace(props: AssetsProps) {
+  const params = useSearchParams();
+  const scope = new URLSearchParams(params);
+  scope.delete("detail");
+  return <CurrentAssets key={scope.toString()} {...props} />;
+}
 
-  const observations = useMemo<HoldingObservation[]>(
-    () =>
-      liveSources.flatMap((source) => {
-        if (source.kind === "manual") return [];
-        const sourceRates = sourceReportingConversionRates(source, reportingRates);
-        const holdingKeys = assetHoldingKeys(source.id, source.snapshot.holdings);
-        return activeSourceHoldings(source).map((holding) => ({
-          observationKey: holdingKeys.get(holding)!,
-          holding,
-          source,
-          sourceRates,
-          marketValue: holdingMarketValue(holding, currency, sourceRates),
-        }));
-      }),
-    [currency, liveSources, reportingRates],
-  );
-  const sortedObservations = useMemo(
-    () => observations
-      .filter(({ source, holding, marketValue }) => {
-        if (sourceId !== "all" && source.id !== sourceId) return false;
-        if (assetClass !== "all" && holding.assetClass !== assetClass) return false;
-        if (valuation === "all") return true;
-        const needsAttention =
-          marketValue === null ||
-          holding.valuation.status !== "valued" ||
-          holding.quoteEvidence?.freshness === "retained";
-        return valuation === "attention" ? needsAttention : !needsAttention;
-      })
-      .sort((left, right) => compareNullableDecimalDescending(left.marketValue, right.marketValue)),
-    [assetClass, observations, sourceId, valuation],
-  );
-  const filteredObservations = useMemo(() => {
-    if (!searchQuery.trim()) return sortedObservations;
-    const matches = createHoldingSearch(searchQuery);
-    return sortedObservations.filter(({ holding, source }) => matches(holding, source));
-  }, [sortedObservations, searchQuery]);
-
-  return (
-    <section
-      className="assets-holdings"
-      data-testid="assets-holdings-workspace"
-      aria-labelledby="assets-holdings-title"
-    >
-      <WorkbenchPageHeader
-        description={realtimeActive ? <LongbridgeRealtimeStatus state={realtimeState} /> : undefined}
-        actions={
-          <>
-          <VibeSelect
-            fieldId="assets-reporting-currency"
-            label="计价货币"
-            onValueChange={setCurrency}
-            options={CURRENCY_OPTIONS}
-            value={currency}
-            variant="compact"
-          />
-          <AssetGlobalRefreshControl />
-          <VibeLink href="/asset-sources/new" variant="primary">新增来源</VibeLink>
-          </>
-        }
-        title="资产"
-        titleId="assets-holdings-title"
-      />
-
-      <LongbridgeRealtimeNotice state={realtimeState} retry={retry} sourceId={sources.find(source => source.kind === "longbridge" && source.lifecycle !== "disconnected")?.id} />
-
-      <section
-        className="assets-holdings__observations"
-        id="asset-sources"
-        aria-labelledby="holding-observations-title"
-      >
-        <header>
-          <div>
-            <h2 id="holding-observations-title">持仓</h2>
-          </div>
-          <p className="assets-holdings__count" data-testid="assets-holdings-count">
-            {filteredObservations.length} 项
-          </p>
-        </header>
-
-        <div className="assets-holdings__filters" aria-label="持仓筛选">
-          <VibeSearchField
-            fieldId="assets-holdings-search"
-            label="搜索全部持仓"
-            onValueChange={setSearchQuery}
-            value={searchQuery}
-          />
-          <VibeSelect
-            fieldId="assets-source-filter"
-            label="资产来源"
-            onValueChange={setSourceId}
-            options={sourceOptions}
-            value={sourceId}
-            variant="compact"
-          />
-          <VibeSelect
-            fieldId="assets-class-filter"
-            label="资产类别"
-            onValueChange={(value) => setAssetClass(value as AssetClassFilter)}
-            options={ASSET_CLASS_OPTIONS}
-            value={assetClass}
-            variant="compact"
-          />
-          <VibeSelect
-            fieldId="assets-valuation-filter"
-            label="估值状态"
-            onValueChange={(value) => setValuation(value as ValuationFilter)}
-            options={VALUATION_OPTIONS}
-            value={valuation}
-            variant="compact"
-          />
-          {selectedSource ? (
-            <div className="assets-holdings__source-access">
-              <VibeEntityLink
-                href={`/asset-sources/${encodeURIComponent(selectedSource.id)}`}
-                aria-label={`查看 ${assetSourceDisplayName(selectedSource)} 来源详情`}
-              >
-                {assetSourceDisplayName(selectedSource)}
-              </VibeEntityLink>
-            </div>
-          ) : null}
+function CurrentAssets({ sources, manualRecords, members, bookHistory, liveSources, profitColorScheme: scheme, currentDay }: AssetsProps) {
+  const params = useSearchParams();
+  const nav = useHoldingsNavigation();
+  const { view, saved, back } = nav;
+  const from = portfolioReturn(params.get("from"), "/assets");
+  const { showSensitiveInfo: visible, currency } = useWorkbenchDisplayPreferences();
+  const [selected, setSelected] = useState<string[]>(saved?.selected ?? []);
+  const [category, setCategory] = useState<SourceCategory | null>(saved?.category ?? null);
+  const [query, setQuery] = useState(saved?.query ?? params.get("query") ?? "");
+  const [accountQuery, setAccountQuery] = useState(saved?.accountQuery ?? "");
+  const [small, setSmall] = useState(saved?.small ?? false);
+  const [ascending, setAscending] = useState(saved?.ascending ?? false);
+  const [picker, setPicker] = useState(!view && params.get("picker") === "open");
+  const source = liveSources.find(row => row.id === view?.source);
+  const portfolio = useMemo(() => buildTotalValuation(liveSources, currency, "source"), [liveSources, currency]);
+  const totals = new Map(portfolio.groups.map(row => [row.key, row.amount]));
+  const accounts = visible ? [...liveSources].sort((a,b) => compareNullableDecimalDescending(totals.get(a.id) ?? null, totals.get(b.id) ?? null)) : liveSources;
+  const positions = useMemo(() => positionsFor(liveSources, manualRecords, currentDay, currency),
+    [liveSources, manualRecords, currentDay, currency]);
+  const validSelection = selected.filter(id => liveSources.some(row => row.id === id));
+  if (validSelection.length !== selected.length) setSelected(validSelection);
+  const base = selected.length ? liveSources.filter(row => selected.includes(row.id)) : liveSources;
+  if (category && !base.some(row => categoryOf(row) === category)) setCategory(null);
+  const eligible = category ? base.filter(row => categoryOf(row) === category) : base;
+  const distribution = selected.length ? buildTotalValuation(base, currency, "source", liveSources) : portfolio;
+  const filtered = category ? buildTotalValuation(eligible, currency, "source", liveSources) : distribution;
+  const scope = source ? [source] : eligible;
+  const ids = new Set(scope.map(row => row.id));
+  const search = source ? accountQuery : query;
+  const match = createHoldingSearch(search);
+  const subset = positions.filter(row => ids.has(row.source.id) && match(row.holding, row.source));
+  const groups = groupPositions(subset).filter(row => source || !visible || !small ||
+    row.value === null || decimalCompare(row.value.replace(/^-/, ""), "10") >= 0);
+  if (visible) groups.sort((a, b) => ascending && a.value !== null && b.value !== null
+    ? decimalCompare(a.value, b.value)
+    : compareNullableDecimalDescending(a.value, b.value));
+  const position = groups.find(row => row.key === view?.position);
+  const matching = !!query.trim() || (visible && small);
+  const total = matching ? sumKnown(groups.map(row => row.value)) : filtered.missingConversion ? null : filtered.amount;
+  const basis = filtered.incomplete || filtered.missingConversion ? null : filtered.amount;
+  const tableScope = JSON.stringify([source?.id,selected,category,search,small,visible,ascending]);
+  const mainTable = useHoldingsTable(source ? null : groups, tableScope, saved?.list);
+  const accountTable = useHoldingsTable(source ? groups : null, tableScope, saved?.account);
+  function filters() {
+    return {
+      selected, category, query, small, ascending, accountQuery,
+      list: source && saved ? saved.list : mainTable.bookmark, account: accountTable.bookmark,
+    };
+  }
+  function onSource(id: string, replace = false) {
+    if (view?.position && nav.parent?.source === id) return back();
+    setPicker(false);
+    if (source?.id !== id) setAccountQuery("");
+    nav.navigate({source: id}, {...filters(), accountQuery: source?.id === id ? accountQuery : ""}, replace);
+  }
+  function onPosition(key: string) {
+    nav.navigate({source: source?.id, position: key}, filters(), !!view?.position);
+  }
+  const common = { currency, visible, scheme, groups, onPosition, onSource };
+  const table = <div className="slim-section">
+    <header className="slim-row">
+      {!source && <h2>持仓</h2>}
+      <div className="slim-actions">
+        <VibeSearchField label="搜索持仓" hideLabel fieldId="assets-holding-query"
+          placeholder={source ? "搜索持仓" : "搜索代码、名称或来源"} value={search} onValueChange={source ? setAccountQuery : setQuery} />
+        {!source && visible && <VibeButton type="button" variant="outline" aria-pressed={small}
+          title={`隐藏市值低于 10 ${currency} 的持仓`} onClick={() => setSmall(!small)}>
+          {small && <VibeIcon name="check" />}隐藏小额
+        </VibeButton>}
+      </div>
+    </header>
+    <HoldingsTable {...common} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
+      table={source ? accountTable : mainTable} />
+  </div>;
+  const heading = <div className="slim-row">
+    {nav.direct ? <ReturnLink href={from}/> :
+      <VibeButton type="button" variant="text" size="compact" onClick={back}>
+        <VibeIcon name="arrow-left" />{nav.parent ? nav.parent.position ? "持仓详情" : "来源详情" : "资产"}
+      </VibeButton>}
+    {source && !view?.position && <VibeLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
+      variant="outline"><VibeIcon name="sliders" />来源设置</VibeLink>}
+  </div>;
+  return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">
+    <PortfolioToolbar />
+    {view ? <>
+      {heading}
+      {position ? <PositionView {...common} group={position} back={back} /> :
+        !source || view.position ? <p className="slim-empty">当前快照中没有这项资产。</p> :
+        <AccountView source={source} sources={accounts} snapshot={sources} manualRecords={manualRecords}
+          members={members} trendHistory={bookHistory[source.id]} visible={visible} currency={currency} scheme={scheme} currentDay={currentDay}
+          onSource={id => onSource(id,true)} total={totals.get(source.id)}
+          share={visible && !portfolio.incomplete && !portfolio.missingConversion ? share(totals.get(source.id) ?? null, portfolio.amount)?.label : undefined}>
+          {table}
+        </AccountView>}
+    </> : <>
+      <header className="slim-row slim-header"><h1>资产</h1>
+        <div className="slim-actions">
+          <SourceSelector sources={accounts} selected={selected} totals={totals} visible={visible}
+            initialOpen={picker} onVisit={onSource} onChange={ids => { setSelected(ids); setCategory(null); }} />
+          <AddSourceLink />
         </div>
-
-        {filteredObservations.length === 0 ? (
-          <div className="empty-state" data-testid="assets-holdings-empty">
-            <p className="empty-title">{observations.length === 0 ? "暂无持仓" : "无匹配持仓"}</p>
-            {sourceId !== "all" || searchQuery || assetClass !== "all" || valuation !== "all" ? (
-              <VibeButton type="button" variant="outline" onClick={() => { setSourceId("all"); setSearchQuery(""); setAssetClass("all"); setValuation("all"); }}>清除筛选</VibeButton>
-            ) : liveSources.length === 0 ? <VibeLink href="/asset-sources/new" variant="primary">新增来源</VibeLink> : null}
+      </header>
+      <div className="slim-row slim-stats">
+        <div className="slim-total">
+          <div className="slim-actions"><small>{matching ? "匹配市值" : selected.length || category ? "筛选合计" : "资产总额"} · {currency}
+            {(!matching && filtered.incomplete) && "（估值不完整）"}</small>
+            <AssetGlobalRefreshControl sources={eligible} currentDay={currentDay} onSource={onSource} hideSourceNames={!visible} />
           </div>
-        ) : (
-          <div className="assets-holdings__table-wrap">
-            <table data-testid="assets-holdings-table">
-              <thead>
-                <tr>
-                  <th scope="col">资产与来源</th>
-                  <th scope="col">市值</th>
-                  <th scope="col">现价 / 数量</th>
-                  <th scope="col">价格变化</th>
-                  <th scope="col">持仓浮盈亏</th>
-                  <th scope="col">数据状态</th>
-                </tr>
-              </thead>
-              {filteredObservations.map(({ observationKey, holding, source, sourceRates, marketValue }) => {
-                const showSourceMarketValue =
-                  showSensitiveInfo && holding.sourceMarketValue !== null &&
-                  holding.sourceMarketValue !== undefined && (
-                    holding.sourceMarketValue.currency !== currency ||
-                    marketValue === null ||
-                    money(holding.sourceMarketValue.amount) !== money(marketValue)
-                  );
-                const status = holdingStatus(holding);
-                const priceChange = holding.changePercent ?? holdingTodayProfit(holding)?.percent ?? null;
-                const floatingProfit = holdingFloatingProfit(holding);
-                const convertedProfit = floatingProfit === null ? null : convertCurrencyAmount(
-                  floatingProfit, holding.currency, currency, sourceRates,
-                );
-                const isEvidenceOpen = expandedEvidenceKeys.includes(observationKey);
-                return (
-                  <Collapsible
-                    key={observationKey}
-                    render={<tbody />}
-                    open={isEvidenceOpen}
-                    onOpenChange={(open) => setExpandedEvidenceKeys((keys) =>
-                      open ? [...keys, observationKey] : keys.filter((key) => key !== observationKey)
-                    )}
-                  >
-                    <tr
-                      className={
-                        holding.valuation.status === "unvalued"
-                          ? "is-unvalued"
-                          : undefined
-                      }
-                    >
-                      <td data-label="资产与来源">
-                        <strong>{assetHoldingDisplayName(holding)}</strong>
-                        <AssetHoldingPositionStatus holding={holding} />
-                        <div className="assets-holdings__asset-meta">
-                          <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}`} aria-label={`查看 ${assetSourceDisplayName(source)} 来源详情`}>
-                            {assetSourceDisplayName(source)}
-                          </VibeEntityLink>
-                          <small>{ASSET_CLASS_OPTIONS.find(({ value }) => value === holding.assetClass)?.label ?? holding.assetClass}</small>
-                        </div>
-                      </td>
-                      <td data-label="市值">
-                        <strong>
-                          {showSensitiveInfo
-                            ? marketValue === null
-                              ? holding.valuation.status === "unvalued"
-                                ? "未估值"
-                                : "数据不足"
-                              : <HoldingValue value={money(marketValue)} unit={currency} />
-                            : <HoldingValue value="••••••" />}
-                        </strong>
-                        {showSourceMarketValue && holding.sourceMarketValue ? (
-                          <span>
-                            原币 <HoldingValue
-                              value={formatAssetAmount(holding.sourceMarketValue.amount)}
-                              unit={holding.sourceMarketValue.currency}
-                            />
-                          </span>
-                        ) : holding.sourceMarketValue ? null : (
-                          <span>原市值缺失</span>
-                        )}
-                      </td>
-                      <td data-label="现价 / 数量">
-                        <strong>
-                          {showSensitiveInfo
-                            ? holding.currentPrice
-                              ? displayPrice(
-                                holding.currentPrice.amount,
-                                holding.currentPrice.currency,
-                                currency,
-                                sourceRates,
-                                holding.assetClass,
-                              )
-                              : "现价不可用"
-                            : <HoldingValue value="••••••" />}
-                        </strong>
-                        <div className="assets-holdings__price-meta">
-                          <span>
-                            {showSensitiveInfo
-                              ? `${formatAssetQuantity(holding.quantity)} ${holding.symbol}`
-                              : <HoldingValue value="••••••" />}
-                          </span>
-                        </div>
-                      </td>
-                      <td data-label="价格变化">
-                        <strong
-                          className="profit-color-value"
-                          data-profit-color-scheme={profitColorScheme}
-                          data-profit-direction={showSensitiveInfo && priceChange !== null
-                            ? profitDirection(priceChange) : "neutral"}
-                        >
-                          {showSensitiveInfo
-                            ? priceChange === null
-                              ? "数据不足"
-                              : <HoldingValue value={signedPercent(priceChange)} />
-                            : <HoldingValue value="••••••" />}
-                        </strong>
-                      </td>
-                      <td data-label="持仓浮盈亏">
-                        <strong
-                          className="profit-color-value"
-                          data-profit-color-scheme={profitColorScheme}
-                          data-profit-direction={showSensitiveInfo && convertedProfit !== null
-                            ? profitDirection(convertedProfit) : "neutral"}
-                        >
-                          {showSensitiveInfo
-                            ? floatingProfit === null
-                              ? "数据不足"
-                              : convertedProfit === null
-                                ? "无法折算"
-                                : <HoldingValue value={signedAmount(convertedProfit, money)} unit={currency} />
-                            : <HoldingValue value="••••••" />}
-                        </strong>
-                      </td>
-                      <td data-label="数据状态">
-                        <div className="assets-holdings__status">
-                          <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>
-                          <CollapsibleTrigger
-                            aria-label={`${isEvidenceOpen ? "收起" : "查看"} ${assetHoldingDisplayName(holding)} 行情依据`}
-                            render={<VibeButtonSurface variant="text" size="compact">
-                              {isEvidenceOpen ? "收起依据" : "行情依据"}
-                            </VibeButtonSurface>}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                    <CollapsiblePanel className="assets-holdings__evidence-row" render={<tr>
-                      <td colSpan={6}>
-                        <div className="assets-holdings__price-evidence">
-                          <span>{assetHoldingDisplayName(holding)}，行情依据</span>
-                          <p>{priceEvidence(holding)}</p>
-                        </div>
-                      </td>
-                    </tr>} />
-                  </Collapsible>
-                );
-              })}
-            </table>
-          </div>
-        )}
-
-        <VibeNotice tone="info">
-          价格变化采用来源可用行情；持仓浮盈亏按现价、成本与数量计算。
-        </VibeNotice>
-      </section>
-
-    </section>
-  );
+          <div><AssetFinancialValue>{!visible ? "••••••" : total == null ? "—" :
+            <VibeLiveCounter value={formatAssetAmount(total)} animate transition={{key:currency + total,durationMs:600}} />}</AssetFinancialValue></div>
+        </div>
+        <CategoryStrip sources={base} selected={category} onChange={setCategory} valuation={distribution} visible={visible} />
+      </div>
+      <PortfolioRealtimeNotice />
+      {liveSources.length ? table : <p className="slim-empty">新增来源后，可以在这里查看持仓。</p>}
+    </>}
+  </section>;
 }

@@ -1,39 +1,49 @@
 import { redirect } from "next/navigation";
-import {
-  redirectLoopbackIpToLocalhost,
-  type PageSearchParams,
-} from "@/server/auth/canonical-origin";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { scopeAssetObservations } from "@/domain/total-asset-trend";
+import { isCalendarDay } from "@/shared/guards";
+import { redirectLoopbackIpToLocalhost, type PageSearchParams } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
+import { readPortfolio } from "@/server/portfolio";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
-import { AssetsHoldingsWorkspace } from "@/ui/assets-holdings-workspace";
-import { assetRefreshRegistration, readProfitColorScheme, workbenchSource } from "@/server/workbench-pages";
+import { assetRefreshRegistration, workbenchSource } from "@/server/workbench-pages";
+import { HistoricalAccount } from "@/ui/assets-holdings-workspace";
+import { PortfolioWorkspace } from "@/ui/portfolio-workspace";
 import { WorkbenchPage } from "@/ui/workbench-page";
 
 export const dynamic = "force-dynamic";
 
-export default async function AssetsPage({
-  searchParams,
-}: {
-  searchParams: PageSearchParams;
-}) {
+export default async function AssetsPage({ searchParams }: { searchParams: PageSearchParams }) {
   await redirectLoopbackIpToLocalhost("/assets", searchParams);
+  const query = await searchParams;
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
-  if ((await searchParams)?.view === "sources") {
-    redirect("/settings?view=data#asset-sources");
+  const currentDay = shanghaiDay(services.clock.now());
+  const day = query.day;
+  if (!isCalendarDay(day) || day > currentDay) {
+    return <PortfolioWorkspace data={await readPortfolio(services, "assets")} />;
   }
-  const [storedSources, fullRefreshState, profitColorScheme] = await Promise.all([
+
+  const id = typeof query.source === "string" ? query.source : "";
+  const [stored, refresh, manualRecords, books, observation] = await Promise.all([
     services.assetSources.list(),
     readAssetRefreshState(services),
-    readProfitColorScheme(),
+    services.manualAssetRecords.list(),
+    services.investmentBooks.readInvestmentBooks(),
+    services.dailyAssetSnapshots.readTrendObservation(day),
   ]);
-
+  const sources = stored.map(workbenchSource);
+  const source = sources.find(row => row.id === id);
+  const archived = observation && scopeAssetObservations({
+    observations: [observation], sources, members: books.members, manualRecords,
+  })[0].byId.get(id);
+  const fallback = !archived && source && source.kind !== "manual"
+    ? (await services.assetSourceDetails.readSourceDetail({ sourceId: id, from: day, to: day })).history.find(row => row.day === day)
+    : undefined;
   return (
-    <WorkbenchPage
-      refreshEnabled
-      refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
-    >
-      <AssetsHoldingsWorkspace sources={storedSources.map(workbenchSource)} profitColorScheme={profitColorScheme} />
+    <WorkbenchPage currentDay={currentDay} refreshRegistration={assetRefreshRegistration(refresh, stored)}>
+      <HistoricalAccount day={day} source={source} archived={archived} fallback={fallback}
+        manualRecords={manualRecords.filter(row => row.sourceId === id)} />
     </WorkbenchPage>
   );
 }

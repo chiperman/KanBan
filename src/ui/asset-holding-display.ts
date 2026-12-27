@@ -69,11 +69,14 @@ export function assetHoldingDisplayName(holding: AssetHolding): string {
 
 export function createHoldingSearch(query: string) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return (holding: AssetHolding, source: AssetSourceDisplayIdentity) => {
-    const text = [
-      assetSourceDisplayName(source), source.label,
+  return (holding: AssetHolding | null, source: AssetSourceDisplayIdentity) => {
+    const name = assetSourceDisplayName(source);
+    const details = holding ? [
       assetHoldingDisplayName(holding), holding.name, holding.symbol,
       holding.sourceAsset, holding.sourceAccount, holding.sourceProduct,
+    ] : ["手工余额"];
+    const text = [
+      name, name.replace(/\s+/g, ""), source.label, ...details,
     ].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   };

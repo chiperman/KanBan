@@ -1,6 +1,6 @@
+import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { hasCurrentAssetBalance } from "@/domain/daily-asset-snapshots";
-import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { decimalSubtract } from "@/domain/decimal";
 import {
   compareNullableDecimalDescending,
@@ -96,13 +96,19 @@ export function buildOverviewSources({
     .map((source) => {
       const current = hasCurrentAssetBalance(source, currentDay);
       const health = sourceHealth(source, current);
-      const { amountIn, hasValueGap } = sourceValuationInputs(source, longbridgeRates);
+      const { amountIn, hasValueGap, gap, unvaluedCount } = sourceValuationInputs(source, longbridgeRates);
       const sourceAmount = amountIn(currency);
       const incomplete = hasValueGap || sourceAmount === null;
       return {
         source,
         amount: sourceAmount,
         incomplete,
+        valuationIssue: sourceAmount === null ? `无法折算为 ${currency}`
+          : gap === "unknown" ? "来源总额待确认"
+          : gap === "partial" ? "来源总额覆盖不完整"
+          : unvaluedCount ? `${unvaluedCount} 项未估值`
+          : source.lifecycle === "disconnected" ? health.label
+          : current && health.tone === "warning" ? health.label : null,
         health,
         comparison: sourceComparison(
           sourceAmount,
