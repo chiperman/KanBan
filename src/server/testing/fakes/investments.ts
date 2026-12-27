@@ -116,8 +116,8 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     return structuredClone(this.state);
   }
   readInvestmentBooks() { return this.run(ledger => ledger.read()); }
-  registerSource(source: BookMemberSource, capturedAt: string) {
-    return this.run(ledger => ledger.registerSource(source, capturedAt));
+  registerSource(source: BookMemberSource, capturedAt: string, enrollment?: import("@/domain/source-investment-book").SourceEnrollment) {
+    return this.run(ledger => ledger.registerSource(source, capturedAt, enrollment));
   }
   classifyManualSource(source: BookMemberSource, assetClass: ManualAssetClass | null) {
     return this.run(ledger => ledger.classifyManualSource(source, assetClass));

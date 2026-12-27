@@ -68,6 +68,7 @@ export class AssetSourcePreviewStore {
     return {
       id,
       provider: authorization.provider,
+      ...(authorization.investmentBookId !== undefined && {investmentBookId: authorization.investmentBookId}),
       account: { id: authorization.account.id, label: authorization.account.label },
       permissions: authorization.permissions,
       total: { amount: authorization.snapshot.total.amount, currency: authorization.snapshot.total.currency },

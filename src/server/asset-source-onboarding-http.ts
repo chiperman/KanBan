@@ -1,3 +1,5 @@
+import { isSourceEnrollment } from "@/domain/source-investment-book";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   assetSourceProviderForKind,
   parseAssetSourceAuthorizationInput,
@@ -292,12 +294,13 @@ export function createConfirmRoute(
       return Response.json({ error: messages.invalid }, { status: 400 });
     }
     const services = getServices();
+    const now = services.clock.now();
+    const enrollment = body.enrollment;
+    if (enrollment !== undefined && !isSourceEnrollment(enrollment, shanghaiDay(now))) {
+      return Response.json({ error: "请核对收益归属和纳入日期，日期不能晚于今天" }, { status: 400 });
+    }
     try {
-      await services.assetSourceOnboarding.confirm(
-        provider,
-        body.id,
-        services.clock.now().toISOString(),
-      );
+      await services.assetSourceOnboarding.confirm(provider, body.id, now.toISOString(), undefined, enrollment);
       return Response.json({ ok: true }, { status: 201 });
     } catch (error) {
       return assetSourceOnboardingErrorResponse(error, messages.failed);
@@ -313,6 +316,6 @@ export function assetSourceOnboardingErrorResponse(
   const code = error instanceof AssetSourceOnboardingError ? error.code : undefined;
   return Response.json(
     { error: error instanceof Error ? error.message : fallback, ...(code ? { code } : {}) },
-    { status: code === "preview-unavailable" || code === "preview-busy" ? 409 : failureStatus },
+    { status: code === "preview-unavailable" || code === "preview-busy" || code === "scope-changed" ? 409 : failureStatus },
   );
 }

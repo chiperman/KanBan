@@ -1,6 +1,14 @@
+import { isCalendarDay, isRecord } from "@/shared/guards";
 import type { ManualAssetClass } from "@/domain/assets";
 
 export type InvestmentBookId = "us-stocks" | "a-shares" | "crypto";
+
+export type SourceEnrollment = { bookId: InvestmentBookId; fromDay: string };
+
+export function isSourceEnrollment(value: unknown, today: string): value is SourceEnrollment {
+  return isRecord(value) && isInvestmentBookId(value.bookId) &&
+    isCalendarDay(value.fromDay) && value.fromDay <= today;
+}
 
 export type BookMember = {
   sourceId: string;
@@ -47,6 +55,11 @@ export function sourceInvestmentBookId(source: SourceBookIdentity): InvestmentBo
   if (source.kind === "longbridge") return "us-stocks";
   return ["binance", "okx", "bitget", "bit", "evm-watch-ethereum", "evm-watch-bsc"].includes(source.kind)
     ? "crypto" : null;
+}
+
+export function previewBookId(provider: string, declared?: InvestmentBookId | null) {
+  const kind = provider === "ethereum" || provider === "bsc" ? "evm-watch-" + provider : provider;
+  return sourceInvestmentBookId({ kind, investmentBookId: declared });
 }
 
 export function normalizedSourceBookId(source: SourceBookIdentity): InvestmentBookId | null {

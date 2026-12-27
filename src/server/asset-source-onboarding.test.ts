@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isSourceEnrollment } from "@/domain/source-investment-book";
 
 import {
   AssetSourceOnboarding,
@@ -48,6 +49,25 @@ function harness(overrides: Partial<AssetSourceProviderAdapter> = {}) {
 function unavailable(error: unknown): boolean {
   return error instanceof AssetSourceOnboardingError && error.code === "preview-unavailable";
 }
+
+test("新增来源只确认匹配的账本和有效纳入日，重新授权不能重设归属", async () => {
+  const { onboarding, connections } = harness();
+  const enrollment = { bookId: "crypto", fromDay: "2026-10-12" } as const;
+  assert.equal(isSourceEnrollment(enrollment, "2026-10-12"), true);
+  assert.equal(isSourceEnrollment(enrollment, "2026-10-11"), false);
+  assert.equal(isSourceEnrollment({ ...enrollment, fromDay: "2026-09-31" }, "2026-10-12"), false);
+  const preview = await onboarding.preview("binance", {}, PREVIEW_AT);
+  await assert.rejects(onboarding.confirm("binance", preview.id, CONFIRM_AT, undefined,
+    { ...enrollment, bookId: "us-stocks" }), /收益归属/);
+  assert.equal(connections.length, 0);
+  await onboarding.confirm("binance", preview.id, CONFIRM_AT, undefined, enrollment);
+  assert.deepEqual(connections[0][0].enrollment, enrollment);
+  const reauth = await onboarding.preview("binance", {}, PREVIEW_AT, {
+    sourceId: "source-one", expectedAccountId: "account-one",
+  });
+  await assert.rejects(onboarding.confirm("binance", reauth.id, CONFIRM_AT, "source-one", enrollment), /收益归属/);
+  assert.equal(connections.length, 1);
+});
 
 test("公共预览不含凭证或持仓，确认重验后仅保存一次并移除预览", async () => {
   const { original, onboarding, connections, revalidations } = harness();

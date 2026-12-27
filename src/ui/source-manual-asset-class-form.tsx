@@ -7,7 +7,7 @@ import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useSourceSettingDraft } from "@/ui/use-source-setting-draft";
 import { AssetSourceCommandFeedback, useAssetSourceCommand } from "@/ui/asset-source-command";
 
-const MANUAL_ASSET_CLASS_OPTIONS: readonly VibeSelectOption<ManualAssetClass | "">[] = [
+export const MANUAL_ASSET_CLASS_OPTIONS: readonly VibeSelectOption<ManualAssetClass | "">[] = [
   { value: "", label: "待分类" },
   { value: "securities", label: "证券" },
   { value: "crypto", label: "加密资产" },

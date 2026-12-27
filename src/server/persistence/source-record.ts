@@ -12,14 +12,14 @@ export type SourceConnectionKind =
   | "bitget"
   | "bit"
   | "evm";
-export type SourceAuthorizationResult =
+export type SourceAuthorizationResult = (
   | AssetSourcePluginAuthorization
   | LongbridgeAuthorizationResult
   | BinanceAuthorizationResult
   | OkxAuthorizationResult
   | BitgetAuthorizationResult
   | BitAuthorizationResult
-  | EvmWatchAuthorizationResult;
+  | EvmWatchAuthorizationResult) & { enrollment?: import("@/domain/source-investment-book").SourceEnrollment };
 
 export function connectedSourceKind(
   sourceKind: SourceConnectionKind,
