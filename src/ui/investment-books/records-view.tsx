@@ -1,19 +1,18 @@
 import { useEffect, useRef } from "react";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { type BookRecord } from "@/domain/investment-books";
+import { type BookRecord, type InvestmentBookId } from "@/domain/investment-books";
 import type { ManualAssetRecord } from "@/server/ports";
-import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { InvestmentBookRecordAmount } from "@/ui/investment-book-record-amount";
+import { useManualRecordDeletion } from "@/ui/manual-record-delete-dialog";
 import { ManualAssetRecordCheck } from "@/ui/manual-asset-record-dialog";
 import { VibeButton } from "@/ui/vibe/vibe-button";
-import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { VibeSearchField } from "@/ui/vibe/vibe-field";
 import { VibeTablePagination } from "@/ui/vibe/vibe-table-pagination";
 
-import type { BookLedger } from "./model";
-import { bookMoney, type InvestmentBookSource } from "./shared";
+import { BookAmount } from "./reporting";
+import { type InvestmentBookSource } from "./shared";
 import type { useBookRecords } from "./use-book-records";
 
 function RecordNote({ record, note }: { record?: BookRecord; note: string }) {
@@ -33,31 +32,34 @@ function RecordNote({ record, note }: { record?: BookRecord; note: string }) {
 }
 
 export function BookRecordsView({
-  analysis,
+  combined,
   showSensitiveInfo,
   checkSourceId,
   initialRecordDay,
   checkSource,
   manualRecords,
+  sources,
   list,
   onImport,
   onEdit,
   setVoiding,
   onUpdateAsset,
 }: {
-  analysis: BookLedger;
+  combined: boolean;
   showSensitiveInfo: boolean;
   checkSourceId?: string;
   initialRecordDay?: string;
   checkSource?: InvestmentBookSource;
   manualRecords: ManualAssetRecord[];
+  sources: InvestmentBookSource[];
   list: ReturnType<typeof useBookRecords>;
   onImport(): void;
   onEdit(record: BookRecord): void;
   setVoiding(record: BookRecord): void;
-  onUpdateAsset(day: string): void;
+  onUpdateAsset(bookId: InvestmentBookId, day: string): void;
 }) {
-  const { recordFilter, setRecordFilter, text, setText, recordPagination, checkedRowKey, check } = list;
+  const { recordFilter, text, setText, recordPagination, checkedRowKey, check } = list;
+  const deletion = useManualRecordDeletion(sources, manualRecords);
   const searching = text.trim() !== "";
   const checkedRow = useRef<HTMLLIElement>(null);
   const focusedRowKey = useRef<string>(undefined);
@@ -74,6 +76,7 @@ export function BookRecordsView({
 
   return (
     <section className="source-performance" aria-label="统一记账记录">
+      {showSensitiveInfo && deletion.dialog}
       {check ? (
         <VibeNotice tone="info" role="status" actions={check.reveal && (
           <VibeButton type="button" variant="outline" onClick={check.reveal}>定位记录</VibeButton>
@@ -96,15 +99,6 @@ export function BookRecordsView({
         )
       ) : null}
       <div className="investment-books__record-toolbar">
-        <VibeRadioGroup className="investment-books__record-filters" label="记账记录类型" value={recordFilter} onValueChange={setRecordFilter}>
-          {([
-            ["all", "全部记录"],
-            ["funds", "出入金"],
-            ["valuations", "资产估值"],
-          ] as const).map(([value, label]) => (
-            <VibeRadio key={value} value={value} variant="text" className="vibe-button--range">{label}</VibeRadio>
-          ))}
-        </VibeRadioGroup>
         <VibeSearchField
           hideLabel
           fieldId="book-record-search"
@@ -113,7 +107,7 @@ export function BookRecordsView({
           value={text}
           onValueChange={setText}
         />
-        <VibeButton type="button" variant="outline" onClick={onImport}>
+        <VibeButton type="button" variant="outline" disabled={!showSensitiveInfo} title={showSensitiveInfo ? undefined : "批量导入需先显示金额"} onClick={onImport}>
           导入历史记账
         </VibeButton>
       </div>
@@ -136,12 +130,13 @@ export function BookRecordsView({
             <div className="investment-books__record-identity">
               <time dateTime={row.day}>{row.day}</time>
               <span>{row.label}</span>
-              <small>{row.basis}</small>
+              <small>{combined ? `${row.book.name} · ${row.basis}` : row.basis}</small>
             </div>
             <strong className="investment-books__record-amount">
               <InvestmentBookRecordAmount
+                day={row.day}
                 amount={row.amount}
-                currency={row.record?.currency ?? analysis.book.currency}
+                currency={row.record?.currency ?? row.book.currency}
                 record={row.record}
                 masked={!showSensitiveInfo}
                 checking={row.key === checkedRowKey}
@@ -153,9 +148,7 @@ export function BookRecordsView({
                     {row.depositTotal === null ? (
                       "数据不足"
                     ) : (
-                      <AssetFinancialValue unit={analysis.book.currency}>
-                        {showSensitiveInfo ? bookMoney(row.depositTotal) : "••••••"}
-                      </AssetFinancialValue>
+                      <BookAmount native={row.book.currency} day={row.day} amount={row.depositTotal} masked={!showSensitiveInfo} />
                     )}
                   </span>
                 </small>
@@ -168,35 +161,55 @@ export function BookRecordsView({
             ) : null}
             <div className="investment-books__record-actions">
               {"assetAction" in row && row.assetAction ? (
-                <VibeButton
-                  type="button"
-                  variant="text"
-                  aria-label={`${row.assetAction === "更新资产" ? "更新" : row.assetAction} ${row.day} 资产金额`}
-                  onClick={() => onUpdateAsset(row.day)}
-                >
-                  {row.assetAction}
-                </VibeButton>
+                <>
+                  <VibeButton
+                    type="button"
+                    variant="text"
+                    aria-label={`${row.book.name} ${row.assetAction === "更新资产" ? "更新" : row.assetAction} ${row.day} 资产金额`}
+                    onClick={() => onUpdateAsset(row.book.id, row.day)}
+                  >
+                    {row.assetAction}
+                  </VibeButton>
+                  {showSensitiveInfo && row.balances?.map(balance => {
+                    const source = sources.find(item => item.id === balance.sourceId);
+                    if (!source) return null;
+                    const name = assetSourceDisplayName(source);
+                    return (
+                      <VibeButton
+                        key={balance.sourceId}
+                        type="button"
+                        variant="text"
+                        tone="danger"
+                        disabled={deletion.blocked}
+                        aria-label={`删除 ${row.day} ${name} 资产金额`}
+                        onClick={() => deletion.open(balance)}
+                      >
+                        {row.balances && row.balances.length > 1 ? `删除 ${name}` : "删除"}
+                      </VibeButton>
+                    );
+                  })}
+                </>
               ) : row.record ? (
                 <>
-                  {row.record.currency === analysis.book.currency ? (
+                  {row.record.currency === row.book.currency ? (
                     <VibeButton
                       type="button"
                       variant="text"
                       onClick={() => onEdit(row.record!)}
-                      aria-label={`更正 ${row.day} ${row.label}`}
+                      aria-label={`更正 ${row.book.name} ${row.day} ${row.label}`}
                     >
                       更正
                     </VibeButton>
                   ) : null}
-                  <VibeButton
+                  {showSensitiveInfo && <VibeButton
                     type="button"
                     variant="text"
                     tone="danger"
                     onClick={() => setVoiding(row.record!)}
-                    aria-label={`作废 ${row.day} ${row.label}`}
+                    aria-label={`作废 ${row.book.name} ${row.day} ${row.label}`}
                   >
                     作废
-                  </VibeButton>
+                  </VibeButton>}
                 </>
               ) : null}
             </div>

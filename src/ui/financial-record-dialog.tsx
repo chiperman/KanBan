@@ -3,20 +3,38 @@
 import { RadioGroup } from "@ui-sdk/react/radio";
 import { VibeRadioControl } from "@/ui/vibe/vibe-choice-control";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { RecordSaveOutcomeUnknown, RecordValuationConflict } from "@/ui/financial-record-requests";
 import type { BookValuationChoice, BookValuationConflict } from "@/domain/investment-books";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeDialog, type VibeDialogConfirmation } from "@/ui/vibe/vibe-dialog";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 
 type SaveState =
   | { status: "idle" | "pending" }
   | { status: "rejected" | "unconfirmed"; message: string };
 
+/** 授权只属于当前表单中的一笔，不修改工作台或其他标签页的显示偏好。 */
+export function useRecordVisibility(recordKey: string) {
+  const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
+  const [revealed, setRevealed] = useState<string>();
+  const hidden = !showSensitiveInfo && revealed !== recordKey;
+  return {
+    hidden,
+    reveal: <div className="slim-row">
+      <span>金额已隐藏</span>
+      <VibeButton type="button" variant="outline" onClick={() => setRevealed(recordKey)}>
+        <VibeIcon name="eye" />仅显示这一笔
+      </VibeButton>
+    </div>,
+  };
+}
+
 export interface FinancialRecordDialogProps {
+  recordVisible?: boolean;
   title: string;
   titleId: string;
   initialFocus?: string;
@@ -44,12 +62,13 @@ export function FinancialRecordDialog({
   submit,
   onClose,
   checkHref,
+  recordVisible,
   disabled = false,
   dirty = false,
   button = "保存",
   secondaryAction,
 }: FinancialRecordDialogProps) {
-  const router = useRouter();
+  const { dataChanged } = useAssetRefresh();
   const requestRef = useRef<AbortController | null>(null);
   const stateRef = useRef<SaveState>({ status: "idle" });
   const [state, setState] = useState<SaveState>(stateRef.current);
@@ -110,7 +129,7 @@ export function FinancialRecordDialog({
     // 离页后即使底层请求仍返回成功，也不能刷新页面或关闭另一份表单。
     if (!finishRequest(controller)) return;
     updateState({ status: "idle" });
-    router.refresh();
+    dataChanged();
     onClose();
   }
 
@@ -215,7 +234,7 @@ export function FinancialRecordDialog({
                       <span>{choice === "existing" ? conflict.existingLabel : conflict.incomingLabel}</span>
                       <span className="financial-record-dialog__amount">
                         <AssetFinancialValue unit={conflict.currency}>
-                          {showSensitiveInfo ? (choice === "existing" ? conflict.existingAmount : conflict.incomingAmount) : "••••••"}
+                          {(recordVisible ?? showSensitiveInfo) ? (choice === "existing" ? conflict.existingAmount : conflict.incomingAmount) : "••••••"}
                         </AssetFinancialValue>
                       </span>
                     </span>

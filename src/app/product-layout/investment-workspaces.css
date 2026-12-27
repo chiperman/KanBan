@@ -45,26 +45,27 @@
   flex: 0 1 auto;
 }
 
-.investment-books__navigation {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--vibe-space-3) var(--vibe-space-6);
-  border-block-end: 0.5px solid var(--line);
-}
-
-.investment-books__navigation > .workspace-view-navigation {
-  margin: 0;
-}
-
-.investment-books > .source-performance {
+.portfolio-detail > .source-performance {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--vibe-space-4);
   margin-block: 0;
   padding: 0;
   border-top: 0;
+}
+
+.investment-books__chart .trend-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--vibe-space-2);
+  min-height: var(--vibe-space-24);
+  margin: 0;
+  font-family: var(--f-ui);
+}
+
+.investment-books__chart > h3 {
+  margin: 0;
 }
 
 .investment-books__chart {
@@ -75,37 +76,6 @@
   background: var(--surface);
 }
 
-.investment-books__chart-toolbar,
-.investment-books__curve-options {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--vibe-space-1);
-}
-
-.investment-books__chart-toolbar {
-  justify-content: space-between;
-  gap: var(--vibe-space-2) var(--vibe-space-4);
-  padding-block-end: var(--vibe-space-2);
-  border-block-end: 0.5px solid var(--line);
-}
-
-.investment-books__chart-toolbar .asset-trend-panel__range {
-  max-width: calc(4 * var(--vibe-space-24));
-  margin: 0;
-}
-
-.investment-books__chart .asset-trend-tooltip {
-  border-radius: var(--r-sm);
-  background: var(--bg);
-}
-
-.investment-books__chart .asset-trend-tooltip :is(strong, .asset-trend-tooltip-amount, .vibe-live-counter) {
-  font-family: var(--f-mono);
-  font-variation-settings: normal;
-  letter-spacing: normal;
-}
-
 .investment-books__metric-title {
   margin: 0;
   font-family: var(--f-head);
@@ -114,12 +84,12 @@
   line-height: 1.5;
 }
 
-.investment-books > .source-performance > .vibe-notice {
+.portfolio-detail > .source-performance > .vibe-notice {
   max-width: none;
   margin: 0;
 }
 
-.investment-books > .source-performance > .vibe-notice > .vibe-notice__content {
+.portfolio-detail > .source-performance > .vibe-notice > .vibe-notice__content {
   flex: 1;
 }
 
@@ -189,12 +159,6 @@
   gap: var(--vibe-space-3);
 }
 
-.investment-books__record-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--vibe-space-2);
-}
-
 .investment-books__record-toolbar > .vibe-field {
   flex: 1 1 10rem;
   min-width: 0;
@@ -240,17 +204,8 @@
   align-items: baseline;
   gap: var(--vibe-space-1) var(--vibe-space-2);
   margin: 0;
-  font-family: var(--f-ui);
   font-size: var(--vibe-type-subheading);
-  font-weight: 400;
-  font-variation-settings: normal;
-  letter-spacing: normal;
   line-height: 1.4;
-}
-
-.investment-books__metrics > article:first-child .vibe-metric {
-  font-size: var(--vibe-type-heading);
-  font-weight: 600;
 }
 
 .investment-books__metric-unavailable {
@@ -298,12 +253,6 @@
     grid-column: 1 / -1;
   }
 
-  .investment-books__navigation > .workspace-view-navigation:first-child {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .investment-books__metrics {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   }
@@ -340,22 +289,29 @@
   gap: var(--vibe-space-4);
 }
 
+.asset-trend-panel__toolbar,
+.trend-readout,
 .asset-trend-panel__range {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) var(--vibe-control-height);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--vibe-space-1);
-  width: 100%;
-  max-width: calc(var(--vibe-space-24) * 5);
-  margin-inline: auto;
-}
-
-.asset-trend-panel__range-options {
-  display: contents;
-}
-
-.asset-trend-panel__range-option.vibe-button,
-.asset-trend-panel__custom-range.vibe-button {
+  gap: var(--vibe-space-2);
   min-width: 0;
-  width: 100%;
+}
+.asset-trend-panel__toolbar > :first-child:not(.asset-trend-panel__range) { margin-inline-end: auto; }
+.asset-trend-panel__toolbar h2 { margin: 0; font-size: var(--vibe-type-subheading); }
+.trend-readout, .trend-selection-notice, .trend-dates {
+  color: var(--secondary);
+  font-size: var(--vibe-type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.asset-trend-panel__range { gap: var(--vibe-space-1); }
+
+@media (max-width: 639px) {
+  .asset-trend-panel__toolbar > .asset-trend-panel__range {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .asset-trend-panel__toolbar .trend-actions { margin-inline-start: auto; }
 }

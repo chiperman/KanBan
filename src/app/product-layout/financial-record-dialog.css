@@ -216,3 +216,10 @@
     flex: 1 0 min(100%, 15ch);
   }
 }
+
+.financial-record-dialog__fields .vibe-amount-field .vibe-field__input {
+  background: var(--bg);
+  font-family: var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}

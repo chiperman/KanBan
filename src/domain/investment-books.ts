@@ -900,17 +900,24 @@ function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
   const firstTrendDay = firstRecordDay && firstAssetPointDay
     ? (firstRecordDay < firstAssetPointDay ? firstRecordDay : firstAssetPointDay)
     : firstRecordDay ?? firstAssetPointDay;
+  // 历史点是区间计算的输入。仅为当前值和摘要计算自期初以来的累计盈亏与收益率。
   const points = valuations.map(({ day, amount, basis, estimate }) => ({
-    ...funding.point(day, amount), basis, ...(estimate !== undefined && { estimate }),
+    day, total: amount, netInvestment: funding.point(day, null).netInvestment,
+    basis, ...(estimate !== undefined && { estimate }),
   }));
-  const current = points.at(-1) ?? null;
+  function cumulative(point: typeof points[number] | undefined) {
+    return point ? { ...point, ...funding.point(point.day, point.total) } : null;
+  }
+  const current = cumulative(points.at(-1));
   const firstValuationDay = points.find(point => point.total !== null)?.day;
   const until = funding.firstPendingFXDay && (!firstValuationDay || funding.firstPendingFXDay < firstValuationDay)
     ? funding.firstPendingFXDay : firstValuationDay;
   const fundingProjection = opening && !state.unassignedLegacyIds.length && (!until || opening.day < until)
     ? { from: opening.day, until } : null;
-  // A summary keeps one actual valuation date; daily points and interval endpoints stay strict.
-  const summary = points.findLast(point => point.total !== null) ?? current;
+  // 摘要可以回看最近实际估值，当前值和区间端点仍严格取当天。
+  const summary = current?.total == null
+    ? cumulative(points.findLast(point => point.total !== null)) ?? current
+    : current;
   return {
     book, opening, records, members, valuations, points, current, summary,
     firstRecordDay, firstAssetPointDay, firstTrendDay, historyComparison,

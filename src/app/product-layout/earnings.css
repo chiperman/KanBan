@@ -1,0 +1,238 @@
+.investment-books.slim-section {
+  gap:var(--vibe-space-8);
+  color:var(--primary);
+}
+.earnings-stats, .book-breakdown, .earnings-calendar, .earnings-chart {
+  gap:var(--vibe-space-6);
+  min-width:0;
+}
+.earnings-stats, .book-breakdown {
+  padding-block-end:var(--vibe-space-6);
+  border-block-end:.5px solid var(--line);
+}
+.earnings-stats .slim-total strong {font:500 var(--vibe-type-body-sm) var(--f-ui);}
+.earnings-unavailable,.earnings-note {
+  color:var(--secondary);
+  font:400 var(--vibe-type-body-sm) var(--f-ui);
+}
+.earnings-note {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:var(--vibe-space-2);
+}
+.earnings-secondary {
+  display:grid;
+  grid-template-columns:1fr 1fr 1fr;
+  align-items:start;
+  gap:var(--vibe-space-3);
+}
+.earnings-secondary article,.daily-results article {
+  display:grid;
+  justify-items:start;
+  gap:var(--vibe-space-2);
+}
+.earnings-secondary article:nth-child(2) {justify-self:center;}
+.earnings-secondary .asset-financial-number,.daily-results .asset-financial-number {
+  font-size:var(--vibe-type-title);
+}
+.book-breakdown .slim-table :is(td,th) {height:var(--vibe-space-12);background:none;}
+.book-breakdown .slim-table :is(td,th):first-child {padding-inline-start:var(--vibe-space-2);}
+.book-breakdown .slim-table th {height:var(--vibe-space-8);border-bottom:.5px solid var(--line);}
+.book-breakdown .slim-table th:nth-child(2) {text-align:start;}
+.book-breakdown .slim-table tr:last-child td {border-bottom:0;}
+.book-profit {
+  display:grid;
+  grid-template-columns:minmax(5rem,2fr) minmax(8rem,1fr);
+  gap:var(--vibe-space-3);
+  align-items:center;
+}
+.book-profit i,.book-profit i span {display:block;height:var(--vibe-space-1);border-radius:var(--r-pill);}
+.book-profit i span {background:currentColor;}
+.book-breakdown .book-profit i {background:var(--line);}
+.earnings-chart .asset-trend-panel__toolbar {align-items:center;}
+[data-portfolio] .earnings-chart .investment-performance__benchmark {
+  display:flex;
+  flex-wrap:wrap;
+  column-gap:var(--vibe-space-4);
+  align-items:center;
+  margin:0;
+  padding:0;
+  border:none;
+}
+.earnings-chart .investment-performance__benchmark-heading {
+  display:flex;
+  gap:var(--vibe-space-2);
+  align-items:center;
+}
+.earnings-chart .investment-performance__benchmark-heading strong {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vibe-space-2);
+  font-family: var(--f-ui);
+  letter-spacing: normal;
+}
+.earnings-chart .benchmark-color-swatch {
+  width: var(--vibe-space-4);
+  height: 0;
+  margin: 0;
+  border-top: 2px solid var(--trend-ink);
+  border-radius: 0;
+  background: none;
+}
+.earnings-chart .benchmark-color-swatch--spx { border-top: 2px dashed var(--benchmark-spx); }
+.earnings-chart .benchmark-color-swatch--ndx { border-top: 2px dotted var(--benchmark-ndx); }
+.earnings-chart .investment-performance__benchmark .asset-financial-number {
+  min-width: 6ch;
+  text-align: end;
+  font-size: var(--vibe-type-body-sm);
+}
+.earnings-chart .investment-performance__benchmark-state {
+  font:400 var(--vibe-type-caption) var(--f-ui);
+  color:var(--secondary);
+}
+
+.earnings-composition {
+  border-top:.5px solid var(--line);
+  padding-block-start:var(--vibe-space-6);
+}
+.earnings-composition h2 {flex-wrap:wrap;}
+.composition-map {
+  display:grid;
+  justify-items:center;
+  max-width:54rem;
+  margin:var(--vibe-space-5) auto 0;
+  grid-template-columns:minmax(0,1fr);
+}
+.composition-map > div {
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(0,1fr);
+  width:100%;
+}
+.composition-map > .composition-pair {width:66.6667%;}
+.composition-map > svg {
+  width:100%;
+  height:var(--vibe-space-10);
+  fill:none;
+  stroke:var(--gray-8);
+}
+.composition-map path {vector-effect:non-scaling-stroke;}
+.composition-map article {
+  display:grid;
+  justify-items:center;
+  align-content:center;
+  gap:var(--vibe-space-2);
+  min-height:calc(var(--vibe-space-16) + var(--vibe-space-3));
+  margin-inline:var(--vibe-space-3);
+  border:.5px solid var(--line-2);
+  border-radius:var(--r-md);
+  background:var(--surface);
+}
+.composition-map > article {
+  width:calc(33.3333% - var(--vibe-space-6));
+  background:var(--raised);
+  border-color:var(--muted);
+}
+.composition-map .asset-financial-number {font-size:var(--vibe-type-title);}
+.composition-map > article .asset-financial-number {font-weight:700;}
+.record-entry-head {display:grid;gap:var(--vibe-space-3);grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));}
+.record-entry-head > * {min-width:0;}
+.earnings-calendar {
+  border-top:.5px solid var(--line);
+  padding-block-start:var(--vibe-space-5);
+}
+.daily-results,.calendar-period,.calendar-panes {
+  display:flex;
+  align-items:center;
+  gap:var(--vibe-space-3);
+  min-width:0;
+}
+.daily-results {gap:var(--vibe-space-8);flex-wrap:wrap;}
+.calendar-period {gap:var(--vibe-space-1);}
+.calendar-body {
+  display:grid;
+  grid-template-columns:minmax(0,2fr) minmax(20rem,1fr);
+  gap:var(--vibe-space-6);
+  height:clamp(40rem,66vh,48rem);
+}
+.calendar-main,.calendar-detail {
+  display:flex;
+  flex-direction:column;
+  gap:var(--vibe-space-3);
+  min-width:0;
+  min-height:0;
+}
+.calendar-weeks, .calendar-grid {
+  display:grid;
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  gap:var(--vibe-space-1);
+}
+.calendar-grid {
+  grid-auto-rows:minmax(0,1fr);
+  flex:1;
+}
+.calendar-grid[data-year] {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:var(--vibe-space-2);
+}
+.calendar-weeks small {padding-inline-start:var(--vibe-space-2);}
+.calendar-detail {
+  border-inline-start:.5px solid var(--line);
+  padding-inline-start:var(--vibe-space-6);
+}
+.calendar-detail h2 {font-family:var(--f-mono);font-size:var(--vibe-type-body-sm);}
+.calendar-detail > .slim-row {min-height:var(--vibe-control-height-compact);}
+.calendar-detail dl {margin:0;display:grid;gap:var(--vibe-space-2);}
+.calendar-detail dl > div {display:flex;align-items:center;justify-content:space-between;}
+.calendar-detail dt {font:var(--vibe-type-caption) var(--f-ui);color:var(--secondary);}
+.calendar-detail dd {margin:0;}
+.calendar-detail dd .asset-financial-number {font-size:var(--vibe-type-body-sm);}
+.calendar-panes {
+  border-block:.5px solid var(--line);
+  min-height:var(--vibe-space-12);
+  flex-wrap:wrap;
+}
+.calendar-panes > strong {font-size:var(--vibe-type-body-sm);margin-inline-end:auto;}
+.calendar-panes > :nth-child(3) {margin-inline-start:auto;}
+.calendar-detail-list {
+  flex:1;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  min-height:0;
+}
+.calendar-detail-list > div {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  border-bottom:.5px solid var(--line);
+  min-height:var(--vibe-space-10);
+  font:var(--vibe-type-body-sm) var(--f-ui);
+}
+.calendar-detail-list .asset-financial-number {font-size:var(--vibe-type-body-sm);}
+.calendar-detail-list time {font:var(--vibe-type-caption) var(--f-mono); color:var(--secondary);}
+.year-comparison {border-top:.5px solid var(--line);padding-top:var(--vibe-space-3);}
+@media(max-width:1199px) {
+  .calendar-body {gap:var(--vibe-space-3);grid-template-columns:minmax(0,1fr) 19rem;}
+  .calendar-detail {padding-inline-start:var(--vibe-space-3);}
+  .calendar-panes {gap:var(--vibe-space-1);}
+}
+@media(max-width:1023px) {
+  .calendar-body {grid-template-columns:minmax(0,1fr);height:auto;}
+  .calendar-main {height:35rem;}
+  .calendar-detail {height:36rem;border:0;padding:0;}
+  .book-profit {grid-template-columns:1fr;}
+  .book-profit i {display:none;}
+}
+@media(max-width:639px) {
+  .earnings-secondary {grid-template-columns:1fr 1fr;}
+  .composition-map,.calendar-main {overflow-x:auto;}
+  .composition-map {grid-template-columns:minmax(34rem,1fr);justify-content:start;}
+  .calendar-main:not(:has([data-year])) > * {min-width:42rem;}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .calendar-grid,.calendar-detail-list,.calendar-detail .daily-results {
+    animation:slim-content-enter var(--vibe-duration-fast) var(--ease);
+  }
+  .book-profit i span {transition:width var(--vibe-duration-fast) var(--ease);}
+}
