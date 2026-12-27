@@ -1,6 +1,6 @@
 # 更新日志
 
-日常变化先记入 `Unreleased`，确定发版时再整理为带版本号和发布日期的章节。最新版本与 `package.json` 一致，历史开发版本按功能主题归纳。发布规则见 [版本发布](docs/operations/github-actions.md#版本发布)。
+用户可见变化先记在 `Unreleased`。确定版本时按[应用发版](.github/CONTRIBUTING.md#应用发版)整理日期、版本与发布说明。
 
 ## [Unreleased]
 

@@ -1,103 +1,49 @@
-# Personal Asset Dashboard
+# KanBan 个人资产看板
 
-本地优先、单所有者的只读个人资产看板。
+KanBan 在自己的设备上汇总投资资产，供一位所有者查看持仓、记录资金进出、分析收益。外部账户只做读取。记账和更正保存在本机，不会向券商、交易所或钱包下单、转账或签名。
 
-项目主页：[chiperman.github.io/KanBan](https://chiperman.github.io/KanBan/)
+[交互介绍](https://chiperman.github.io/KanBan/) · [更新日志](CHANGELOG.md) · [报告问题](https://github.com/chiperman/KanBan/issues) · [私下报告安全问题](.github/SECURITY.md)
 
-项目代码采用 [MIT License](LICENSE)；第三方资源的原有许可见 [第三方声明](docs/third-party-notices.md)。
+## 从哪里看
 
-应用更新见 [Changelog](CHANGELOG.md)，日常变化维护在 Unreleased，版本号整理和 Tag 触发发布见 [版本发布](docs/operations/github-actions.md#版本发布)。开发与合并流程见 [GitHub Actions CI/CD](docs/operations/github-actions.md)，macOS 服务安装与更新见 [永久运行副本](docs/operations/service-composition.md#永久运行副本)。
+| 页面 | 可以做什么 |
+| --- | --- |
+| 总览 | 查看总资产、今日变动和趋势，选择区间查看变动来源，按日期回看来源快照 |
+| 资产 | 按来源和类型筛选持仓，搜索标的，查看账户、证券 K 线和手工余额，新增或管理来源 |
+| 收益 | 切换全部账本、美股、A股和虚拟货币，比较收益率与指数，查看月历和年历，记账、导入和核对历史 |
+| 设置 | 调整显示偏好，管理登录方式、数据检查、备份恢复和插件市场 |
 
-## 插件市场
+总览、资产和收益共用美元、人民币、港币显示及隐藏金额开关。入金也会增加总资产，判断投资表现请看「收益」。计算口径见[业务规则](CONTEXT.md)。
 
-打开 **设置 → 插件市场**，浏览官方集成、社区收录和已安装的外部插件。
+支持长桥、Binance、OKX、Bitget、BIT / Matrixport、Ethereum 和 BNB 观察钱包。CoinGecko 提供参考价格。可以[接入账户或手工记录余额](docs/operations/plugin-development.md#接入资产来源)。安装第三方插件会在本机执行其代码，安装前请先了解[来源与权限](docs/operations/plugin-development.md#来源分类与安装入口)。
 
-- 官方集成随 KanBan 版本升级，包括 Binance、OKX、Bitget、BIT / Matrixport、Ethereum 观察钱包、BNB 观察钱包、长桥和 CoinGecko。通过卡片上的“添加账户”完成只读授权。CoinGecko 提供参考价格，无需添加账户。
-- 第三方插件可从社区目录、明确的 GitHub Release 或本地 `.tar.gz` 包安装。确认前核对来源、声明能力和文件校验值。社区收录仅表示目录登记。确认安装会在运行 KanBan 的电脑上执行插件代码。
+## 本地运行
 
-可在演示模式打开 `/settings?view=plugins&mode=demo`，浏览样例官方集成。开发、安装校验及运行边界见[集成开发说明](docs/operations/plugin-development.md)。
-
-## 开发入口
-
-使用 Node 24.15.0、pnpm 11.25.0；编译原生扩展另需 Rust。完整约束见 [工具链](docs/operations/toolchain.md)。
-
-首次准备：
+使用 [Node.js 24.15.0](.node-version) 和 [pnpm 11.25.0](package.json)，安装时会[核对版本](scripts/check-toolchain.mjs)。仅使用长桥 CLI 无需编译原生扩展。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-本机配置放在已忽略的 `.env.local`，运行时数据保存在 `data/`。远程开发时，在 `.env.local` 或启动环境中设置实际的 `PAD_PUBLIC_ORIGIN`，开发域名白名单从该配置读取；`pnpm dev:tailnet` 沿用同一配置，不内置访问地址。入口格式与认证要求见 [认证传输](docs/operations/auth-transport.md)。仅使用长桥 CLI 时无需编译原生扩展；使用 SDK 前先按[工具链](docs/operations/toolchain.md#原生产物)构建原生产物。
+打开 [localhost:3000](http://localhost:3000/)。可先用[虚构总览](http://localhost:3000/?mode=demo)和[插件预览](http://localhost:3000/settings?view=plugins&mode=demo)体验，无需接入账户。独立[介绍页](landing/index.html)也可直接打开，演示数据与应用隔离。
 
-需要 Mac 登录后持续采集时，使用独立生产运行副本和正式数据目录，无需每天手动启动开发服务器；准备、迁移及任务命令见 [后台自动采集](docs/operations/service-composition.md#后台自动采集)。
+首次使用真实数据时，在私有入口设置所有者 Passkey。使用加密存储或备用登录前，按[本机配置](docs/deployment.md#本机配置)准备 `.env.local`。不要将凭证、密钥、数据库或真实持仓截图提交到仓库。长期运行请按 [macOS 安装说明](docs/deployment.md#永久运行副本)使用独立目录。
 
-在 macOS 上更新已安装的服务时，从仓库工作副本执行 `pnpm deploy:manual <main-commit-sha>`；脚本只部署已通过主分支构建的固定提交，并沿用已安装服务的配置、数据与采集周期。构建失败保留旧版，启动检查失败恢复旧任务。前置条件与回退边界见 [永久运行副本](docs/operations/service-composition.md#永久运行副本)。
+## 开发与验证
 
-清除构建目录或首次检出后，可单独生成路由类型并检查类型，无需完整构建：
-
-```sh
-pnpm exec next typegen
-pnpm exec tsc --noEmit --incremental false
-```
-
-`pnpm test` 依次执行类型检查、设计守门和离线单测，不包含应用构建或浏览器检查。也可按改动范围单独执行 `pnpm typecheck`、`pnpm design:lint` 或 `pnpm test:unit`；仅改文档时检查事实和引用即可。完整命令与脚本职责见 [脚本入口](scripts/README.md)，测试范围见 [Agent 测试纪律](AGENTS.md#测试纪律)。
-
-## 目录职责
-
-| 目录 | 保存内容 |
+| 命令 | 用途 |
 | --- | --- |
-| [src/app/](src/app/) | Next.js 页面、HTTP 路由和全局 CSS；运行时 Token 与组件配方也在此处，归属见 [设计契约](DESIGN.md#源码归属) |
-| [src/domain/](src/domain/) | 纯值模型、领域规则、金额与收益计算及相应单测；不依赖服务端或 UI |
-| [src/server/](src/server/) | 服务装配、来源接入与同步、外部适配器、持久化和认证 |
-| [src/ui/](src/ui/) | 页面工作区、客户端交互与展示模型；共享 React 组件在 [vibe/](src/ui/vibe/) |
-| [src/shared/](src/shared/) | 跨客户端与服务端共用的基础定义，当前为会话策略 |
-| [plugins/](plugins/) | 随应用构建的官方来源与服务集成；接入边界见 [来源接入](docs/operations/asset-sources.md) |
-| [plugins/template/](plugins/template/) | 可复制的官方集成骨架；批量构建会跳过此保留目录 |
-| [plugins/sdk/](plugins/sdk/) | 官方集成协议、stdio 入口和共享运行时工具；不是独立发布的 npm SDK |
-| [plugins/longbridge/native/](plugins/longbridge/native/) | 原生扩展源码、Cargo 锁文件与必需的 OAuth 本地补丁；产物说明见 [工具链](docs/operations/toolchain.md#原生产物) |
-| [public/](public/) | 应用运行时静态资源，包括字体及许可证 |
-| [landing/](landing/) | 独立 GitHub Pages 介绍页及其资源，不参与应用构建 |
-| [scripts/](scripts/README.md) | 持续维护的开发、设计与运维脚本；入口、辅助模块和检查范围见索引 |
-| [docs/](docs/README.md) | 现行规范、源码导航与唯一待办入口 |
-| [.github/workflows/](.github/workflows/) | PR 验证、main 构建、Tag 发布、介绍页发布与安全检查工作流 |
-| `data/` | 本机业务数据、凭证和备份，已忽略，不作为临时目录清理 |
-| `dist/plugins/` | 已忽略的官方集成构建产物，由应用构建命令生成 |
-| `tmp/` / `output/` | 已忽略的临时计划、一次性脚本与检查证据 |
+| `pnpm exec next typegen` | 新检出或清理 `.next/` 后，单独运行类型检查前生成路由类型 |
+| `pnpm test` | 依次执行 `pnpm typecheck`、[`pnpm design:lint`](scripts/lint-design-tokens.mjs)、[`pnpm test:unit`](scripts/run-unit-tests.mjs)，不启动浏览器 |
+| `pnpm build` / [`pnpm start`](scripts/run-local-next.mjs) | 构建应用和官方集成，使用已有产物启动服务。开发启动也会先构建集成 |
+| `pnpm landing:build --check` | 核对独立介绍页的 UI SDK 控件和许可证。需要重新生成时运行 `pnpm landing:build` |
+| `pnpm ci:verify` | 在临时数据目录中执行[完整应用验证](.github/CONTRIBUTING.md#检查与合并)，包括介绍页、生产构建和官方集成 |
 
-服务端内部按职责组织：
+## 文档
 
-| 入口 | 职责 |
-| --- | --- |
-| [composition.ts](src/server/composition.ts) / [production.ts](src/server/production.ts) / [app-services.ts](src/server/app-services.ts) | 进程级服务入口、生产装配与服务类型，生命周期见 [服务文档](docs/operations/service-composition.md) |
-| [ports/](src/server/ports/) | 按能力分组的服务端口及领域模型兼容导出；[ports.ts](src/server/ports.ts) 保留聚合导出 |
-| [asset-sources/](src/server/asset-sources/) / [asset-source-onboarding/](src/server/asset-source-onboarding/) | 核心读取编排、兼容门面，以及接入预览状态与类型；供应商实现归属 `plugins/` |
-| [persistence/](src/server/persistence/) | SQLite、Schema、迁移、存储适配和读模型 |
-| [auth/](src/server/auth/) / [credentials/](src/server/credentials/) | 认证会话与挑战，以及所有者凭证和秘密存储 |
-| [backup/](src/server/backup/) | 业务备份文档编解码 |
-| [testing/](src/server/testing/) / [src/app/test-doubles/](src/app/test-doubles/) | 独立测试装配、替身、fixture 与受环境门禁保护的 HTTP 辅助入口；Next.js 仅在测试环境通过 [instrumentation.ts](src/instrumentation.ts) 初始化 |
+- **开发**　[工作约定](AGENTS.md) · [架构与数据流](docs/architecture.md) · [设计规范](DESIGN.md) · [未完成事项](docs/backlog.md)
+- **接入与运维**　[来源与插件开发](docs/operations/plugin-development.md) · [部署、备份与恢复](docs/deployment.md)
+- **协作与发布**　[贡献指南](.github/CONTRIBUTING.md) · [应用发版](.github/CONTRIBUTING.md#应用发版)
 
-页面到工作区的具体导航在 [当前能力与源码导航](docs/current-baseline.md) 维护。根目录保留工程配置及 `README.md`、`AGENTS.md`、`CONTEXT.md`、`DESIGN.md` 四个文档入口，以及应用 `CHANGELOG.md`；历史报告和一次性脚本不散放根目录。单测与对应模块同目录保存。
-
-应用和独立介绍页分别保留字体资源及许可证，使两套发布入口都能独立提供字体；共享来源与授权见 [第三方声明](docs/third-party-notices.md)。
-
-GitHub Pages 由 `.github/workflows/pages.yml` 发布 `landing/`。首次启用时，在仓库
-`Settings > Pages` 的 `Build and deployment` 中选择 `GitHub Actions`；工作流在 `main` 的介绍页或其 workflow
-有改动时运行，也可手动触发。
-
-## 本机文件与清理
-
-- 临时计划与一次性脚本放 `tmp/<topic>/`，截图和日志放 `output/<topic>/`，均不提交。长期规则更新所属文档，未完成事项只进 [backlog](docs/backlog.md)，历史从 Git 查询。
-- `dist/plugins/`、`.next/`、`.next-*/`、两个 Rust `target/`、`*.tsbuildinfo` 是生成物，停止使用它们的服务或构建后可清理。Next.js 产物由开发、构建或 `next typegen` 生成，Rust 产物由原生构建生成；离线单测不代替这些步骤。
-- `next-env.d.ts` 由 Next.js 管理；清理后用 `pnpm exec next typegen` 恢复，避免保留指向旧隔离构建目录的类型引用。
-- `node_modules/` 是开发依赖；原生扩展的 `.node` 与 `artifact.json` 是本机启动所需产物；`vendor/longbridge-oauth/` 是实际使用的补丁源码，均不能混同为过期缓存。
-- `.env.local`、`data/`、数据库 WAL/SHM 与锁文件不纳入生成物清理。删除文件前核对用途与引用，保留尚需恢复的未提交内容，不使用全量清理命令。
-
-## 文档入口
-
-- [文档入口与维护规则](docs/README.md)
-- [当前能力与源码导航](docs/current-baseline.md)
-- [领域词汇与业务边界](CONTEXT.md)
-- [设计契约与规范入口](DESIGN.md)
-- [路线图与未完成事项](docs/backlog.md)
-- [Agent 规则](AGENTS.md)
+项目代码采用 [MIT 许可证](LICENSE)。字体、图标、设计参考与第三方代码见[第三方声明](docs/third-party-notices.md)。
