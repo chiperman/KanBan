@@ -1,9 +1,20 @@
 "use client";
 
-import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
+import { createContext, useContext } from "react";
+import type { LongbridgeRealtimeState, PortfolioRealtime } from "@/ui/use-longbridge-realtime";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
+
+// 连接状态由状态标记、通知和持仓详情订阅，页面数据只随实际报价变化。
+export const PortfolioRealtimeContext = createContext<PortfolioRealtime | null>(null);
+
+export function PortfolioRealtimeNotice() {
+  const realtime = useContext(PortfolioRealtimeContext);
+  if (!realtime?.active) return null;
+  const source = realtime.liveSources.find(row => row.kind === "longbridge" && row.lifecycle !== "disconnected");
+  return <LongbridgeRealtimeNotice state={realtime.state} retry={realtime.retry} sourceId={source?.id} />;
+}
 
 export function LongbridgeRealtimeStatus({ state }: { state: LongbridgeRealtimeState }) {
   const connecting = state === "idle" || state === "connecting";
@@ -46,7 +57,7 @@ export function LongbridgeRealtimeNotice({ state, retry, sourceId }: {
         <VibeButton onClick={retry} type="button" variant="outline">重试连接</VibeButton>
         <VibeLink href={sourceId
           ? `/asset-sources/${encodeURIComponent(sourceId)}?view=manage#source-connection-heading`
-          : "/settings?view=data#asset-sources"} variant="text">行情连接设置</VibeLink>
+          : "/assets?picker=open"} variant="text">行情连接设置</VibeLink>
       </>}
       className="assets-holdings__realtime-notice"
       role={state === "reconnecting" ? "status" : "alert"}

@@ -3,7 +3,7 @@ import type {
   PluginManagementStatus,
 } from "@/domain/plugin-management";
 import { VibeButton } from "@/ui/vibe/vibe-button";
-import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
+import { VibeSegmentedControl } from "@/ui/vibe/vibe-segmented-control";
 import { VibeSearchField } from "@/ui/vibe/vibe-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useRef, useState, type ReactNode } from "react";
@@ -106,17 +106,18 @@ export function PluginCatalogBrowser({
           {toolbarActions}
         </div>
         <div className="plugin-marketplace__toolbar-row">
-          <VibeRadioGroup<PluginFilter> label="筛选插件" className="plugin-marketplace__actions plugin-marketplace__filters" value={filter} onValueChange={setFilter}>
-            {([
-              ["all", "全部插件"],
-              ["bundled", "官方集成"],
-              ["community", "社区收录"],
-              ["external", "外部插件"],
-              ["installed", `已安装 ${status.installed.length}`],
-            ] as const).map(([value, label]) => (
-              <VibeRadio key={value} value={value} variant="text" checkedVariant="outline" size="compact">{label}</VibeRadio>
-            ))}
-          </VibeRadioGroup>
+          <VibeSegmentedControl<PluginFilter>
+            label="筛选插件"
+            value={filter}
+            onValueChange={setFilter}
+            options={[
+              { value: "all", label: "全部插件" },
+              { value: "bundled", label: "官方集成" },
+              { value: "community", label: "社区收录" },
+              { value: "external", label: "外部插件" },
+              { value: "installed", label: `已安装 ${status.installed.length}` },
+            ]}
+          />
           {visible.length > 0 ? (
             <p className="plugin-marketplace__result-count" role="status">
               {checking ? "正在刷新目录" : resultCount}

@@ -1,3 +1,5 @@
+import { accountHref } from "./portfolio-navigation";
+import { SourceSymbol } from "./source-symbol";
 import type { DailyAssetTrendObservation } from "@/server/ports";
 import type { BookMember } from "@/domain/source-investment-book";
 import { assetRefreshSource } from "@/server/workbench-pages";
@@ -30,6 +32,7 @@ export function DataChecksSettings({ currentDay, history, members, sources }: {
       <section aria-labelledby="source-checks-title">
         <header className="data-maintenance-subheading">
           <h3 id="source-checks-title">同步与估值</h3>
+          <VibeEntityLink href="/assets?picker=open">全部来源</VibeEntityLink>
           <VibeStatusTag tone={tone}>
             {summary}
           </VibeStatusTag>
@@ -39,7 +42,8 @@ export function DataChecksSettings({ currentDay, history, members, sources }: {
             {attention.map(({ name, reasons, source }) => (
               <li className="data-checks__issue" key={source.id}>
                 <div className="data-checks__source-action">
-                  <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>{name}</VibeEntityLink>
+                  <SourceSymbol source={source} />
+                  <VibeEntityLink href={accountHref(source.id,"/settings?view=data#source-checks-title")}>{name}</VibeEntityLink>
                   {reasons.some(reason => reason.recovery)
                     ? <AssetSourceRecoveryAction source={assetRefreshSource(source)} /> : null}
                 </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import {
   applyLongbridgeRealtimeQuotes,
@@ -9,6 +9,7 @@ import {
   parseLongbridgeRealtimeQuote,
 } from "@/domain/longbridge-realtime";
 import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
+import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { AssetSourceSummary } from "@/server/ports";
 
 export type LongbridgeRealtimeState =
@@ -19,6 +20,8 @@ export type LongbridgeRealtimeState =
   | "authentication-required"
   | "cli-unavailable"
   | "unavailable";
+
+export type PortfolioRealtime = ReturnType<typeof useLongbridgeRealtime<WorkbenchSource>>;
 
 type RealtimeSource = Pick<AssetSourceSummary, "id" | "kind" | "lifecycle" | "snapshot">;
 type QuoteBatch = { key: string; quotes: Map<string, ReceivedQuote> };
@@ -31,6 +34,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
   enabled = true,
   { immediateInitialQuotes = false }: { immediateInitialQuotes?: boolean } = {},
 ) {
+  const publishFirstQuote = useEffectEvent(() => immediateInitialQuotes);
   const [state, setState] = useState<LongbridgeRealtimeState>("idle");
   const [retryKey, setRetryKey] = useState(0);
   const [batch, setBatch] = useState<QuoteBatch>(() => ({ key: "", quotes: new Map() }));
@@ -79,7 +83,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
         }
         latest.current.quotes.set(quote.symbol, { quote, observedAt: new Date().toISOString() });
         // 持仓表首条行情或首次补齐参考价时立即显示，后续仍按固定窗口合并。
-        if (immediateInitialQuotes &&
+        if (publishFirstQuote() &&
           (!previous || (previous.prev_close === undefined && quote.prev_close !== undefined))) {
           setBatch({ key: subscriptionKey, quotes: new Map(latest.current.quotes) });
           return;
@@ -136,7 +140,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
       stream.removeEventListener("error", handleError);
       stream.close();
     };
-  }, [subscriptionKey, symbolsKey, retryKey, immediateInitialQuotes]);
+  }, [subscriptionKey, symbolsKey, retryKey]);
 
   useEffect(() => {
     if (!subscriptionKey) return;
@@ -170,11 +174,11 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
     setRetryKey((current) => current + 1);
   }, []);
 
-  return {
+  return useMemo(() => ({
     active: subscriptionKey !== "",
     liveSources,
     quotes: batch.key === subscriptionKey ? batch.quotes as ReadonlyMap<string, ReceivedQuote> : EMPTY_QUOTES,
     state,
     retry,
-  };
+  }), [subscriptionKey, liveSources, batch, state, retry]);
 }

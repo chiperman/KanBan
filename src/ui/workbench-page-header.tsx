@@ -1,9 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
 import { VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
+
+export const WorkbenchActionSlot = createContext<HTMLDivElement | null>(null);
 
 export function WorkbenchPageHeader({
   actions,
@@ -20,6 +24,16 @@ export function WorkbenchPageHeader({
   title: string;
   titleId?: string;
 }) {
+  const slot = useContext(WorkbenchActionSlot);
+  const controls = actions && (
+    <div className="workbench-page-header__actions" aria-label={actionsLabel ?? "页面操作"} data-label="页面操作">
+      {actions}
+    </div>
+  );
+  if (slot) return <>
+    <h1 className="portfolio-page-title" id={titleId}>{title}</h1>
+    {createPortal(<>{description}{controls}</>, slot)}
+  </>;
   return (
     <header className="workbench-page-header" data-testid="workbench-page-header">
       <div className="workbench-page-header__copy">
@@ -48,13 +62,7 @@ export function WorkbenchPageHeader({
       </div>
       {actions ? (
         <div className="workbench-page-header__control-rail">
-          <div
-            aria-label={actionsLabel}
-            className="workbench-page-header__actions"
-            data-label="页面操作"
-          >
-            {actions}
-          </div>
+          {controls}
         </div>
       ) : null}
     </header>

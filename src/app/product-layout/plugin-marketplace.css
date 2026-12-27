@@ -76,11 +76,6 @@
   gap: var(--vibe-space-2);
 }
 
-.plugin-marketplace__filters {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
 .plugin-marketplace__result-count {
   margin: 0;
   color: var(--secondary);
@@ -400,8 +395,7 @@
     max-inline-size: none;
   }
 
-  .plugin-marketplace__toolbar-actions,
-  .plugin-marketplace__filters {
+  .plugin-marketplace__toolbar-actions {
     gap: var(--vibe-space-1) var(--vibe-space-2);
   }
 
@@ -416,4 +410,10 @@
 
 .plugin-marketplace__local-import {
   display: contents;
+}
+
+@media (max-width: 639px) {
+  .plugin-marketplace__toolbar-row .vibe-segmented__item {
+    flex-basis: 30%;
+  }
 }

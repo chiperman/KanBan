@@ -1,14 +1,19 @@
 "use client";
 
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   type ReactNode,
+  memo,
   useEffect,
+  useLayoutEffect,
   useState,
 } from "react";
 
-import { WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
+import { usePortfolioNavigation } from "./portfolio-navigation-context";
+import { WorkbenchActionSlot } from "./workbench-page-header";
+import { PRIMARY_DESTINATIONS, SETTINGS_DESTINATION } from "@/ui/workbench-navigation";
 import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
 import { CommandMenu } from "@/ui/command-menu";
 import { LogoutButton } from "@/ui/logout-button";
@@ -16,17 +21,14 @@ import { ThemeSwitcher } from "@/ui/theme-switcher";
 import {
   useWorkbenchDisplayPreferences,
 } from "@/ui/workbench-display-preferences";
-import { VibeLink, VibeToggle } from "@/ui/vibe/vibe-button";
+import { VibeButtonSurface, VibeLink, VibeToggle } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 import {
   AssetRefreshAvailabilityProvider,
   type AssetRefreshRegistration,
-  useAssetRefresh,
+  useAssetRefreshLifecycle,
 } from "@/ui/asset-refresh-provider";
-
-const PRIMARY_DESTINATIONS = WORKBENCH_DESTINATIONS;
-type WorkbenchDestination = (typeof PRIMARY_DESTINATIONS)[number];
 
 function isCurrentDestination(pathname: string, href: string) {
   if (href === "/assets" && pathname.startsWith("/asset-sources")) return true;
@@ -35,26 +37,57 @@ function isCurrentDestination(pathname: string, href: string) {
     : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function WorkbenchDestinationLinks({
-  destinations = PRIMARY_DESTINATIONS,
+const WorkbenchBrand = memo(function WorkbenchBrand({ onNavigate }: { onNavigate: (href: string) => void }) {
+  const navigate = usePortfolioNavigation();
+  return (
+    <div className="workbench-sidebar__head">
+      <VibeLink
+        aria-label="返回资产总览"
+        prefetch={navigate ? false : undefined}
+        onNavigate={event => {
+          if (navigate?.("/")) event.preventDefault();
+          else onNavigate("/");
+        }}
+        className="workbench-navigation-brand workbench-navigation-brand--home"
+        href="/"
+        variant="text"
+      >
+        <Image
+          alt=""
+          className="workbench-navigation-brand-icon"
+          height={24}
+          preload
+          src="/icon.svg"
+          width={24}
+        />
+        <span className="workbench-navigation-brand-copy">
+          <strong>KanBan</strong>
+        </span>
+      </VibeLink>
+    </div>
+  );
+});
+
+const WorkbenchDestinationLinks = memo(function WorkbenchDestinationLinks({
   mobile = false,
-  compact = false,
+  tabs = false,
   pendingHref,
   onNavigate,
 }: {
-  destinations?: readonly WorkbenchDestination[];
   mobile?: boolean;
-  compact?: boolean;
+  tabs?: boolean;
   pendingHref?: string | null;
   onNavigate: (href: string) => void;
 }) {
   const pathname = usePathname();
+  const navigate = usePortfolioNavigation();
 
   return (
     <>
-      {destinations.map(({ href, icon, label, shortLabel }) => {
+      {PRIMARY_DESTINATIONS.map(({ href, icon, label, shortLabel }) => {
         const pending = pendingHref === href && href !== pathname;
-        const link = <VibeLink
+        return <VibeLink
+          data-portfolio-tab={navigate ? "" : undefined}
           aria-busy={pending || undefined}
           aria-label={label}
           aria-current={
@@ -63,27 +96,27 @@ function WorkbenchDestinationLinks({
           className="workbench-navigation-link"
           href={href}
           key={href}
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-            onNavigate(href);
+          prefetch={navigate ? false : undefined}
+          onNavigate={event => {
+            if (navigate?.(href)) event.preventDefault();
+            else onNavigate(href);
           }}
-          variant="text"
+          variant={tabs ? "tab" : "text"}
         >
           <VibeIcon name={icon} className="workbench-navigation-icon" still={pending} />
           <span className="workbench-navigation-link__label">{mobile ? shortLabel : label}</span>
         </VibeLink>;
-        return compact ? <VibeTooltip key={href} label={label} side="right">{link}</VibeTooltip> : link;
       })}
     </>
   );
-}
+});
 
 function WorkbenchPrivacyToggle() {
   const { showSensitiveInfo, toggleSensitiveInfo } =
     useWorkbenchDisplayPreferences();
 
   return (
-    <VibeTooltip label="隐藏或显示关键信息" side="right">
+    <VibeTooltip label="隐藏或显示关键信息" side="bottom">
       <VibeToggle
         aria-label="隐藏关键信息"
         pressed={!showSensitiveInfo}
@@ -99,26 +132,58 @@ function WorkbenchPrivacyToggle() {
   );
 }
 
-function WorkbenchUtilities({ refreshEnabled }: { refreshEnabled: boolean }) {
+function SettingsMenu({ onNavigate }: { onNavigate: (href: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  const settings = SETTINGS_DESTINATION;
+  const settingsHref = open
+    ? settings.href + "?from=" + encodeURIComponent(pathname + window.location.search)
+    : settings.href;
+  useEffect(() => setOpen(false), [pathname]);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={
+        <VibeButtonSurface className="workbench-tools-trigger" aria-label="设置菜单" variant="text" shape="square">
+          <VibeIcon name="settings" />
+        </VibeButtonSurface>
+      } />
+      <PopoverContent aria-label="设置与登录" className="workbench-tools-panel"
+        align="end" side="bottom" sideOffset={8} collisionPadding={12} keepMounted>
+        <VibeLink href={settingsHref} variant="text"
+          aria-current={isCurrentDestination(pathname, settings.href) ? "page" : undefined}
+          onClick={event => {
+            setOpen(false);
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) onNavigate(settings.href);
+          }}>
+          <VibeIcon name={settings.icon} />{settings.label}
+        </VibeLink>
+        <LogoutButton />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const WorkbenchUtilities = memo(function WorkbenchUtilities({ refreshEnabled, sources, onNavigate }: {
+  sources: AssetRefreshRegistration["sources"] | undefined;
+  refreshEnabled: boolean;
+  onNavigate: (href: string) => void;
+}) {
   return (
     <div className="workbench-utilities" data-testid="workbench-utilities">
       <div className="workbench-utility-group">
         <div className="workbench-utility-group__controls workbench-utility-primary">
           <WorkbenchPrivacyToggle />
           <div className="workbench-command">
-            <CommandMenu refreshEnabled={refreshEnabled} />
+            <CommandMenu refreshEnabled={refreshEnabled} sources={sources} />
           </div>
         </div>
       </div>
-      <div className="workbench-utility-group">
-        <div className="workbench-utility-group__controls workbench-utility-actions">
-          <ThemeSwitcher showLabel tooltipSide="right" />
-          <LogoutButton showLabel tooltipSide="right" />
-        </div>
-      </div>
+      <ThemeSwitcher />
+      <SettingsMenu onNavigate={onNavigate} />
     </div>
   );
-}
+});
 
 export function WorkbenchShell({
   children,
@@ -131,10 +196,18 @@ export function WorkbenchShell({
   refreshRegistration?: AssetRefreshRegistration;
   refreshEnabled: boolean;
 }) {
-  const { register } = useAssetRefresh();
-  const { sidebarCollapsed, toggleSidebar } = useWorkbenchDisplayPreferences();
+  const { register, reload } = useAssetRefreshLifecycle();
   const pathname = usePathname();
-  const router = useRouter();
+  const portfolioPage = ["/", "/assets", "/performance", "/asset-sources"].includes(pathname);
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
+  const [desktop, setDesktop] = useState(false);
+  useLayoutEffect(() => {
+    const query = window.matchMedia("(min-width: 640px)");
+    const sync = () => setDesktop(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   useEffect(() => {
@@ -146,7 +219,7 @@ export function WorkbenchShell({
       if (document.visibilityState !== "visible") return;
       timer = window.setTimeout(() => {
         if (Date.now() < midnight) schedule();
-        else if (document.visibilityState === "visible") router.refresh();
+        else if (document.visibilityState === "visible") reload({ since: midnight });
       }, Math.max(0, midnight - Date.now()));
     }
     schedule();
@@ -159,9 +232,9 @@ export function WorkbenchShell({
       window.removeEventListener("pageshow", schedule);
       window.removeEventListener("focus", schedule);
     };
-  }, [currentDay, router]);
+  }, [currentDay, reload]);
 
-  // App Router 无加载反馈；点击侧栏后保持该反馈，直到 pathname 真正变化或超时兜底。
+  // App Router 无加载反馈；点击导航后保持该反馈，直到 pathname 真正变化或超时兜底。
   useEffect(() => {
     if (pendingHref === null) return;
     if (pathname === pendingHref) {
@@ -176,63 +249,21 @@ export function WorkbenchShell({
     if (refreshRegistration !== undefined) register(refreshRegistration);
   }, [refreshRegistration, register]);
 
+  if (pathname === "/settings") {
+    return <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
+      {children}
+    </AssetRefreshAvailabilityProvider>;
+  }
+
   return (
-    <div className="workbench-shell" data-sidebar-collapsed={sidebarCollapsed} data-testid="workbench-shell">
+    <div className="workbench-shell" data-portfolio={portfolioPage || undefined} data-testid="workbench-shell">
       <aside
         aria-label="工作台导航与工具"
         className="workbench-sidebar"
         data-testid="workbench-sidebar"
         id="workbench-sidebar"
       >
-        <div className="workbench-sidebar__head">
-          <VibeLink
-            aria-label="返回资产总览"
-            className="workbench-navigation-brand workbench-navigation-brand--home"
-            href="/"
-            variant="text"
-          >
-            <Image
-              alt=""
-              className="workbench-navigation-brand-icon"
-              height={24}
-              preload
-              src="/icon.svg"
-              width={24}
-            />
-            <span className="workbench-navigation-brand-copy">
-              <strong>资产看板</strong>
-            </span>
-          </VibeLink>
-          <VibeToggle
-            data-kubai-trigger=""
-            aria-label="侧边栏紧凑模式"
-            aria-expanded={!sidebarCollapsed}
-            aria-controls="workbench-sidebar"
-            className={sidebarCollapsed
-              ? "workbench-navigation-brand workbench-navigation-brand--expand"
-              : "workbench-sidebar-toggle"}
-            onPressedChange={toggleSidebar}
-            pressed={sidebarCollapsed}
-            title={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-            variant="text"
-          >
-            {sidebarCollapsed ? (
-              <>
-                <Image
-                  alt=""
-                  className="workbench-navigation-brand-icon"
-                  height={24}
-                  preload
-                  src="/icon.svg"
-                  width={24}
-                />
-                <span aria-hidden="true" className="workbench-navigation-brand-expand-icon">
-                  <VibeIcon name="panel-right" />
-                </span>
-              </>
-            ) : <VibeIcon name="panel-left" />}
-          </VibeToggle>
-        </div>
+        <WorkbenchBrand onNavigate={setPendingHref} />
         <nav
           aria-label="工作台主导航"
           className="workbench-navigation workbench-desktop-navigation"
@@ -240,26 +271,20 @@ export function WorkbenchShell({
         >
           <div className="workbench-navigation-links">
             <WorkbenchDestinationLinks
-              destinations={PRIMARY_DESTINATIONS.slice(0, 3)}
-              compact={sidebarCollapsed}
+              tabs
               pendingHref={pendingHref}
               onNavigate={setPendingHref}
             />
           </div>
         </nav>
-        <nav aria-label="设置导航" className="workbench-navigation workbench-desktop-navigation workbench-settings-navigation">
-          <WorkbenchDestinationLinks
-            destinations={[PRIMARY_DESTINATIONS[3]]}
-            compact={sidebarCollapsed}
-            pendingHref={pendingHref}
-            onNavigate={setPendingHref}
-          />
-        </nav>
-        <WorkbenchUtilities refreshEnabled={refreshEnabled} />
+        <div ref={setActionSlot} className="portfolio-actions" />
+        <WorkbenchUtilities sources={refreshRegistration?.sources} refreshEnabled={refreshEnabled} onNavigate={setPendingHref} />
       </aside>
       <div className="workbench-shell-content">
         <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
-          {children}
+          <WorkbenchActionSlot.Provider value={portfolioPage && desktop ? actionSlot : null}>
+            {children}
+          </WorkbenchActionSlot.Provider>
         </AssetRefreshAvailabilityProvider>
       </div>
       <nav

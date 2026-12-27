@@ -144,13 +144,11 @@ const BookWorkspace = memo(function BookWorkspace({
       />
       <div className="investment-books__navigation">
         <WorkspaceViewNavigation
-          appearance="tabs"
           label="选择投资账本"
           current={bookHref(bookId)}
           items={INVESTMENT_BOOKS.map((book) => ({ href: bookHref(book.id), label: book.name }))}
         />
         <WorkspaceViewNavigation
-          appearance="tabs"
           label="账本视角"
           current={bookHref(bookId)}
           items={[

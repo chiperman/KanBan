@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useState } from "react";
 
+import { VibeSegmentedControl } from "./vibe/vibe-segmented-control";
 import { THEME_STORAGE_KEY } from "@/ui/theme-bootstrap";
 import {
   VibeIcon,
@@ -67,11 +68,6 @@ export function ThemeInitializer() {
   return null;
 }
 
-function nextThemeChoice(choice: ThemeChoice): ThemeChoice {
-  const currentIndex = THEME_ORDER.indexOf(choice);
-  return THEME_ORDER[(currentIndex + 1) % THEME_ORDER.length];
-}
-
 const THEME_ICONS: Record<Exclude<ThemeChoice, "system">, VibeIconName> = {
   light: "sun",
   dark: "moon",
@@ -88,17 +84,25 @@ export function ThemeSwitcher({
   persist = true,
   showLabel = false,
   tooltipSide = "bottom",
+  options = false,
 }: {
+  options?: boolean;
   persist?: boolean;
   showLabel?: boolean;
   tooltipSide?: "bottom" | "right";
 }) {
   const [choice, setChoice] = useState<ThemeChoice>("system");
+  const [systemDark, setSystemDark] = useState(false);
 
   useEffect(() => {
     const savedChoice = persist ? readSavedChoice() : "system";
     setChoice(savedChoice);
     applyTheme(savedChoice);
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const reflect = () => setSystemDark(media.matches);
+    reflect();
+    media.addEventListener("change", reflect);
+    return () => media.removeEventListener("change", reflect);
   }, [persist]);
 
   function selectTheme(nextChoice: ThemeChoice) {
@@ -113,21 +117,27 @@ export function ThemeSwitcher({
     applyTheme(nextChoice);
   }
 
-  const nextChoice = nextThemeChoice(choice);
+  if (options) return <VibeSegmentedControl label="外观" value={choice}
+    options={THEME_ORDER.map(value => ({ value, label: THEME_LABELS[value] }))}
+    onValueChange={selectTheme} />;
 
-  const tooltipLabel = `当前：${THEME_LABELS[choice]}；点击切换为${THEME_LABELS[nextChoice]}`;
+  const dark = choice === "system" ? systemDark : choice === "dark";
+  const nextChoice = dark ? "light" : "dark";
+
+  const tooltipLabel = `当前为${THEME_LABELS[choice]}，切换为${THEME_LABELS[nextChoice]}`;
 
   return (
     <VibeTooltip align="end" label={tooltipLabel} side={tooltipSide}>
       <VibeButton
         type="button"
         shape={showLabel ? "default" : "square"}
+        variant="text"
         className={showLabel ? "theme-toggle theme-toggle--labeled" : "theme-toggle"}
-        aria-label={`当前主题：${THEME_LABELS[choice]}；点击切换为${THEME_LABELS[nextChoice]}`}
+        aria-label={`当前主题为${THEME_LABELS[choice]}，切换为${THEME_LABELS[nextChoice]}`}
         onClick={() => selectTheme(nextChoice)}
       >
-        <ThemeIcon choice={choice} />
-        {showLabel ? <span className="workbench-control-label">主题</span> : null}
+        <ThemeIcon choice={nextChoice} />
+        {showLabel ? <span className="workbench-control-label">外观 · {THEME_LABELS[choice]}</span> : null}
       </VibeButton>
     </VibeTooltip>
   );

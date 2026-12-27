@@ -1,3 +1,4 @@
+import { accountHref } from "./portfolio-navigation";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import type { CollectionStatus } from "@/server/background-collection";
 import { sourceSyncFailureReason } from "@/ui/asset-source-status";
@@ -67,24 +68,20 @@ export function BackgroundCollectionSettings({ status }: { status: CollectionSta
           </dd>
         </div>
         <div>
-          <dt>今日自动来源覆盖</dt>
-          <dd className="background-collection__coverage">
-            {total ? <>{observed} / {total} 个来源</> : "暂无自动来源"}
-          </dd>
-        </div>
-        <div>
-          <dt>最近后台批次</dt>
-          <dd>
-            {report ? <div className="background-collection__batch">
-              <span>成功 <strong>{report.successCount}</strong></span>
-              <span data-failed={report.failureCount > 0}>失败 <strong>{report.failureCount}</strong></span>
-              <span>占用或已丢弃 <strong>{report.supersededCount ?? 0}</strong></span>
-            </div> : "暂无采集记录"}
+          <dt>采集状态</dt>
+          <dd className="background-collection__batch">
+            <span>{total ? `今日覆盖 ${observed} / ${total}` : "暂无自动来源"}</span>
+            {report && <>
+              <span>最近批次成功 {report.successCount}</span>
+              {report.failureCount > 0 && <span data-failed>失败 {report.failureCount}</span>}
+              {!!report.supersededCount && <span>占用或已丢弃 {report.supersededCount}</span>}
+            </>}
+            <VibeEntityLink href="#source-checks-title">数据检查</VibeEntityLink>
           </dd>
         </div>
       </dl>
 
-      <VibeDisclosure className="data-maintenance-disclosure" key={String(Boolean(attentionCount))} defaultOpen={Boolean(attentionCount)}
+      <VibeDisclosure className="data-maintenance-disclosure"
         summary={(
           <>
             来源采集状态
@@ -96,7 +93,7 @@ export function BackgroundCollectionSettings({ status }: { status: CollectionSta
           {sources.map(({ source, state }) => <li className="background-collection__source" key={source.id}>
             <div>
               <div className="background-collection__source-name">
-                <VibeEntityLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>{source.label}</VibeEntityLink>
+                <VibeEntityLink href={accountHref(source.id, "/settings?view=data#source-checks-title")}>{source.label}</VibeEntityLink>
                 <VibeStatusTag tone={state.tone}>{state.label}</VibeStatusTag>
               </div>
               {state.reason ? <p className="background-collection__source-error">{state.reason}</p> : null}

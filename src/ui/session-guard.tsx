@@ -20,7 +20,18 @@ export function SessionGuard({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (locked) return;
-    function lock() { setLocked(true); }
+    // 站内切页不再往返服务端。另一标签页退出时同时遮住本页，不在频道中传输会话或资产数据。
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("pad:session");
+    let remote = false;
+    function lock() {
+      if (!remote) channel?.postMessage("lock");
+      setLocked(true);
+    }
+    if (channel) channel.onmessage = event => {
+      if (event.data !== "lock") return;
+      remote = true;
+      window.dispatchEvent(new Event(OWNER_LOCK_EVENT));
+    };
     const tracker = trackSessionActivity({
       notify: (signal) => fetch("/api/auth/session/activity", { method: "POST", signal }),
       lock,
@@ -33,6 +44,7 @@ export function SessionGuard({ children }: { children: ReactNode }) {
     window.addEventListener("touchstart", activity);
     window.addEventListener(OWNER_LOCK_EVENT, lock);
     return () => {
+      channel?.close();
       tracker.dispose();
       document.removeEventListener("visibilitychange", tracker.visibilityChanged);
       window.removeEventListener("pointerdown", activity);

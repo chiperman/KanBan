@@ -6,10 +6,11 @@ import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
+import { usePortfolioNavigation } from "./portfolio-navigation-context";
+import { QUICK_COMMANDS, COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
-import { useAssetRefresh } from "@/ui/asset-refresh-provider";
+import { type AssetRefreshRegistration, useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeIcon, type VibeIconName } from "@/ui/vibe/vibe-icon";
 import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
@@ -26,7 +27,7 @@ function commandHref(href: string) {
   const destination = new URL(href, window.location.origin);
   if (destination.pathname !== "/performance" || window.location.pathname !== destination.pathname) return href;
   const params = new URLSearchParams(window.location.search);
-  for (const key of ["book", "recordFilter"]) {
+  for (const key of ["book"]) {
     const value = params.get(key);
     if (value) destination.searchParams.set(key, value);
   }
@@ -34,10 +35,12 @@ function commandHref(href: string) {
 }
 
 export function CommandMenu({
-  refreshEnabled,
-}: { refreshEnabled: boolean }) {
+  refreshEnabled, sources,
+}: { refreshEnabled: boolean; sources?: AssetRefreshRegistration["sources"] }) {
   const router = useRouter();
+  const navigate = usePortfolioNavigation();
   const refresh = useAssetRefresh();
+  const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const { showSensitiveInfo, toggleSensitiveInfo } = useWorkbenchDisplayPreferences();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -54,6 +57,7 @@ export function CommandMenu({
   function show(invoker = document.activeElement) {
     invokerRef.current = invoker instanceof HTMLElement ? invoker : null;
     returnFocusRef.current = true;
+    setQuery("");
     setOpen(true);
   }
 
@@ -72,22 +76,39 @@ export function CommandMenu({
   useShortcut("ctrl+k", toggleShortcut, shortcutOptions);
 
   const groups = useMemo(() => {
-    function link(destination: typeof WORKBENCH_DESTINATIONS[number] | typeof COMMAND_SHORTCUTS[number]): WorkbenchCommand {
+    function link(destination: { href: string; label: string; keywords: string; icon?: VibeIconName }): WorkbenchCommand {
       const { href, label, keywords } = destination;
       return {
         id: `workbench:${href}`,
         label,
-        icon: "icon" in destination ? destination.icon : "arrow-right",
+        icon: destination.icon ?? "arrow-right",
         keywords: `前往${label} ${keywords} 跳转 导航 工作台`,
         action() {
           close(false);
           if (href.startsWith(window.location.pathname + window.location.search + "#")) {
             window.location.assign(href);
           } else {
-            router.push(commandHref(href));
+            const target = commandHref(href);
+            if (!navigate?.(target)) router.push(target);
           }
         },
       };
+    }
+    const quick = { label: "常用操作", items: QUICK_COMMANDS.map(link) };
+    const search = query.trim().toLowerCase();
+    if (!search || !open) return [quick];
+    const accounts: WorkbenchCommand[] = [];
+    const holdings = new Set<string>();
+    if (showSensitiveInfo) {
+      for (const source of sources ?? []) {
+        if (source.displayName) accounts.push(link({
+          href: "/assets?source=" + encodeURIComponent(source.id),
+          label: source.displayName, keywords: "来源 账户", icon: "holdings",
+        }));
+        for (const item of source.holdings ?? []) {
+          if (item.toLowerCase().includes(search)) holdings.add(item);
+        }
+      }
     }
     const actions: WorkbenchCommand[] = [{
       id: "privacy",
@@ -114,7 +135,7 @@ export function CommandMenu({
     actions.push({
       id: "lock",
       icon: "lock",
-      label: "立即锁定敏感内容",
+      label: "退出登录",
       keywords: "立即 锁定 退出 敏感内容 lock",
       action() {
         close(false);
@@ -122,11 +143,17 @@ export function CommandMenu({
       },
     });
     return [
+      quick,
+      { label: "来源", items: accounts },
+      { label: "持仓", items: [...holdings].slice(0, 20).map(label => link({
+        href: "/assets?query=" + encodeURIComponent(label.trim()),
+        label, keywords: "持仓", icon: "performance",
+      })) },
       { label: "主导航", items: WORKBENCH_DESTINATIONS.map(link) },
-      { label: "常用操作", items: actions },
+      { label: "显示与会话", items: actions },
       { label: "页面快捷入口", items: COMMAND_SHORTCUTS.map(link) },
     ];
-  }, [refresh, refreshEnabled, router, showSensitiveInfo, toggleSensitiveInfo]);
+  }, [open, query, sources, refresh, refreshEnabled, router, navigate, showSensitiveInfo, toggleSensitiveInfo]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => next ? show(triggerRef.current) : close()}>
@@ -139,7 +166,7 @@ export function CommandMenu({
           render={
             <VibeButtonSurface variant="outline">
               <VibeIcon name="search" />
-              <span className="workbench-control-label">快捷命令</span>
+              <span className="workbench-control-label">搜索</span>
               <kbd>⌘K</kbd>
             </VibeButtonSurface>
           }
@@ -168,6 +195,8 @@ export function CommandMenu({
         <DialogTitle className="command-menu-title">快捷命令</DialogTitle>
         <Command
           className="command-menu-command"
+          query={query}
+          onQueryChange={setQuery}
           loop
           autoHighlight
           filter={(item, query) => {
@@ -181,7 +210,7 @@ export function CommandMenu({
             <CommandInput
               ref={searchRef}
               aria-label="搜索命令"
-              placeholder="搜索页面或操作"
+              placeholder={showSensitiveInfo ? "搜索来源、持仓或操作" : "搜索页面或操作"}
               className="vibe-field__input"
               render={<input type="search" />}
               autoComplete="off"
@@ -190,7 +219,7 @@ export function CommandMenu({
           </div>
           <div className="command-menu-results">
             <CommandList className="command-menu-list" aria-label="命令">
-              {groups.map(group => (
+              {groups.filter(group => group.items.length).map(group => (
                 <CommandGroup key={group.label} aria-label={group.label} className="command-menu-group">
                   {group.items.map(command => (
                     <CommandItem

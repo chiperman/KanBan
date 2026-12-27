@@ -26,15 +26,27 @@ import {
 export interface AssetRefreshRegistration {
   attemptedAt: string | null;
   inProgressAt?: string | null;
-  sources: RefreshableAssetSource[];
+  sources: (RefreshableAssetSource & { holdings?: string[] })[];
 }
+
+// 自动核对只要求数据读取晚于指定时点。保存、采集和主动重试始终重新读取。
+type Reload = (options?: { since: number }) => void;
+
+// 工作台只注册页面和重读函数，单个来源的刷新进度不应重新渲染整页。
+interface AssetRefreshLifecycle {
+  register(registration: AssetRefreshRegistration): void;
+  bindReload(handler: Reload): () => void;
+  reload: Reload;
+}
+
+const AssetRefreshLifecycleContext = createContext<AssetRefreshLifecycle | null>(null);
 
 interface AssetRefreshValue {
   canRefresh: boolean;
   globalStatus: AssetRefreshStatus;
   failedSources: RefreshableAssetSource[];
   clear(): void;
-  register(registration: AssetRefreshRegistration): void;
+  dataChanged(): void;
   request(intent: AssetRefreshIntent): Promise<void>;
   sourceStatus(sourceId: string): AssetRefreshStatus;
 }
@@ -82,6 +94,35 @@ export function AssetRefreshProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const routerRef = useRef(router);
   routerRef.current = router;
+  const mounted = useRef(false);
+  const pageReload = useRef<Reload | null>(null);
+  const bindReload = useCallback((handler: Reload) => {
+    pageReload.current = handler;
+    return () => {
+      if (pageReload.current === handler) pageReload.current = null;
+    };
+  }, []);
+  const reload = useCallback<Reload>(options => {
+    if (!mounted.current) return;
+    if (pageReload.current) pageReload.current(options);
+    else routerRef.current.refresh();
+  }, []);
+  // 其他标签页只收到失效通知，各自用自己的有效会话重新读取。
+  const updates = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("pad:portfolio");
+    updates.current = channel;
+    channel.onmessage = () => pageReload.current?.();
+    return () => {
+      updates.current = null;
+      channel.close();
+    };
+  }, []);
+  const dataChanged = useCallback(() => {
+    updates.current?.postMessage("changed");
+    reload();
+  }, [reload]);
   const registeredRef = useRef(false);
   const [revision, render] = useState(0);
   const coordinatorRef = useRef<AssetRefreshCoordinator | null>(null);
@@ -92,8 +133,8 @@ export function AssetRefreshProvider({ children }: { children: ReactNode }) {
       readState: readAssetRefreshState,
       schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
       cancel: (handle) => window.clearTimeout(handle as number),
-      onReport: () => routerRef.current.refresh(),
-      onRecovered: () => routerRef.current.refresh(),
+      onReport: dataChanged,
+      onRecovered: reload,
     });
   }
   const coordinator = coordinatorRef.current;
@@ -105,6 +146,7 @@ export function AssetRefreshProvider({ children }: { children: ReactNode }) {
   useEffect(() => coordinator.subscribe(() => render((value) => value + 1)), [coordinator]);
 
   useEffect(() => {
+    mounted.current = true;
     const update = () => coordinator.setBrowserState(currentBrowserState());
     const foreground = () => {
       void coordinator.reconsiderForeground(currentBrowserState());
@@ -115,11 +157,15 @@ export function AssetRefreshProvider({ children }: { children: ReactNode }) {
     window.addEventListener("blur", update);
     window.addEventListener(OWNER_LOCK_EVENT, clear);
     return () => {
+      mounted.current = false;
       document.removeEventListener("visibilitychange", foreground);
       window.removeEventListener("focus", foreground);
       window.removeEventListener("blur", update);
       window.removeEventListener(OWNER_LOCK_EVENT, clear);
-      coordinator.clear();
+      // Strict Mode 会在同一轮重新挂载 effect，保留首屏在途请求。锁定与退出仍同步 clear。
+      queueMicrotask(() => {
+        if (!mounted.current) clear();
+      });
     };
   }, [clear, coordinator]);
 
@@ -147,28 +193,35 @@ export function AssetRefreshProvider({ children }: { children: ReactNode }) {
     [coordinator],
   );
 
+  const lifecycle = useMemo(() => ({ register, bindReload, reload }), [register, bindReload, reload]);
   const value = useMemo<AssetRefreshValue>(() => ({
     canRefresh: coordinator.canRefresh,
     clear,
     globalStatus: coordinator.globalStatus(),
     failedSources: coordinator.failedSources(),
-    register,
+    dataChanged,
     request,
     sourceStatus,
   }), [
     clear,
     coordinator,
-    register,
+    dataChanged,
     request,
     revision,
     sourceStatus,
   ]);
 
   return (
-    <AssetRefreshContext.Provider value={value}>
-      {children}
-    </AssetRefreshContext.Provider>
+    <AssetRefreshLifecycleContext value={lifecycle}>
+      <AssetRefreshContext value={value}>{children}</AssetRefreshContext>
+    </AssetRefreshLifecycleContext>
   );
+}
+
+export function useAssetRefreshLifecycle() {
+  const value = useContext(AssetRefreshLifecycleContext);
+  if (value === null) throw new Error("AssetRefreshProvider 尚未挂载");
+  return value;
 }
 
 export function useAssetRefresh(): AssetRefreshValue {
