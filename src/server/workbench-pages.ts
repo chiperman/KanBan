@@ -1,3 +1,4 @@
+import { activeSourceHoldings } from "@/domain/evm-token-preferences";
 import { cookies } from "next/headers";
 
 import type { AssetSourceSummary } from "@/server/ports";
@@ -48,6 +49,7 @@ export function assetRefreshRegistration(
     ...state,
     sources: sources.map((source) => ({
       ...assetRefreshSource(source),
+      holdings: [...new Set(activeSourceHoldings(source).map(row => [row.symbol, row.name].join(" ")))],
       credentialAvailable: hasSourceCredential(source),
     })),
   };

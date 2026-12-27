@@ -8,6 +8,7 @@ import { SourceIsolatedAssetSynchronization } from "./refresh/asset-synchronizat
 import { DatabaseAssetFullRefreshState, DatabaseAssetSources, DatabaseDailyAssetSnapshots } from "./persistence/adapters";
 import { SqliteDashboardDatabase } from "./persistence/sqlite-database";
 import type { AssetSourceSummary } from "./ports";
+import { availableSnapshots, explainChange, snapshotHistory, snapshotWindowStart } from "@/ui/daily-overview/snapshots";
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), "kanban-daily-trend-"));
@@ -56,6 +57,50 @@ async function fixture(t: TestContext) {
     },
   };
 }
+
+test("总览补齐历史后与一次读取一致，首屏为各币种保留最近可用前值", async t => {
+  const state = await fixture(t);
+  for (const day of ["02", "03", "04", "05"]) {
+    state.advance(`2026-10-${day}T01:00:00.000Z`);
+    await state.synchronization.request({ intent: { reason: "manual-global" } });
+  }
+  const rows = await state.snapshots.listTrendObservations();
+  rows.find(row => row.day === "2026-10-04")!.total.HKD = null;
+  const since = snapshotWindowStart(rows, "2026-10-05");
+  assert.equal(since, "2026-10-03");
+  const recent = snapshotHistory(rows, [], since);
+  const earlier = snapshotHistory(rows.filter(row => row.day < since));
+  assert.deepEqual(availableSnapshots(recent, "HKD").map(row => row.day), ["2026-10-03", "2026-10-05"]);
+  assert.equal(availableSnapshots(recent, "USD").at(-2)?.day, "2026-10-04");
+  assert.deepEqual([...earlier.rows, ...recent.rows], snapshotHistory(rows).rows);
+});
+
+test("总览只归因能核对的账本，来源范围变化或端点不符时保留未归因", async t => {
+  const state = await fixture(t);
+  await state.synchronization.request({ intent: { reason: "manual-global" } });
+  state.advance("2026-10-03T01:00:00.000Z");
+  state.amounts.alpha = "125";
+  state.amounts.beta = "210";
+  await state.synchronization.request({ intent: { reason: "manual-global" } });
+  const history = snapshotHistory(await state.snapshots.listTrendObservations(), [{
+    book: { name: "美股", currency: "USD" },
+    members: [{ sourceId: "alpha", bookId: "us-stocks", confirmed: true, fromDay: "2026-10-02", toDay: null }],
+    points: [
+      { day: "2026-10-02", total: "100", netInvestment: "100" },
+      { day: "2026-10-03", total: "125", netInvestment: "120" },
+    ],
+  }]);
+  const [start, end] = availableSnapshots(history, "CNY");
+  const explain = () => explainChange(history, start, end, "CNY");
+  assert.deepEqual(explain()?.effects, { 投资盈亏: "35", 账本净流入: "140", 汇率影响: "0" });
+  assert.equal(explain()?.unknown, "70");
+  history.ledgers[0].members[0].fromDay = end.day;
+  assert.equal(explain()?.unknown, "245");
+  history.ledgers[0].members[0].fromDay = start.day;
+  history.ledgers[0].points[1].total = "124";
+  assert.equal(explain()?.details.length, 0);
+  assert.equal(explainChange(history, start, { ...end, groups: end.groups.slice(1) }, "CNY"), null);
+});
 
 test("SQLite 同日断开后全量观测移除旧来源，手工增量保留其余观测和当日基准", async t => {
   const state = await fixture(t);
