@@ -49,7 +49,7 @@ export function createDailyCashflowTotals(
       amount: signedFundingAmount(row),
     }));
   const totals = createTimeWeightedSum(Date.parse(startDay), flows);
-  return (day: string) => totals(Date.parse(day));
+  return (day: string, after?: string) => totals(Date.parse(day), after === undefined ? undefined : Date.parse(after));
 }
 
 /** 分子和分母同乘区间时长，避免逐笔截断权重把零本金变成极小的正数。 */
