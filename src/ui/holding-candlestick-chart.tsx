@@ -11,7 +11,7 @@ import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
-import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
+import { VibeSegmentedControl } from "@/ui/vibe/vibe-segmented-control";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { lockOnUnauthorizedResponse, OWNER_SESSION_EXPIRED_MESSAGE, readJsonResult } from "@/ui/owner-request-lock";
@@ -33,7 +33,7 @@ const PERIODS: ReadonlyArray<{ value: LongbridgeHoldingCandlePeriod; label: stri
 
 type LoadedData = HoldingChartData;
 
-/** 只在本次弹窗内缓存和合并请求；切换周期不取消仍可复用的读取。 */
+/** 只在本次持仓查看期间缓存和合并请求；切换周期不取消仍可复用的读取。 */
 function createChartSession(sourceId: string, symbol: string) {
   let locked = false;
   let latestQuote: LongbridgeRealtimeQuote | null = null;
@@ -110,9 +110,10 @@ function createChartSession(sourceId: string, symbol: string) {
   return { cache, clear, invalidate, read, receiveQuote };
 }
 
-export function HoldingCandlestickChart({ holding, name, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId }: {
+export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId }: {
   holding: AssetHolding;
   name: string;
+  inline?: boolean;
   onClose(): void;
   onRetryRealtime?: () => void;
   profitColorScheme: ProfitColorScheme;
@@ -121,6 +122,7 @@ export function HoldingCandlestickChart({ holding, name, onClose, onRetryRealtim
   sourceId: string;
 }) {
   const { currency, symbol } = holding;
+  const [expanded, setExpanded] = useState(false);
   const [period, setPeriod] = useState<LongbridgeHoldingCandlePeriod>("day");
   const session = useMemo(() => createChartSession(sourceId, symbol), [sourceId, symbol]);
   const [loaded, setLoaded] = useState<{ session: typeof session; period: LongbridgeHoldingCandlePeriod; data: LoadedData } | null>(null);
@@ -232,34 +234,14 @@ export function HoldingCandlestickChart({ holding, name, onClose, onRetryRealtim
   function reload() {
     void requestCurrent.current();
   }
-  return (
-    <VibeDialog
-      actions={
-        <VibeRadioGroup<LongbridgeHoldingCandlePeriod> label="K线周期" className="holding-candlestick-chart__periods" value={period} onValueChange={setPeriod}>
-          {PERIODS.map((item) => (
-            <VibeRadio
-              key={item.value}
-              value={item.value}
-              className="vibe-button--range"
-              data-candle-period={item.value}
-              size="compact"
-              variant="text"
-            >{item.label}</VibeRadio>
-          ))}
-        </VibeRadioGroup>
-      }
-      aria-label={`查看 ${name} K线`}
-      className="holding-candlestick-dialog"
-      description={`${symbol}，${currency}，常规盘，未复权，${symbol.endsWith(".US") ? "纽约时间" : "交易所时间"}`}
-      headerActions={
-        <VibeButton aria-label="关闭K线" onClick={onClose} shape="square" size="compact" title="关闭" type="button" variant="text">
-          <VibeIcon name="close" />
-        </VibeButton>
-      }
-      onClose={onClose}
-      title={`${name} K线`}
-      titleId="holding-candlestick-chart-title"
-    >
+  const close = inline ? () => setExpanded(false) : onClose;
+  const description = `${symbol}，${currency}，常规盘，未复权，${symbol.endsWith(".US") ? "纽约时间" : "交易所时间"}`;
+  const periods = (
+        <div className="holding-candlestick-chart__periods">
+          <VibeSegmentedControl<LongbridgeHoldingCandlePeriod> label="K线周期" options={PERIODS} value={period} onValueChange={setPeriod} />
+        </div>
+  );
+  const chart = (
       <div className="holding-candlestick-chart" data-testid="holding-candlestick-chart">
         {realtimeState && onRetryRealtime ? <LongbridgeRealtimeNotice state={realtimeState} retry={onRetryRealtime} sourceId={sourceId} /> : null}
         {error ? <VibeNotice
@@ -282,6 +264,32 @@ export function HoldingCandlestickChart({ holding, name, onClose, onRetryRealtim
           </div>
         )}
       </div>
+  );
+  if (inline && !expanded) return <section className="inline-candles" aria-label={name + " K线"}>
+    <div className="slim-row"><small>{description}</small>
+      <VibeButton type="button" aria-label="放大K线" size="compact" variant="text" shape="square" onClick={() => setExpanded(true)}>
+        <VibeIcon name="fullscreen" />
+      </VibeButton>
+    </div>
+    {chart}
+    {periods}
+  </section>;
+  return (
+    <VibeDialog
+      actions={periods}
+      aria-label={`查看 ${name} K线`}
+      className="holding-candlestick-dialog"
+      description={description}
+      headerActions={
+        <VibeButton aria-label="关闭K线" onClick={close} shape="square" size="compact" title="关闭" type="button" variant="text">
+          <VibeIcon name="close" />
+        </VibeButton>
+      }
+      onClose={close}
+      title={`${name} K线`}
+      titleId="holding-candlestick-chart-title"
+    >
+      {chart}
     </VibeDialog>
   );
 }

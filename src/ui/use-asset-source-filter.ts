@@ -9,8 +9,8 @@ import {
 
 type FilterSource = AssetSourceDisplayIdentity & { id: string };
 
-export function useAssetSourceFilter<T extends FilterSource>(sources: readonly T[]) {
-  const [selectedId, setSourceId] = useState("all");
+export function useAssetSourceFilter<T extends FilterSource>(sources: readonly T[], initialId = "all") {
+  const [selectedId, setSourceId] = useState(initialId);
   const selectedSource = sources.find((source) => source.id === selectedId) ?? null;
   const sourceId = selectedSource?.id ?? "all";
 

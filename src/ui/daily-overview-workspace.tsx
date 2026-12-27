@@ -109,7 +109,7 @@ export function DailyOverviewWorkspace({
         actions={
           <>
             {demoMode ? null : (
-              <AssetGlobalRefreshControl hideSourceNames={!showSensitiveInfo} />
+              <AssetGlobalRefreshControl sources={liveSources} currentDay={currentDay} hideSourceNames={!showSensitiveInfo} />
             )}
             <VibeSelect
               fieldId="overview-reporting-currency"

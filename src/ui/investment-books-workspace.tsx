@@ -135,7 +135,7 @@ const BookWorkspace = memo(function BookWorkspace({
         title="投资账本"
         actions={
           <>
-            <AssetGlobalRefreshControl />
+            <AssetGlobalRefreshControl sources={sources} currentDay={currentDay} />
             <VibeButton type="button" variant="primary" onClick={() => setDialog({})}>
               记账
             </VibeButton>

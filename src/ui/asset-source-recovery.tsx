@@ -1,9 +1,17 @@
 "use client";
 
+import type { WorkbenchSource } from "@/domain/asset-sources";
+import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
+import { SourceSymbol } from "./source-symbol";
+import { usePathname, useSearchParams } from "next/navigation";
+import { accountHref } from "./portfolio-navigation";
 import type { RefreshableAssetSource } from "@/ui/asset-refresh-coordinator";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
-import { sourceRecoveryAction, sourceSyncFailureReason } from "@/ui/asset-source-status";
-import { formatShanghaiShortDateTime } from "@/ui/shanghai-date-time";
+import { sourceRecoveryAction } from "@/ui/asset-source-status";
+import { currencySymbols, formatAssetAmount } from "./asset-price-display";
+import type { AssetRefreshSummary } from "./asset-refresh-summary";
+import type { ReportingCurrency } from "@/domain/valuation";
+import { VibeMetric } from "./vibe/vibe-data-instrument";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 
 export function AssetSourceRecoveryAction({ source, emphasis = false, hideManageLink = false }: {
@@ -26,29 +34,39 @@ export function AssetSourceRecoveryAction({ source, emphasis = false, hideManage
   >{pending ? "重试中…" : action.label}</VibeButton>;
 }
 
-function issueDetail(source: RefreshableAssetSource): string {
-  const reason = source.sync?.error != null
-    ? sourceSyncFailureReason(source)
-    : source.sync?.status === "expired" ? "数据待更新" : "刷新未完成";
-  const lastSuccess = source.sync?.lastSuccessfulAt;
-  return lastSuccess !== undefined && Number.isFinite(Date.parse(lastSuccess))
-    ? `${reason}，数据截至 ${formatShanghaiShortDateTime(lastSuccess)}`
-    : reason;
-}
-
-export function AssetRefreshIssues({ hideSourceNames = false }: { hideSourceNames?: boolean }) {
-  const refresh = useAssetRefresh();
-  const failed = refresh.failedSources;
-  if (failed.length === 0) return null;
+export function AssetRefreshIssues({ summary, currency, onSource }: {
+  summary: AssetRefreshSummary;
+  currency?: ReportingCurrency;
+  onSource?(id: string): void;
+}) {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const from = pathname + (params.size ? "?" + params : "");
   return <div className="asset-refresh-issues">
-    {hideSourceNames ? <p>{failed.length} 个来源未更新，详情已隐藏。</p> : <ul aria-label="未更新的资产来源">
-      {failed.map(source => <li key={source.id}>
-        <div className="asset-refresh-issues__source">
-          <span>{source.displayName ?? source.id}</span>
-          <p>{issueDetail(source)}</p>
-        </div>
-        <AssetSourceRecoveryAction emphasis source={source} />
-      </li>)}
-    </ul>}
+    <ul aria-label={summary.hasIssues ? "需检查的资产来源" : "来源同步时间"}>
+      {summary.rows.map(({ source, stamp, stale, failure, reason, balance, needsFullSync }) => {
+        const name = <><SourceSymbol source={source} /><span>{assetSourceDisplayName(source)}</span></>;
+        const mixed = summary.individuallyUpdated > 0 && summary.individuallyUpdated < summary.staleCount;
+        const details = [reason, balance?.valuationIssue, mixed && needsFullSync && "已单独更新"].filter(Boolean).join("，");
+        const showTime = !stale || !summary.commonTime || mixed;
+        const withBalance = summary.hasIssues && currency && balance;
+        return <li key={source.id}>
+          <div className="asset-refresh-issues__source">
+            {onSource ? <VibeButton type="button" variant="text" size="compact" onClick={() => onSource(source.id)}>{name}</VibeButton> :
+              <VibeLink variant="text" size="compact" href={accountHref(source.id, from)}>{name}</VibeLink>}
+            {details && <p>{details}</p>}
+            {stale && showTime && (withBalance || failure) &&
+              <p>{stamp ? <time>{stamp}</time> : "暂无成功记录"}</p>}
+          </div>
+          <div className="asset-refresh-issues__value">
+            {withBalance
+              ? balance.amount !== null && <VibeMetric unit={currency} currencySymbol={currencySymbols[currency]}
+                  value={formatAssetAmount(balance.amount)} />
+              : !failure && showTime && <time>{stamp ?? "暂无记录"}</time>}
+            {failure && <AssetSourceRecoveryAction emphasis source={failure} />}
+          </div>
+        </li>;
+      })}
+    </ul>
   </div>;
 }

@@ -78,7 +78,6 @@ export function assetSourceTrendModel(
     unavailable && `${unavailable} 天未估值`,
   ].filter(Boolean).join("，");
   const notice = [
-    recordOn && "手工记录",
     missing && `缺少 ${missing} 天观测`,
     limits && `数据受限：${limits}`,
     rateNotice,

@@ -3,14 +3,15 @@
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { LongbridgeConnectionSummary } from "@/ui/longbridge-connection-settings";
 
-import { WorkspaceViewNavigation } from "@/ui/workspace-view-navigation";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { portfolioReturn } from "./portfolio-navigation";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { AssetSourceRefreshButton } from "@/ui/asset-refresh-controls";
 import { AssetSourceRecoveryAction } from "@/ui/asset-source-recovery";
 import { sourceSyncStatus } from "@/ui/asset-source-status";
 import { type AssetTrendRange } from "@/ui/asset-trend-panel";
+import { ManualRecordDeleteDialog } from "@/ui/manual-record-delete-dialog";
 import { ManualAssetRecordCheck, ManualAssetRecordDialog } from "@/ui/manual-asset-record-dialog";
 import { SourceBookRange } from "@/ui/investment-books/scope-dialogs";
 
@@ -85,59 +86,6 @@ function formatTime(value: string): string {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(new Date(value));
-}
-
-function ManualRecordDeleteDialog({
-  operation,
-  onClose,
-  record,
-  source,
-}: {
-  operation: SourceCommandController;
-  onClose(): void;
-  record: ManualAssetRecord;
-  source: DetailSource;
-}) {
-  const name = assetSourceDisplayName(source);
-  const latest = source.manualRecords?.find(row => row.day !== record.day);
-  const description = !latest
-    ? "这是唯一一笔记录。删除后此来源将没有余额记录。"
-    : latest.day > record.day
-      ? "删除这笔历史记录不会改变当前余额。"
-      : `删除后将恢复为 ${latest.day} 的余额。`;
-
-  async function remove() {
-    await operation.run(source.id, { action: "delete-manual-record", previous: record }, onClose);
-  }
-
-  return (
-    <VibeDialog
-      alert
-      actions={
-        <>
-          <VibeButton disabled={operation.busy} onClick={onClose} type="button" variant="text">
-            取消
-          </VibeButton>
-          {!operation.needsCheck ? (
-            <VibeButton tone="danger" disabled={operation.blocked} onClick={() => void remove()} type="button" variant="outline">
-              {operation.pending ? "正在删除…" : "删除数据"}
-            </VibeButton>
-          ) : null}
-        </>
-      }
-      aria-label={`删除 ${name} ${record.day} 数据`}
-      description={description}
-      pending={operation.busy}
-      onClose={onClose}
-      title={`删除 ${name} ${record.day} 数据`}
-      titleId="manual-record-delete-dialog-title"
-    >
-      <AssetSourceCommandFeedback failure={operation.failure} onContinue={() => {
-        operation.continueAfterCheck();
-        onClose();
-      }} />
-    </VibeDialog>
-  );
 }
 
 function SourceDisplayNameForm({ source }: { source: DetailSource }) {
@@ -399,6 +347,7 @@ export function AssetSourceDetail({
   }
 
   const name = assetSourceDisplayName(source);
+  const returnTo = portfolioReturn(useSearchParams().get("returnTo"), "/assets?source=" + encodeURIComponent(source.id));
   const manual = source.kind === "manual";
   const syncNotice = sourceSyncStatus(source);
   const trendRange: AssetTrendRange = {
@@ -411,10 +360,10 @@ export function AssetSourceDetail({
       <section className="asset-source-detail__header">
         <WorkbenchPageHeader
           description={realtimeActive ? <LongbridgeRealtimeStatus state={realtimeState} /> : undefined}
-          title={name}
-          backLink={{ href: "/settings?view=data#asset-sources", label: "返回资产来源" }}
+          title={view === "manage" ? name + " · 来源设置" : name}
+          backLink={{ href: view === "manage" ? returnTo : "/assets", label: view === "manage" ? "返回来源详情" : "返回资产" }}
           actionsLabel="来源详情快捷操作"
-          actions={<>
+          actions={view === "overview" && <>
             <VibeSelect
               fieldId="asset-source-detail-reporting-currency"
               label="计价货币"
@@ -431,7 +380,7 @@ export function AssetSourceDetail({
                 variant="outline"
               >
                 <VibeIcon name="plus" />
-                <span>更新资产</span>
+                <span>更新余额</span>
               </VibeButton>
             ) : source.lifecycle !== "disconnected" ? (
               <AssetSourceRefreshButton sourceId={source.id} sourceName={name} />
@@ -440,10 +389,7 @@ export function AssetSourceDetail({
         />
       </section>
 
-      <WorkspaceViewNavigation label="来源详情视角" current={`/asset-sources/${encodeURIComponent(source.id)}?${view === "manage" ? "view=manage&" : ""}interval=${preset}${customRange ? `&from=${customRange.startDay}&to=${customRange.endDay}` : ""}`} items={[
-        { href: `/asset-sources/${encodeURIComponent(source.id)}?interval=${preset}${customRange ? `&from=${customRange.startDay}&to=${customRange.endDay}` : ""}`, label: "资产概况" },
-        { href: `/asset-sources/${encodeURIComponent(source.id)}?view=manage&interval=${preset}${customRange ? `&from=${customRange.startDay}&to=${customRange.endDay}` : ""}`, label: "连接与管理" },
-      ]} />
+      {view === "overview" && <VibeLink variant="outline" href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>来源设置</VibeLink>}
       {view === "overview" ? <section aria-label="来源分析" className="asset-source-detail__analysis">
         {manual && checkRecordDay ? <ManualAssetRecordCheck sourceId={source.id} sourceName={name} day={checkRecordDay} records={source.manualRecords ?? []} /> : null}
         {member ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
