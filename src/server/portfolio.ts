@@ -120,14 +120,16 @@ export async function readPortfolio(services: AppServices, entry: Entry | "both"
     readInputs(services, entry), readAssetRefreshState(services), readProfitColorScheme(),
   ]);
   const { currentDay, stored, sources, manualRecords, state, revision } = inputs;
+  const recent = entry === "overview" && !query?.range && !query?.day;
+  const calendar = entry === "both" || query?.view === "records";
   return {
     currentDay, sources, manualRecords, profitColorScheme, revision,
     registration: assetRefreshRegistration(refresh, stored),
     members: state.members,
     bookHistory: Object.fromEntries(sources.filter(source => source.kind === "manual").map(source =>
       [source.id, manualSourceBookAssetHistory({ state, source, currentDay })])),
-    overview: entry === "overview" || entry === "both" ? overviewData(inputs) : undefined,
-    performance: entry === "performance" || entry === "both" ? await performanceData(services, inputs, query) : undefined,
+    overview: entry === "overview" || entry === "both" ? overviewData(inputs, recent) : undefined,
+    performance: entry === "performance" || entry === "both" ? await performanceData(services, inputs, query, calendar) : undefined,
   };
 }
 
