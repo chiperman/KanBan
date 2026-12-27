@@ -36,6 +36,7 @@ function run(command, args, env) {
 
 try {
   run("pnpm", ["install", "--frozen-lockfile"], process.env);
+  run("pnpm", ["landing:build", "--check"], testEnvironment);
   run("pnpm", ["exec", "next", "typegen"], buildEnvironment);
   run("pnpm", ["typecheck"], testEnvironment);
   run("pnpm", ["design:lint"], testEnvironment);
@@ -43,7 +44,7 @@ try {
   run("pnpm", ["build"], buildEnvironment);
   run("pnpm", ["plugins:verify", "--built"], testEnvironment);
   evidence.status = "passed";
-  console.log("CI 验证通过：类型、设计、单测和生产构建全部完成。");
+  console.log("CI 验证通过，已检查介绍页、类型、设计、单测、生产构建和官方集成。");
 } catch (error) {
   evidence.status = "failed";
   throw error;
