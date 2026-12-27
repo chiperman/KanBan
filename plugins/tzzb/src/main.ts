@@ -1,0 +1,65 @@
+import manifest from "../manifest.json" with { type: "json" };
+import type { AssetSourcePluginManifest } from "../../sdk/protocol";
+import { serveAssetSourcePlugin } from "../../sdk/stdio-server";
+import { credentialsFrom } from "@/shared/tzzb-credentials";
+import { revokeGrant, syncGrant, type Observation, type SaveGrant } from "./oauth";
+import { preview } from "./preview";
+
+serveAssetSourcePlugin((_prices, host) => {
+  let used = false;
+  let observation: Observation | undefined;
+  let web: AbortController | undefined;
+  const save: SaveGrant = async input => { await host.host("tzzb.save", input); };
+  const done = Promise.withResolvers<void>();
+  return {
+    manifest: manifest as AssetSourcePluginManifest,
+    read: async () => { throw new Error("同花顺仅供本机核对，不提供资产来源读取"); },
+    async call(method, input, context) {
+      if (!used && (method === "sync" || method === "disconnect")) {
+        used = true;
+        const saved = credentialsFrom(input);
+        if (method === "disconnect") return { revoked: await revokeGrant(saved) };
+        const result = await syncGrant(saved, context.signal,
+          async () => { await host.host("tzzb.renewing", null); }, save);
+        return "snapshot" in result
+          ? { phase: "result", snapshot: result.snapshot }
+          : { phase: "error", issue: result.issue };
+      }
+      if (input != null) throw new Error("核对不接受外部参数");
+      if (method === "check" && observation) return observation.check(context.signal);
+      if (method === "end" && observation) { done.resolve(); return null; }
+      if (method === "cancelWeb" && web) { web.abort(); return null; }
+      if (used || !["preview", "observe", "webPreview", "connect"].includes(method)) throw new Error("仅允许一次本机授权");
+      used = true;
+      if (method === "preview") return preview(context.signal, context.notify);
+      if (method === "webPreview" || method === "connect") {
+        web = new AbortController();
+        try {
+          const result = await preview(AbortSignal.any([web.signal, context.signal]), context.notify,
+            method === "connect" ? { save } : "web");
+          return result.ok && result.snapshot
+            ? { phase: "result", snapshot: result.snapshot }
+            : { phase: "error", issue: result.issue ?? "connection" };
+        } finally { web = undefined; }
+      }
+
+      const result = await preview(context.signal, context.notify, value => { observation = value; });
+      if (!observation) return result;
+      // Keep the original RPC open so the host does not idle out the process.
+      // No polling is scheduled. Each comparison requires an explicit check.
+      const limit = setTimeout(done.resolve, 24 * 60 * 60_000);
+      const stop = () => done.resolve();
+      context.signal.addEventListener("abort", stop, { once: true });
+      try {
+        context.notify({ phase: "observing", result });
+        if (!context.signal.aborted) await done.promise;
+      } finally {
+        clearTimeout(limit);
+        context.signal.removeEventListener("abort", stop);
+      }
+      const session = observation;
+      observation = undefined;
+      return session.close();
+    },
+  };
+});

@@ -58,6 +58,14 @@
       "assetSource": true
     },
     {
+      "id": "plugin:tzzb",
+      "label": "同花顺投资账本",
+      "summary": "只读同步 A 股持仓与可用资金，不写入账本。",
+      "publisher": "KanBan",
+      "homepage": "https://github.com/chiperman/KanBan",
+      "assetSource": false
+    },
+    {
       "id": "plugin:coingecko",
       "label": "CoinGecko",
       "summary": "为加密资产提供 USD 参考行情与服务验证。",

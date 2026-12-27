@@ -1,5 +1,12 @@
 # Third-party notices
 
+## Model Context Protocol TypeScript SDK
+
+- Source: <https://github.com/modelcontextprotocol/typescript-sdk>
+- Package: `@modelcontextprotocol/client`, version `2.6.0`
+- License: Apache-2.0, with some contributions remaining under MIT as described in the upstream license.
+- Usage: OAuth and read-only MCP requests in the Tonghuashun investment account plugin. The built plugin includes the original `mcp-client.LICENSE.txt` and bundled notices in `mcp-client.mjs.LEGAL.txt`.
+
 ## Vibe-Nothing-UI-Design
 
 - Source: <https://github.com/wangbh030722/vibe-nothing-ui-design>

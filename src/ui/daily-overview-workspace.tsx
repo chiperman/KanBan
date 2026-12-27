@@ -103,7 +103,7 @@ export function DailyOverviewWorkspace({
       }),
     [currentDay, currency, longbridgeRates, comparison.priorObservation, recordedSources],
   );
-  const reviewSource = recordedSources.find(source => source.id === review?.sourceId);
+  const reviewSource = recordedSources.find(source => source.kind === "manual" && source.id === review?.sourceId);
   const overviewEmpty = !demoMode && recordedSources.length === 0;
   const available = useMemo(() => availableSnapshots(snapshots, currency), [snapshots, currency]);
   const lastDay = trend.points.at(-1)?.day;

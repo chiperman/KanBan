@@ -12,6 +12,7 @@ export const OFFICIAL_PLUGIN_IDS = [
   "evm-watch-ethereum",
   "evm-watch-bsc",
   "longbridge",
+  "plugin:tzzb",
   "plugin:coingecko",
 ] as const;
 

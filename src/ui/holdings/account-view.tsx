@@ -17,6 +17,9 @@ import { useManualRecordDeletion } from "../manual-record-delete-dialog";
 import type { ProfitColorScheme } from "../profit-color-scheme";
 import { formatShanghaiShortDateTime } from "../shanghai-date-time";
 import { SourceSymbol } from "../source-symbol";
+import { TzzbBalances } from "../tzzb-balances";
+import { isLocalTzzbSource } from "../tzzb-sources";
+import { VibeNotice } from "../vibe/vibe-notice";
 import { VibeButton, VibeButtonSurface } from "../vibe/vibe-button";
 import { VibeSearchField } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
@@ -51,7 +54,8 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const latest = records[0];
   const firstDay = [records.at(-1)?.day, trendHistory?.firstDay].filter(Boolean).sort()[0];
   const manual = source.kind === "manual";
-  const { data, retry } = useAccountHistory(manual ? null : source.id, snapshot);
+  const tzzb = isLocalTzzbSource(source) ? source.tzzb : null;
+  const { data, retry } = useAccountHistory(manual || tzzb ? null : source.id, snapshot);
   const history = data && "history" in data ? data.history : [];
   const name = assetSourceDisplayName(source);
   const review = visible && balanceReview(records);
@@ -76,7 +80,12 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
   return <div className="slim-account slim-section slim-enter">
-      <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}
+      {tzzb ? <>
+        {source.sync.error && <VibeNotice role="alert" tone="warning">{source.sync.error} 当前保留上次核对通过的数据。</VibeNotice>}
+        <TzzbBalances snapshot={tzzb} account readAt={source.sync.error ? null : Date.parse(source.sync.lastAttemptAt)} />
+        {children}
+        <small>本地展示已替代手工 A 股余额，未改动历史记录或收益账本。</small>
+      </> : <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}
         range={{ ...range, currentDay, firstDay: manual ? firstDay : history[0]?.day }}
         reportingCurrency={manual && latest ? latest.currency : currency} showSensitiveInfo={visible} formatAmount={formatAssetAmount}
         historyStatus={!data ? <p className="trend-note" role="status">正在读取余额走势…</p> :
@@ -95,7 +104,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
               source={{ ...source, manualRecords: records }} reviewDay={review ? review.day : undefined}
               detailed showSensitiveInfo={visible} formatAmount={formatAssetAmount}
               onDeleteRecord={deletion.open} deleteDisabled={deletion.blocked} onEditRecord={setEditing} />
-          </div> : undefined }} />
+          </div> : undefined }} />}
       {manual && editing !== null && <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
         currentDay={currentDay} defaultCurrency={defaultManualAssetRecordCurrency(records)} records={records} record={editing}
         member={members.find(member => member.sourceId === source.id)} onClose={() => setEditing(null)} />}
