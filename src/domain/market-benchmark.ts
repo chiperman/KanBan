@@ -31,6 +31,7 @@ export interface MarketBenchmarkAssetPoint {
 
 export interface MarketBenchmarkComparison {
   baselineDay: string | null;
+  carriedFrom?: Partial<Record<MarketBenchmarkSymbol, string>>;
   points: Array<{
     ".NDX.US": string | null;
     ".SPX.US": string | null;
@@ -69,12 +70,12 @@ function completeAssetPoint(
 export function createMarketBenchmarkPriceLookup(
   candles: readonly MarketBenchmarkCandlestick[],
   availableAt: (time: number) => number = (time) => time,
-): (cutoff: number) => string | null {
+): (cutoff: number) => MarketBenchmarkCandlestick | null {
   const prices = candles.flatMap((candle) => {
     if (!isMarketBenchmarkPrice(candle)) return [];
     const availableTime = availableAt(Date.parse(candle.time));
     return Number.isFinite(availableTime)
-      ? [{ close: candle.close, availableAt: availableTime }]
+      ? [{ candle, availableAt: availableTime }]
       : [];
   }).toSorted((left, right) => left.availableAt - right.availableAt);
 
@@ -86,7 +87,7 @@ export function createMarketBenchmarkPriceLookup(
       if (prices[middle]!.availableAt <= cutoff) start = middle + 1;
       else end = middle;
     }
-    return prices[start - 1]?.close ?? null;
+    return prices[start - 1]?.candle ?? null;
   };
 }
 
@@ -110,7 +111,7 @@ export function buildMarketBenchmarkComparison(input: {
     createMarketBenchmarkPriceLookup(input.candles[symbol]),
   ]));
   const closeAt = (symbol: MarketBenchmarkSymbol, observedAt: string) =>
-    prices.get(symbol)!(Date.parse(observedAt));
+    prices.get(symbol)!(Date.parse(observedAt))?.close ?? null;
 
   const firstComparableIndex = completePoints.findIndex((point) =>
     symbols.every((symbol) =>

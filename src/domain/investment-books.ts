@@ -535,7 +535,7 @@ type AutomaticValue = Pick<BookValuation, "day" | "amount" | "estimate"> & {
   missingAll?: boolean;
 };
 
-function firstUnconvertedFundingDay(records: readonly BookRecord[], currency: BookRecord["currency"]) {
+export function firstUnconvertedFundingDay(records: readonly BookRecord[], currency: BookRecord["currency"]) {
   return records.reduce<string | null>((day, row) =>
     (row.kind === "deposit" || row.kind === "withdrawal") && row.currency !== currency &&
     (day === null || row.day < day) ? row.day : day, null);
@@ -543,7 +543,7 @@ function firstUnconvertedFundingDay(records: readonly BookRecord[], currency: Bo
 
 /** 固定起点的日末区间表现；起点当日资金已包含在起点资产内，不重复扣除。 */
 export function createInvestmentBookIntervalAnalyzer(input: {
-  points: readonly BookPoint[];
+  points: readonly Pick<BookPoint, "day" | "total">[];
   state: BookViewState;
   bookId: InvestmentBookId;
   startDay: string;

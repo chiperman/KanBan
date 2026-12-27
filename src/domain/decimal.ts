@@ -92,7 +92,7 @@ export function createTimeWeightedSum(
     elapsed += digits * BigInt(value.time - start);
     return { time: value.time, net: cumulative, elapsed };
   });
-  return (end: number) => {
+  function prefixAt(end: number) {
     let low = 0;
     let high = flows.length;
     while (low < high) {
@@ -100,13 +100,23 @@ export function createTimeWeightedSum(
       if (flows[middle].time <= end) low = middle + 1;
       else high = middle;
     }
-    const prefix = flows[low - 1];
-    // Σ 金额 × 剩余时长 = 累计净额 × 区间时长 − Σ 金额 × 已过时长。
-    const weighted = prefix ? prefix.net * BigInt(end - start) - prefix.elapsed : 0n;
+    return flows[low - 1];
+  }
+  // 指定 after 时只计 (after, end] 内的流水。先在相同精度下相减，避免重复折回十进制字符串。
+  return (end: number, after?: number) => {
+    const last = prefixAt(end);
+    const prior = after === undefined ? undefined : prefixAt(after);
+    const from = after ?? start;
+    const span = end > from ? String(end - from) : null;
+    if (last === prior) return { hasFlows: false, net: "0", span, weightedSum: "0" };
+    const net = (last?.net ?? 0n) - (prior?.net ?? 0n);
+    const elapsed = (last?.elapsed ?? 0n) - (prior?.elapsed ?? 0n);
+    // Σ 金额 × 剩余时长 = 区间净额 × (期末 − 固定原点) − 区间内以同一原点计的时间加权和。
+    const weighted = net * BigInt(end - start) - elapsed;
     return {
-      hasFlows: prefix !== undefined,
-      net: stringify({ digits: prefix?.net ?? 0n, scale }),
-      span: end > start ? String(end - start) : null,
+      hasFlows: true,
+      net: stringify({ digits: net, scale }),
+      span,
       weightedSum: stringify({ digits: weighted, scale }),
     };
   };

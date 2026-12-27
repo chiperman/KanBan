@@ -1,3 +1,33 @@
+import { decimalCompare, decimalMultiply } from "./decimal";
+import type { InvestmentPeriod } from "./investment-periods";
+import type { ReportingCurrency } from "./valuation";
+
+type TrendPeriod = Pick<InvestmentPeriod, "period" | "total" | "currency" | "profit" | "returnRatio">;
+
+export function investmentTrendValues(
+  series: readonly TrendPeriod[], metric: "return" | "profit", reporting: ReportingCurrency,
+) {
+  const rate = metric === "return";
+  // 「全部账本」也可能只有一本已开始。仅在所有可用收益同币种时使用原币。
+  let currency: ReportingCurrency | "%" = rate ? "%" : reporting;
+  if (!rate) {
+    const unit = series.find(row => row.profit !== null)?.currency;
+    if (unit && unit !== reporting && series.every(row => row.profit === null || row.currency === unit)) currency = unit;
+  }
+  const amounts = series.map(row => {
+    if (rate) return row.returnRatio === null ? null : decimalMultiply(row.returnRatio, "100");
+    return row.currency === currency ? row.profit : null;
+  });
+
+  const first = series[0];
+  if (first && first.period.start === first.period.end && !first.period.includeStart && first.total !== null &&
+      (rate ? decimalCompare(first.total, "0") > 0 : first.currency === currency) &&
+      amounts.some(amount => amount !== null)) {
+    amounts[0] = "0";
+  }
+  return { currency, amounts };
+}
+
 export type InvestmentPerformanceIntervalPreset =
   | "7d"
   | "month-to-date"

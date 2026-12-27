@@ -21,7 +21,8 @@ function settledAt(time: number): number {
 export function buildInvestmentBookBenchmarkComparison(input: {
   candles: Record<MarketBenchmarkSymbol, MarketBenchmarkCandlestick[]>;
   enabledSymbols: MarketBenchmarkSymbol[];
-  points: BookPoint[];
+  points: Pick<BookPoint, "day" | "total" | "netInvestment">[];
+  combinedRatio?(start: string, end: string): string | null;
   records: BookRecord[];
 }): MarketBenchmarkComparison {
   const unavailable = (reason: string): MarketBenchmarkComparison => ({ baselineDay: null, points: [], reason });
@@ -32,28 +33,43 @@ export function buildInvestmentBookBenchmarkComparison(input: {
     createMarketBenchmarkPriceLookup(input.candles[symbol], settledAt),
   ]));
   // 账本只有自然日而无观测时刻，统一采用上海当日零点前已收盘价格，不借用盘中或未来日 K。
-  const closeAt = (symbol: MarketBenchmarkSymbol, day: string) => {
+  const candleAt = (symbol: MarketBenchmarkSymbol, day: string) => {
     const cutoff = Date.parse(`${day}T00:00:00+08:00`);
     return prices.get(symbol)!(cutoff);
   };
   const points = input.points.toSorted((a, b) => a.day.localeCompare(b.day));
   const baseline = points.find(point => point.total !== null && point.netInvestment !== null &&
-    decimalCompare(point.total, "0") > 0 && symbols.every(symbol => closeAt(symbol, point.day) !== null));
+    decimalCompare(point.total, "0") > 0 && symbols.every(symbol => candleAt(symbol, point.day) !== null));
   if (!baseline) return unavailable("缺少已确认本金与资金归属的资产记录，或指数历史未覆盖所选区间。");
-  const baselineCloses = new Map(symbols.map(symbol => [symbol, closeAt(symbol, baseline.day)!]));
-  const totals = createDailyCashflowTotals(input.records.filter(record => !record.voidedAt), baseline.day, "closing");
+  const baselineCandles = new Map(symbols.map(symbol => [symbol, candleAt(symbol, baseline.day)!]));
+  // 多账本由调用方按各自原币计算并折算本金，不能把不同币种的流水直接相加。
+  const totals = input.combinedRatio ? null :
+    createDailyCashflowTotals(input.records.filter(record => !record.voidedAt), baseline.day, "closing");
   const results: MarketBenchmarkComparison["points"] = points.filter(point => point.day >= baseline.day).map(point => {
-    const flows = totals(point.day);
-    const profit = point.total === null ? null : decimalSubtract(decimalSubtract(point.total, baseline.total!), flows.net);
-    const assets = point.netInvestment === null || profit === null ? null : point.day === baseline.day ? "0" :
-      modifiedDietzReturn(baseline.total!, profit, flows);
+    let assets: string | null = null;
+    if (point.netInvestment !== null && point.total !== null) {
+      if (point.day === baseline.day) assets = "0";
+      else if (input.combinedRatio) assets = input.combinedRatio(baseline.day, point.day);
+      else if (totals) {
+        const flows = totals(point.day);
+        const profit = decimalSubtract(decimalSubtract(point.total, baseline.total!), flows.net);
+        assets = modifiedDietzReturn(baseline.total!, profit, flows);
+      }
+    }
     const result: MarketBenchmarkComparison["points"][number] = { day: point.day, assets, ".SPX.US": null, ".NDX.US": null };
     for (const symbol of symbols) {
-      const close = closeAt(symbol, point.day);
-      result[symbol] = close === null ? null : decimalSubtract(decimalDivide(close, baselineCloses.get(symbol)!), "1");
+      const candle = candleAt(symbol, point.day);
+      result[symbol] = candle === null ? null : decimalSubtract(decimalDivide(candle.close, baselineCandles.get(symbol)!.close), "1");
     }
     return result;
   });
   if (results.filter(point => point.assets !== null).length < 2) return unavailable("所选区间至少需要两个可计算收益率且有指数覆盖的资产日期。");
-  return { baselineDay: baseline.day, points: results, reason: null };
+  // 整个区间只有一根可用日 K 时保留休市沿用口径，但不能将旧价解释为指数持平。
+  const carriedFrom: MarketBenchmarkComparison["carriedFrom"] = {};
+  for (const [symbol, first] of baselineCandles) {
+    if (candleAt(symbol, results.at(-1)!.day) === first) {
+      carriedFrom[symbol] = newYorkDay.format(new Date(first.time));
+    }
+  }
+  return { baselineDay: baseline.day, points: results, reason: null, carriedFrom };
 }
