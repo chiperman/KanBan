@@ -11,7 +11,7 @@ import {
   type createInvestmentBookIntervalAnalyzer,
 } from "@/domain/investment-books";
 import { rangeDays } from "@/domain/investment-performance-trend";
-import type { AssetTrendEvent } from "@/ui/asset-trend-chart";
+import type { AssetTrendEvent } from "@/ui/asset-trend/shared";
 import { longbridgeOriginalFundingAmount } from "@/ui/investment-book-record-amount";
 
 import { fundingRecordBasis, labels, type InvestmentBookSource } from "./shared";

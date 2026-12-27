@@ -1,108 +1,97 @@
-import { Line, LineDrawShape, matchByDataKey, usePlotArea, type LineDrawShapeProps } from "recharts";
+import { memo, useMemo, useRef } from "react";
+import { Curve } from "recharts";
 
 import { TrendDotPattern } from "@/ui/trend-dot-pattern";
+import { FundingEventOverlay } from "./funding-events";
+import { useTrendVertices } from "./interpolate";
+import type { TrendBounds } from "./layout";
+import type { AssetTrendChartPoint, AssetTrendChartProps } from "./shared";
 
-import { TREND_CHART_ANIMATION_DURATION } from "./shared";
-
-export const matchTrendPointsByDay = matchByDataKey("day");
-
-type CurveLineProps = {
-  dataKey: string;
+export type TrendLine = {
+  values: (number | null)[];
   stroke: string;
-  type?: "linear" | "monotone" | "stepAfter";
-  activeDot?: boolean;
-  connectNulls?: boolean;
-  dot?: boolean;
-  filter?: string;
+  type?: AssetTrendChartProps["lineType"];
   strokeDasharray?: string;
   strokeWidth?: number;
-  name?: string;
-  matchByDay?: boolean;
-  showEndMarker?: boolean;
 };
 
-function LineWithEndMarker(props: LineDrawShapeProps) {
-  const end = props.points?.findLast(({ x, y }) => x != null && y != null);
+function useLinePoints(bounds: TrendBounds, values: TrendLine["values"]) {
+  const target = useMemo(() => values.flatMap((value, i) => value === null ? [] :
+    [{ x: bounds.x(i), y: bounds.y(value) }]), [bounds, values]);
+  const points = useTrendVertices(target);
+  return { points, moving: points !== target };
+}
+
+const ComparisonLine = memo(function ComparisonLine({ bounds, line, historical }: {
+  bounds: TrendBounds;
+  line: TrendLine;
+  historical?: boolean;
+}) {
+  const { points } = useLinePoints(bounds, line.values);
+  if (points.length === 1 && historical) {
+    return <circle cx={points[0].x} cy={points[0].y} r={3} fill="var(--surface)" stroke={line.stroke} />;
+  }
+  if (points.length < 2) return null;
+  return <Curve className="recharts-line-curve" points={points} type={line.type ?? "monotone"}
+    layout="horizontal" fill="none" stroke={line.stroke} strokeWidth={line.strokeWidth ?? 2.4}
+    strokeDasharray={line.strokeDasharray} strokeLinecap="round" strokeLinejoin="round" />;
+});
+
+const ink = "var(--trend-ink, var(--display))";
+
+export const TrendLines = memo(function TrendLines({
+  bounds, values, type, glow, dots, data, showEndMarker, historical, comparisons,
+}: {
+  bounds: TrendBounds;
+  values: TrendLine["values"];
+  type: NonNullable<TrendLine["type"]>;
+  glow?: string;
+  dots?: string;
+  data: AssetTrendChartPoint[];
+  showEndMarker: boolean;
+  historical?: TrendLine | null;
+  comparisons?: TrendLine[];
+}) {
+  const path = useRef<SVGPathElement>(null);
+  const { points, moving } = useLinePoints(bounds, values);
+  const end = points.at(-1);
+  const funded = useMemo(() => data.some(point => point.events?.length), [data]);
   return (
     <>
-      <LineDrawShape {...props} />
-      {end && !(props.isEntrance && props.isAnimating) ? (
-        <circle
-          aria-hidden="true"
-          className="asset-trend-end-marker"
-          cx={end.x!}
-          cy={end.y!}
-          fill="var(--surface)"
-          pointerEvents="none"
-          r={5}
-          stroke={props.stroke}
-          strokeWidth={2.4}
-        />
-      ) : null}
+      {historical && <ComparisonLine line={historical} bounds={bounds} historical />}
+      {dots && points.length > 1 && (
+        <Curve className="recharts-area-area" points={points} baseLine={bounds.bottom} type={type}
+          layout="horizontal" fill={`url(#${dots})`} stroke="none" />
+      )}
+      {points.length > 1 && (
+        <Curve pathRef={path} className="recharts-line-curve" points={points} type={type}
+          layout="horizontal" fill="none" stroke={ink} strokeWidth={2}
+          filter={glow ? `url(#${glow})` : undefined} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+      {end && showEndMarker && <circle aria-hidden="true" className="asset-trend-end-marker"
+        cx={end.x} cy={end.y} r={5} fill="var(--surface)" stroke={ink} strokeWidth={2.4} />}
+      {comparisons?.map(line => <ComparisonLine key={line.stroke} line={line} bounds={bounds} />)}
+      {funded && !moving && (
+        <FundingEventOverlay points={data} values={values} bounds={bounds} pathRef={path} type={type} />
+      )}
     </>
   );
-}
+});
 
-export function CurveLine({
-  dataKey,
-  stroke,
-  type = "monotone",
-  activeDot = false,
-  connectNulls = true,
-  dot = false,
-  filter,
-  strokeDasharray,
-  strokeWidth = 2.4,
-  name,
-  matchByDay = false,
-  showEndMarker = false,
-}: CurveLineProps) {
-  return (
-    <Line
-      activeDot={
-        activeDot
-          ? {
-              r: 5,
-              fill: "var(--surface)",
-              stroke,
-              strokeWidth: 2.5,
-            }
-          : false
-      }
-      connectNulls={connectNulls}
-      dataKey={dataKey}
-      dot={dot}
-      filter={filter}
-      animationDuration={TREND_CHART_ANIMATION_DURATION}
-      animationEasing="ease-out"
-      animationMatchBy={matchByDay ? matchTrendPointsByDay : undefined}
-      isAnimationActive="auto"
-      name={name}
-      shape={showEndMarker ? LineWithEndMarker : undefined}
-      stroke={stroke}
-      strokeDasharray={strokeDasharray}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth={strokeWidth}
-      type={type}
-    />
-  );
-}
-
-export function TrendEffects({ dotsId, glowId }: { dotsId: string; glowId?: string }) {
-  const plotArea = usePlotArea();
+export const TrendEffects = memo(function TrendEffects({ dotsId, glowId, bounds }: { dotsId: string; glowId?: string; bounds: TrendBounds }) {
+  const { left, right, top, bottom } = bounds;
   return (
     <defs>
-      {plotArea ? <TrendDotPattern height={plotArea.height} id={dotsId} top={plotArea.y} /> : null}
-      {plotArea && glowId ? (
+      <TrendDotPattern height={bottom - top} id={dotsId} top={top} />
+      {glowId ? (
         <filter
           colorInterpolationFilters="sRGB"
           filterUnits="userSpaceOnUse"
-          height={plotArea.height + 48}
+          height={bottom - top + 48}
           id={glowId}
-          width={plotArea.width + 48}
-          x={plotArea.x - 24}
-          y={plotArea.y - 24}
+          width={right - left + 48}
+          x={left - 24}
+          y={top - 24}
         >
           <feGaussianBlur in="SourceGraphic" stdDeviation="6" />
           <feComponentTransfer result="wideGlow">
@@ -121,35 +110,4 @@ export function TrendEffects({ dotsId, glowId }: { dotsId: string; glowId?: stri
       ) : null}
     </defs>
   );
-}
-
-export function TrendExtentLabels({
-  minimum,
-  maximum,
-  isSensitiveHidden,
-}: {
-  minimum: string;
-  maximum: string;
-  isSensitiveHidden: boolean;
-}) {
-  const plotArea = usePlotArea();
-  if (!plotArea) return null;
-  return (
-    <g
-      className="asset-trend-extent-labels"
-      fill="var(--secondary)"
-      fontFamily="var(--f-mono)"
-      fontSize={12}
-      fontWeight={500}
-    >
-      <text x={plotArea.x} y={plotArea.y - 12}>
-        {isSensitiveHidden ? "••••••" : maximum}
-      </text>
-      {minimum !== maximum ? (
-        <text x={plotArea.x} y={plotArea.y + plotArea.height + 20}>
-          {isSensitiveHidden ? "••••••" : minimum}
-        </text>
-      ) : null}
-    </g>
-  );
-}
+});

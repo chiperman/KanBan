@@ -15,7 +15,6 @@ import {
   DatePicker,
   DatePickerContent,
   DatePickerInput,
-  DatePickerPreset,
   DatePickerTrigger,
 } from "@ui-sdk/react/date-picker";
 import { useRef, useState, type KeyboardEvent } from "react";
@@ -24,7 +23,6 @@ import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { restoreFocusAfterOutsidePress } from "@/ui/vibe/restore-focus-after-outside-press";
 import { useCloseOnFieldDisabled } from "@/ui/vibe/use-close-on-field-disabled";
 import { useNarrowViewport } from "@/ui/vibe/use-narrow-viewport";
-import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
@@ -201,8 +199,7 @@ export function VibeDateField({
   );
 }
 
-export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange }: {
-  presets: { label: string; value: [string, string] }[];
+export function VibeDateRangeField({ fieldId, max, value, onValueChange }: {
   fieldId: string;
   max: string;
   value: [startDay: string, endDay: string];
@@ -219,7 +216,6 @@ export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange
   const startId = `${fieldId}-start`;
   const endId = `${fieldId}-end`;
   const activeId = activeField === "start" ? startId : endId;
-  const hintId = `${fieldId}-hint`;
   const calendarId = `${fieldId}-calendar`;
 
   function openFromInput(input: HTMLInputElement, day: string) {
@@ -294,7 +290,7 @@ export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange
       }}
       onValueChange={(next, details) => {
         if (Array.isArray(next)) onValueChange(next);
-        if (details.reason === "input-commit" || details.reason === "preset-press") {
+        if (details.reason === "input-commit") {
           if (narrow) setCalendarOpen(false);
           else controller.close();
         }
@@ -325,7 +321,7 @@ export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange
                       <input
                         {...props}
                         aria-controls={inlineOpen ? calendarId : props["aria-controls"]}
-                        aria-describedby={invalid ? `${hintId} ${errorId}` : hintId}
+                        aria-describedby={invalid ? errorId : undefined}
                         data-calendar-active={inlineOpen && activeField === field ? "" : undefined}
                       />
                       <VibeIcon name="calendar" className="vibe-date-field__calendar-icon" />
@@ -353,16 +349,6 @@ export function VibeDateRangeField({ fieldId, max, presets, value, onValueChange
             </div>
           );
         })}
-      </div>
-      <p className="vibe-date-field__hint" id={hintId}>输入日期后按 Enter 确认，或从日历选择。</p>
-      <div className="vibe-date-field__presets">
-        {presets.map(preset => (
-          <DatePickerPreset
-            key={preset.label}
-            value={preset.value}
-            render={<VibeButtonSurface variant="text" size="compact" className="vibe-button--range">{preset.label}</VibeButtonSurface>}
-          />
-        ))}
       </div>
       {narrow ? inlineOpen && (
         <Calendar

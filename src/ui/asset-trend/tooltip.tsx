@@ -1,15 +1,5 @@
-import {
-  createContext,
-  useContext,
-  useState,
-  type PointerEvent,
-  type ReactNode,
-} from "react";
-import {
-  Tooltip,
-  useActiveTooltipCoordinate,
-  usePlotArea,
-} from "recharts";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { TrendBounds } from "./layout";
 
 import { marketBenchmarkLabel } from "@/domain/market-benchmark";
 import { formatShanghaiFullDayLabel } from "@/ui/shanghai-date-time";
@@ -64,71 +54,55 @@ function trendTooltipSizing(points: TrendTooltipRow[][]): TrendTooltipSizer[][] 
   return rows.map((row) => [...row.values()]);
 }
 
-const TrendPointerContext = createContext<number | null>(null);
-
-export function TrendChartSurface({ children }: { children: ReactNode }) {
-  const [pointerX, setPointerX] = useState<number | null>(null);
-
-  function trackPointer(event: PointerEvent<HTMLDivElement>) {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (bounds.width === 0) return;
-    setPointerX(((event.clientX - bounds.left) * event.currentTarget.clientWidth) / bounds.width);
-  }
-
-  return (
-    <div
-      className="total-trend-chart-wrap"
-      onKeyDownCapture={() => setPointerX(null)}
-      onPointerDown={trackPointer}
-      onPointerLeave={() => setPointerX(null)}
-      onPointerMove={trackPointer}
-    >
-      <TrendPointerContext value={pointerX}>{children}</TrendPointerContext>
-    </div>
-  );
-}
-
-function TrendChartCursor() {
-  const pointerX = useContext(TrendPointerContext);
-  const coordinate = useActiveTooltipCoordinate();
-  const plotArea = usePlotArea();
-  if (!plotArea || !coordinate) return null;
-  const x = Math.max(plotArea.x, Math.min(pointerX ?? coordinate.x, plotArea.x + plotArea.width));
-
-  return (
-    <line
-      className="recharts-tooltip-cursor"
-      pointerEvents="none"
-      stroke="var(--line-2)"
-      strokeWidth={1}
-      x1={x}
-      x2={x}
-      y1={plotArea.y}
-      y2={plotArea.y + plotArea.height}
-    />
-  );
+function ActiveTrendTooltip<Point>({ data, point, rowsForPoint }: {
+  data: Point[];
+  point: Point;
+  rowsForPoint: (point: Point) => TrendTooltipRow[];
+}) {
+  // 首次显示时再计算等宽占位，移动光标期间沿用同一批数据的尺寸。
+  const sizing = useMemo(() => trendTooltipSizing(data.map(rowsForPoint)), [data, rowsForPoint]);
+  return <TrendTooltipSurface rows={rowsForPoint(point)} sizing={sizing} />;
 }
 
 export function renderTrendTooltip<Point>(
   data: Point[],
   rowsForPoint: (point: Point) => TrendTooltipRow[],
 ) {
-  const sizing = trendTooltipSizing(data.map(rowsForPoint));
-  return (
-    <Tooltip
-      content={({ active, payload }) => {
-        const point = payload?.[0]?.payload as Point | undefined;
-        if (!active || point === undefined) return null;
-        return <TrendTooltipSurface rows={rowsForPoint(point)} sizing={sizing} />;
-      }}
-      cursor={<TrendChartCursor />}
-      filterNull={false}
-      offset={TREND_TOOLTIP_OFFSET}
-      isAnimationActive="auto"
-      animationDuration={250}
-      animationEasing="ease-out"
-    />
+  return (index: number) => (
+    <ActiveTrendTooltip data={data} point={data[index]} rowsForPoint={rowsForPoint} />
   );
+}
+
+function tooltipOffset(at: number, size: number, min: number, max: number) {
+  const forward = at + TREND_TOOLTIP_OFFSET;
+  return Math.max(min, forward + size <= max ? forward : at - size - TREND_TOOLTIP_OFFSET);
+}
+
+export function TrendTooltip({ children, bounds, x, y }: {
+  children: ReactNode;
+  bounds: TrendBounds;
+  x: number;
+  y: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const element = ref.current!;
+    const measure = () => {
+      const { width, height } = element.getBoundingClientRect();
+      setSize(last => width === last.width && height === last.height ? last : { width, height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const left = tooltipOffset(x, size.width, bounds.left, bounds.right);
+  const top = tooltipOffset(y, size.height, bounds.top, bounds.bottom);
+  return <div ref={ref} className="asset-trend-tooltip-anchor" role="status"
+    style={{ transform: `translate(${left}px, ${top}px)`, visibility: size.width ? "visible" : "hidden" }}>
+    {children}
+  </div>;
 }
 
 function hasTrendRecord(point: AssetTrendChartPoint): boolean {
@@ -333,15 +307,17 @@ export function benchmarkTooltipRows(
         formattedAmount === null || isSensitiveHidden ? undefined : { value: formattedAmount },
     });
   }
-  for (const symbol of enabledSymbols)
+  for (const symbol of enabledSymbols) {
+    const carried = benchmark.comparison?.carriedFrom?.[symbol];
     rows.push(
       benchmarkTooltipReturnRow(
         marketBenchmarkLabel(symbol),
-        point[symbol],
+        carried ? null : point[symbol],
         isSensitiveHidden,
-        { series: symbol === ".SPX.US" ? "spx" : "ndx" },
+        { series: symbol === ".SPX.US" ? "spx" : "ndx", unavailable: carried && `沿用 ${carried} 收盘` },
       ),
     );
+  }
   rows.push(...fundingEventRows(point.events, formatAmount, isSensitiveHidden));
   return rows;
 }

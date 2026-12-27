@@ -1,36 +1,28 @@
 "use client";
 
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import dynamic from "next/dynamic";
 import { useId, useState, type ReactNode } from "react";
 import {
-  calendarTrendRange,
   trendRangeBounds,
   type InvestmentPerformanceCustomRange,
   type InvestmentPerformanceIntervalPreset,
 } from "@/domain/investment-performance-trend";
 import type { AssetTrendChartProps } from "@/ui/asset-trend/shared";
-import { VibeButton } from "@/ui/vibe/vibe-button";
-import { VibeRadio, VibeRadioGroup } from "@/ui/vibe/vibe-radio";
-import { VibeDateRangeField } from "@/ui/vibe/vibe-date-field";
+import { dateSpan } from "./asset-trend/selection";
+import { VibeButton, VibeButtonSurface } from "@/ui/vibe/vibe-button";
+import { VibeSegmentedControl } from "@/ui/vibe/vibe-segmented-control";
+import { AssetTrendChart } from "./asset-trend-chart";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
-import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
+import { useTrendAppearance } from "@/ui/workbench-display-preferences";
 
-const AssetTrendChart = dynamic(() => import("./asset-trend-chart").then(module => module.AssetTrendChart));
+const TrendDateDialog = dynamic(() => import("./asset-trend/date-dialog").then(module => module.TrendDateDialog), { ssr: false });
 
 const RANGE_OPTIONS = [
   { value: "7d", label: "1周" },
   { value: "1m", label: "1月" },
-  { value: "6m", label: "半年" },
-  { value: "1y", label: "1年" },
   { value: "all", label: "全部" },
-] as const;
-
-const CALENDAR_RANGES = [
-  { value: "month-to-date", label: "本月" },
-  { value: "previous-month", label: "上月" },
-  { value: "year-to-date", label: "本年" },
-  { value: "previous-year", label: "去年" },
 ] as const;
 
 export type AssetTrendRangeSelection = {
@@ -46,13 +38,14 @@ export type AssetTrendRange = AssetTrendRangeSelection & {
   currentDay: string;
   firstDay?: string;
   pending?: boolean;
+  annual?: { year?: string; years: string[]; onYear(year: string): void };
 };
 
 export function useAssetTrendRange(initialSelection?: Pick<AssetTrendRangeSelection, "preset" | "customRange">): AssetTrendRangeSelection {
   const [selection, setSelection] = useState<{
     preset: InvestmentPerformanceIntervalPreset;
     customRange: InvestmentPerformanceCustomRange | null;
-  }>(initialSelection ?? { preset: "all", customRange: null });
+  }>(initialSelection ?? { preset: "1m", customRange: null });
   return {
     ...selection,
     onChange: (preset, customRange) => setSelection({ preset, customRange }),
@@ -62,132 +55,142 @@ export function useAssetTrendRange(initialSelection?: Pick<AssetTrendRangeSelect
 export function AssetTrendPanel({
   range,
   metricControls,
+  hideRange,
   children,
-  emptyMessage,
   title,
-  showRangeControls = true,
+  selectionNotice,
+  selectionSummary,
+  expandedDetails,
   ...chart
 }: Omit<AssetTrendChartProps, "currentDay" | "showDotFill"> & {
   range: AssetTrendRange;
   metricControls?: ReactNode;
+  hideRange?: boolean;
   children?: ReactNode;
-  emptyMessage?: string;
   title?: string;
-  showRangeControls?: boolean;
+  selectionNotice?: string;
+  selectionSummary?: ReactNode;
+  expandedDetails?: ReactNode;
 }) {
-  const { showTrendDots } = useWorkbenchDisplayPreferences();
-  return <div
-    className="asset-trend-panel"
-    aria-busy={range.pending || undefined}
-  >
+  const appearance = useTrendAppearance(chart.lineType);
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  function draw(large: boolean) {
+    const props: AssetTrendChartProps = {
+      ...chart,
+      ...appearance,
+      currentDay: range.currentDay,
+      chartHeight: large ? Math.max(260, Math.min(600, window.innerHeight - 300)) : chart.chartHeight,
+      onToggleExpand: () => setExpanded(!large),
+      onSelectRange: range.pending ? undefined : (startDay, endDay) => {
+        if (chart.onSelectRange) chart.onSelectRange(startDay, endDay);
+        else range.onChange("custom", { startDay, endDay });
+      },
+    };
+    return <AssetTrendChart key={chart.currency === "%" ? "percent" : "amount"} {...props} />;
+  }
+  const summary = <>
+    {selectionNotice && <small role="status" className="trend-selection-notice">{selectionNotice}</small>}
+    {selectionSummary}
+  </>;
+  const toolbar = <header className="asset-trend-panel__toolbar">
+    {title && <h2>{title}</h2>}
     {metricControls}
-    {title ? <header className="asset-trend-panel__toolbar">
-      {title ? <h2>{title}</h2> : null}
-    </header> : null}
+    {!hideRange && <AssetTrendRangeControls range={range} />}
+    <div className="trend-actions">
+      <VibeButton variant="outline" size="compact" type="button" shape="square" title="展开走势" aria-label="展开走势" onClick={() => setExpanded(true)}>
+        <VibeIcon name="fullscreen" still />
+      </VibeButton>
+    </div>
+  </header>;
+  return <div className="asset-trend-panel" aria-busy={range.pending || undefined}>
+    {toolbar}
     {children}
-    <AssetTrendChart
-      {...chart}
-      currentDay={range.currentDay}
-      showDotFill={showTrendDots}
-      emptyMessage={emptyMessage}
-    />
-    {showRangeControls ? <AssetTrendRangeControls range={range} /> : null}
+    {!expanded && summary}
+    {draw(false)}
+    {expanded && <VibeDialog title={chart.ariaLabel} titleId={id} className="expanded-trend"
+      onClose={() => setExpanded(false)}
+      actions={<VibeButton type="button" onClick={() => setExpanded(false)}>收起走势</VibeButton>}>
+      <div className="asset-trend-panel__toolbar">
+        {metricControls}
+        <AssetTrendRangeControls range={range} />
+      </div>
+      {summary}
+      {draw(true)}
+      {expandedDetails}
+    </VibeDialog>}
   </div>;
 }
 
-export function AssetTrendRangeControls({ range, showCustomRangeLabel = true }: {
-  range: AssetTrendRange;
-  showCustomRangeLabel?: boolean;
-}) {
-  const id = useId();
+export function AssetTrendRangeControls({ range }: { range: AssetTrendRange }) {
+  const bounds = trendRangeBounds(range.preset, range.currentDay, range.firstDay, range.customRange);
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<[string, string]>([range.currentDay, range.currentDay]);
-  const [startDay, endDay] = draft;
-  const validRange = startDay !== "" && endDay !== "" &&
-    startDay <= endDay && endDay <= range.currentDay;
-  const rangeControl = (
-    <div className="asset-trend-panel__range">
-      <VibeRadioGroup
-        className="asset-trend-panel__range-options"
+  const { annual } = range;
+  const dates = bounds ? dateSpan(bounds.startDay, bounds.endDay) : "自定义日期";
+  const pastYear = bounds && bounds.startDay !== bounds.endDay &&
+    bounds.startDay.slice(0,4) === bounds.endDay.slice(0,4) && !bounds.endDay.startsWith(range.currentDay.slice(0,4));
+  const label = annual?.year ? annual.year + " 年" :
+    range.preset === "all" ? "记账以来" : pastYear ? bounds.startDay.slice(0,4) + "/" + dates : dates;
+  const anchor = annual?.year ?? (bounds?.endDay ?? range.currentDay).slice(0,4);
+  const index = annual?.years.indexOf(anchor) ?? -1;
+  function stepYear(direction: 1 | -1) {
+    const target = index >= 0 ? annual?.years[index + direction] : undefined;
+    const previous = direction === 1;
+    return <VibeButton type="button" size="compact" variant="text" shape="square"
+      aria-label={previous ? "上一年" : "下一年"} disabled={!target || range.pending}
+      onClick={() => target && annual?.onYear(target)}>
+      <VibeIcon name="chevron" still />
+    </VibeButton>;
+  }
+  const quickRanges = (
+      <VibeSegmentedControl
         label="分析区间"
+        options={RANGE_OPTIONS}
         value={range.preset === "custom" ? null : range.preset}
         disabled={range.pending}
-        onValueChange={choosePreset}
-      >
-        {RANGE_OPTIONS.map(option => (
-          <VibeRadio
-            key={option.value}
-            className="asset-trend-panel__range-option vibe-button--range"
-            value={option.value}
-            size="compact"
-            variant="text"
-          >{option.label}</VibeRadio>
-        ))}
-      </VibeRadioGroup>
-      <VibeButton
-        aria-label="自定义分析区间"
-        aria-haspopup="dialog"
-        aria-pressed={range.preset === "custom"}
-        className="asset-trend-panel__custom-range vibe-button--range"
-        disabled={range.pending}
-        onClick={() => choosePreset("custom")}
-        title="自定义分析区间"
-        type="button"
-        variant="text"
-        size="compact"
-        shape="square"
-      ><VibeIcon name="calendar" still={range.pending} /></VibeButton>
-    </div>
-  );
-
-  function choosePreset(preset: InvestmentPerformanceIntervalPreset) {
-    if (preset !== "custom") {
-      range.onChange(preset, null);
-      return;
-    }
-    const bounds = trendRangeBounds(range.preset, range.currentDay, range.firstDay, range.customRange);
-    setDraft([bounds?.startDay ?? range.currentDay, bounds?.endDay ?? range.currentDay]);
-    setEditing(true);
-  }
-
-  return <>
-    {showCustomRangeLabel && range.preset === "custom" && range.customRange ? <p className="investment-performance__custom-range-label">
-      {range.customRange.startDay} 至 {range.customRange.endDay}
-    </p> : null}
-    {rangeControl}
-    {editing ? <VibeDialog
-      aria-label="自定义分析区间"
-      className="vibe-date-range-dialog"
-      title="自定义分析区间"
-      titleId={`${id}-title`}
-      description="按上海时间统计，缺少记录的日期留空。"
-      onClose={() => setEditing(false)}
-      onSubmit={event => {
-        event.preventDefault();
-        const invalidInput = event.currentTarget.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
-        if (invalidInput) {
-          invalidInput.focus();
-          return;
-        }
-        if (!validRange || range.pending) return;
-        range.onChange("custom", { startDay, endDay });
-        setEditing(false);
-      }}
-      actions={<>
-        <VibeButton type="button" variant="text" onClick={() => setEditing(false)}>取消</VibeButton>
-        <VibeButton type="submit" variant="primary" disabled={!validRange || range.pending}>应用区间</VibeButton>
-      </>}
-    >
-      <VibeDateRangeField
-        fieldId={`range-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`}
-        max={range.currentDay}
-        value={draft}
-        onValueChange={setDraft}
-        presets={CALENDAR_RANGES.map(({ value, label }) => {
-          const { startDay, endDay } = calendarTrendRange(value, range.currentDay);
-          return { label, value: [startDay, endDay] };
-        })}
+        onValueChange={preset => range.onChange(preset, null)}
       />
-    </VibeDialog> : null}
+  );
+  return <>
+    <div className="asset-trend-panel__range">
+      {annual ? <>
+        <div className="earnings-shortcuts">{quickRanges}</div>
+        <div className="earnings-year">
+          {stepYear(1)}
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger render={<VibeButtonSurface type="button" className="trend-dates earnings-dates" variant="text"
+              size="compact" disabled={range.pending} aria-label={"选择日期：" + label}>
+              {label}
+            </VibeButtonSurface>} />
+            <PopoverContent className="trend-period-menu" aria-label="选择分析区间" align="center" sideOffset={6} collisionPadding={12}>
+              {annual.years.map(year => <VibeButton key={year} type="button" variant="text" size="compact"
+                aria-pressed={annual.year === year} onClick={() => {
+                  setOpen(false);
+                  annual.onYear(year);
+                }}>
+                {year} 年{annual.year === year && <VibeIcon name="check" still />}
+              </VibeButton>)}
+              <div className="trend-custom-action">
+                <VibeButton type="button" variant="text" size="compact" onClick={() => {
+                  setOpen(false);
+                  setEditing(true);
+                }}>自定义日期<VibeIcon name="calendar" still /></VibeButton>
+              </div>
+            </PopoverContent>
+          </Popover>
+          {stepYear(-1)}
+        </div>
+      </> : <>
+        <VibeButton aria-label="选择日期" title="选择日期" aria-haspopup="dialog"
+          className="trend-dates" variant="text" type="button" size="compact"
+          disabled={range.pending} onClick={() => setEditing(true)}>
+          {dates}
+          <VibeIcon name="calendar" still />
+        </VibeButton>
+        {quickRanges}
+      </>}
+    </div>
+    {editing && <TrendDateDialog range={range} bounds={bounds} onClose={() => setEditing(false)} />}
   </>;
 }

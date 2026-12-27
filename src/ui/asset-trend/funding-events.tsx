@@ -1,7 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Curve, ZIndexLayer, useXAxisScale, useYAxisScale } from "recharts";
+import { useLayoutEffect, useState, type RefObject } from "react";
+import type { TrendBounds } from "./layout";
 
-import { FUNDING_EVENT_Z_INDEX, type AssetTrendChartPoint, type AssetTrendEvent } from "./shared";
+import { type AssetTrendChartPoint, type AssetTrendEvent } from "./shared";
 
 export function FundingEventMarker({
   cx,
@@ -40,85 +40,46 @@ type CurveFundingMarker = {
   kinds: AssetTrendEvent["kind"][];
 };
 
-/** Measure the rendered curve in pixels without filling missing financial values. */
-export function FundingEventOverlay({
-  points,
-  dataKey,
-  type = "monotone",
-}: {
-  points: (AssetTrendChartPoint & { value?: number | null; assets?: number | null })[];
-  dataKey: "value" | "assets";
-  type?: "linear" | "monotone" | "stepAfter";
+// 真实估值走共用坐标。估值空缺时只从已绘制的路径量取标记位置，提示和收益数据仍保留空值。
+export function FundingEventOverlay({ points, values, bounds, pathRef, type }: {
+  points: AssetTrendChartPoint[];
+  values: (number | null)[];
+  bounds: TrendBounds;
+  pathRef: RefObject<SVGPathElement | null>;
+  type: string;
 }) {
-  const xScale = useXAxisScale();
-  const yScale = useYAxisScale();
-  const pathRef = useRef<SVGPathElement>(null);
   const [markers, setMarkers] = useState<CurveFundingMarker[]>([]);
-  const curvePoints = useMemo(
-    () => points.map((point) => ({
-      x: xScale?.(point.day) ?? null,
-      y: point[dataKey] == null ? null : yScale?.(point[dataKey]) ?? null,
-      payload: point,
-    })),
-    [points, dataKey, xScale, yScale],
-  );
-
   useLayoutEffect(() => {
-    const first = curvePoints.find((point) => point.x !== null && point.y !== null);
-    const last = curvePoints.findLast((point) => point.x !== null && point.y !== null);
+    const first = values.findIndex(value => value !== null);
+    const last = values.findLastIndex(value => value !== null);
     const path = pathRef.current;
-    if (first?.x == null || last?.x == null) {
-      setMarkers([]);
-      return;
-    }
-
-    const length = path?.getTotalLength() ?? 0;
     const nextMarkers: CurveFundingMarker[] = [];
-    for (const point of curvePoints) {
-      if (!point.payload.events?.length || point.x === null || point.x < first.x || point.x > last.x) continue;
-      let cy = point.y;
-      if (cy === null) {
-        if (!path || length === 0) continue;
+    for (let i = first; i >= 0 && i <= last; i++) {
+      const { day, events } = points[i];
+      if (!events?.length) continue;
+      const cx = bounds.x(i);
+      const value = values[i];
+      let cy: number;
+      if (value === null) {
+        const length = path?.getTotalLength();
+        if (!path || !length) continue;
         let lower = 0;
         let upper = length;
-        for (let iteration = 0; iteration < 28; iteration += 1) {
+        for (let iteration = 0; iteration < 28; iteration++) {
           const middle = (lower + upper) / 2;
-          if (path.getPointAtLength(middle).x < point.x) lower = middle;
+          if (path.getPointAtLength(middle).x < cx) lower = middle;
           else upper = middle;
         }
         cy = path.getPointAtLength((lower + upper) / 2).y;
-      }
-      nextMarkers.push({
-        day: point.payload.day,
-        cx: point.x,
-        cy,
-        kinds: point.payload.events.map((event) => event.kind),
-      });
+      } else cy = bounds.y(value);
+      nextMarkers.push({ day, cx, cy, kinds: events.map(event => event.kind) });
     }
     setMarkers(nextMarkers);
-  }, [curvePoints, type]);
+  }, [points, values, bounds, pathRef, type]);
 
-  return (
-    <>
-      <Curve
-        aria-hidden="true"
-        connectNulls
-        fill="none"
-        pathRef={pathRef}
-        pointerEvents="none"
-        points={curvePoints}
-        stroke="none"
-        type={type}
-      />
-      <ZIndexLayer zIndex={FUNDING_EVENT_Z_INDEX}>
-        {markers.map((marker) => (
-          <g className="recharts-reference-dot" key={`funding-event:${marker.day}:${marker.cx}:${marker.cy}`}>
-            <FundingEventMarker {...marker} />
-          </g>
-        ))}
-      </ZIndexLayer>
-    </>
-  );
+  return markers.map(marker => (
+    <g className="recharts-reference-dot" key={marker.day}><FundingEventMarker {...marker} /></g>
+  ));
 }
 
 export function FundingEventLegend({ points }: { points: AssetTrendChartPoint[] }) {

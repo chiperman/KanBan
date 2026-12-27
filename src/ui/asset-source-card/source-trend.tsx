@@ -6,7 +6,6 @@ import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetTrendPanel, type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { rangeDays } from "@/domain/investment-performance-trend";
-import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { assetSourceTrendModel, indexSourceTrend } from "./source-trend-model";
 import type { AssetSourceView } from "./types";
@@ -46,9 +45,7 @@ export function AssetSourceTrend({
         range={range}
         ariaLabel={`${assetSourceDisplayName(source)}来源总额趋势`}
         currency={trendCurrency}
-        dateAxisPresentation="compact"
         formatAmount={formatAmount}
-        formatDay={formatShanghaiDayLabel}
         isSensitiveHidden={!showSensitiveInfo}
         lineType={isManual ? "stepAfter" : "linear"}
         points={points}
