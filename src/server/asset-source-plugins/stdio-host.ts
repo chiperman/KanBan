@@ -138,6 +138,8 @@ export class PluginSession {
       if (request.key === "rpc.ethereum" || request.key === "rpc.bsc") return this.services.rpcUrl(request.key === "rpc.ethereum" ? "ethereum" : "bsc");
     }
     if (this.callback && this.pkg.manifest.id === "longbridge") return this.callback(method, input);
+    if (this.callback && this.pkg.manifest.id === "plugin:tzzb" && p.method === "extension.call" &&
+      (method === "tzzb.save" || method === "tzzb.renewing")) return this.callback(method, input);
     throw new Error("不支持插件请求的核心能力");
   }
 

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import type { AvailablePluginStatus, PluginManagementStatus } from "@/domain/plugin-management";
 import { comparePluginVersions } from "@/domain/plugin-version";
@@ -6,6 +7,12 @@ import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 
 import { pluginCapabilityLabel, pluginChannelLabel, pluginReviewLabel } from "./labels";
 import type { Confirmation } from "./requests";
+
+function LocalTzzbLink() {
+  const [local, setLocal] = useState(false);
+  useEffect(() => { setLocal(window.location.origin === "http://localhost:3000"); }, []);
+  return local ? <VibeLink href="/asset-sources/tzzb" prefetch={false} variant="text">持仓预览</VibeLink> : null;
+}
 
 export function PluginCard({
   p,
@@ -81,6 +88,8 @@ export function PluginCard({
       </div>
       <div className="plugin-marketplace__card-actions">
         <div className="plugin-marketplace__actions">
+        {process.env.NODE_ENV === "development" && !demoMode && bundled && p.id === "plugin:tzzb" &&
+          installed?.healthy && installed.enabled ? <LocalTzzbLink /> : null}
         {bundled ? (
           installed?.healthy && installed.enabled && installed.assetSource ? (
             demoMode ? <VibeButton disabled variant="text">添加账户</VibeButton> : <VibeLink href="/asset-sources/new" variant="text">添加账户</VibeLink>

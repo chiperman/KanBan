@@ -25,6 +25,7 @@ import { usePortfolioNavigation } from "./portfolio-navigation-context";
 import { accountHref, portfolioReturn } from "./portfolio-navigation";
 import type { ProfitColorScheme } from "./profit-color-scheme";
 import { SourceSymbol } from "./source-symbol";
+import { isLocalTzzbSource } from "./tzzb-sources";
 import { VibeButton, VibeLink } from "./vibe/vibe-button";
 import { VibeSearchField } from "./vibe/vibe-field";
 import { VibeIcon } from "./vibe/vibe-icon";
@@ -50,6 +51,7 @@ function ReturnLink({ href }: {href: string}) {
   const label = pathname === "/settings" ? "数据检查"
     : pathname === "/performance" ? searchParams.get("view") === "records" ? "每日记录" : "收益分析"
     : pathname === "/assets" ? searchParams.has("day") ? "历史资产" : "资产"
+    : pathname === "/asset-sources" ? "来源对账"
     : "总览";
   return <VibeLink href={href} variant="text" size="compact" onNavigate={event => {
     if (navigate?.(href)) event.preventDefault();
@@ -171,7 +173,8 @@ function CurrentAssets({ sources, manualRecords, members, bookHistory, liveSourc
       <VibeButton type="button" variant="text" size="compact" onClick={back}>
         <VibeIcon name="arrow-left" />{nav.parent ? nav.parent.position ? "持仓详情" : "来源详情" : "资产"}
       </VibeButton>}
-    {source && !view?.position && <VibeLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
+    {source && !view?.position && <VibeLink href={isLocalTzzbSource(source) ? "/asset-sources/tzzb?from=assets" :
+      `/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
       variant="outline"><VibeIcon name="sliders" />来源设置</VibeLink>}
   </div>;
   return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">

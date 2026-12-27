@@ -68,6 +68,7 @@ export function readInstalledManifest(directory: string): InstalledPluginManifes
 
 export const pluginDirectoryName = (id: string) => encodeURIComponent(id);
 export function pluginRoot(dataDir: string): string { return path.join(dataDir, "source-plugins"); }
+export function bundledPluginRoot(): string { return path.join(process.cwd(), "dist/plugins/packages"); }
 
 export function readRegisteredPlugin(root: string, id: string, version: string, release: InstalledPluginRelease) {
   const directory = path.join(root, pluginDirectoryName(id), version);

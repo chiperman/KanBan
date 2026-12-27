@@ -162,6 +162,19 @@ export class FileEncryptedSecretStore implements SecretStore {
     return value?.state === "committed" ? this.unseal(value.sealed) : null;
   }
 
+  /** Atomically claim or rotate a named grant. A second worker must not
+   * exchange the same refresh token after another worker has claimed it. */
+  compareAndSet(reference: string, expected: string | null, next: string | null): Promise<boolean> {
+    return this.mutate(values => {
+      if (!reference || reference in Object.prototype) throw new Error("凭证引用无效");
+      const current = values[reference];
+      if (current?.state === "pending" || (current ? this.unseal(current.sealed) : null) !== expected) return false;
+      if (next === null) delete values[reference];
+      else values[reference] = { sealed: this.seal(next), state: "committed" };
+      return true;
+    });
+  }
+
   replace(reference: string, value: string): Promise<void> {
     return this.mutate((values) => {
       const current = values[reference];

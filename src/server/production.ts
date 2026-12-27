@@ -10,7 +10,7 @@ import { LongbridgeDailyAssets } from "@/server/asset-sources/longbridge-daily-a
 import { existsSync } from "node:fs";
 
 import { AssetSourceOnboarding } from "@/server/asset-source-onboarding";
-import { combinedPluginPackageLoader, pluginRoot } from "@/server/asset-source-plugins/registry";
+import { bundledPluginRoot, combinedPluginPackageLoader, pluginRoot } from "@/server/asset-source-plugins/registry";
 import { stdioAssetSourcePlugin } from "@/server/asset-source-plugins/stdio-host";
 import { LongbridgeOAuthState } from "@/server/asset-source-plugins/oauth-state";
 import { AssetSourcePluginManager } from "@/server/asset-source-plugins/manager";
@@ -74,7 +74,7 @@ export function createProductionServices(
   // Official integrations are emitted into the application build. They are not
   // installed into the business data directory and cannot be replaced through
   // a web upload or a GitHub URL.
-  const bundledRoot = path.join(process.cwd(), "dist/plugins/packages");
+  const bundledRoot = bundledPluginRoot();
   const installedRoot = pluginRoot(dataDir);
   const packages = combinedPluginPackageLoader(bundledRoot, installedRoot);
   const pluginManagement = new PluginDistribution(installedRoot, bundledRoot);

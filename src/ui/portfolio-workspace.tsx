@@ -12,6 +12,7 @@ import { Assets, Trends as LazyTrends } from "./portfolio-views";
 import { PortfolioRealtimeContext } from "./longbridge-realtime-notice";
 import { SessionGuard } from "./session-guard";
 import { useLongbridgeRealtime } from "./use-longbridge-realtime";
+import { useTzzbSources } from "./tzzb-display";
 import { usePortfolioData } from "./use-portfolio-data";
 import { VibeButton } from "./vibe/vibe-button";
 import { WorkbenchFrame } from "./workbench-page";
@@ -65,7 +66,7 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
   const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
   const realtime = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: pathname === "/assets" });
   const common = { currentDay, profitColorScheme };
-  const { liveSources } = realtime;
+  const liveSources = useTzzbSources(realtime.liveSources);
   const { ledgers, state } = performance ?? {};
   const readIndexes = useMemo(
     () => ledgers && state && prepareBookIndexes({ ledgers, state }, { currentDay, sources, manualRecords }),
@@ -86,8 +87,8 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
     }
     if (pathname === "/performance" && performance && readIndexes) {
       const { snapshots: _calendar, ...analysis } = performance;
-      return <Trends view="performance" {...common} {...analysis} sources={sources} liveSources={liveSources}
-        manualRecords={manualRecords} allIndexes={readIndexes(liveSources)} />;
+      return <Trends view="performance" {...common} {...analysis} sources={sources} liveSources={realtime.liveSources}
+        manualRecords={manualRecords} allIndexes={readIndexes(realtime.liveSources)} />;
     }
     if (pathname === "/" && overview) {
       // 同一版本继续使用首屏窗口。完整历史由选择了早期日期的视图单独订阅。

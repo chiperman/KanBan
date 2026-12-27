@@ -1,3 +1,4 @@
+import { withLocalTzzb } from "../asset-sources/tzzb/current";
 import { redirect } from "next/navigation";
 import { redirectLoopbackIpToLocalhost, type PageSearchParams } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
@@ -10,5 +11,6 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   await redirectLoopbackIpToLocalhost("/performance", searchParams);
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
-  return <PortfolioWorkspace data={await readPortfolio(services, "performance", await searchParams)} />;
+  const data = await readPortfolio(services, "performance", await searchParams);
+  return withLocalTzzb(data.sources, <PortfolioWorkspace data={data} />);
 }

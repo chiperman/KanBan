@@ -1,3 +1,4 @@
+import { withLocalTzzb } from "./tzzb/current";
 import { redirect } from "next/navigation";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend";
@@ -28,7 +29,7 @@ export default async function AssetSourcesPage({ searchParams }: { searchParams:
   const sources = stored.map(workbenchSource);
   const scoped = scopeAssetObservations({ observations, sources, members: books.members, manualRecords });
   const history = prepareOverviewTrend(projectTotalAssetTrendObservations(scoped, imported), currentDay, books.members);
-  return (
+  return withLocalTzzb(sources,
     <WorkbenchPage currentDay={currentDay} refreshEnabled refreshRegistration={assetRefreshRegistration(refresh, stored)}>
       <AssetSourcesWorkspace
         currentDay={currentDay}

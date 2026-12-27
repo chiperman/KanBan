@@ -35,6 +35,7 @@ export function sourceRecoveryAction(source: {
   credentialAvailable?: boolean;
   sync?: Pick<AssetSourceSyncState, "diagnostic">;
 }): { label: string; href?: string } {
+  if (source.kind === "plugin:tzzb") return { label: "同花顺连接", href: "/asset-sources/tzzb?from=assets" };
   const manage = `/asset-sources/${encodeURIComponent(source.id)}?view=manage`;
   const diagnostic = source.sync?.diagnostic;
   if (source.kind === "manual" || source.lifecycle === "disconnected" || source.credentialAvailable === false) {

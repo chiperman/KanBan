@@ -16,6 +16,9 @@ import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-schem
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { signedAmount } from "@/ui/signed-amount";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
+import { useTzzbSources } from "./tzzb-display";
+import { isLocalTzzbSource } from "./tzzb-sources";
+import { accountHref } from "./portfolio-navigation";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { SourceSymbol } from "./source-symbol";
@@ -39,7 +42,8 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
   profitColorScheme: ProfitColorScheme;
 }) {
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const { liveSources, active, state, retry } = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: true });
+  const { liveSources: quotes, active, state, retry } = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: true });
+  const liveSources = useTzzbSources(quotes);
   const previous = prior[currency];
   const [filter, setFilter] = useState<SourceFilter>("all");
   const [query, setQuery] = useState("");
@@ -124,7 +128,8 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
               <tbody>
                 {visible.map(({ source, name, amount, change, incomplete }) => {
                   const status = sourceSummaryStatus(source);
-                  const href = `/asset-sources/${encodeURIComponent(source.id)}`;
+                  const local = isLocalTzzbSource(source);
+                  const href = local ? accountHref(source.id, "/asset-sources") : `/asset-sources/${encodeURIComponent(source.id)}`;
                   const recorded = hasManualAssetRecord(source);
                   const updated = source.kind === "manual" ? source.snapshot.syncedAt : source.sync.lastSuccessfulAt;
                   return (
@@ -152,7 +157,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
                         {source.kind === "manual" ? (
                           <VibeLink variant="text" size="compact" href={`${href}?action=update`} aria-label={`更新余额 · ${name}`}>更新余额</VibeLink>
                         ) : null}
-                        <VibeLink variant="text" size="compact" href={`${href}?view=manage`} aria-label={`管理 ${name}`}>管理</VibeLink>
+                        <VibeLink variant="text" size="compact" href={local ? "/asset-sources/tzzb?from=sources" : `${href}?view=manage`} aria-label={`管理 ${name}`}>管理</VibeLink>
                       </div></td>
                     </tr>
                   );

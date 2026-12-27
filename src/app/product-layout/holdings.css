@@ -75,6 +75,24 @@
 .slim-table td {border-block-end:.5px solid var(--line);}
 .slim-table tr > :is(:first-child,.slim-sources) {text-align:start;}
 .slim-table tbody tr {cursor:pointer;}
+.slim-table.tzzb-table tbody tr {cursor:auto;}
+.tzzb-details {padding-block-start:var(--vibe-space-6);}
+.tzzb-table tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--surface);
+}
+.tzzb-table tbody tr:not(:hover) > :first-child {background:var(--bg);}
+.tzzb-connect {
+  max-width: 36rem;
+  margin: var(--vibe-space-16) auto;
+  justify-items: start;
+}
+.tzzb-connect p {
+  margin: 0;
+  color: var(--secondary);
+  font: var(--vibe-type-body-sm)/1.7 var(--f-ui);
+}
 .slim-table tbody tr:is(:hover,:focus-within,[data-selected]) {background:var(--surface);}
 .slim-table .slim-child td {
   height:var(--vibe-space-12);
