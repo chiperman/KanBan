@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="KanBan 是本地优先、只读的个人资产看板。在一个界面查看美股、A 股与虚拟货币，数据保存在你自己的设备。"
+      content="KanBan 是本地优先的个人资产看板。汇总美股、A 股与虚拟货币，查看持仓、记录资金进出，按区间分析投资收益。"
     />
     <meta name="theme-color" content="#111111" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="KanBan — 资产，一眼看全。" />
     <meta
       property="og:description"
-      content="把分散的账户放进一个看板，把数据留在自己的设备。开源、本地优先、只读。"
+      content="一处查看资产、持仓和投资收益。只读连接账户，账目保存在自己的设备上。开源，本地优先。"
     />
     <meta property="og:url" content="https://chiperman.github.io/KanBan/" />
     <meta
@@ -23,6 +23,8 @@
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
     <script defer src="assets/ui-sdk-controls.js"></script>
+    <script defer src="demo-data.js"></script>
+    <script defer src="demo-chart.js"></script>
     <script defer src="demo.js"></script>
     <script defer src="observatory.js"></script>
     <script defer src="script.js"></script>
@@ -45,8 +47,18 @@
         <rect x="3" y="14" width="7" height="7" rx="1" />
         <rect x="14" y="14" width="7" height="7" rx="1" />
       </symbol>
+      <symbol id="i-trend" viewBox="0 0 24 24">
+        <path d="m3 17 7-7 4 4 7-8m-6 0h6v6" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24">
+        <path d="M20 12H4m6-6-6 6 6 6" />
+      </symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
       <symbol id="i-assets" viewBox="0 0 24 24">
-        <path d="M4 20V10m8 10V4m8 16v-7M2 20h20" />
+        <rect x="2" y="4" width="20" height="16" rx="3" /><path d="M13 4v6a4 4 0 0 0 4 4h5m-5-5h.1" />
       </symbol>
       <symbol id="i-book" viewBox="0 0 24 24">
         <path
@@ -70,9 +82,6 @@
         <rect x="3" y="5" width="18" height="16" rx="2" />
         <path d="M7 3v4M17 3v4M3 11h18" />
       </symbol>
-      <symbol id="i-swap" viewBox="0 0 24 24">
-        <path d="M3 8h17l-4-4M21 16H4l4 4" />
-      </symbol>
       <symbol id="i-portfolio" viewBox="0 0 24 24">
         <rect x="3" y="7" width="18" height="14" rx="2" />
         <path d="M8 7V4h8v3M3 12h18M10 12v3h4v-3" />
@@ -89,6 +98,14 @@
       <defs>
         <filter id="brand-ink" color-interpolation-filters="sRGB">
           <feFlood flood-color="var(--muted)" />
+          <feComposite in2="SourceAlpha" operator="in" />
+        </filter>
+        <filter id="binance-ink" color-interpolation-filters="sRGB">
+          <feFlood flood-color="var(--amber-10)" />
+          <feComposite in2="SourceAlpha" operator="in" />
+        </filter>
+        <filter id="ethereum-ink" color-interpolation-filters="sRGB">
+          <feFlood flood-color="var(--iris-10)" />
           <feComposite in2="SourceAlpha" operator="in" />
         </filter>
         <symbol id="capital-returns" viewBox="0 0 400 260">
@@ -334,24 +351,56 @@
               分散的数字。<br /><span>完整的视野。</span>
             </h2>
             <p>
-              不必在账户之间来回切换。<br />总览、持仓、投资账本，在这里连成一体。
+              不必在账户之间来回切换。<br />看资产分布，查每笔持仓，算清区间收益。
             </p>
           </div>
           <div class="hero-product">
             <div
               class="product-preview"
-              aria-label="KanBan 交互演示，全部为虚构数据"
+              role="region" aria-label="KanBan 交互演示，全部为虚构数据"
             >
-              <div class="preview-top">
-                <span class="preview-brand"
-                  ><img
-                    src="assets/icon.svg"
-                    alt=""
-                    width="22"
-                    height="22"
-                  />资产看板</span
-                >
-                <div>
+              <ui-tabs class="preview-body" default-value="overview" orientation="horizontal">
+                <span class="preview-brand"><img src="assets/icon.svg" alt="" width="24" height="24" />KanBan</span>
+                <ui-tabs-list class="preview-tabs" role="tablist" aria-label="演示页面" aria-orientation="horizontal">
+                  <ui-tabs-tab value="overview">
+                    <button id="tab-overview" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" disabled>
+                      <svg class="icon" aria-hidden="true"><use href="#i-overview" /></svg><span>总览</span>
+                    </button>
+                  </ui-tabs-tab>
+                  <ui-tabs-tab value="assets">
+                    <button id="tab-assets" type="button" role="tab" aria-selected="false" aria-controls="panel-assets" tabindex="-1" disabled>
+                      <svg class="icon" aria-hidden="true"><use href="#i-assets" /></svg><span>资产</span>
+                    </button>
+                  </ui-tabs-tab>
+                  <ui-tabs-tab value="books">
+                    <button id="tab-books" type="button" role="tab" aria-selected="false" aria-controls="panel-books" tabindex="-1" disabled>
+                      <svg class="icon" aria-hidden="true"><use href="#i-trend" /></svg><span>收益</span>
+                    </button>
+                  </ui-tabs-tab>
+                </ui-tabs-list>
+                <div class="preview-tools">
+                  <ui-select
+                    class="currency-picker"
+                    id="demo-currency"
+                    default-value="USD"
+                    virtual-focus
+                    disabled
+                  >
+                    <ui-select-label class="sr-only">演示计价货币</ui-select-label>
+                    <ui-select-trigger>
+                      <button type="button" disabled>
+                        <ui-select-value>USD</ui-select-value>
+                        <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                    </ui-select-trigger>
+                    <ui-select-content class="demo-currency-options" side-offset="4" hidden>
+                      <ui-select-item value="USD">USD</ui-select-item>
+                      <ui-select-item value="CNY">CNY</ui-select-item>
+                      <ui-select-item value="HKD">HKD</ui-select-item>
+                    </ui-select-content>
+                  </ui-select>
                   <ui-toggle id="privacy-toggle" disabled>
                     <button
                       class="icon-button"
@@ -365,763 +414,220 @@
                       </svg>
                     </button>
                   </ui-toggle>
-                  <span class="preview-time">09:41</span>
+                  <ui-dialog-trigger for="demo-search-dialog" disabled>
+                    <button type="button" class="command-trigger" aria-label="搜索演示页面和资产" disabled>
+                      <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg><span>搜索</span><kbd>⌘K</kbd>
+                    </button>
+                  </ui-dialog-trigger>
                 </div>
-              </div>
-              <ui-tabs class="preview-body" default-value="overview" orientation="vertical">
-                <ui-tabs-list
-                  class="preview-rail"
-                  role="tablist"
-                  aria-label="演示页面"
-                  aria-orientation="vertical"
-                >
-                  <ui-tabs-tab value="overview">
-                    <button
-                      id="tab-overview"
-                      class="rail-tab"
-                      type="button"
-                      role="tab"
-                      aria-selected="true"
-                      aria-controls="panel-overview"
-                      disabled
-                    >
-                      <svg class="icon" aria-hidden="true">
-                        <use href="#i-overview" /></svg
-                      ><span>总览</span>
-                    </button>
-                  </ui-tabs-tab>
-                  <ui-tabs-tab value="assets">
-                    <button
-                      id="tab-assets"
-                      class="rail-tab"
-                      type="button"
-                      role="tab"
-                      aria-selected="false"
-                      aria-controls="panel-assets"
-                      tabindex="-1"
-                      disabled
-                    >
-                      <svg class="icon" aria-hidden="true">
-                        <use href="#i-assets" /></svg
-                      ><span>资产</span>
-                    </button>
-                  </ui-tabs-tab>
-                  <ui-tabs-tab value="books">
-                    <button
-                      id="tab-books"
-                      class="rail-tab"
-                      type="button"
-                      role="tab"
-                      aria-selected="false"
-                      aria-controls="panel-books"
-                      tabindex="-1"
-                      disabled
-                    >
-                      <svg class="icon" aria-hidden="true">
-                        <use href="#i-book" /></svg
-                      ><span>投资账本</span>
-                    </button>
-                  </ui-tabs-tab>
-                  <span class="rail-bottom"
-                    ><svg class="icon" aria-hidden="true">
-                      <use href="#i-lock" /></svg
-                    >仅在本机</span
-                  >
-                </ui-tabs-list>
-                <div class="preview-workspace">
-                  <div class="preview-heading">
-                    <h2 id="demo-title">总览</h2>
-                    <ui-select
-                      class="currency-picker"
-                      id="demo-currency"
-                      default-value="USD"
-                      virtual-focus
-                      disabled
-                    >
-                      <ui-select-label class="sr-only">演示计价货币</ui-select-label>
-                      <ui-select-trigger>
-                        <button type="button" disabled>
-                          <ui-select-value>USD</ui-select-value>
-                          <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="m6 9 6 6 6-6" />
-                          </svg>
-                        </button>
-                      </ui-select-trigger>
-                      <ui-select-content class="demo-currency-options" side-offset="4" hidden>
-                        <ui-select-item value="USD">USD</ui-select-item>
-                        <ui-select-item value="CNY">CNY</ui-select-item>
-                        <ui-select-item value="HKD">HKD</ui-select-item>
-                      </ui-select-content>
-                    </ui-select>
-                  </div>
-                  <ui-tabs-panel
-                    id="panel-overview"
-                    value="overview"
-                    keep-mounted
-                    role="tabpanel"
-                    aria-labelledby="tab-overview"
-                  >
-                    <div class="overview-layout">
-                      <section class="balance-panel" aria-label="演示资产概况">
-                        <div class="balance-label">
-                          <h3>总资产</h3>
-                          <span>11-05 09:41</span>
-                        </div>
-                        <p class="balance-amount">
-                          <span class="money" data-value="248630.42"
-                            >248,630.42</span
-                          ><span class="currency-unit" data-currency>USD</span>
-                        </p>
-                        <p class="balance-change">
-                          今日资产变化
-                          <span
-                            class="money positive"
-                            data-value="1284.60"
-                            data-signed
-                            >+1,284.60</span
-                          ><span data-currency>USD</span>
-                        </p>
-                        <div class="chart-heading">
-                          <h3>资产走势</h3>
-                          <span id="chart-period">08.07 — 11.05</span>
-                        </div>
-                        <div class="trend-chart" id="overview-chart">
-                          <svg
-                            viewBox="0 0 500 256"
-                            role="img"
-                            aria-label="虚构总资产走势"
-                          >
-                            <defs></defs>
-                            <g class="chart-grid"></g>
-                            <g class="chart-ticks"></g>
-                            <path class="chart-area" />
-                            <path class="chart-line" />
-                            <line class="chart-latest" hidden />
-                            <line class="chart-crosshair" hidden />
-                            <circle class="chart-point" r="5" />
-                            <circle
-                              class="chart-active chart-point"
-                              r="5"
-                              hidden
-                            />
-                            <g class="chart-funding"></g>
-                          </svg>
-                          <div class="chart-tooltip" hidden>
-                            <span class="tooltip-day"></span
-                            ><strong class="tooltip-value"></strong>
-                          </div>
-                        </div>
-                        <div class="chart-axis">
-                          <span id="chart-first">08.07</span
-                          ><span id="chart-middle">09.21</span
-                          ><span id="chart-last">11.05</span>
-                        </div>
-                        <div class="range-controls">
-                          <ui-radio-group
-                            class="range-presets"
-                            id="overview-range"
-                            aria-label="演示分析区间"
-                            default-value="all"
-                            disabled
-                          >
-                            <ui-radio value="7">1周</ui-radio>
-                            <ui-radio value="30">1月</ui-radio>
-                            <ui-radio value="180">半年</ui-radio>
-                            <ui-radio value="365">1年</ui-radio>
-                            <ui-radio value="all" data-checked>全部</ui-radio>
-                          </ui-radio-group>
-                          <ui-dialog-trigger for="demo-range-dialog" payload="overview" disabled>
-                            <button
-                              id="overview-custom-range"
-                              type="button"
-                              class="custom-range"
-                              aria-label="自定义总览分析区间"
-                              disabled
-                            >
-                              <svg class="icon small" aria-hidden="true">
-                                <use href="#i-calendar" />
-                              </svg>
-                            </button>
-                          </ui-dialog-trigger>
-                        </div>
-                      </section>
-                      <div class="preview-books" aria-label="演示投资账本">
-                        <article class="book-card">
-                          <h3>
-                            <ui-button data-open-book="us" disabled>
-                              <button type="button" disabled>
-                                美股<svg class="icon small" aria-hidden="true">
-                                  <use href="#i-arrow" />
-                                </svg>
-                              </button>
-                            </ui-button>
-                          </h3>
-                          <p class="book-total">
-                            <span
-                              class="money"
-                              data-value="124820.10"
-                              data-native="USD"
-                              >124,820.10</span
-                            ><span>USD</span>
-                          </p>
-                          <dl>
-                            <div>
-                              <dt>累计净投入</dt>
-                              <dd
-                                class="money"
-                                data-value="96000"
-                                data-native="USD"
-                              >
-                                96,000.00
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>累计收益</dt>
-                              <dd
-                                class="money positive"
-                                data-value="28820.10"
-                                data-native="USD"
-                                data-signed
-                              >
-                                +28,820.10
-                              </dd>
-                            </div>
-                          </dl>
-                          <p class="book-date">截至 2026-11-05</p>
-                        </article>
-                        <article class="book-card">
-                          <h3>
-                            <ui-button data-open-book="cn" disabled>
-                              <button type="button" disabled>
-                                A 股<svg class="icon small" aria-hidden="true">
-                                  <use href="#i-arrow" />
-                                </svg>
-                              </button>
-                            </ui-button>
-                          </h3>
-                          <p class="book-total">
-                            <span
-                              class="money"
-                              data-value="531204.18"
-                              data-native="CNY"
-                              >531,204.18</span
-                            ><span>CNY</span>
-                          </p>
-                          <dl>
-                            <div>
-                              <dt>累计净投入</dt>
-                              <dd
-                                class="money"
-                                data-value="420000"
-                                data-native="CNY"
-                              >
-                                420,000.00
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>累计收益</dt>
-                              <dd
-                                class="money positive"
-                                data-value="111204.18"
-                                data-native="CNY"
-                                data-signed
-                              >
-                                +111,204.18
-                              </dd>
-                            </div>
-                          </dl>
-                          <p class="book-date">截至 2026-11-05</p>
-                        </article>
-                        <article class="book-card">
-                          <h3>
-                            <ui-button data-open-book="crypto" disabled>
-                              <button type="button" disabled>
-                                虚拟货币<svg
-                                  class="icon small"
-                                  aria-hidden="true"
-                                >
-                                  <use href="#i-arrow" />
-                                </svg>
-                              </button>
-                            </ui-button>
-                          </h3>
-                          <p class="book-total">
-                            <span
-                              class="money"
-                              data-value="50031.96"
-                              data-native="USD"
-                              >50,031.96</span
-                            ><span>USD</span>
-                          </p>
-                          <dl>
-                            <div>
-                              <dt>累计净投入</dt>
-                              <dd
-                                class="money"
-                                data-value="37400"
-                                data-native="USD"
-                              >
-                                37,400.00
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>累计收益</dt>
-                              <dd
-                                class="money positive"
-                                data-value="12631.96"
-                                data-native="USD"
-                                data-signed
-                              >
-                                +12,631.96
-                              </dd>
-                            </div>
-                          </dl>
-                          <p class="book-date">截至 2026-11-05</p>
-                        </article>
-                      </div>
-                    </div>
-                  </ui-tabs-panel>
-                  <ui-tabs-panel
-                    id="panel-assets"
-                    value="assets"
-                    keep-mounted
-                    role="tabpanel"
-                    aria-labelledby="tab-assets"
-                    hidden
-                  >
-                    <section class="holdings-panel">
-                      <div class="panel-heading">
-                        <h3>持仓价格与市值观察</h3>
-                        <span>演示持仓</span>
-                      </div>
-                      <div
-                        class="table-scroll"
-                        tabindex="0"
-                        aria-label="演示持仓，可横向滚动"
-                      >
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>资产 / 来源</th>
-                              <th>现价 USD</th>
-                              <th>市值 USD</th>
-                              <th>持仓浮盈亏 USD</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td>
-                                <strong>AAPL</strong><span>Apple / 长桥</span>
-                              </td>
-                              <td
-                                class="money"
-                                data-native="USD"
-                                data-value="225.40"
-                              >
-                                225.40
-                              </td>
-                              <td
-                                class="money"
-                                data-native="USD"
-                                data-value="45080"
-                              >
-                                45,080.00
-                              </td>
-                              <td
-                                class="money positive"
-                                data-native="USD"
-                                data-value="9080"
-                                data-signed
-                              >
-                                +9,080.00
-                              </td>
-                            </tr>
-                            <tr>
-                              <td>
-                                <strong>NVDA</strong><span>NVIDIA / 长桥</span>
-                              </td>
-                              <td
-                                class="money"
-                                data-native="USD"
-                                data-value="138.80"
-                              >
-                                138.80
-                              </td>
-                              <td
-                                class="money"
-                                data-native="USD"
-                                data-value="34700"
-                              >
-                                34,700.00
-                              </td>
-                              <td
-                                class="money positive"
-                                data-native="USD"
-                                data-value="6200"
-                                data-signed
-                              >
-                                +6,200.00
-                              </td>
-                            </tr>
-                            <tr>
-                              <td>
-                                <strong>BTC</strong
-                                ><span>Bitcoin / Binance</span>
-                              </td>
-                              <td
-                                class="money"
-                                data-native="USD"
-                                data-value="94200"
-                              >
-                                94,200.00
-                              </td>
-                              <td
-                                class="money"
-                                data-native="USD"
-                                data-value="23550"
-                              >
-                                23,550.00
-                              </td>
-                              <td
-                                class="money positive"
-                                data-native="USD"
-                                data-value="4850"
-                                data-signed
-                              >
-                                +4,850.00
-                              </td>
-                            </tr>
-                            <tr>
-                              <td>
-                                <strong>ETH</strong
-                                ><span>Ethereum / 观察钱包</span>
-                              </td>
-                              <td
-                                class="money"
-                                data-native="USD"
-                                data-value="3231.20"
-                              >
-                                3,231.20
-                              </td>
-                              <td
-                                class="money"
-                                data-native="USD"
-                                data-value="6462.40"
-                              >
-                                6,462.40
-                              </td>
-                              <td
-                                class="money negative"
-                                data-native="USD"
-                                data-value="-537.60"
-                                data-signed
-                              >
-                                −537.60
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                      <p class="preview-explanation">
-                        仅展示部分虚构持仓，金额列保留原币种 USD。
-                      </p>
-                    </section>
-                  </ui-tabs-panel>
-                  <ui-tabs-panel
-                    id="panel-books"
-                    value="books"
-                    keep-mounted
-                    role="tabpanel"
-                    aria-labelledby="tab-books"
-                    hidden
-                  >
-                    <div class="ledger-navigation">
-                      <ui-radio-group
-                        class="book-selectors"
-                        id="book-picker"
-                        aria-label="选择演示账本"
-                        default-value="us"
-                        disabled
-                      >
-                        <ui-radio value="us" data-checked>美股</ui-radio>
-                        <ui-radio value="cn">A 股</ui-radio>
-                        <ui-radio value="crypto">虚拟货币</ui-radio>
-                      </ui-radio-group>
-                      <ui-radio-group
-                        class="ledger-views"
-                        id="book-view"
-                        aria-label="演示账本视角"
-                        default-value="performance"
-                        disabled
-                      >
-                        <ui-radio value="performance" data-checked>收益表现</ui-radio>
-                        <ui-radio value="records">记账记录</ui-radio>
-                      </ui-radio-group>
-                    </div>
-                    <section
-                      class="ledger-panel"
-                      id="book-performance"
-                      aria-label="演示账本收益表现"
-                    >
-                      <header class="ledger-section-heading">
-                        <h3 id="ledger-summary-title">累计表现</h3>
-                        <p id="ledger-period">截至 2026-11-05</p>
-                      </header>
-                      <div class="ledger-summary">
-                        <div>
-                          <p data-metric-label>资产总额</p>
-                          <div class="ledger-metric">
-                            <strong
-                              class="money"
-                              id="ledger-total"
-                              data-value="124820.10"
-                              data-native="USD"
-                              >124,820.10</strong
-                            ><span data-book-currency>USD</span>
-                          </div>
-                        </div>
-                        <div>
-                          <p data-metric-label>累计净投入</p>
-                          <div class="ledger-metric">
-                            <strong
-                              class="money"
-                              id="ledger-investment"
-                              data-value="96000"
-                              data-native="USD"
-                              >96,000.00</strong
-                            ><span data-book-currency>USD</span>
-                          </div>
-                        </div>
-                        <div>
-                          <p data-metric-label>累计收益</p>
-                          <div class="ledger-metric">
-                            <strong
-                              class="money"
-                              id="ledger-profit"
-                              data-value="28820.10"
-                              data-native="USD"
-                              >28,820.10</strong
-                            ><span data-book-currency>USD</span>
-                          </div>
-                        </div>
-                        <div>
-                          <p data-metric-label>累计收益率</p>
-                          <div class="ledger-metric">
-                            <strong
-                              class="money"
-                              id="ledger-return"
-                              data-value="32.55"
-                              data-native="%"
-                              >32.55</strong
-                            ><span>%</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div class="ledger-chart-heading">
-                        <h3 id="book-chart-title">总资产趋势</h3>
-                        <ui-radio-group
-                          class="ledger-curves"
-                          id="book-curve"
-                          aria-label="演示账本趋势指标"
-                          default-value="total"
-                          disabled
-                        >
-                          <ui-radio value="total" data-checked>总资产</ui-radio>
-                          <ui-radio value="return">收益率</ui-radio>
+                <div class="preview-workspace" hidden>
+                  <ui-tabs-panel id="panel-overview" value="overview" keep-mounted role="tabpanel" aria-labelledby="tab-overview">
+                    <div class="summary-row overview-summary" id="overview-summary"></div>
+                    <div class="demo-heading">
+                      <h3>资产走势</h3>
+                      <div class="demo-range">
+                        <ui-dialog-trigger for="demo-range-dialog" payload="overview" disabled>
+                          <button id="overview-custom-range" type="button" class="date-trigger" aria-label="自定义总览分析区间" disabled>
+                            <span>09/30 – 10/31</span> <svg class="icon small" aria-hidden="true"><use href="#i-calendar" /></svg>
+                          </button>
+                        </ui-dialog-trigger>
+                        <ui-radio-group id="overview-range" class="segments" aria-label="总览分析区间" default-value="30" disabled>
+                          <ui-radio value="7">1周</ui-radio>
+                          <ui-radio value="30" data-checked>1月</ui-radio>
+                          <ui-radio value="all">全部</ui-radio>
                         </ui-radio-group>
                       </div>
-                      <div id="book-benchmark" class="ledger-benchmark" hidden>
-                        <div class="ledger-benchmark-heading">
-                          <h3>市场对比</h3>
-                          <p>指数为虚构示例</p>
+                    </div>
+                    <div class="trend-chart" id="overview-chart" aria-label="总资产走势"></div>
+                    <div class="demo-heading">
+                      <h3>资产分布</h3>
+                      <div id="snapshot-tools" hidden>
+                        <time></time>
+                        <ui-button><button class="text-action" type="button" id="latest-snapshot">回到最新</button></ui-button>
+                      </div>
+                    </div>
+                    <div class="distribution">
+                      <div id="source-wheel"></div>
+                      <div class="table-scroll" tabindex="0" role="region" aria-label="来源余额与占比">
+                        <table>
+                          <thead><tr><th>来源</th><th>余额</th><th>占比</th><th>区间变动</th></tr></thead>
+                          <tbody id="source-rows"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </ui-tabs-panel>
+                  <ui-tabs-panel id="panel-assets" value="assets" keep-mounted role="tabpanel" aria-labelledby="tab-assets" hidden>
+                    <div id="snapshot-return" hidden>
+                      <ui-button><button type="button" class="text-action" id="back-to-overview"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg> 返回总览</button></ui-button>
+                      <time></time>
+                    </div>
+                    <div class="demo-heading asset-heading">
+                      <h3>资产</h3>
+                      <div class="demo-tools">
+                        <ui-select class="currency-picker" id="source-picker" multiple virtual-focus disabled>
+                          <ui-select-label class="sr-only">筛选资产来源</ui-select-label>
+                          <ui-select-trigger>
+                            <button type="button" disabled>
+                              <svg class="icon small" aria-hidden="true"><use href="#i-assets" /></svg><ui-select-value>全部来源</ui-select-value><svg class="icon small" aria-hidden="true"><use href="#i-down" /></svg>
+                            </button>
+                          </ui-select-trigger>
+                          <ui-select-content class="demo-currency-options source-options" side-offset="4" hidden></ui-select-content>
+                        </ui-select>
+                        <a class="demo-action" href="#sources"><svg class="icon small" aria-hidden="true"><use href="#i-portfolio" /></svg> 查看接入</a>
+                      </div>
+                    </div>
+                    <div class="asset-summary">
+                      <div id="holdings-total"></div>
+                      <div id="holdings-categories" role="group" aria-label="按资产类型筛选"></div>
+                    </div>
+                    <div class="demo-heading">
+                      <h3>持仓</h3>
+                      <div class="demo-tools">
+                        <ui-input class="demo-search">
+                          <svg class="icon small" aria-hidden="true"><use href="#i-search" /></svg>
+                          <input type="search" id="holding-search" placeholder="搜索代码、名称或来源" aria-label="搜索代码、名称或来源" autocomplete="off" disabled />
+                        </ui-input>
+                        <ui-toggle id="hide-small" disabled>
+                          <button type="button" class="demo-button" aria-pressed="false" disabled>隐藏小额</button>
+                        </ui-toggle>
+                      </div>
+                    </div>
+                    <div class="table-scroll" tabindex="0" role="region" aria-label="持仓明细">
+                      <table class="holdings-table">
+                        <thead><tr><th>资产</th><th>分布来源</th><th>数量</th><th>单价</th><th>市值 · <span data-unit></span></th><th>占比</th></tr></thead>
+                        <tbody id="holding-rows"></tbody>
+                      </table>
+                    </div>
+                    <div class="table-foot"><span id="holding-count"></span>
+                      <ui-button><button type="button" class="text-action" id="clear-filters" hidden>清除筛选</button></ui-button>
+                    </div>
+                  </ui-tabs-panel>
+                  <ui-tabs-panel id="panel-books" value="books" keep-mounted role="tabpanel" aria-labelledby="tab-books" hidden>
+                    <div class="demo-heading book-heading">
+                      <ui-radio-group id="book-picker" class="segments book-selectors" aria-label="投资账本" default-value="all" disabled>
+                        <ui-radio value="all" data-checked>全部账本</ui-radio>
+                        <ui-radio value="us">美股</ui-radio>
+                        <ui-radio value="cn">A股</ui-radio>
+                        <ui-radio value="crypto">虚拟货币</ui-radio>
+                      </ui-radio-group>
+                      <div class="demo-tools">
+                        <ui-radio-group id="book-view" class="segments" aria-label="收益视图" default-value="performance" disabled>
+                          <ui-radio value="performance" data-checked aria-label="收益分析" title="收益分析"><svg class="icon" aria-hidden="true"><use href="#i-trend" /></svg><span class="sr-only">收益分析</span></ui-radio>
+                          <ui-radio value="calendar" aria-label="每日记录" title="每日记录"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg><span class="sr-only">每日记录</span></ui-radio>
+                        </ui-radio-group>
+                        <ui-button><button class="demo-action" id="manage-records" type="button" disabled><svg class="icon small" aria-hidden="true"><use href="#i-book" /></svg> 管理记录</button></ui-button>
+                      </div>
+                    </div>
+                    <div id="book-performance">
+                      <div class="demo-heading">
+                        <div id="book-profit"></div>
+                        <div class="demo-range">
+                          <ui-dialog-trigger for="demo-range-dialog" payload="books" disabled>
+                            <button id="books-custom-range" type="button" class="date-trigger" aria-label="自定义收益分析区间" disabled>
+                              <span>09/30 – 10/31</span> <svg class="icon small" aria-hidden="true"><use href="#i-calendar" /></svg>
+                            </button>
+                          </ui-dialog-trigger>
+                          <ui-radio-group id="books-range" class="segments" aria-label="收益分析区间" default-value="30" disabled>
+                            <ui-radio value="7">1周</ui-radio>
+                            <ui-radio value="30" data-checked>1月</ui-radio>
+                            <ui-radio value="all">全部</ui-radio>
+                          </ui-radio-group>
                         </div>
-                        <div
-                          class="ledger-benchmark-controls"
-                          role="group"
-                          aria-label="演示市场指数"
-                        >
+                      </div>
+                      <div id="book-metrics" class="summary-row"></div>
+                      <div class="demo-heading">
+                        <h3 id="book-breakdown"></h3>
+                        <span class="as-of" id="book-dates"></span>
+                      </div>
+                      <div class="table-scroll" tabindex="0" role="region" aria-labelledby="book-breakdown">
+                        <table id="book-performance-table"></table>
+                      </div>
+                      <div class="demo-heading chart-heading">
+                        <ui-radio-group id="book-curve" class="segments" aria-label="收益曲线" default-value="return" disabled>
+                          <ui-radio value="return" data-checked>收益率</ui-radio>
+                          <ui-radio value="profit">累计收益</ui-radio>
+                        </ui-radio-group>
+                        <div id="book-benchmark" role="group" aria-label="虚构指数对比">
+                          <span id="benchmark-book"></span>
                           <ui-toggle data-benchmark="spx" default-pressed disabled>
-                            <button
-                              type="button"
-                              aria-pressed="true"
-                              disabled
-                            >
-                              <i
-                                class="benchmark-swatch benchmark--spx"
-                                aria-hidden="true"
-                              ></i
-                              >标普 500
+                            <button type="button" aria-pressed="true" disabled>
+                              <i class="benchmark-swatch benchmark--spx" aria-hidden="true"></i>标普 500<span></span>
                             </button>
                           </ui-toggle>
                           <ui-toggle data-benchmark="ndx" default-pressed disabled>
-                            <button
-                              type="button"
-                              aria-pressed="true"
-                              disabled
-                            >
-                              <i
-                                class="benchmark-swatch benchmark--ndx"
-                                aria-hidden="true"
-                              ></i
-                              >纳斯达克 100
+                            <button type="button" aria-pressed="true" disabled>
+                              <i class="benchmark-swatch benchmark--ndx" aria-hidden="true"></i>纳斯达克 100<span></span>
                             </button>
                           </ui-toggle>
                         </div>
-                        <div class="benchmark-series">
-                          <i aria-hidden="true"></i
-                          ><span id="benchmark-book">我的美股收益率</span>
+                      </div>
+                      <div class="trend-chart" id="book-chart" aria-label="投资收益走势"></div>
+                    </div>
+                    <div id="book-calendar" hidden>
+                      <div class="demo-heading calendar-heading">
+                        <div id="calendar-total"></div>
+                        <div class="demo-tools">
+                          <ui-radio-group id="calendar-metric" class="segments" aria-label="日历指标" default-value="profit" disabled>
+                            <ui-radio value="profit" data-checked>收益</ui-radio>
+                            <ui-radio value="flow">流水</ui-radio>
+                          </ui-radio-group>
+                          <div id="month-switch">
+                            <ui-button><button type="button" class="icon-button" id="prev-month" aria-label="上个月"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg></button></ui-button>
+                            <span id="month-label"></span>
+                            <ui-button><button type="button" class="icon-button" id="next-month" aria-label="下个月"><svg class="icon small" aria-hidden="true"><use href="#i-arrow" /></svg></button></ui-button>
+                          </div>
+                          <ui-radio-group id="calendar-view" class="segments" aria-label="日历视图" default-value="month" disabled>
+                            <ui-radio value="month" data-checked>月</ui-radio>
+                            <ui-radio value="year">年</ui-radio>
+                          </ui-radio-group>
                         </div>
                       </div>
-                      <div class="trend-chart ledger-chart" id="book-chart">
-                        <svg
-                          viewBox="0 0 500 256"
-                          role="img"
-                          aria-label="虚构美股总资产趋势"
-                        >
-                          <defs></defs>
-                          <g class="chart-grid"></g>
-                          <g class="chart-ticks"></g>
-                          <path class="chart-area" />
-                          <path class="chart-line" />
-                          <g class="chart-benchmarks"></g>
-                          <line class="chart-latest" hidden />
-                          <line class="chart-crosshair" hidden />
-                          <circle class="chart-point" r="5" />
-                          <circle
-                            class="chart-active chart-point"
-                            r="5"
-                            hidden
-                          />
-                          <g class="chart-funding"></g>
-                        </svg>
-                        <div class="chart-tooltip" hidden>
-                          <span class="tooltip-day"></span
-                          ><strong class="tooltip-value"></strong>
-                          <div class="tooltip-benchmarks"></div>
-                        </div>
+                      <div class="calendar-body">
+                        <div id="calendar-grid"></div>
+                        <div id="day-detail"></div>
                       </div>
-                      <div
-                        class="chart-events"
-                        id="book-chart-events"
-                        aria-label="资金标记"
-                      >
-                        <span
-                          ><svg viewBox="0 0 20 20" aria-hidden="true">
-                            <circle cx="10" cy="10" r="4" /></svg
-                          >入金</span
-                        >
-                        <span
-                          ><svg viewBox="0 0 20 20" aria-hidden="true">
-                            <circle
-                              class="event-withdrawal"
-                              cx="10"
-                              cy="10"
-                              r="4.5"
-                            /></svg
-                          >出金</span
-                        >
-                      </div>
-                      <p
-                        id="book-chart-note"
-                        class="preview-explanation"
-                        hidden
-                      >
-                        计算区间收益需选择至少两个日期。
-                      </p>
-                      <div class="range-controls">
-                        <ui-radio-group
-                          class="range-presets"
-                          id="book-range"
-                          aria-label="演示账本分析区间"
-                          default-value="all"
-                          disabled
-                        >
-                          <ui-radio value="7">1周</ui-radio>
-                          <ui-radio value="30">1月</ui-radio>
-                          <ui-radio value="180">半年</ui-radio>
-                          <ui-radio value="365">1年</ui-radio>
-                          <ui-radio value="all" data-checked>全部</ui-radio>
+                    </div>
+                    <div id="book-records" hidden>
+                      <div class="demo-heading">
+                        <h3>管理记录</h3>
+                        <ui-radio-group id="record-filter" class="segments" aria-label="记录类型" default-value="all" disabled>
+                          <ui-radio value="all" data-checked>全部记录</ui-radio>
+                          <ui-radio value="flow">资金流水</ui-radio>
+                          <ui-radio value="valuation">历史估值</ui-radio>
                         </ui-radio-group>
-                        <ui-dialog-trigger for="demo-range-dialog" payload="books" disabled>
-                          <button
-                            id="books-custom-range"
-                            type="button"
-                            class="custom-range"
-                            aria-label="自定义账本分析区间"
-                            disabled
-                          >
-                            <svg class="icon small" aria-hidden="true">
-                              <use href="#i-calendar" />
-                            </svg>
-                          </button>
-                        </ui-dialog-trigger>
                       </div>
-                      <ui-collapsible class="ledger-calculation" disabled>
-                        <ui-collapsible-trigger>
-                          <button type="button" disabled>计算口径</button>
-                        </ui-collapsible-trigger>
-                        <ui-collapsible-panel hidden>
-                          <p>
-                            累计收益扣除期初本金和出入金；区间收益扣除起点资产与区间净流入。收益率采用
-                            Modified Dietz，按资金在区间内的停留时间加权，不年化。
-                          </p>
-                        </ui-collapsible-panel>
-                      </ui-collapsible>
-                    </section>
-                    <section
-                      class="ledger-panel"
-                      id="book-record-view"
-                      aria-label="演示账本记账记录"
-                      hidden
-                    >
-                      <header class="ledger-section-heading">
-                        <h3>记账记录</h3>
-                      </header>
-                      <ui-radio-group
-                        class="record-filters"
-                        id="record-filter"
-                        aria-label="演示记账记录类型"
-                        default-value="funds"
-                        disabled
-                      >
-                        <ui-radio value="all">全部记录</ui-radio>
-                        <ui-radio value="funds" data-checked>出入金</ui-radio>
-                        <ui-radio value="valuations">资产估值</ui-radio>
-                      </ui-radio-group>
-                      <ol id="book-records" class="book-records">
-                        <li>
-                          <span>2026-09-18<small>入金</small></span
-                          ><strong>16,000.00 USD</strong>
-                        </li>
-                        <li>
-                          <span>2026-08-07<small>期初本金</small></span
-                          ><strong>80,000.00 USD</strong>
-                        </li>
-                      </ol>
-                      <p class="preview-explanation">
-                        原币种记账，出入金与资产估值分开保存。
-                      </p>
-                    </section>
+                      <div class="table-scroll" tabindex="0" role="region" aria-label="原币记录">
+                        <table>
+                          <thead><tr><th>日期</th><th>账本</th><th>类型</th><th>金额</th><th>原币</th></tr></thead>
+                          <tbody id="record-rows"></tbody>
+                        </table>
+                      </div>
+                      <div class="table-foot">
+                        <span id="record-count"></span>
+                        <div class="demo-tools">
+                          <ui-button><button class="demo-button" type="button" id="prev-records">上一页</button></ui-button>
+                          <ui-button><button class="demo-button" type="button" id="next-records">下一页</button></ui-button>
+                        </div>
+                      </div>
+                    </div>
                   </ui-tabs-panel>
                 </div>
               </ui-tabs>
             </div>
             <div class="preview-caption">
               <span
-                ><i class="demo-dot"></i>交互演示，数据与汇率均为虚构示例</span
-              ><span
-                >试试切换视图、币种与金额显示<svg
+                ><i class="demo-dot"></i>交互演示，数据、汇率与指数均为虚构示例</span
+              ><span hidden
+                ><span id="preview-tip">选择曲线上的日期，查看当天的资产分布</span><svg
                   class="icon small"
                   aria-hidden="true"
                 >
                   <use href="#i-arrow" /></svg
               ></span>
             </div>
-            <noscript
-              ><p class="preview-explanation">
-                当前为静态预览。启用 JavaScript 后可体验视图、币种和隐私切换。
-              </p></noscript
-            >
+            <p class="preview-explanation">
+              交互演示已停用。请检查 JavaScript 设置并刷新页面。在本地打开时，请保留完整的 landing 目录。
+            </p>
             <p
               class="sr-only"
               id="demo-status"
@@ -1154,7 +660,7 @@
             一个全局。<br /><span>三本清晰的账。</span>
           </h2>
           <p>
-            一份总览，三本投资账。<br />从全局资产到每一笔投入，保留应有的边界。
+              三本账可以合起来看，<br />也可以分开看每一笔资金和每天的收益。
           </p>
         </div>
         <div class="book-stories">
@@ -1175,9 +681,9 @@
               </div>
             </div>
             <h3>美股</h3>
-            <p>证券资产、资金进出与收益记录，<br />在同一本美元账中查看。</p>
+              <p>扣除出入金，算清区间收益。<br />再和标普 500、纳斯达克 100 对比。</p>
             <div class="story-foot">
-              <span>累计净投入</span><span>累计收益</span>
+                <span>投资收益率</span><span>指数对比</span>
             </div>
           </article>
           <article>
@@ -1197,9 +703,9 @@
               </div>
             </div>
             <h3>A 股</h3>
-            <p>用人民币保留原始投入与资产记录，<br />不让展示汇率改写历史。</p>
+              <p>用人民币记录出入金和历史估值，<br />从日历回看每天的收益与流水。</p>
             <div class="story-foot">
-              <span>原币种记录</span><span>手工估值</span>
+                <span>原币记录</span><span>每日收益</span>
             </div>
           </article>
           <article>
@@ -1219,7 +725,7 @@
               </div>
             </div>
             <h3>虚拟货币</h3>
-            <p>交易所和观察钱包一起看，<br />资产总额与持仓明细分层呈现。</p>
+              <p>汇总交易所与观察钱包，<br />按来源筛选，查清每项资产放在哪里。</p>
             <div class="story-foot">
               <span>账户汇总</span><span>持仓明细</span>
             </div>
@@ -1228,7 +734,7 @@
         <div class="feature-note">
           <svg class="icon" aria-hidden="true"><use href="#i-assets" /></svg>
           <p>
-            总览支持 USD、CNY、HKD。账本仍保留各自原币种，缺失数据明确标注。
+            总览、资产和收益可同步切换 USD、CNY、HKD。切换计价币种，原币记录不变。
           </p>
         </div>
       </section>
@@ -1306,7 +812,7 @@
                   </div>
                   <div>
                     <dt>访问验证</dt>
-                    <dd>使用 Passkey 登录本机服务</dd>
+                  <dd>使用 Passkey 登录，可另设动态验证码</dd>
                   </div>
                 </dl>
               </details>
@@ -1326,7 +832,7 @@
         <div class="section-heading">
           <h2 id="sources-title">各有来路。<br /><span>在此汇合。</span></h2>
           <p>
-            官方接入随应用一起提供。<br />接入后独立查看金额、状态与持仓，无需安装插件。
+            官方集成随应用提供。<br />在「设置」的插件市场里，还能安装第三方插件。
           </p>
         </div>
         <div class="source-directory">
@@ -1358,14 +864,12 @@
                 <strong>OKX</strong><span>数字货币</span>
               </li>
               <li>
-                <svg class="icon source-symbol" aria-hidden="true">
-                  <use href="#i-swap" /></svg
-                ><strong>Bitget</strong><span>数字货币</span>
+                <img class="brand-symbol brand-tile" src="assets/brands/bitget.png" alt="" />
+                <strong>Bitget</strong><span>数字货币</span>
               </li>
               <li>
-                <svg class="icon source-symbol" aria-hidden="true">
-                  <use href="#i-portfolio" /></svg
-                ><strong>BIT / Matrixport</strong><span>数字货币</span>
+                <img class="brand-symbol brand-tile" src="assets/brands/bit.png" alt="" />
+                <strong>BIT / Matrixport</strong><span>数字货币</span>
               </li>
             </ul>
           </div>
@@ -1395,7 +899,7 @@
               </li>
             </ul>
             <p class="source-note">
-              钱包使用公开地址观察。账户请在供应商处授予只读权限；数据不完整时会明确显示。
+              钱包只需公开地址，账户只授予读取权限。CoinGecko 提供参考价格，无需添加账户。
             </p>
             <a
               class="text-link"
@@ -1417,8 +921,7 @@
         <div class="start-copy">
           <h2 id="start-title">下一站，<br />你的设备。</h2>
           <p>
-            从本地启动，连接你的第一个账户。<br />当前验证基线为 macOS Apple
-            Silicon。
+            先在本机启动开发服务，试用看板。<br />在 Apple 芯片的 Mac 上，还可以安装独立的后台服务。
           </p>
           <div class="toolchain">
             <span>
@@ -1440,16 +943,16 @@
           </div>
           <a
             class="text-link"
-            href="https://github.com/chiperman/KanBan#开发入口"
+            href="https://github.com/chiperman/KanBan/blob/main/docs/deployment.md#永久运行副本"
             target="_blank"
             rel="noreferrer"
-            >完整部署指南<svg class="icon small" aria-hidden="true">
+            >macOS 服务安装与更新<svg class="icon small" aria-hidden="true">
               <use href="#i-external" /></svg
           ></a>
         </div>
         <div class="terminal">
           <div class="terminal-bar">
-            <span><i class="demo-dot"></i>首次启动</span
+            <span><i class="demo-dot"></i>本地快速开始</span
             ><button
               class="copy-button"
               type="button"
@@ -1475,8 +978,7 @@
               <use href="#i-lock" />
             </svg>
             <p>
-              访问 <code>localhost:3000/setup</code> 注册 Passkey，<br />再连接你的资产来源。使用长桥原生
-              SDK 时另需 Rust 构建。
+              首次访问 <code>localhost:3000/setup</code> 注册 Passkey。<br />使用长桥原生 SDK 需先用 Rust 构建，使用长桥 CLI 无需编译。
             </p>
           </div>
           <p
@@ -1537,13 +1039,59 @@
               能添加第三方插件吗？<span aria-hidden="true"></span>
             </summary>
             <p>
-              官方版本仅提供随应用构建的官方接入，不提供插件商城、导入或运行时下载安装。新接入通过源码
-              PR 审核后随应用提供；自定义开发请在自己的 Fork 和隔离环境中进行。
+              可以。在「设置 → 插件市场」从社区目录、指定的 GitHub Release 或本地
+              <code>.tar.gz</code> 包安装。社区收录不代表安全审核。确认安装后，插件代码会在你的设备上运行。
+              请先核对来源、声明的能力和文件校验值。<a
+                href="https://github.com/chiperman/KanBan/blob/main/docs/operations/plugin-development.md#来源分类与安装入口"
+                target="_blank" rel="noreferrer">查看插件说明</a>
             </p>
           </details>
         </div>
       </section>
     </main>
+    <template id="demo-chart">
+      <svg viewBox="0 0 500 256" role="img" tabindex="0">
+        <defs></defs>
+        <g class="chart-grid"></g>
+        <g class="chart-ticks"></g>
+        <path class="chart-area" />
+        <g class="chart-benchmarks"></g>
+        <path class="chart-line" />
+        <line class="chart-crosshair" hidden />
+        <circle class="chart-point" r="5" />
+        <circle class="chart-active chart-point" r="5" hidden />
+        <g class="chart-funding"></g>
+      </svg>
+      <div class="chart-tooltip" hidden>
+        <span class="tooltip-day"></span>
+        <strong class="tooltip-value"></strong>
+        <div class="tooltip-benchmarks"></div>
+      </div>
+    </template>
+    <ui-dialog id="demo-search-dialog" modal>
+      <ui-dialog-backdrop class="demo-range-backdrop" hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="demo-range-dialog" initial-focus="#demo-search" keep-mounted hidden>
+        <header>
+          <ui-dialog-title>搜索</ui-dialog-title>
+          <ui-dialog-close><button type="button" class="icon-button" aria-label="关闭搜索">×</button></ui-dialog-close>
+        </header>
+        <ui-input class="demo-search">
+          <svg class="icon small" aria-hidden="true"><use href="#i-search" /></svg>
+          <input type="search" id="demo-search" placeholder="搜索页面、来源或持仓" aria-label="搜索页面、来源或持仓" autocomplete="off" />
+        </ui-input>
+        <div id="demo-matches"></div>
+      </ui-dialog-content>
+    </ui-dialog>
+    <ui-dialog id="demo-holding-dialog" modal>
+      <ui-dialog-backdrop class="demo-range-backdrop" hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="demo-range-dialog" keep-mounted hidden>
+        <header>
+          <ui-dialog-title>持仓明细</ui-dialog-title>
+          <ui-dialog-close><button type="button" class="icon-button" aria-label="关闭持仓明细">×</button></ui-dialog-close>
+        </header>
+        <div id="holding-detail"></div>
+      </ui-dialog-content>
+    </ui-dialog>
     <ui-dialog id="demo-range-dialog" modal close-on-outside-press="false">
       <ui-dialog-backdrop class="demo-range-backdrop" hidden></ui-dialog-backdrop>
       <ui-dialog-content class="demo-range-dialog" initial-focus="#demo-range-start" keep-mounted hidden>
@@ -1554,18 +1102,18 @@
               <button class="icon-button" type="button" aria-label="关闭日期选择">×</button>
             </ui-dialog-close>
           </header>
-          <ui-dialog-description>演示可选日期：2026-08-07 至 2026-11-05。</ui-dialog-description>
+          <ui-dialog-description>演示可选日期：2026-08-01 至 2026-10-31。</ui-dialog-description>
           <div class="demo-range-fields">
             <ui-field>
               <ui-field-label>开始日期</ui-field-label>
               <ui-input>
-                <input id="demo-range-start" type="date" min="2026-08-07" max="2026-11-05" required />
+                <input id="demo-range-start" type="date" min="2026-08-01" max="2026-10-31" required />
               </ui-input>
             </ui-field>
             <ui-field>
               <ui-field-label>结束日期</ui-field-label>
               <ui-input>
-                <input id="demo-range-end" type="date" min="2026-08-07" max="2026-11-05" required />
+                <input id="demo-range-end" type="date" min="2026-08-01" max="2026-10-31" required />
               </ui-input>
             </ui-field>
           </div>
