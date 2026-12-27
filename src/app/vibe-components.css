@@ -2253,6 +2253,37 @@ body:has(.page-locked)::before {
 }
 .asset-refresh-controls .vibe-icon,
 .insight-trigger .vibe-icon {width:var(--vibe-space-4); height:var(--vibe-space-4);}
+.distribution-list .distribution-line {
+  display: grid;
+  grid-template-columns: var(--distribution-columns);
+  width: 100%;
+  column-gap: var(--vibe-space-4);
+  align-items: center;
+  justify-items: end;
+  text-align: end;
+  padding-inline: var(--vibe-space-2);
+  font: 500 var(--vibe-type-body-sm) var(--f-ui);
+  min-height: var(--vibe-space-12);
+}
+.distribution-list .distribution-line > :first-child {justify-self: stretch; text-align: start;}
+.distribution-list .distribution-labels {
+  color: var(--secondary);
+  font: 400 var(--vibe-type-caption) var(--f-ui);
+  min-height: var(--vibe-space-8);
+}
+.distribution-list .distribution-line .asset-financial-number {font-size:var(--vibe-type-title);}
+.distribution-list .distribution-line .asset-financial-number:nth-child(3) {font-size:var(--vibe-type-body-sm);}
+.distribution-list .distribution-line > .vibe-icon {opacity:0; width:var(--vibe-space-4);}
+.distribution-list .distribution-line[data-highlighted] {background: var(--raised);}
+.distribution-list .distribution-line[data-highlighted] > .vibe-icon {opacity: 1;}
+@media(prefers-reduced-motion: no-preference) {
+  .vibe-chart__slice, .distribution-list .distribution-line > .vibe-icon {
+    transition: opacity var(--vibe-duration-fast) var(--ease);
+  }
+  .insight-panel {transition: opacity var(--vibe-duration-fast) var(--ease), transform var(--vibe-duration-fast) var(--ease);}
+  .insight-panel:is([data-starting-style],[data-ending-style]) {opacity:0; transform:translateY(calc(-1 * var(--vibe-space-1)));}
+}
+
 .slim-table .vibe-button--text {
   padding-inline:0;
   min-width:0;

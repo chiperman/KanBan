@@ -1,4 +1,3 @@
-import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { hasCurrentAssetBalance } from "@/domain/daily-asset-snapshots";
 import { decimalSubtract } from "@/domain/decimal";
@@ -119,24 +118,5 @@ export function buildOverviewSources({
       };
     })
     .sort((left, right) => compareNullableDecimalDescending(left.amount, right.amount));
-  const issues = sourceSummaries.flatMap(({ amount: sourceAmount, health, source, incomplete }) => {
-    const hasIssue = health.tone !== "success" || incomplete;
-    if (!hasIssue) return [];
-    return [
-      {
-        id: source.id,
-        syncOnly: health.tone === "error" && !incomplete,
-        amount: sourceAmount,
-        label: assetSourceDisplayName(source),
-        status:
-          sourceAmount === null
-            ? `无法折算为 ${currency}`
-            : incomplete && health.tone === "success"
-              ? "估值不完整"
-              : health.label,
-        tone: health.tone,
-      },
-    ];
-  });
-  return { sourceSummaries, issues };
+  return { sourceSummaries };
 }

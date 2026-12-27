@@ -1,4 +1,5 @@
-import { formatAssetAmount } from "@/ui/asset-price-display";
+import { decimalCompare, decimalDivide, decimalMultiply, decimalToFixed } from "@/domain/decimal";
+import { currencySymbols, formatAssetAmount } from "@/ui/asset-price-display";
 
 import { type ReportingCurrency } from "@/domain/valuation";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
@@ -12,6 +13,7 @@ export function amount(value: string): string {
 export function MetricValue({
   currency,
   currencyTransitionDurationMs,
+  useSymbol = false,
   hidden,
   profitColorScheme,
   signed = false,
@@ -20,6 +22,7 @@ export function MetricValue({
 }: {
   currency: ReportingCurrency;
   currencyTransitionDurationMs?: number;
+  useSymbol?: boolean;
   hidden: boolean;
   profitColorScheme?: ProfitColorScheme;
   signed?: boolean;
@@ -35,9 +38,22 @@ export function MetricValue({
       data-profit-color-scheme={hidden ? undefined : profitColorScheme}
       data-profit-direction={!hidden && profitColorScheme ? profitDirection(value) : undefined}
       masked={hidden}
+      currencySymbol={useSymbol ? currencySymbols[currency] : undefined}
       unit={currency}
       unitTransitionDurationMs={currencyTransitionDurationMs}
       value={signed ? signedAmount(value, amount, { signZero: true }) : amount(value)}
     />
   );
+}
+
+export function changePercent(change: string, base: string) {
+  if (decimalCompare(base, "0") <= 0) return null;
+  const percent = decimalMultiply(decimalDivide(change, base), "100");
+  return signedAmount(percent, value => decimalToFixed(value, 2)) + "%";
+}
+
+export function ChangePercent({ change, base, profitColorScheme }: { change: string; base: string; profitColorScheme?: ProfitColorScheme }) {
+  const percent = changePercent(change, base);
+  return percent && <span className="asset-financial-number change-percent profit-color-value"
+    data-profit-color-scheme={profitColorScheme} data-profit-direction={profitDirection(change)}>{percent}</span>;
 }

@@ -1,29 +1,27 @@
 import "./product-layout/locked-home.css"
 import Image from "next/image"
-import { INVESTMENT_BOOKS, automaticBookValues, prepareBookSummary } from "@/domain/investment-books"
 import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend"
+import { snapshotHistory } from "@/ui/daily-overview/snapshots"
 import { prepareOverviewTrend } from "@/ui/daily-overview/model"
 
-import { shanghaiDay } from "@/domain/daily-asset-snapshots"
 import { createDemoDashboardData } from "@/domain/demo-dashboard"
 import {
   redirectLoopbackIpToLocalhost,
   type PageSearchParams,
 } from "@/server/auth/canonical-origin"
 import { getServices } from "@/server/composition"
-import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state"
-import { DailyOverviewWorkspace } from "@/ui/daily-overview-workspace"
+import { readPortfolio } from "@/server/portfolio"
 import { AssetRefreshReset } from "@/ui/asset-refresh-provider"
-import { LocalClock } from "@/ui/local-clock"
+import { DailyOverviewWorkspace } from "@/ui/daily-overview-workspace"
 import { OwnerLogin } from "@/ui/owner-login"
+import { PortfolioWorkspace } from "@/ui/portfolio-workspace"
+import { LocalClock } from "@/ui/local-clock"
 import { DEFAULT_PROFIT_COLOR_SCHEME } from "@/ui/profit-color-scheme"
 import { ThemeSwitcher } from "@/ui/theme-switcher"
-import { WorkbenchPage } from "@/ui/workbench-page"
 import {
   WorkbenchDisplayPreferencesProvider,
 } from "@/ui/workbench-display-preferences"
 import { VibeLink } from "@/ui/vibe/vibe-button"
-import { assetRefreshRegistration, readProfitColorScheme, workbenchSource } from "@/server/workbench-pages"
 
 export const dynamic = "force-dynamic"
 
@@ -42,6 +40,7 @@ export default async function AssetDashboardPage({
       observations: demo.dailyAssetTrendObservations, sources: demo.assetSources, manualRecords: demo.manualRecords,
     })
 
+    const observations = projectTotalAssetTrendObservations(scoped)
     return (
       <div className="page page-dashboard page-demo" data-testid="demo-mode-dashboard">
         <AssetRefreshReset />
@@ -88,9 +87,10 @@ export default async function AssetDashboardPage({
               currentDay={demo.currentDay}
               currentObservedAt={now.toISOString()}
               demoMode
+              snapshots={snapshotHistory(observations)}
               profitColorScheme={DEFAULT_PROFIT_COLOR_SCHEME}
               sources={demo.assetSources}
-              history={prepareOverviewTrend(projectTotalAssetTrendObservations(scoped), demo.currentDay)}
+              history={prepareOverviewTrend(observations, demo.currentDay)}
             />
           </WorkbenchDisplayPreferencesProvider>
         </main>
@@ -124,52 +124,5 @@ export default async function AssetDashboardPage({
     )
   }
 
-  const now = services.clock.now()
-  const [
-    storedSources,
-    dailyAssetTrendObservations,
-    investmentBooks,
-    manualRecords,
-    importedSourceHistory,
-    fullRefreshState,
-    profitColorScheme,
-  ] = await Promise.all([
-    services.assetSources.list(),
-    services.dailyAssetSnapshots.listTrendObservations(),
-    services.investmentBooks.readInvestmentBooks(),
-    services.manualAssetRecords.list(),
-    services.dailyAssetSnapshots.listImportedSourceHistoryObservations(),
-    readAssetRefreshState(services),
-    readProfitColorScheme(),
-  ])
-  const assetSources = storedSources.map(workbenchSource)
-  const currentDay = shanghaiDay(now)
-  const scoped = scopeAssetObservations({
-    observations: dailyAssetTrendObservations, sources: assetSources, manualRecords, members: investmentBooks.members,
-  })
-  const summaries = INVESTMENT_BOOKS.map(({ id }) => prepareBookSummary({
-    state: investmentBooks, bookId: id, sources: assetSources, manualRecords, currentDay,
-    automaticValues: automaticBookValues(id, investmentBooks.members, scoped, undefined, investmentBooks.records),
-  }))
-  const history = prepareOverviewTrend(
-    projectTotalAssetTrendObservations(scoped, importedSourceHistory), currentDay, investmentBooks.members,
-  )
-
-  return (
-    <WorkbenchPage
-      currentDay={currentDay}
-      className="page-dashboard"
-      refreshEnabled
-      refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
-    >
-      <DailyOverviewWorkspace
-        investmentBooks={summaries}
-        history={history}
-        currentObservedAt={now.toISOString()}
-        currentDay={currentDay}
-        profitColorScheme={profitColorScheme}
-        sources={assetSources}
-      />
-    </WorkbenchPage>
-  )
+  return <PortfolioWorkspace data={await readPortfolio(services, "overview", await searchParams)} />
 }
