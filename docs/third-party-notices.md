@@ -69,9 +69,9 @@ SOFTWARE.
 ## Recharts
 
 - Source: <https://github.com/recharts/recharts>
-- Version: `3.10.1`
+- Version: `3.11.3`
 - License: MIT
-- Usage: client-side total asset trend rendering.
+- Usage: asset, balance and performance trends, including server-rendered curves, and portfolio allocation charts.
 
 ```text
 The MIT License (MIT)
@@ -104,21 +104,28 @@ SOFTWARE.
 - Usage: projection, slab and plane helpers for the login computer illustration.
 - Full license: [src/ui/locked-computer/LICENSE](../src/ui/locked-computer/LICENSE).
 
+## Fonts and brand artwork
+
 The application font licenses remain beside the font files under
 [public/fonts/nothing-open/](../public/fonts/nothing-open/). The standalone
 landing page ships its own font files and the same OFL notices under
 [landing/assets/fonts/](../landing/assets/fonts/).
 
-The landing page also bundles monochrome brand artwork from Simple Icons
-`16.0.0` (CC0-1.0) and Longbridge's official site. Per-file sources, trademark
-scope, and the bundled CC0 notice are recorded in
-[landing/assets/brands/](../landing/assets/brands/README.md).
+The dashboard and landing page share [local brand assets](../landing/assets/brands/).
+The marks belong to their respective owners. Their use does not imply endorsement or affiliation.
+
+| Files | Source |
+| --- | --- |
+| `nodedotjs.svg`, `pnpm.svg`, `binance.svg`, `okx.svg`, `ethereum.svg`, `bnbchain.svg` | [Simple Icons 16.0.0](https://github.com/simple-icons/simple-icons/tree/16.0.0/icons), [CC0-1.0](../landing/assets/brands/LICENSE) |
+| `longbridge.png` | [Longbridge](https://assets.wbrks.com/assets/logo/logo1.png) |
+| `bitget.png` | [Bitget](https://www.bitget.com/baseasset/favicon4.png) |
+| `bit.png` | [BIT](https://www.bit.com/favicon.png) |
 
 ## UI SDK
 
 - Source: <https://github.com/vercel-labs/ui>
 - License: Apache-2.0
-- Usage: React interactions in the dashboard and a local bundle of the Web Tabs entry in the standalone landing page. The [bundled license](../landing/assets/ui-sdk-LICENSE.txt) accompanies the script.
+- Usage: React components in the dashboard and [bundled Web Components](../scripts/build-landing-tabs.mjs) for the standalone landing page. The [bundled license](../landing/assets/ui-sdk-LICENSE.txt) accompanies the script.
 
 ## Radix Colors
 

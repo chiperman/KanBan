@@ -2,7 +2,7 @@
 /**
  * 设计 token 守门脚本。
  *
- * 规范文档（`docs/design-system/`）能说明规则，但拦不住新代码继续引入裸值。
+ * 规范文档（`DESIGN.md` 和 `docs/ui.md`）能说明规则，但拦不住新代码继续引入裸值。
  * 这个脚本把交付前检查清单里**可以机械判定**的那几条固化下来：新增违规即失败。
  *
  *   node scripts/lint-design-tokens.mjs            # 校验
@@ -50,7 +50,7 @@ const BREAKPOINTS = {
 
 /**
  * SVG 用户坐标系里的字号不是排版字号：那里的 `px` 是图纸单位，会随 viewBox 缩放，
- * 排版级差对它没有意义（见 docs/design-system/foundations.md 的排版级差）。这两条是**按设计豁免**，不是欠账，
+ * 排版级差对它没有意义（见 DESIGN.md#字体与数字）。这两条是**按设计豁免**，不是欠账，
  * 所以写进规则里，而不是塞进基线 —— 基线只应该记录待偿还的存量。
  */
 const SVG_TEXT_SELECTORS = [".locked-flow-screen text", ".locked-flow-dashboard-label"];
@@ -298,7 +298,7 @@ function lintCss(file, source) {
               file,
               `${selector} → ${declaration}`,
               line,
-              `${selector} → 页面样式覆盖按钮视觉属性「${visual}」，应回到 src/app/vibe-components.css，见 docs/design-system/components.md#按钮与名称链接`,
+              `${selector} → 页面样式覆盖按钮视觉属性「${visual}」，应回到 src/app/vibe-components.css，见 DESIGN.md#控件与选中态`,
             ),
           );
         }
@@ -315,7 +315,7 @@ function lintCss(file, source) {
       const inSvgCoordinateSystem = SVG_TEXT_SELECTORS.some((target) => selector.includes(target));
       if (!inSvgCoordinateSystem) {
         found.push(
-          violation("offscale-font-size", file, declaration, line, `${selector} → ${fontSize[1]}px 不在级差表内，见 docs/design-system/foundations.md#2-字体排版`),
+          violation("offscale-font-size", file, declaration, line, `${selector} → ${fontSize[1]}px 不在级差表内，见 DESIGN.md#字体与数字`),
         );
       }
     }
@@ -325,20 +325,20 @@ function lintCss(file, source) {
     const fontFamily = declaration.match(/^font-family:\s*(.+?)(?:\s*!important)?$/);
     if (!isTokenFile && fontFamily && !fontFamily[1].includes("var(")) {
       found.push(
-        violation("raw-font-stack", file, declaration, line, `${selector} → 硬编码字体栈，请改用 var(--f-*)，见 docs/design-system/foundations.md#2-字体排版`),
+        violation("raw-font-stack", file, declaration, line, `${selector} → 硬编码字体栈，请改用 var(--f-*)，见 DESIGN.md#字体与数字`),
       );
     }
 
     // `box-shadow: none` 是契约鼓励的复位写法，不算违规。
     if (declaration.startsWith("box-shadow") && !/^box-shadow:\s*none\b/.test(declaration)) {
-      found.push(violation("box-shadow", file, declaration, line, `${selector} → box-shadow 需核定用途，见 docs/design-system/foundations.md#5-层次`));
+      found.push(violation("box-shadow", file, declaration, line, `${selector} → box-shadow 需核定用途，见 DESIGN.md#布局与层次`));
     }
 
     const isReducedMotionOverride =
       collapse(selector) === GLOBAL_REDUCED_MOTION_SELECTOR &&
       REDUCED_MOTION_IMPORTANT_DECLARATIONS.has(declaration);
     if (declaration.includes("!important") && !isReducedMotionOverride) {
-      found.push(violation("important", file, declaration, line, `${selector} → !important，见 docs/design-system/foundations.md#6-动效 与 docs/backlog.md`));
+      found.push(violation("important", file, declaration, line, `${selector} → !important，见 DESIGN.md#动效 与 docs/backlog.md`));
     }
   });
 
@@ -350,7 +350,7 @@ function lintCss(file, source) {
           file,
           `${feature}:${value}px`,
           line,
-          `${prelude} → ${value}px 不在规范四档（0 / 640 / 1024 / 1200），见 docs/design-system/patterns.md#响应式`,
+          `${prelude} → ${value}px 不在规范四档（0 / 640 / 1024 / 1200），见 docs/ui.md#响应式`,
         ),
       );
     }
@@ -365,7 +365,7 @@ function lintSource(file, source) {
     const value = Number(match[1]);
     if (!TYPE_SCALE.has(value)) {
       found.push(
-        violation("offscale-font-size", file, `fontSize: ${value}`, lineAt(source, match.index), `内联 fontSize: ${value} 不在级差表内，见 docs/design-system/foundations.md#2-字体排版`),
+        violation("offscale-font-size", file, `fontSize: ${value}`, lineAt(source, match.index), `内联 fontSize: ${value} 不在级差表内，见 DESIGN.md#字体与数字`),
       );
     }
   }
