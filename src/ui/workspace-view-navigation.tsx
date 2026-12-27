@@ -1,17 +1,16 @@
 import { VibeLink } from "@/ui/vibe/vibe-button";
 
-export function WorkspaceViewNavigation({ label, items, current, appearance = "buttons" }: {
+export function WorkspaceViewNavigation({ label, items, current }: {
   label: string;
   items: readonly { href: string; label: string }[];
   current: string;
-  appearance?: "buttons" | "tabs";
 }) {
-  return <nav aria-label={label} className="workspace-view-navigation">
+  return <nav aria-label={label} className="workspace-view-navigation vibe-segmented">
     {items.map(item => {
       const active = item.href === current;
       return <VibeLink key={item.href} href={item.href}
         aria-current={active ? "page" : undefined}
-        variant={appearance === "tabs" ? "tab" : active ? "primary" : "outline"}>{item.label}</VibeLink>;
+        className="vibe-segmented__item" variant="text" size="compact">{item.label}</VibeLink>;
     })}
   </nav>;
 }

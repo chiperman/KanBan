@@ -250,7 +250,7 @@ export function PluginMarketplace({
         </span>
         <div className="plugin-marketplace__actions">
           <VibeLink
-            href={`https://github.com/${status.repository}/blob/main/docs/operations/plugin-development.md`}
+            href={`https://github.com/${status.repository}/blob/main/docs/operations/plugin-development.md#创建和验证`}
             target="_blank"
             rel="noreferrer"
             variant="text"

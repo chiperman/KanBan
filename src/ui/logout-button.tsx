@@ -5,23 +5,11 @@ import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 
-/** 所有者主动锁定：销毁服务端会话并重新加载到所有者登录入口。 */
-export function LogoutButton({ showLabel = false, tooltipSide = "bottom" }: { showLabel?: boolean; tooltipSide?: "bottom" | "right" }) {
-  function lock() {
-    window.dispatchEvent(new Event(OWNER_LOCK_EVENT));
-  }
-
+export function LogoutButton() {
   return (
-    <VibeTooltip align="end" label="立即锁定敏感内容" side={tooltipSide}>
-      <VibeButton
-        type="button"
-        className={showLabel ? "header-lock-button--labeled" : "header-lock-button"}
-        aria-label="立即锁定（退出登录）"
-        onClick={lock}
-        variant="outline"
-      >
-        <VibeIcon name="lock" />
-        {showLabel ? <span className="workbench-control-label">锁定</span> : null}
+    <VibeTooltip align="end" label="退出后需重新验证身份" side="bottom">
+      <VibeButton type="button" variant="text" onClick={() => window.dispatchEvent(new Event(OWNER_LOCK_EVENT))}>
+        <VibeIcon name="logout" />退出登录
       </VibeButton>
     </VibeTooltip>
   );

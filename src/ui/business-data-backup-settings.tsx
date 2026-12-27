@@ -329,7 +329,7 @@ export function BusinessDataBackupSettings() {
           ) : null}
           {restored ? (
             <VibeNotice
-              actions={<VibeLink href="/settings?view=data#asset-sources" variant="text">管理来源并重新授权</VibeLink>}
+              actions={<VibeLink href="/assets?picker=open" variant="text">管理来源并重新授权</VibeLink>}
               role="status"
               tone="success"
             >

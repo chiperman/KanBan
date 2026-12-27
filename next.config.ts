@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // 移动端底部导航占满整行，开发浮标会截获点击。
+  devIndicators: false,
   experimental: {
     // 记录本次 security 升级来源，供 Next.js 升级工具识别。
     agentUpgrade: "security",

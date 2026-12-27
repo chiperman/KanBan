@@ -272,8 +272,8 @@ export class AssetRefreshCoordinator {
   setBrowserState(state: { visible: boolean; focused: boolean }): void {
     this.visible = state.visible;
     this.focused = state.focused;
+    // 可见性和焦点只影响定时器，不改变刷新状态。
     this.scheduleNext();
-    this.notify();
   }
 
   reconsiderForeground(state: {
@@ -367,6 +367,7 @@ export class AssetRefreshCoordinator {
     promise = this.options.request(intent).then(
       (report) => {
         if (!isCurrent()) return;
+        const previousAttempt = this.cycle.attemptedAt;
         if (intent.reason !== "manual-source") {
           this.fullRequestReport = report;
           if (report.attemptedAt || !report.skipped || report.skipped === "in-progress") {
@@ -379,6 +380,10 @@ export class AssetRefreshCoordinator {
           this.updateAggregate();
           this.scheduleNext();
           this.notify();
+          // 另一页或后台已完成更新。只在服务端批次比本页新时重读，不重复采集。
+          if (report.skipped === "not-due" && this.cycle.attemptedAt !== previousAttempt) {
+            this.options.onRecovered?.();
+          }
           return;
         }
         const resultState = report.failureCount === 0

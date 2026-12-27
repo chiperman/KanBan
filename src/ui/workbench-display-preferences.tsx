@@ -17,8 +17,6 @@ import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 type TrendLine = "auto" | "monotone" | "linear";
 
 type WorkbenchDisplayPreferences = {
-  sidebarCollapsed: boolean;
-  toggleSidebar(): void;
   trendLine: TrendLine;
   setTrendLine(value: TrendLine): void;
   currency: ReportingCurrency;
@@ -81,7 +79,6 @@ export function WorkbenchDisplayPreferencesProvider({
   const [showSensitiveInfo, setShowSensitiveInfo] = useState(
     !persist || initialSensitiveInfoPreference === "shown",
   );
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [trendLine, setCurrentTrendLine] = useState<TrendLine>("auto");
   const [showTrendDots, setCurrentTrendDots] = useState(true);
 
@@ -89,8 +86,6 @@ export function WorkbenchDisplayPreferencesProvider({
     if (!persistenceEnabled) {
       setCurrentCurrency("USD");
       setShowSensitiveInfo(true);
-      setSidebarCollapsed(false);
-      document.documentElement.dataset.sidebarCollapsed = "false";
       setCurrentTrendDots(true);
       setCurrentTrendLine("auto");
       return;
@@ -104,9 +99,6 @@ export function WorkbenchDisplayPreferencesProvider({
     startTransition(() => {
       setCurrentCurrency(storedCurrency());
       try {
-        const collapsed = window.localStorage.getItem("pad-sidebar-collapsed") === "true";
-        setSidebarCollapsed(collapsed);
-        document.documentElement.dataset.sidebarCollapsed = String(collapsed);
         const line = window.localStorage.getItem("pad-trend-line");
         setCurrentTrendLine(line === "linear" || line === "monotone" ? line : "auto");
         setCurrentTrendDots(window.localStorage.getItem("pad-trend-dots") !== "false");
@@ -161,18 +153,6 @@ export function WorkbenchDisplayPreferencesProvider({
     });
   }, [persistenceEnabled]);
 
-  const toggleSidebar = useCallback(() => {
-    const next = !sidebarCollapsed;
-    setSidebarCollapsed(next);
-    document.documentElement.dataset.sidebarCollapsed = String(next);
-    if (!persistenceEnabled) return;
-    try {
-      window.localStorage.setItem("pad-sidebar-collapsed", String(next));
-    } catch {
-      // 不影响当前页面的侧栏交互。
-    }
-  }, [persistenceEnabled, sidebarCollapsed]);
-
   const setTrendLine = useCallback((next: TrendLine) => {
     setCurrentTrendLine(next);
     if (!persistenceEnabled) return;
@@ -199,14 +179,12 @@ export function WorkbenchDisplayPreferencesProvider({
       setCurrency,
       showSensitiveInfo,
       toggleSensitiveInfo,
-      sidebarCollapsed,
-      toggleSidebar,
       trendLine,
       setTrendLine,
       showTrendDots,
       setShowTrendDots,
     }),
-    [currency, setCurrency, showSensitiveInfo, toggleSensitiveInfo, sidebarCollapsed, toggleSidebar, trendLine, setTrendLine, showTrendDots, setShowTrendDots],
+    [currency, setCurrency, showSensitiveInfo, toggleSensitiveInfo, trendLine, setTrendLine, showTrendDots, setShowTrendDots],
   );
 
   return (

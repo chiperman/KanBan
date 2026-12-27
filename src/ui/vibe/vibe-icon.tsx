@@ -16,8 +16,6 @@ import LayoutGrid from "kubai-icons-react/line/icons/layout-grid";
 import Lock from "kubai-icons-react/line/icons/lock";
 import Monitor from "kubai-icons-react/line/icons/monitor";
 import Moon from "kubai-icons-react/line/icons/moon";
-import PanelLeftClose from "kubai-icons-react/line/icons/panel-left-close";
-import PanelLeftOpen from "kubai-icons-react/line/icons/panel-left-open";
 import Plus from "kubai-icons-react/line/icons/plus";
 import Search from "kubai-icons-react/line/icons/search";
 import Shield from "kubai-icons-react/line/icons/shield";
@@ -58,8 +56,6 @@ const icons = {
   "eye-off": EyeOff,
   key: Key,
   lock: Lock,
-  "panel-left": PanelLeftClose,
-  "panel-right": PanelLeftOpen,
   sun: Sun,
   moon: Moon,
   computer: Monitor,

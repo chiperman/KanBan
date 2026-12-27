@@ -1,7 +1,8 @@
 "use client";
 
-import { RadioGroup } from "@ui-sdk/react/radio";
-import { VibeRadioControl } from "@/ui/vibe/vibe-choice-control";
+import { VibeSegmentedControl } from "./vibe/vibe-segmented-control";
+import { ThemeSwitcher } from "./theme-switcher";
+import { TrendAppearanceSettings, TrendPreview } from "./trend-appearance-settings";
 import { useEffect, useState } from "react";
 
 import {
@@ -35,7 +36,7 @@ function persistScheme(value: ProfitColorScheme) {
   document.cookie = `${PROFIT_COLOR_SCHEME_COOKIE_KEY}=${value}; Path=/; Max-Age=31536000; SameSite=Lax`;
 }
 
-export function ProfitColorSettings({
+export function DisplayPreferences({
   initialScheme,
 }: {
   initialScheme: ProfitColorScheme | null;
@@ -70,42 +71,22 @@ export function ProfitColorSettings({
     persistScheme(value);
   }
 
-  return (
-    <fieldset
-      className="settings-choice-group"
-      data-ready={ready ? "true" : "false"}
-    >
-      <legend>盈亏颜色</legend>
-      <RadioGroup aria-label="盈亏颜色" className="settings-choice-list" value={scheme} onValueChange={(next) => { if (next !== null) selectScheme(next); }}>
-        {OPTIONS.map((option) => (
-          <label className="settings-choice" key={option.value}>
-            <VibeRadioControl value={option.value} />
-            <span className="settings-choice-copy">
-              <strong>{option.label}</strong>
-            </span>
-            <span
-              className="settings-choice-preview"
-              aria-hidden="true"
-              data-profit-color-scheme={option.value}
-            >
-              <span
-                className="profit-color-value"
-                data-profit-color-scheme={option.value}
-                data-profit-direction="positive"
-              >
-                +12.34%
-              </span>
-              <span
-                className="profit-color-value"
-                data-profit-color-scheme={option.value}
-                data-profit-direction="negative"
-              >
-                −5.67%
-              </span>
-            </span>
-          </label>
-        ))}
-      </RadioGroup>
-    </fieldset>
-  );
+  return <section aria-label="显示偏好" className="display-preferences" data-ready={ready}>
+    <div className="display-preferences__options">
+      <h2>显示</h2>
+      <div className="preference-row"><span>外观</span><ThemeSwitcher options /></div>
+      <div className="preference-row"><span>涨跌颜色</span>
+        <VibeSegmentedControl label="涨跌颜色" options={OPTIONS} value={scheme} onValueChange={selectScheme} />
+      </div>
+      <TrendAppearanceSettings />
+    </div>
+    <aside className="preference-preview" aria-label="效果预览">
+      <h2>效果预览</h2>
+      <div className="preference-preview__metrics">
+        <div>今日收益<strong className="profit-color-value" data-profit-color-scheme={scheme} data-profit-direction="positive">+12.34%</strong></div>
+        <div>昨日收益<strong className="profit-color-value" data-profit-color-scheme={scheme} data-profit-direction="negative">−5.67%</strong></div>
+      </div>
+      <TrendPreview />
+    </aside>
+  </section>;
 }

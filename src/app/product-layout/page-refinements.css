@@ -1,9 +1,5 @@
 
-/* Page views share the existing button and spacing contracts. */
 .workspace-view-navigation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--vibe-space-2);
   min-width: 0;
   margin-block-end: var(--vibe-space-4);
 }
@@ -11,10 +7,6 @@
 .settings-main > .workspace-view-navigation {
   grid-column: 1 / -1;
   margin: 0;
-}
-
-.workbench-settings-navigation {
-  margin-block-start: auto;
 }
 
 .workbench-sidebar > .workbench-utilities {
@@ -43,8 +35,7 @@
 
 .holding-top-list strong .asset-financial-number,
 .asset-table td .asset-financial-number,
-.assets-holdings__table-wrap td .asset-financial-number,
-.daily-overview__change-issues b .asset-financial-number {
+.assets-holdings__table-wrap td .asset-financial-number {
   font-family: var(--f-display);
   font-variation-settings: "ROND" 100;
 }
@@ -101,18 +92,6 @@
   align-self: end;
 }
 
-.asset-source-detail__header + .workspace-view-navigation {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 100%;
-  max-width: calc(var(--vibe-space-24) * 4);
-}
-
-.asset-source-detail__header + .workspace-view-navigation > .vibe-button {
-  min-width: 0;
-  width: 100%;
-}
-
 @media (max-width: 1023px) {
   .asset-source-detail__header .workbench-page-header {
     grid-template-columns: minmax(0, 1fr);
@@ -122,9 +101,6 @@
     width: 100%;
   }
 
-  .asset-source-detail__header + .workspace-view-navigation {
-    max-width: none;
-  }
 }
 
 .investment-books__pending {
@@ -167,7 +143,7 @@
   grid-template-areas: "identity amount note actions";
   grid-template-columns:
     minmax(0, 1.2fr) minmax(0, 1fr)
-    max(3em, var(--vibe-space-12)) max(5em, var(--vibe-space-24));
+    max(3em, var(--vibe-space-12)) max(9em, var(--vibe-space-24));
   align-items: center;
   gap: var(--vibe-space-2) var(--vibe-space-4);
   padding-block: var(--vibe-space-3);
@@ -234,6 +210,7 @@
 .investment-books__record-actions {
   grid-area: actions;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--vibe-space-2);
 }
@@ -386,14 +363,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .investment-books__record-filters {
-    width: 100%;
-  }
-
-  .investment-books__record-filters > .vibe-button {
-    flex: 1;
-  }
-
   .investment-books__record-list > li {
     grid-template-areas:
       "identity amount"
@@ -471,4 +440,51 @@
 
 .asset-source-card > .manual-asset-history > .manual-asset-history-list {
   grid-column: 1 / -1;
+}
+
+.assets-holdings__observations > .assets-holdings__heading {
+  align-items: center;
+}
+
+.assets-holdings__heading > div,
+.assets-manual__summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vibe-space-3);
+}
+
+.assets-manual__summary {
+  justify-content: space-between;
+  padding-block: var(--vibe-space-4);
+}
+
+.assets-manual__summary > div {
+  display: grid;
+  gap: var(--vibe-space-2);
+}
+
+.assets-manual__summary strong {
+  font-size: var(--vibe-type-heading);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.assets-manual__summary time {
+  color: var(--secondary);
+  font: var(--vibe-type-label) var(--f-mono);
+}
+
+.assets-manual .manual-asset-history-list li {
+  font-size: var(--vibe-type-body-sm);
+  gap: var(--vibe-space-4);
+}
+
+.assets-manual .manual-asset-history-actions {
+  margin-inline-start: 0;
+}
+
+.assets-manual .manual-asset-history-list strong {
+  font: 600 var(--vibe-type-body) var(--f-ui);
+  font-variant-numeric: tabular-nums;
 }
