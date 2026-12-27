@@ -1,19 +1,69 @@
 "use client";
 
+import { usePathname } from "next/navigation";
+import { type ComponentType, useMemo } from "react";
 import type { PortfolioData } from "@/server/portfolio";
-import { AssetsHoldingsWorkspace as Assets } from "./assets-holdings-workspace";
-import { PortfolioRealtimeContext } from "./longbridge-realtime-notice";
-import { useLongbridgeRealtime } from "./use-longbridge-realtime";
-import { WorkbenchPage } from "./workbench-page";
-import { useMemo } from "react";
 import { prepareBookIndexes } from "./investment-books/portfolio-indexes";
-import { InvestmentBooksWorkspace } from "./investment-books-workspace";
+import type { TrendWorkspaceProps } from "./portfolio-trends";
 import { PortfolioDetails } from "./portfolio-details";
-import { DailyOverviewWorkspace } from "./daily-overview-workspace";
+import { PortfolioNavigation } from "./portfolio-navigation-context";
+import { InitialPortfolioNavigation } from "./initial-portfolio-navigation";
+import { Assets, Trends as LazyTrends } from "./portfolio-views";
+import { PortfolioRealtimeContext } from "./longbridge-realtime-notice";
+import { SessionGuard } from "./session-guard";
+import { useLongbridgeRealtime } from "./use-longbridge-realtime";
+import { usePortfolioData } from "./use-portfolio-data";
+import { VibeButton } from "./vibe/vibe-button";
+import { WorkbenchFrame } from "./workbench-page";
 
-export function PortfolioWorkspace({ data }: { data: PortfolioData }) {
-  const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, performance, overview } = data;
-  const realtime = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: !performance && !overview });
+function pending(label: string, retry?: () => void) {
+  return retry ? (
+    <div role="alert" className="slim-empty">
+      未能读取{label}数据，其他页面仍可使用。
+      <VibeButton variant="outline" type="button" onClick={retry}>重试</VibeButton>
+    </div>
+  ) : <p role="status" className="slim-empty">正在读取{label}…</p>;
+}
+
+type EntryProps = { data: PortfolioData; Trends?: ComponentType<TrendWorkspaceProps> };
+
+export function PortfolioWorkspace(props: EntryProps) {
+  return <SessionGuard><PortfolioSession {...props} /></SessionGuard>;
+}
+
+function PortfolioSession({ data: initial, Trends }: EntryProps) {
+  const pathname = usePathname();
+  const { data, error, reload } = usePortfolioData(initial);
+  const { currentDay, overview, performance } = data;
+  const hasView = pathname === "/assets" || (pathname === "/" ? !!overview : !!performance);
+  return (
+    <PortfolioNavigation.Provider value>
+      <InitialPortfolioNavigation />
+      <WorkbenchFrame
+        className={pathname === "/" ? "page-dashboard" : undefined}
+        currentDay={currentDay}
+        refreshEnabled
+        refreshRegistration={data.registration}
+      >
+        {error === "refresh" && hasView && <div role="alert" className="slim-row">
+          未能读取最新数据，页面可能仍显示上次的记录。
+          <VibeButton variant="outline" type="button" onClick={reload}>重试</VibeButton>
+        </div>}
+        <PortfolioContent data={data} initial={initial} pathname={pathname} Trends={Trends}
+          retry={error ? reload : undefined} />
+      </WorkbenchFrame>
+    </PortfolioNavigation.Provider>
+  );
+}
+
+// 报价与连接状态只影响内容和状态控件，工作台外框不订阅行情。
+function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends }: EntryProps & {
+  initial: PortfolioData;
+  pathname: string;
+  retry?: () => void;
+}) {
+  const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
+  const realtime = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: pathname === "/assets" });
   const common = { currentDay, profitColorScheme };
   const { liveSources } = realtime;
   const { ledgers, state } = performance ?? {};
@@ -22,21 +72,34 @@ export function PortfolioWorkspace({ data }: { data: PortfolioData }) {
     [ledgers, state, currentDay, sources, manualRecords],
   );
 
+  const history = overview?.snapshots;
+  const balances = performance?.snapshots;
+  const details = useMemo(() => ({
+    history, balances,
+    historyStatus: history?.since && pending("更早的快照", retry),
+    balanceStatus: !balances && pending("余额构成", retry),
+  }), [history, balances, retry]);
+
   function view() {
-    if (performance && readIndexes) {
+    if (pathname === "/assets") {
+      return <Assets {...common} sources={sources} liveSources={liveSources} manualRecords={manualRecords} members={members} bookHistory={bookHistory} />;
+    }
+    if (pathname === "/performance" && performance && readIndexes) {
       const { snapshots: _calendar, ...analysis } = performance;
-      return <InvestmentBooksWorkspace {...common} {...analysis} sources={sources} liveSources={liveSources}
+      return <Trends view="performance" {...common} {...analysis} sources={sources} liveSources={liveSources}
         manualRecords={manualRecords} allIndexes={readIndexes(liveSources)} />;
     }
-    if (overview) return <DailyOverviewWorkspace {...common} {...overview} sources={liveSources} />;
-    return <Assets {...common} sources={sources} liveSources={liveSources} manualRecords={manualRecords} members={members} bookHistory={bookHistory} />;
+    if (pathname === "/" && overview) {
+      // 同一版本继续使用首屏窗口。完整历史由选择了早期日期的视图单独订阅。
+      const recent = data.revision === initial.revision ? initial.overview?.snapshots : undefined;
+      return <Trends view="overview" {...common} {...overview} snapshots={recent ?? overview.snapshots} sources={liveSources} />;
+    }
+    return pending(pathname === "/" ? "总览" : "收益", retry);
   }
 
   return (
-    <WorkbenchPage currentDay={currentDay} refreshEnabled refreshRegistration={data.registration} className={overview ? "page-dashboard" : undefined}>
-      <PortfolioRealtimeContext value={realtime}>
-        <PortfolioDetails value={{ balances: performance?.snapshots }}>{view()}</PortfolioDetails>
-      </PortfolioRealtimeContext>
-    </WorkbenchPage>
+    <PortfolioRealtimeContext value={realtime}>
+      <PortfolioDetails value={details}>{view()}</PortfolioDetails>
+    </PortfolioRealtimeContext>
   );
 }
