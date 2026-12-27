@@ -1,18 +1,18 @@
 "use client";
 
-import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
-import { useMemo } from "react";
+import { useSearchParams } from "next/navigation";
+import { readRange, rangeParams } from "./portfolio-navigation";
+import { use, useMemo } from "react";
+import { PortfolioDetails } from "./portfolio-details";
+import { availableSnapshots, changeBreakdown, explainChange, type SnapshotHistory } from "./daily-overview/snapshots";
+import { SnapshotBreakdown, ChangeInsight } from "./daily-overview/snapshot-view";
 
-import type { prepareBookSummary } from "@/domain/investment-books";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { buildTotalValuation, longbridgeReferenceRates } from "@/domain/valuation";
-import { AssetGlobalRefreshControl } from "@/ui/asset-refresh-controls";
-import { useAssetRefresh } from "@/ui/asset-refresh-provider";
+import { PortfolioActions } from "@/ui/assets-header";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
-import { CURRENCY_OPTIONS } from "@/ui/reporting-currency-options";
 import { VibeLink } from "@/ui/vibe/vibe-button";
-import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 
@@ -22,17 +22,21 @@ import {
   compareOverviewObservations,
   type OverviewTrend,
 } from "./daily-overview/model";
-import { OverviewBooks } from "./daily-overview/overview-books";
-import { OverviewSources } from "./daily-overview/overview-sources";
+import { BalanceReview } from "./balance-review";
+import type { ManualAssetRecord } from "@/domain/manual-asset-records";
+import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
+import { PortfolioDistribution } from "./portfolio-distribution";
 import { OverviewSummary } from "./daily-overview/overview-summary";
-import { amount } from "./daily-overview/presentation";
+import { dateSpan, useTrendSelection } from "./asset-trend/selection";
+import { amount, ChangePercent, MetricValue } from "./daily-overview/presentation";
 import {
   buildOverviewSources,
   type OverviewSource,
 } from "./daily-overview/sources-model";
 
 export function DailyOverviewWorkspace({
-  investmentBooks,
+  snapshots: recent,
+  review,
   currentDay,
   currentObservedAt,
   demoMode = false,
@@ -40,7 +44,8 @@ export function DailyOverviewWorkspace({
   sources,
   history,
 }: {
-  investmentBooks?: ReturnType<typeof prepareBookSummary>[];
+  snapshots: SnapshotHistory;
+  review?: ManualAssetRecord;
   currentDay: string;
   currentObservedAt: string;
   demoMode?: boolean;
@@ -48,11 +53,10 @@ export function DailyOverviewWorkspace({
   sources: OverviewSource[];
   history: OverviewTrend;
 }) {
-  const { currency, setCurrency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
+  const params = useSearchParams();
+  const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
 
-  const { liveSources, state: realtimeState, retry } = useLongbridgeRealtime(sources, !demoMode);
-  const { failedSources } = useAssetRefresh();
-  const recordedSources = useMemo(() => liveSources.filter(hasManualAssetRecord), [liveSources]);
+  const recordedSources = useMemo(() => sources.filter(hasManualAssetRecord), [sources]);
   const valuation = useMemo(
     () => buildTotalValuation(recordedSources, currency, "source"),
     [currency, recordedSources],
@@ -77,7 +81,13 @@ export function DailyOverviewWorkspace({
       }),
     [currency, currentDay, current, history, recordedSources],
   );
-  const trendRange = useAssetTrendRange();
+  const requested = useAssetTrendRange(readRange(params, currentDay));
+  const needsHistory = !!recent.since &&
+    (requested.preset === "all" || !!requested.customRange && requested.customRange.startDay < recent.since);
+  const details = needsHistory ? use(PortfolioDetails) : null;
+  const snapshots = details?.history ?? recent;
+  const pending = needsHistory && !!snapshots.since;
+  const trendRange = pending ? { ...requested, preset: "1m" as const, customRange: null } : requested;
   const trend = useMemo(
     () => buildOverviewTrend({
       currency, current, currentDay, currentValuationComplete,
@@ -86,7 +96,7 @@ export function DailyOverviewWorkspace({
     [currency, current, currentDay, currentValuationComplete,
       history, trendRange.preset, trendRange.customRange],
   );
-  const { sourceSummaries, issues } = useMemo(
+  const { sourceSummaries } = useMemo(
     () =>
       buildOverviewSources({
         currentDay,
@@ -97,30 +107,41 @@ export function DailyOverviewWorkspace({
       }),
     [currentDay, currency, longbridgeRates, comparison.priorObservation, recordedSources],
   );
-  const remainingChangeIssueSources = issues.filter(
-    (source) => !source.syncOnly || !failedSources.some((failed) => failed.id === source.id),
-  );
+  const reviewSource = recordedSources.find(source => source.id === review?.sourceId);
   const overviewEmpty = !demoMode && recordedSources.length === 0;
+  const available = useMemo(() => availableSnapshots(snapshots, currency), [snapshots, currency]);
+  const lastDay = trend.points.at(-1)?.day;
+  const visible = lastDay ? available.filter(row => row.day >= trend.points[0].day && row.day <= lastDay) : [];
+  const selection = useTrendSelection(visible.map(row => row.day), {
+    ...trendRange, currentDay, firstDay: trend.firstDay,
+  }, "1m", params.get("day") ? { day: params.get("day")!, from: params.get("since") ?? undefined } : undefined);
+  const custom = trendRange.customRange;
+  const historical = Boolean(selection.selectedDay || custom);
+  const selected = visible.find(row => row.day === (selection.selectedDay ?? custom?.endDay));
+  const endpoint = useMemo(() => historical ? selected : current?.complete ? {
+    day: currentDay, amount: current.amount, groups: valuation.groups, rates: valuation.exchangeRateObservations,
+  } : available.find(row => row.day === currentDay), [historical, selected, current, currentDay, valuation, available]);
+  const from = selection.from ?? (!selection.selectedDay ? custom?.startDay : undefined);
+  const start = endpoint && (from ? visible.find(row => row.day === from && from < endpoint.day)
+    : historical ? available.findLast(row => row.day < endpoint.day)
+    : visible.find(row => row.day < endpoint.day));
+  const explanation = useMemo(() => showSensitiveInfo && start && endpoint
+    ? explainChange(snapshots, start, endpoint, currency) : null, [showSensitiveInfo, start, endpoint, snapshots, currency]);
+  const distributionChange = historical || current?.complete ? explanation : null;
+  const interval = showSensitiveInfo ? explanation : start && endpoint ? changeBreakdown(start, endpoint) : null;
+
+  const back = rangeParams(trendRange);
+  if (selection.selectedDay) back.set("day", selection.selectedDay);
+  if (selection.from) back.set("since", selection.from);
+  const periodLabel = historical && !from ? "较上次完整记录变化" : "区间变动";
+  const insight = { start, end: endpoint, result: explanation, currency };
+  const awaitingUpdate = !historical && currentValuationComplete && !current.complete && !endpoint;
   return (
-    <div className="daily-overview" data-testid="portfolio-overview-workspace">
+    <div className="daily-overview" data-portfolio="" data-testid="portfolio-overview-workspace">
       <WorkbenchPageHeader
         actionsLabel="总览快捷操作"
         title="总览"
-        actions={
-          <>
-            {demoMode ? null : (
-              <AssetGlobalRefreshControl sources={liveSources} currentDay={currentDay} hideSourceNames={!showSensitiveInfo} />
-            )}
-            <VibeSelect
-              fieldId="overview-reporting-currency"
-              label="计价货币"
-              onValueChange={setCurrency}
-              options={CURRENCY_OPTIONS}
-              value={currency}
-              variant="compact"
-            />
-          </>
-        }
+        actions={<PortfolioActions onCurrencyChange={selection.reset} />}
       />
 
       {/* 未接入来源时只显示接入入口，避免重复的缺数据分区。 */}
@@ -142,60 +163,77 @@ export function DailyOverviewWorkspace({
       ) : null}
 
       {overviewEmpty ? null : (
-        <>
-          <div
-            className="daily-overview__hero"
-            data-has-investment-books={investmentBooks ? "true" : undefined}
-          >
-            <section className="daily-overview__main" aria-label="资产概况">
-              <OverviewSummary
-                currency={currency}
-                showSensitiveInfo={showSensitiveInfo}
-                profitColorScheme={profitColorScheme}
-                sources={sources}
-                current={current}
-                currentValuationComplete={currentValuationComplete}
-                valuation={valuation}
-                comparison={comparison}
-                remainingChangeIssueSources={remainingChangeIssueSources}
-                demoMode={demoMode}
-                realtimeState={realtimeState}
-                retry={retry}
-              />
-              <section className="daily-overview__trend" data-testid="overview-trend">
-                <AssetTrendPanel
-                  animateCurrencyChange
-                  title="资产走势"
-                  range={{ ...trendRange, currentDay, firstDay: trend.firstDay }}
-                  ariaLabel="总资产趋势"
-                  chartHeight={320}
-                  currency={currency}
-                  formatAmount={amount}
-                  isSensitiveHidden={!showSensitiveInfo}
-                  points={trend.points}
-                  emptyMessage={trend.emptyMessage}
-                />
-              </section>
-            </section>
-
-            <OverviewBooks
-              investmentBooks={investmentBooks}
-              liveSources={liveSources}
+        <div className="daily-overview__hero">
+          <section className="daily-overview__main" aria-label="资产概况">
+            <div className="snapshot-header">
+              {historical ? <div className="daily-overview__balance">
+                <h2>{from ? "期末资产" : "历史资产快照"} · {selected?.day ?? custom?.endDay}</h2>
+                <MetricValue useSymbol currency={currency} hidden={!showSensitiveInfo} value={selected?.amount ?? null} unavailableLabel="当日没有完整快照" />
+              </div> : <OverviewSummary
+              currentDay={currentDay}
+              currency={currency}
               showSensitiveInfo={showSensitiveInfo}
               profitColorScheme={profitColorScheme}
-              currency={currency}
-            />
+              sourceSummaries={sourceSummaries}
+              current={current}
+              currentValuationComplete={currentValuationComplete}
+              awaitingUpdate={awaitingUpdate}
+              valuation={valuation}
+              comparison={comparison}
+              demoMode={demoMode}
+            />}
+              <article className="snapshot-interval">
+                <h2>{showSensitiveInfo && !awaitingUpdate ? <ChangeInsight label={periodLabel} {...insight} /> : periodLabel}</h2>
+                <MetricValue useSymbol signed currency={currency} hidden={!showSensitiveInfo}
+                  profitColorScheme={profitColorScheme} value={interval?.change ?? null} unavailableLabel={awaitingUpdate ? "—" : "暂不可比"} />
+                {interval && start && endpoint && <>
+                  {showSensitiveInfo && <ChangePercent profitColorScheme={profitColorScheme} change={interval.change} base={start.amount} />}
+                  <small>{!historical && start.day !== trend.points[0]?.day && "可比记录 "}
+                    {dateSpan(start.day, endpoint.day)}</small>
+                </>}
+              </article>
+              {from && <article className="snapshot-interval">
+                <h2>起点资产 · {from}</h2>
+                <MetricValue useSymbol currency={currency} hidden={!showSensitiveInfo}
+                  value={visible.find(row => row.day === from)?.amount ?? null} unavailableLabel="当日没有完整快照" />
+              </article>}
+              {selection.controls}
+            </div>
+            <section className="daily-overview__trend" data-testid="overview-trend">
+              <AssetTrendPanel
+                {...selection.chart}
+                selectionSummary={pending ? details?.historyStatus : selected && <span className="trend-readout">
+                  {from ? dateSpan(from, selected.day) : selected.day}
+                  {showSensitiveInfo && " · " + amount(selected.amount) + " " + currency}
+                </span>}
+                expandedDetails={endpoint && showSensitiveInfo && <SnapshotBreakdown {...insight} />}
+                animateCurrencyChange
+                title="资产走势"
+                ariaLabel="总资产趋势"
+                chartHeight={380}
+                showLineGlow={false}
+                currency={currency}
+                valueAxisSide="right"
+                formatAmount={amount}
+                isSensitiveHidden={!showSensitiveInfo}
+                points={trend.points}
+                emptyMessage={trend.emptyMessage}
+              />
+            </section>
+          </section>
+
+          <div className="portfolio-source-summary">
+            {(!historical || selected) && <PortfolioDistribution
+              from={"/?" + back} initialOthers={params.get("others") === "1"}
+              historicalDay={historical ? selected?.day : undefined} profitColorScheme={profitColorScheme}
+              currency={currency} endDay={endpoint?.day ?? currentDay}
+              explanation={distributionChange} changeLabel={!historical || from ? "区间变动" : "较上次"}
+              valuation={selected ? { ...valuation, amount: selected.amount, groups: selected.groups, incomplete: false, missingConversion: false } : valuation} sources={recordedSources} visible={showSensitiveInfo} demo={demoMode} />}
+            {historical && !selected && <p>当日没有完整快照</p>}
           </div>
-          <OverviewSources
-            currency={currency}
-            demoMode={demoMode}
-            sourceSummaries={sourceSummaries}
-            sourceComparisonLabel={comparison.sourceComparisonLabel}
-            showSensitiveInfo={showSensitiveInfo}
-            profitColorScheme={profitColorScheme}
-            hasPrior={comparison.priorObservation !== null}
-          />
-        </>
+          {showSensitiveInfo && !historical && review && reviewSource &&
+            <BalanceReview record={review} name={assetSourceDisplayName(reviewSource)} link />}
+        </div>
       )}
     </div>
   );

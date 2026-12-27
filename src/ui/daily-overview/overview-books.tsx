@@ -11,12 +11,14 @@ import { MetricValue } from "./presentation";
 import type { OverviewSource } from "./sources-model";
 
 export function OverviewBooks({
+  showHeading = false,
   investmentBooks,
   liveSources,
   showSensitiveInfo,
   profitColorScheme,
   currency,
 }: {
+  showHeading?: boolean;
   investmentBooks?: ReturnType<typeof prepareBookSummary>[];
   liveSources: OverviewSource[];
   showSensitiveInfo: boolean;
@@ -33,6 +35,7 @@ export function OverviewBooks({
   }
   return (
     <section className="daily-overview__books" aria-label="投资账本">
+      {showHeading && <h2>投资账本</h2>}
       <div className="daily-overview__books-grid">
         {investmentBooks.map((entry) => {
           const result = resolveBookSummary(entry, liveSources);

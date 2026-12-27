@@ -1,58 +1,41 @@
-import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
-import { AssetFinancialValue } from "@/ui/asset-financial-value";
-import { TREND_CHART_ANIMATION_DURATION } from "@/ui/asset-trend/shared";
-import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
+import { useMemo } from "react";
+import { AssetGlobalRefreshControl } from "../asset-refresh-controls";
 
-import { decimalToFixed } from "@/domain/decimal";
+import { TREND_CHART_ANIMATION_DURATION } from "@/ui/asset-trend/shared";
+import { PortfolioRealtimeNotice } from "@/ui/longbridge-realtime-notice";
+
 import { type PortfolioObservation } from "@/domain/investment-performance";
-import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import type { ReportingCurrency, TotalValuation } from "@/domain/valuation";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { formatShanghaiDayLabel, formatShanghaiShortDateTime } from "@/ui/shanghai-date-time";
-import { VibeLink } from "@/ui/vibe/vibe-button";
 
-import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import type { compareOverviewObservations } from "./model";
-import { amount, MetricValue } from "./presentation";
-import type { buildOverviewSources, OverviewSource } from "./sources-model";
-
-function sourceSyncTimeLabel(sources: OverviewSource[]): string {
-  const times = sources
-    .filter(hasManualAssetRecord)
-    .map((source) => Date.parse(source.snapshot.syncedAt));
-  if (times.length === 0 || times.some((time) => !Number.isFinite(time))) {
-    return "时间未知";
-  }
-  const earliest = formatShanghaiShortDateTime(new Date(Math.min(...times)));
-  const latest = formatShanghaiShortDateTime(new Date(Math.max(...times)));
-  return earliest === latest ? earliest : `${earliest} 至 ${latest}`;
-}
+import { ChangePercent, MetricValue } from "./presentation";
+import type { buildOverviewSources } from "./sources-model";
 
 export function OverviewSummary({
   currency,
   showSensitiveInfo,
   profitColorScheme,
-  sources,
+  sourceSummaries,
   current,
+  currentDay,
   currentValuationComplete,
+  awaitingUpdate,
   valuation,
-  remainingChangeIssueSources,
   demoMode,
-  realtimeState,
-  retry,
   comparison,
 }: {
   currency: ReportingCurrency;
   showSensitiveInfo: boolean;
   profitColorScheme: ProfitColorScheme;
-  sources: OverviewSource[];
+  sourceSummaries: ReturnType<typeof buildOverviewSources>["sourceSummaries"];
   current: PortfolioObservation | null;
+  currentDay: string;
   currentValuationComplete: boolean;
+  awaitingUpdate: boolean;
   valuation: TotalValuation;
-  remainingChangeIssueSources: ReturnType<typeof buildOverviewSources>["issues"];
   demoMode: boolean;
-  realtimeState: LongbridgeRealtimeState;
-  retry(): void;
   comparison: ReturnType<typeof compareOverviewObservations>;
 }) {
   const {
@@ -68,55 +51,42 @@ export function OverviewSummary({
       ? `暂无法折算为 ${currency}`
       : `总额数据不完整${valuation.unvaluedCount > 0 ? `，${valuation.unvaluedCount} 项未估值` : ""}`
     : null;
-  const freshnessNotice = current && !current.complete && (currentValuationComplete || valuation.expiredCount > 0)
-    ? valuation.expiredCount > 0 ? "部分来源沿用上次同步数据" : "总额包含历史数据"
-    : null;
-  const hasDataDetails = remainingChangeIssueSources.length > 0 || (!currentValuationComplete && !demoMode);
-  const reportingRate = valuation.conversion;
+  const sources = useMemo(() => sourceSummaries.map(({ source }) => source), [sourceSummaries]);
+  const balances = useMemo(() => new Map(sourceSummaries.map(row => [row.source.id, row])), [sourceSummaries]);
 
   return (
     <div className="daily-overview__snapshot" aria-labelledby="overview-total-title">
       <div className="daily-overview__snapshot-metrics">
-        <article className="daily-overview__balance" data-testid="overview-current-total">
+        <article className="daily-overview__balance" id="overview-balance" data-testid="overview-current-total">
           <header className="daily-overview__total-heading">
             <h2 id="overview-total-title" aria-label="总资产">
               总资产
             </h2>
-            <span>资产同步 {sourceSyncTimeLabel(sources)}</span>
+            {demoMode ? <span className="portfolio-sync-time">演示数据</span> :
+              <AssetGlobalRefreshControl sources={sources} currentDay={currentDay}
+                hideSourceNames={!showSensitiveInfo} overview={{ currency, awaitingUpdate, balances }} />}
           </header>
-          <MetricValue
+          <MetricValue useSymbol
             currency={currency}
             currencyTransitionDurationMs={TREND_CHART_ANIMATION_DURATION}
             hidden={!showSensitiveInfo}
             value={current?.amount ?? null}
           />
-          <p
-            aria-hidden={reportingRate === null || undefined}
-            className="daily-overview__reporting-rate"
-            data-testid={reportingRate === null ? undefined : "overview-reporting-rate"}
-          >
-            {reportingRate === null ? null : (
-              <>
-                {reportingRate.baseCurrency}/{reportingRate.quoteCurrency}{" "}
-                {decimalToFixed(reportingRate.rate, 4)}
-                {"，"}
-                {formatShanghaiShortDateTime(reportingRate.observedAt)}
-              </>
-            )}
-          </p>
         </article>
         <article className="daily-overview__change">
-          <h2>{intervalFallback ? "较上次完整记录变化" : "今日资产变化"}</h2>
-          <MetricValue
+          <h2>{intervalFallback ? "较上次完整记录变化" : "今日变动"}</h2>
+          <MetricValue useSymbol
             currency={currency}
             currencyTransitionDurationMs={TREND_CHART_ANIMATION_DURATION}
             hidden={!showSensitiveInfo}
             profitColorScheme={profitColorScheme}
             signed
-            unavailableLabel="暂不可比"
+            unavailableLabel={awaitingUpdate ? "—" : "暂不可比"}
             value={todayChange}
           />
-          {priorObservation === null ? null : (
+          {showSensitiveInfo && todayChange !== null && priorObservation &&
+            <ChangePercent profitColorScheme={profitColorScheme} change={todayChange} base={priorObservation.amount} />}
+          {priorObservation === null || awaitingUpdate ? null : (
             <p>
               {intervalFallback
                 ? `较 ${formatShanghaiDayLabel(priorObservation.day)}（${daysSincePriorObservation} 日）`
@@ -128,58 +98,12 @@ export function OverviewSummary({
           ) : null}
         </article>
       </div>
-      {valuationNotice || freshnessNotice ? (
+      {valuationNotice && (
         <p className="daily-overview__valuation-notice" data-testid="overview-confidence">
-          {[valuationNotice, freshnessNotice].filter(Boolean).join("，")}
+          {valuationNotice}
         </p>
-      ) : null}
-      {hasDataDetails ? (
-        <VibeDisclosure className="daily-overview__confidence" summary="查看数据明细">
-          <div className="daily-overview__confidence-details">
-            {remainingChangeIssueSources.length > 0 ? (
-              <div className="daily-overview__change-issues" data-testid="overview-data-issues">
-                {!showSensitiveInfo ? (
-                  <span>已隐藏 {remainingChangeIssueSources.length} 个来源。</span>
-                ) : (
-                  <ul>
-                    {remainingChangeIssueSources.map((source) => (
-                      <li data-tone={source.tone} key={source.id}>
-                        <span>
-                          <strong>{source.label}</strong>
-                          <small>{source.status}</small>
-                        </span>
-                        <b>
-                          {source.amount === null ? (
-                            "无法折算"
-                          ) : (
-                            <AssetFinancialValue unit={currency}>
-                              {amount(source.amount)}
-                            </AssetFinancialValue>
-                          )}
-                        </b>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ) : null}
-            {!demoMode ? (
-              <VibeLink href="/settings?view=data#source-checks-title" variant="text">
-                检查资产来源
-              </VibeLink>
-            ) : null}
-          </div>
-        </VibeDisclosure>
-      ) : null}
-      <LongbridgeRealtimeNotice
-        state={realtimeState}
-        retry={retry}
-        sourceId={
-          sources.find(
-            (source) => source.kind === "longbridge" && source.lifecycle !== "disconnected",
-          )?.id
-        }
-      />
+      )}
+      <PortfolioRealtimeNotice />
     </div>
   );
 }
