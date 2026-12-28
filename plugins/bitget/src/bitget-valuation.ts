@@ -79,7 +79,9 @@ export function bitgetCoverage(
       product: "cash-plus",
       capability: "aggregate-only",
       freshness: "current",
-      message: "读取 Cash+ 账户 USDT 估值，不将 BTC 估值重复计入",
+      message: accountMode === "classic"
+        ? "现金宝以 Cash+ 凭证余额按 1:1 USDT 估算，未区分申购币种"
+        : "按平台的现金宝美元估值计入一次，已在统一账户中的凭证不重复计入",
     },
   ];
   if (accountMode === "classic") {
@@ -124,6 +126,7 @@ export function bitgetCoverage(
 export function classicAccountCoverage(input: {
   overview: unknown;
   positions: readonly BitgetPosition[];
+  additionalCashPlusUsdt: string;
 }): {
   total: AssetSnapshot["total"];
   coverage: NonNullable<AssetSnapshot["coverage"]>;
@@ -151,13 +154,10 @@ export function classicAccountCoverage(input: {
       positive(amount)
     )
     .map(([accountType]) => accountType);
+  // earn 已经包含普通理财。只有未列入账户的真实 Cash+ 凭证才补入总额。
   const total = decimalAdd(
     ...totalTypes.map((accountType) => balances.get(accountType) ?? "0"),
-    ...input.positions
-      .filter(({ sourceProduct }) => sourceProduct === "cash-plus")
-      .map(({ nativeValue }) =>
-        nativeValue?.currency === "USDT" ? nativeValue.amount : "0"
-      ),
+    input.additionalCashPlusUsdt,
   );
   return {
     total: { amount: total, currency: "USDT" },

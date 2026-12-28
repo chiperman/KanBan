@@ -29,6 +29,7 @@ const DEFAULT_RUNTIME: BitgetRuntime = {
 };
 
 const BITGET_ORIGIN = "https://api.bitget.com";
+export const CASH_PLUS_COIN = "Cash+";
 
 interface BitgetEnvelope {
   data: unknown;
@@ -92,6 +93,10 @@ export class BitgetClient {
       headers.set("ACCESS-TIMESTAMP", timestamp);
       headers.set("ACCESS-PASSPHRASE", this.credentials.passphrase);
       headers.set("locale", "en-US");
+      // Bitget 验签使用 Cash%2B，请求中需发送 Cash%252B，避免 + 被解析为空格。
+      if (query.coin === CASH_PLUS_COIN) {
+        url.searchParams.set("coin", encodeURIComponent(query.coin));
+      }
     }
     const response = await this.request(url, {
       method: "GET",
@@ -207,9 +212,15 @@ export class BitgetClient {
     await this.waitForEarnSlot();
     return this.data("/api/v2/earn/account/assets");
   }
-  async cashPlusAccount() {
+  classicCashPlusBills() {
+    return this.data("/api/v2/spot/account/bills", { coin: CASH_PLUS_COIN, limit: "1" });
+  }
+  classicCashPlusAsset() {
+    return this.data("/api/v2/spot/account/assets", { coin: CASH_PLUS_COIN });
+  }
+  async utaCashPlusPositions() {
     await this.waitForEarnSlot();
-    return this.data("/api/v2/earn/savings/account");
+    return this.data("/api/v3/earn/cashplus/positions");
   }
   async savings(
     periodType: "flexible" | "fixed",

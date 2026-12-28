@@ -2,12 +2,21 @@ import {
   decimalAdd,
   decimalCompare,
 } from "@/domain/decimal";
-import { createJsonDecoder } from "../../sdk/json";
+import { createJsonDecoder, type JsonRecord } from "../../sdk/json";
 import type { AssetHolding } from "@/server/ports";
 import { positiveDecimal } from "../../sdk/value-guards";
 
 const { record, list, text, nonNegativeDecimal: decimal } = createJsonDecoder("Bitget");
 const positive = positiveDecimal;
+
+export function classicSpotQuantity(item: JsonRecord): string {
+  return decimalAdd(
+    decimal(item.available, "available"),
+    decimal(item.frozen, "frozen"),
+    decimal(item.locked, "locked"),
+    decimal(item.limitAvailable, "limitAvailable"),
+  );
+}
 
 export interface BitgetPosition {
   asset: string;
@@ -74,7 +83,6 @@ export function extractClassicPositions(input: {
   funding: unknown;
   botFutures: unknown;
   savingsOverview: unknown;
-  cashPlusAccount: unknown;
   flexiblePages: unknown[];
   fixedPages: unknown[];
   sharkfinAccount: unknown;
@@ -88,12 +96,7 @@ export function extractClassicPositions(input: {
     addPosition(
       positions,
       text(item.coin, "coin"),
-      decimalAdd(
-        decimal(item.available, "available"),
-        decimal(item.frozen, "frozen"),
-        decimal(item.locked, "locked"),
-        decimal(item.limitAvailable, "limitAvailable"),
-      ),
+      classicSpotQuantity(item),
       "spot",
     );
   }
@@ -196,27 +199,6 @@ export function extractClassicPositions(input: {
       { sourceProduct: "savings" },
     );
   }
-  const cashPlus = record(
-    input.cashPlusAccount,
-    "Bitget earn/savings/account data",
-  );
-  const cashPlusAmount = decimal(cashPlus.usdtAmount, "usdtAmount");
-  addPosition(
-    positions,
-    "USDT",
-    cashPlusAmount,
-    "earn",
-    {
-      amount: cashPlusAmount,
-      currency: "USDT",
-      pricedAt: input.observedAt,
-      source: "Bitget Cash+ usdtAmount",
-    },
-    {
-      sourceProduct: "cash-plus",
-      providerPositionId: "aggregate",
-    },
-  );
   const sharkfin = record(
     input.sharkfinAccount,
     "Bitget earn/sharkfin/account data",
@@ -278,7 +260,6 @@ export function extractUtaPositions(input: {
   assets: unknown;
   funding: unknown;
   savingsOverview: unknown;
-  cashPlusAccount: unknown;
   flexiblePages: unknown[];
   fixedPages: unknown[];
   sharkfinAccount: unknown;
@@ -325,7 +306,6 @@ export function extractUtaPositions(input: {
     })),
     botFutures: [],
     savingsOverview: input.savingsOverview,
-    cashPlusAccount: input.cashPlusAccount,
     flexiblePages: input.flexiblePages,
     fixedPages: input.fixedPages,
     sharkfinAccount: input.sharkfinAccount,

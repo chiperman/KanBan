@@ -20,6 +20,7 @@ export { BITGET_DEFAULT_RUNTIME, BitgetClient } from "./bitget-client";
 export type { BitgetFetch, BitgetRuntime, StoredBitgetCredentials } from "./bitget-client";
 import { nativeUsdtUsdQuote, valuePositions } from "./bitget-valuation";
 import { readFullSnapshot } from "./bitget-snapshot";
+import type { BitgetPosition } from "./bitget-positions";
 
 export {
   validateBitgetReadOnlyPermission,
@@ -122,30 +123,39 @@ export class ProductionBitgetSourceRefresher implements AssetSourceRefresher {
         observedAt: attemptedAt,
         prices: this.prices,
       });
-      const candidate = valuePositions({
-          positions: source.snapshot.holdings.map((holding) => {
-            if (!holding.sourceAsset || !holding.sourceAccount) {
-              throw new Error("Bitget 旧快照缺少来源资产分区");
-            }
-            return {
-              asset: holding.sourceAsset,
-              account: holding.sourceAccount,
-              quantity: holding.quantity,
-              sourceProduct: holding.sourceProduct ?? "legacy",
-              ...(holding.providerPositionId
-                ? { providerPositionId: holding.providerPositionId }
-                : {}),
-            };
-          }),
-          instruments,
-          tickers,
-          observedAt: attemptedAt,
-          usdtUsdQuote: usdtUsd.quote,
-          usdtUsdSource: usdtUsd.source,
-          targetCurrency: source.snapshot.total.currency === "USD" ? "USD" : "USDT",
-          coverage: source.snapshot.coverage,
-          authoritativeTotal: source.snapshot.total,
+      const positions: BitgetPosition[] = [];
+      const cashPlus = [];
+      for (const holding of source.snapshot.holdings) {
+        if (!holding.sourceAsset || !holding.sourceAccount) {
+          throw new Error("Bitget 旧快照缺少来源资产分区");
+        }
+        // 现金宝的估值来自账户读取，行情刷新保留原金额和估值时间。
+        if (holding.sourceProduct === "cash-plus") {
+          cashPlus.push(holding);
+          continue;
+        }
+        positions.push({
+          asset: holding.sourceAsset,
+          account: holding.sourceAccount,
+          quantity: holding.quantity,
+          sourceProduct: holding.sourceProduct ?? "legacy",
+          ...(holding.providerPositionId
+            ? { providerPositionId: holding.providerPositionId }
+            : {}),
         });
+      }
+      const candidate = valuePositions({
+        positions,
+        instruments,
+        tickers,
+        observedAt: attemptedAt,
+        usdtUsdQuote: usdtUsd.quote,
+        usdtUsdSource: usdtUsd.source,
+        targetCurrency: source.snapshot.total.currency === "USD" ? "USD" : "USDT",
+        coverage: source.snapshot.coverage,
+        authoritativeTotal: source.snapshot.total,
+      });
+      candidate.holdings.push(...cashPlus);
       return {
         snapshot: preserveNewerPrices(source.snapshot, candidate, {
           holding: (source_) => source_.currency,

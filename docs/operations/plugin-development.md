@@ -62,7 +62,7 @@
 | [长桥](../../plugins/longbridge/src/longbridge-connections.ts) | 账户净资产、行情调整和逐日美元金额按不同时间口径处理。不要将现金和持仓再次加到总额上 |
 | [Binance](../../plugins/binance/src/binance.ts) | Funding 的 `EQ_*` 仍属于原平台。仅在 Stocks 订单数量守恒时计算含买入费用的剩余加权成本。Spot 成交与当前报价不能替代成本，缺价保留数量 |
 | [OKX](../../plugins/okx/src/okx.ts) | 平台总额与明细覆盖分别解释。Trading Bot 按币种汇总 `stgyEq`，不能推断逐策略明细 |
-| [Bitget](../../plugins/bitget/src/bitget.ts) | 区分 Classic 和 UTA。UTA 现金范围检查拒绝含合约仓位或挂单的连接 |
+| [Bitget](../../plugins/bitget/src/bitget.ts) | Classic 总览的 `earn` 已含普通理财，不叠加理财宝汇总。账户明细未列出 Cash+ 时，按最新凭证流水的 `balance` 补入，空流水查单币余额。凭证按 1:1 USDT 估算。UTA 优先用账户内 Cash+ 的美元估值，缺少时查现金宝持仓，拒绝含合约仓位或挂单的连接 |
 | [BIT / Matrixport](../../plugins/bit/src/bit.ts) | Wallet 和 Balance+ 用独立 Prices 估值，不调用交易 RFQ。DCP 使用美元总头寸 `total_position`，订单只解释明细。明细失败仍可保留已取得的总头寸 |
 | [Ethereum 与 BNB 观察钱包](../../plugins/evm/src/ethereum.ts) | 只读地址、代币与已知协议仓位。协议读取失败标记未知或部分覆盖，不按零处理 |
 
