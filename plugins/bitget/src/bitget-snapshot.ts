@@ -3,17 +3,17 @@ import { createJsonDecoder } from "../../sdk/json";
 import type { AssetSnapshot, BitgetAccountMode } from "@/server/ports";
 import type { Prices } from "../../sdk/host-capabilities";
 import { usdtUsdValuation } from "../../sdk/valuation-policy";
-import { BitgetClient } from "./bitget-client";
-
-const { record, list, nonNegativeDecimal: decimal } = createJsonDecoder("Bitget");
+import { BitgetClient, CASH_PLUS_COIN } from "./bitget-client";
 import {
   validateClassicAccountInfo,
   validateUtaAccountInfo,
   type BitgetIdentity,
 } from "./bitget-identity";
 import {
+  classicSpotQuantity,
   extractClassicPositions,
   extractUtaPositions,
+  type BitgetPosition,
 } from "./bitget-positions";
 import {
   bitgetCoverage,
@@ -21,6 +21,72 @@ import {
   nativeUsdtUsdQuote,
   valuePositions,
 } from "./bitget-valuation";
+
+const { record, list, text, nonNegativeDecimal: decimal } = createJsonDecoder("Bitget");
+
+function isCashPlus(asset: string): boolean {
+  return asset.toUpperCase() === CASH_PLUS_COIN.toUpperCase();
+}
+
+async function classicCashPlusBalance(client: BitgetClient): Promise<string> {
+  // Classic 的 hold_only 可能不列出现金宝。凭证流水的 balance 已含复利和赎回。
+  const bills = list(await client.classicCashPlusBills(), "Bitget Cash+ bills");
+  if (bills.length) {
+    if (bills.length !== 1 || !isCashPlus(text(bills[0].coin, "coin"))) {
+      throw new Error("Bitget Cash+ 最新流水不匹配");
+    }
+    return decimal(bills[0].balance, "Cash+ balance");
+  }
+  // 流水有查询期限，空列表不能证明余额为零。单币查询的 limitAvailable 可为 null。
+  const assets = list(await client.classicCashPlusAsset(), "Bitget Cash+ assets");
+  if (assets.length !== 1 || !isCashPlus(text(assets[0].coin, "coin"))) {
+    throw new Error("Bitget 无法确认现金宝余额");
+  }
+  const [asset] = assets;
+  return classicSpotQuantity({ ...asset, limitAvailable: asset.limitAvailable ?? "0" });
+}
+
+async function includeCashPlus(
+  client: BitgetClient,
+  mode: BitgetAccountMode,
+  accounts: BitgetPosition[],
+  observedAt: string,
+) {
+  const receipts = accounts.filter(position => isCashPlus(position.asset));
+  const [receipt] = receipts;
+  if (receipts.some(row => decimalCompare(row.quantity, receipt.quantity) !== 0)) {
+    throw new Error("Bitget 多处现金宝凭证余额不一致");
+  }
+  const classic = mode === "classic";
+  const currency = classic ? "USDT" : "USD";
+  const native = receipt?.nativeValue;
+  // 账户明细中已有凭证时只重分类，保留可用的平台估值。UTA 独立持仓金额也是 USD。
+  let value: NonNullable<BitgetPosition["nativeValue"]>;
+  if (native?.currency === currency && decimalCompare(native.amount, "0") > 0) {
+    value = native;
+  } else if (classic) {
+    const amount = receipt?.quantity ?? await classicCashPlusBalance(client);
+    value = { amount, currency, pricedAt: observedAt, source: "Bitget Cash+ 凭证按 1:1 USDT 估算" };
+  } else {
+    const cash = record(await client.utaCashPlusPositions(), "Bitget Cash+ positions");
+    const amount = decimal(cash.balance, "Cash+ balance");
+    value = { amount, currency, pricedAt: observedAt, source: "Bitget Cash+ 美元估值" };
+  }
+  if (decimalCompare(value.amount, "0") === 0) {
+    if (receipt) throw new Error("Bitget 现金宝有持仓但平台估值为零");
+    return { positions: accounts, additionalCashPlusUsdt: "0" };
+  }
+  const positions = accounts.filter(position => !isCashPlus(position.asset));
+  positions.push({
+    asset: classic || receipt ? CASH_PLUS_COIN : "USD",
+    quantity: receipt?.quantity ?? value.amount,
+    account: "earn",
+    sourceProduct: "cash-plus",
+    providerPositionId: "aggregate",
+    nativeValue: value,
+  });
+  return { positions, additionalCashPlusUsdt: classic && !receipt ? value.amount : "0" };
+}
 
 async function collectSavingsPages(
   client: BitgetClient,
@@ -138,7 +204,6 @@ export async function readFullSnapshot(input: {
   const accountAssets = accountAssetsObservation.data;
   const funding = fundingObservation.data;
   const savingsOverview = await input.client.earnOverview();
-  const cashPlusAccount = await input.client.cashPlusAccount();
   const flexiblePages = await collectSavingsPages(
     input.client,
     "flexible",
@@ -163,13 +228,12 @@ export async function readFullSnapshot(input: {
     observedAt: input.observedAt,
     prices: input.prices,
   });
-  const positions = input.accountMode === "classic"
+  const accounts = input.accountMode === "classic"
     ? extractClassicPositions({
         spot: accountAssets,
         funding,
         botFutures: botObservation?.data ?? [],
         savingsOverview,
-        cashPlusAccount,
         flexiblePages,
         fixedPages,
         sharkfinAccount,
@@ -182,7 +246,6 @@ export async function readFullSnapshot(input: {
         assets: accountAssets,
         funding,
         savingsOverview,
-        cashPlusAccount,
         flexiblePages,
         fixedPages,
         sharkfinAccount,
@@ -190,39 +253,26 @@ export async function readFullSnapshot(input: {
         observedAt: input.observedAt,
         assetsObservedAt: accountAssetsObservation.requestTime,
       });
-  const provisionalCoverage = bitgetCoverage(input.accountMode, positions, {
-    status: "complete",
-    unexplainedValue: null,
-    excludedPositiveAccounts: [],
+  const { positions, additionalCashPlusUsdt } = await includeCashPlus(
+    input.client, input.accountMode, accounts, input.observedAt,
+  );
+  const classic = input.accountMode === "classic"
+    ? classicAccountCoverage({ overview: allAccountBalance, positions, additionalCashPlusUsdt })
+    : null;
+  const snapshot = valuePositions({
+    positions,
+    instruments,
+    tickers,
+    observedAt: input.observedAt,
+    usdtUsdQuote: usdtUsd.quote,
+    usdtUsdSource: usdtUsd.source,
+    targetCurrency: classic ? "USDT" : "USD",
+    authoritativeTotal: classic?.total,
+    coverage: classic?.coverage ?? bitgetCoverage("uta", positions, {
+      status: "complete",
+      unexplainedValue: null,
+      excludedPositiveAccounts: [],
+    }),
   });
-  const provisionalSnapshot = valuePositions({
-      positions,
-      instruments,
-      tickers,
-      observedAt: input.observedAt,
-      usdtUsdQuote: usdtUsd.quote,
-      usdtUsdSource: usdtUsd.source,
-      targetCurrency: input.accountMode === "uta" ? "USD" : "USDT",
-      coverage: provisionalCoverage,
-      ...(input.accountMode === "classic"
-        ? {
-            authoritativeTotal: {
-              amount: "0",
-              currency: "USDT",
-            },
-          }
-        : {}),
-    });
-  if (input.accountMode === "classic") {
-    const accountCoverage = classicAccountCoverage({
-      overview: allAccountBalance,
-      positions,
-    });
-    provisionalSnapshot.total = accountCoverage.total;
-    provisionalSnapshot.coverage = accountCoverage.coverage;
-  }
-  return {
-    identity,
-    snapshot: provisionalSnapshot,
-  };
+  return { identity, snapshot };
 }
