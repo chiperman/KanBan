@@ -382,18 +382,21 @@ export class SqliteDashboardDatabase
   }
 
   async validateBusinessData(state: BusinessDataState): Promise<void> {
-    this.database.exec("BEGIN IMMEDIATE");
+    const { database, businessData, transactions } = openSqliteDashboard(null);
     try {
-      this.stores.businessData.replace(state);
-      this.stores.transactions.assertIntegrity();
-      this.database.exec("ROLLBACK");
+      database.exec("BEGIN IMMEDIATE");
+      businessData.replace(state);
+      transactions.assertIntegrity();
+      database.exec("ROLLBACK");
     } catch (error) {
       try {
-        this.database.exec("ROLLBACK");
+        if (database.isTransaction) database.exec("ROLLBACK");
       } catch {
         // 优先抛出备份验证错误。
       }
       throw error;
+    } finally {
+      database.close();
     }
   }
 
@@ -422,12 +425,44 @@ export class SqliteDashboardDatabase
   async replaceBusinessData<T>(state: BusinessDataState, review?: (current: BusinessDataState) => T): Promise<T | void> {
     return this.transaction(() => {
       const result = review?.(this.readBusinessDataSync());
-      this.stores.sourceConnections.queueReplacedCredentials(state.assetSources);
-      this.stores.businessData.replace(state);
-      this.resetCollectionAfterReplacement();
-      this.stores.transactions.assertIntegrity();
+      this.replaceBusinessDataSync(state);
       return result;
     });
+  }
+
+  assertEmptyForMigration(): void {
+    // 只查询是否存在记录，避免为了拒绝迁移而读取整个目标库。
+    const occupied = this.database.prepare(`
+      SELECT 1 WHERE EXISTS (SELECT 1 FROM asset_sources)
+        OR EXISTS (SELECT 1 FROM asset_cards)
+        OR EXISTS (SELECT 1 FROM daily_asset_snapshots)
+        OR EXISTS (SELECT 1 FROM daily_asset_trend_observations)
+        OR EXISTS (SELECT 1 FROM imported_asset_source_history_observations)
+        OR EXISTS (SELECT 1 FROM manual_asset_records)
+        OR EXISTS (SELECT 1 FROM investment_cashflows)
+        OR EXISTS (SELECT 1 FROM investment_book_state)
+        OR EXISTS (SELECT 1 FROM asset_source_investment_histories)
+        OR EXISTS (SELECT 1 FROM source_investment_records)
+        OR EXISTS (SELECT 1 FROM formal_daily_settlements)
+        OR EXISTS (SELECT 1 FROM formal_settlement_execution)
+        OR EXISTS (SELECT 1 FROM schema_metadata WHERE key <> 'schema_version')
+    `).get();
+    if (occupied) throw new Error("目标 SQLite 已包含业务数据，拒绝覆盖；请指定新的数据库文件");
+  }
+
+  migrateIntoEmptyDatabase(state: BusinessDataState): void {
+    this.transaction(() => {
+      // 试恢复期间其他连接仍可提交，必须在取得写锁后重新检查。
+      this.assertEmptyForMigration();
+      this.replaceBusinessDataSync(state);
+    });
+  }
+
+  private replaceBusinessDataSync(state: BusinessDataState): void {
+    this.stores.sourceConnections.queueReplacedCredentials(state.assetSources);
+    this.stores.businessData.replace(state);
+    this.resetCollectionAfterReplacement();
+    this.stores.transactions.assertIntegrity();
   }
 
   private resetCollectionAfterReplacement(): void {

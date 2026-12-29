@@ -14,8 +14,10 @@ function values(record: ManualAssetRecord) {
 export class SqliteManualAssetRecordStore {
   constructor(private readonly database: DatabaseSync) {}
 
-  insert(record: ManualAssetRecord): void {
-    this.database.prepare(insertRecord).run(...values(record));
+  insertAll(records: readonly ManualAssetRecord[]): void {
+    if (records.length === 0) return;
+    const statement = this.database.prepare(insertRecord);
+    for (const record of records) statement.run(...values(record));
   }
 
   upsert(record: ManualAssetRecord): void {

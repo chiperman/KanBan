@@ -83,11 +83,7 @@ export class SqliteBusinessDataStore {
       }
     }
 
-    for (const record of "manualAssetRecords" in state
-      ? state.manualAssetRecords
-      : []) {
-      this.manualRecords.insert(record);
-    }
+    this.manualRecords.insertAll(state.manualAssetRecords);
 
     for (const settlement of "formalDailySettlements" in state
       ? state.formalDailySettlements
