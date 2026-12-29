@@ -6,7 +6,8 @@ import {
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
-import { changeMemberScope, changeWalletScope, reconcileOpeningScope, removeScopeSource, resolveScopeValues } from "./valuation-scope";
+import { matchesJoin } from "@/domain/valuation-scope";
+import { changeMemberScope, changeWalletScope, removeScopeSource, resolveScopeValues } from "./valuation-scope";
 import type { EvmPreferences } from "@/domain/evm-token-preferences";
 import { isBookMemberOnDay, isSourceEnrollment, type SourceEnrollment, type BookMember } from "@/domain/source-investment-book";
 import type { ManualAssetClass } from "@/domain/assets";
@@ -199,6 +200,9 @@ export class InvestmentBookLedger {
     if (!hasSourceData) return;
 
     removeScopeSource(state, this.readModel, sourceId, source);
+    for (const record of state.records) {
+      if (record.joinSourceId === sourceId) record.joinSourceId = null;
+    }
     state.members = state.members.filter(member => member.sourceId !== sourceId);
     state.imports = state.imports.filter(history => history.sourceId !== sourceId);
     state.records = state.records.filter(record => !removedRecordIds.has(record.id));
@@ -269,7 +273,11 @@ export class InvestmentBookLedger {
     const replacedId = raw.replacesId as string | undefined;
     const note = typeof raw.note === "string" ? raw.note.trim() : "";
     if (note.length > 1000) throw new InvestmentBookCommandError("备注过长");
-    const { valuationSource } = raw;
+    const { valuationSource, joinSourceId } = raw;
+    if (joinSourceId !== undefined && (input.kind !== "deposit" ||
+        (joinSourceId !== null && typeof joinSourceId !== "string"))) {
+      throw new InvestmentBookCommandError("只有入金可核对纳入来源");
+    }
     if (book.automatic && input.kind === "valuation") {
       if (valuationSource !== "manual" && valuationSource !== "automatic")
         throw new InvestmentBookCommandError("请选择当天资产金额的来源");
@@ -278,7 +286,7 @@ export class InvestmentBookLedger {
     if (original && (original.origin !== "manual" || original.bookId !== bookId || original.voidedAt ||
         original.day !== input.day || original.kind !== input.kind || original.amount !== input.amount ||
         original.currency !== input.currency || original.note !== note || original.replacesId !== replacedId ||
-        original.valuationSource !== valuationSource)) {
+        original.valuationSource !== valuationSource || original.joinSourceId !== joinSourceId)) {
       throw new InvestmentBookCommandError("记录已保存，修改请创建更正记录");
     }
     const replaced = replacedId
@@ -293,6 +301,11 @@ export class InvestmentBookLedger {
       }
     }
     if (original) return;
+    if (joinSourceId != null && (!state.members.some(row => row.sourceId === joinSourceId &&
+        row.confirmed && row.bookId === bookId && row.fromDay === input.day && isBookMemberOnDay(row, input.day)) ||
+        !state.scopeChanges?.some(row => matchesJoin(row, bookId, input.day, input.amount) && row.sourceId === joinSourceId))) {
+      throw new InvestmentBookCommandError("关联来源的纳入日期或金额已变化，请重新核对入金");
+    }
     let conflict: BookValuationConflict | undefined;
     if (replaced) {
       if (replaced.origin === "provider") throw new InvestmentBookCommandError("不能覆盖自动同步的资产金额");
@@ -308,7 +321,7 @@ export class InvestmentBookLedger {
             [replaced, input.id, note, total.previous]);
         }
       }
-      if (!changesBookRecord(replaced, { ...input, note, valuationSource })) {
+      if (!changesBookRecord(replaced, { ...input, note, valuationSource, joinSourceId })) {
         throw new InvestmentBookCommandError("记录内容没有变化，无需更正。");
       }
     } else if (input.kind === "valuation") {
@@ -327,8 +340,8 @@ export class InvestmentBookLedger {
       ...input, currency: book.currency, bookId, note, recordedAt: capturedAt, origin: "manual",
       originKey: `manual:${input.id}`, ...(replacedId && { replacesId: replacedId }),
       ...(valuationSource !== undefined && { valuationSource }),
+      ...(joinSourceId !== undefined && { joinSourceId }),
     });
-    if (input.kind === "opening") reconcileOpeningScope(state, this.readModel, bookId);
     this.writeCommand(state);
   }
   /** 只返回需要写入的余额。来源未变化时仍可核对并更正账本总额。 */
@@ -435,7 +448,6 @@ export class InvestmentBookLedger {
     }
     state.records.push(...additions);
     state.imports.push(history);
-    reconcileOpeningScope(state, this.readModel, bookId);
     state.historyThroughDay[bookId] = [state.historyThroughDay[bookId] ?? "", history.reconciliation.asOf].sort().at(-1)!;
     this.writeCommand(state);
   }

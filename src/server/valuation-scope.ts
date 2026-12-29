@@ -2,22 +2,42 @@ import { activeBookRecords, investmentBook, type BookSource, type InvestmentBook
 import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
 import { holdingMakesTotalIncomplete, sourceValuationInputs } from "@/domain/valuation";
 import { decimalAdd, decimalMultiply, decimalSubtract } from "@/domain/decimal";
-import { manualDailySource, shanghaiDay, sourceSnapshot } from "@/domain/daily-asset-snapshots";
-import { evmAssetAmount, evmAssetFilter, isEvmManagedAssetKey, type EvmPreferences } from "@/domain/evm-token-preferences";
+import { hasCurrentAssetBalance, manualDailySource, shanghaiDay, sourceSnapshot } from "@/domain/daily-asset-snapshots";
+import { evmAssetAmount, evmAssetFilter, isEvmManagedAssetKey, withEffectiveEvmSnapshot, withoutEvmQuote, type EvmPreferences } from "@/domain/evm-token-preferences";
 import { indexManualRecords } from "@/domain/manual-asset-records";
 import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
 import { offsetDay } from "@/domain/calendar-day";
 import { isIsoInstant } from "@/shared/guards";
-import type { ScopeChange } from "@/domain/valuation-scope";
+import { resolveJoinFunding, type ScopeChange } from "@/domain/valuation-scope";
+import type { AssetHolding } from "@/domain/assets";
+import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { InvestmentBookFacts } from "./investment-books";
 
 function openingDay(state: InvestmentBookState, member: BookMember) {
   return activeBookRecords(state, member.bookId).find(row => row.kind === "opening")?.day;
 }
 
+function walletPrice(holding: AssetHolding | undefined, day: string) {
+  if (holding?.valuation.status !== "valued" || holding.currentPrice?.currency !== "USD" ||
+      !isIsoInstant(holding.valuation.pricedAt) || shanghaiDay(holding.valuation.pricedAt) !== day) return null;
+  return holding.currentPrice.amount;
+}
+
+// 首次纳入和重新关注都要等有效首价，不能把旧报价写成今天的完整观测。
+export function walletRefresh(previous: AssetSourceSummary | undefined, next: AssetSourceSummary) {
+  if (!isEvmWatchSourceKind(next.kind) || next.sync.status !== "current") return next;
+  const day = shanghaiDay(next.snapshot.syncedAt);
+  const priced = new Set(previous?.snapshot.holdings.filter(row => row.valuation.status === "valued")
+    .map(row => row.sourceAsset));
+  const holdings = next.snapshot.holdings.map(row =>
+    row.sourceAsset && !priced.has(row.sourceAsset) && isEvmManagedAssetKey(row.sourceAsset) &&
+    row.valuation.status === "valued" && walletPrice(row, day) === null ? withoutEvmQuote(row) : row);
+  return withEffectiveEvmSnapshot({ ...next, snapshot: { ...next.snapshot, holdings } });
+}
+
 // 只保存补价所需的数量和已知小计。刷新后的关注范围、持仓数量和其他资产涨跌均不能替代边界。
 function pendingWalletPrices(source: BookSource | undefined, day: string, assetKey?: string) {
-  if (!source || !isEvmWatchSourceKind(source.kind) || shanghaiDay(source.snapshot.syncedAt) !== day) return;
+  if (!source || !isEvmWatchSourceKind(source.kind) || !hasCurrentAssetBalance(source, day)) return;
   const { holdings, gap, unvaluedCount } = sourceValuationInputs(source, []);
   const missing = holdings.filter(holdingMakesTotalIncomplete);
   if (!assetKey && (gap || unvaluedCount !== missing.length)) return;
@@ -36,9 +56,9 @@ function pendingWalletPrices(source: BookSource | undefined, day: string, assetK
 function fillWalletPrices(prices: NonNullable<ScopeChange["pendingPrices"]>, source: BookSource, day: string) {
   prices.positions = prices.positions.filter(({ assetKey, quantity }) => {
     const holding = source.snapshot.holdings.find(row => row.sourceAsset === assetKey);
-    if (holding?.valuation.status !== "valued" || holding.currentPrice?.currency !== "USD" ||
-        !isIsoInstant(holding.valuation.pricedAt) || shanghaiDay(holding.valuation.pricedAt) !== day) return true;
-    prices.valued = decimalAdd(prices.valued, decimalMultiply(quantity, holding.currentPrice.amount));
+    const price = walletPrice(holding, day);
+    if (price === null) return true;
+    prices.valued = decimalAdd(prices.valued, decimalMultiply(quantity, price));
     return false;
   });
   return prices.positions.length ? null : prices.valued;
@@ -77,6 +97,7 @@ function boundaryValue(facts: InvestmentBookFacts, member: BookMember, day: stri
     const record = indexManualRecords(facts.listManualAssetRecordsSync()).get(member.sourceId)?.(day);
     return record ? manualDailySource(source, record, observation?.exchangeRates, row).total[currency] : null;
   } else if (source && shanghaiDay(source.snapshot.syncedAt) === day) {
+    if (isEvmWatchSourceKind(source.kind) && !hasCurrentAssetBalance(source, day)) return null;
     const snapshot = sourceSnapshot(source, day, observation?.exchangeRates ?? source.snapshot.exchangeRates ?? []);
     return snapshot.complete ? snapshot.total[currency] : null;
   }
@@ -103,7 +124,6 @@ function exitAmount(changes: ScopeChange[], member: BookMember, day: string, val
 export function changeMemberScope(state: InvestmentBookState, facts: InvestmentBookFacts, member: BookMember,
   previous: BookMember | undefined, source: BookSource | undefined, today: string) {
   const { bookId, sourceId, fromDay, toDay } = member;
-  const opening = openingDay(state, member);
   if (previous?.confirmed && previous.fromDay === fromDay && previous.toDay === toDay) return;
   const entering = !previous?.confirmed || previous.fromDay !== fromDay ||
     (previous.toDay !== null && previous.toDay === previous.fromDay);
@@ -111,10 +131,10 @@ export function changeMemberScope(state: InvestmentBookState, facts: InvestmentB
     row.reason === "removed" || row.sourceId !== sourceId ||
     (row.reason !== "exit" && (row.reason !== "join" || !entering)));
   // 先登记来源也要保留纳入当时的证据，之后再由期初日期确定是否计入。
-  if (entering && fromDay && (!opening || fromDay > opening) && fromDay !== toDay) {
+  if (entering && fromDay && fromDay !== toDay) {
     changes.push(joinChange(facts, member, fromDay, source));
   }
-  if (!toDay || (opening && toDay < opening)) return;
+  if (!toDay) return;
   if (toDay === fromDay) {
     state.scopeChanges = changes.filter(row => row.reason !== "join" || row.sourceId !== sourceId);
     return;
@@ -127,20 +147,14 @@ export function changeMemberScope(state: InvestmentBookState, facts: InvestmentB
     ...(pendingPrices && { pendingPrices }) });
 }
 
-export function reconcileOpeningScope(state: InvestmentBookState, facts: InvestmentBookFacts, bookId: BookMember["bookId"]) {
-  const opening = activeBookRecords(state, bookId).find(row => row.kind === "opening")?.day;
-  if (!opening) return;
-  const changes = state.scopeChanges = (state.scopeChanges ?? []).filter(row =>
-    row.reason !== "join" || row.bookId !== bookId || row.day > opening);
-  let sources: BookSource[] | undefined;
-  // 期初更正到更早日期后，原有成员可能首次需要计入纳入调整。只取边界日证据。
-  for (const member of state.members) {
-    const { sourceId, fromDay } = member;
-    if (!member.confirmed || member.bookId !== bookId || !fromDay || fromDay <= opening ||
-        fromDay === member.toDay || changes.some(row => row.reason === "join" && row.sourceId === sourceId)) continue;
-    sources ??= facts.listSourcesSync();
-    changes.push(joinChange(facts, member, fromDay, sources.find(row => row.id === sourceId)));
-  }
+function followAmount(source: BookSource, assetKey: string, day: string, exit: ScopeChange | undefined) {
+  const holding = source.snapshot.holdings.find(row => row.sourceAsset === assetKey);
+  const price = walletPrice(holding, day);
+  if (price === null) return null;
+  if (!exit) return evmAssetFilter(source)(assetKey) ? evmAssetAmount(source, assetKey) : null;
+  // 整源退出时，待定关注和退出必须按同一份冻结数量补价。
+  const frozen = exit.pendingPrices?.positions.find(row => row.assetKey === assetKey);
+  return frozen ? decimalMultiply(frozen.quantity, price) : null;
 }
 
 export function resolveScopeValues(state: InvestmentBookState, facts: InvestmentBookFacts, source: BookSource) {
@@ -148,6 +162,7 @@ export function resolveScopeValues(state: InvestmentBookState, facts: Investment
   if (!member) return false;
   const changes = state.scopeChanges ?? [];
   const day = shanghaiDay(source.snapshot.syncedAt);
+  const exit = changes.find(row => row.reason === "exit" && row.sourceId === source.id && row.day === day);
   let changed = false;
   for (const row of changes) {
     if (row.reason === "removed" || row.sourceId !== source.id ||
@@ -159,12 +174,13 @@ export function resolveScopeValues(state: InvestmentBookState, facts: Investment
     const remaining = pending?.positions.length;
     const filled = pending ? fillWalletPrices(pending, source, day) : null;
     if (remaining !== pending?.positions.length) changed = true;
-    if (row.reason === "follow" && evmAssetFilter(source)(row.assetKey) && day >= row.day &&
-        (!member.toDay || day <= member.toDay)) {
-      row.amount = evmAssetAmount(source, row.assetKey);
+    if (row.reason === "follow" && day >= row.day && (!member.toDay || day <= member.toDay)) {
+      row.amount = followAmount(source, row.assetKey, day, exit);
     } else if (row.reason === "unfollow") {
       if (filled !== null) row.amount = decimalSubtract("0", filled);
     } else if (row.reason === "join" || row.reason === "exit") {
+      // 未冻结到退出持仓时，之后的整份快照无法证明退出时数量。
+      if (row.reason === "exit" && isEvmWatchSourceKind(source.kind) && !pending) continue;
       const value = pending ? filled : boundaryValue(facts, member, boundaryDay, source);
       row.amount = row.reason === "join" ? value : exitAmount(changes, member, row.day, boundaryDay, value);
     }
@@ -185,7 +201,8 @@ export function removeScopeSource(state: InvestmentBookState, facts: InvestmentB
     if (row.reason === "removed" || row.sourceId !== sourceId) return [row];
     if (!opening || row.day < opening || (row.reason === "join" && row.day === opening)) return [];
     if (!source || !member?.confirmed || (row.reason !== "exit" && !isBookMemberOnDay(member, row.day))) return [];
-    return [{ reason: "removed", day: row.day, bookId: row.bookId, amount: row.amount }];
+    const amount = row.reason === "join" ? resolveJoinFunding(row, state.records).amount : row.amount;
+    return [{ reason: "removed", day: row.day, bookId: row.bookId, amount }];
   });
   if (!source || !member?.confirmed || !isBookMemberOnDay(member, day)) return;
   if (!opening) return;

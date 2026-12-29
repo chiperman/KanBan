@@ -130,19 +130,26 @@ function walletSnapshot(syncedAt: string, tokenPrice: number | null, included: b
       {
         ...native, symbol: "TOK", name: "Token", sourceAsset: tokenKey, quantity: String(quantity),
         currentPrice: price, marketValue: value?.amount ?? null, sourceMarketValue: value,
-        valuation: price ? valued : { status: "unvalued", reason: "暂缺报价" },
+        valuation: price ? { ...valued } : { status: "unvalued", reason: "暂缺报价" },
       },
     ],
   };
 }
 
 type WalletBackend = "SQLite" | "fake";
-type WalletChange = ["follow" | "unfollow" | "exit", string | null];
+type WalletChange = ["join" | "follow" | "unfollow" | "exit", string | null];
 
-async function walletFixture(t: TestContext, backend: WalletBackend, price: number | null, included = true) {
-  const at = "2026-09-20T00:00:00.000Z";
-  const today = shanghaiDay(at);
-  const fromDay = "2026-09-19";
+class WalletSynchronization extends SourceIsolatedAssetSynchronization {
+  prices() { return this.executeBatch({ mode: "prices", scope: "evm", isFullBatch: false }); }
+}
+
+async function walletFixture(t: TestContext, backend: WalletBackend, price: number | null, included = true,
+  setup: "default" | "later-join" | "yesterday" = "default", staleJoin = false) {
+  const at = setup === "yesterday" ? "2026-10-11T00:00:00.000Z" : "2026-10-12T00:00:00.000Z";
+  const today = "2026-10-12";
+  const fromDay = setup === "later-join" ? today : "2026-10-11";
+  const capital = setup === "later-join" ? "0" : "100";
+  let openingDay = setup === "later-join" ? "2026-10-10" : fromDay;
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(at) });
   const fake = createTestServices();
   fake.clock.set(at);
@@ -165,40 +172,60 @@ async function walletFixture(t: TestContext, backend: WalletBackend, price: numb
     snapshot: walletSnapshot(at, price, included),
     enrollment: { bookId: "crypto" as const, fromDay },
   };
+  const initial = authorization.snapshot.holdings[1].valuation;
+  if (staleJoin && initial.status === "valued") initial.pricedAt = "2026-10-11T00:00:00.000Z";
   if (database) await database.connectEvm(authorization, await fake.secrets.put(authorization.credentials), at);
   else await fake.assetSourceConnections.connectEvm(authorization);
   await books.saveBookRecord("crypto", {
-    id: "opening", day: fromDay, kind: "opening", amount: "100", currency: "USD",
+    id: "opening", day: openingDay, kind: "opening", amount: capital, currency: "USD",
   }, at);
+  if (setup === "yesterday") {
+    t.mock.timers.tick(86_400_000);
+    fake.clock.set(new Date().toISOString());
+  }
   const [{ id: sourceId }] = await sources.list();
   let quantity = 1;
-  const synchronization = new SourceIsolatedAssetSynchronization(
+  let quotedAt: string | undefined;
+  const synchronization = new WalletSynchronization(
     sources, fake.secrets, fake.clock, {
-      refresh: async ({ source, attemptedAt }) => ({
-        snapshot: walletSnapshot(attemptedAt, price, source.includedAssetKeys?.includes(tokenKey) ?? false, quantity),
-      }),
+      refresh: async ({ source, attemptedAt }) => {
+        const snapshot = walletSnapshot(attemptedAt, price, source.includedAssetKeys?.includes(tokenKey) ?? false, quantity);
+        const valuation = snapshot.holdings[1].valuation;
+        if (quotedAt && valuation.status === "valued") valuation.pricedAt = quotedAt;
+        return { snapshot };
+      },
     }, undefined, snapshots, fake.assetFullRefreshState,
   );
 
   return {
     set: (status: "included" | "ignored") => lifecycle.setEvmTokenPreference(sourceId, [tokenKey], status),
-    async refresh(nextPrice: number | null, elapsed = 1_000, nextQuantity = 1) {
+    async opening(day: string) {
+      const previous = (await books.readInvestmentBooks()).records.find(row => row.kind === "opening" && !row.voidedAt)!;
+      await books.saveBookRecord("crypto", { id: previous.id + "-edit", replacesId: previous.id, previous,
+        kind: "opening", day, amount: capital, currency: "USD" }, fake.clock.now().toISOString());
+      openingDay = day;
+    },
+    async refresh(nextPrice: number | null, elapsed = 1_000, nextQuantity = 1,
+      mode: "all" | "prices" | "stale" = "all") {
+      quotedAt = mode === "stale" ? "2026-10-11T00:00:00.000Z" : undefined;
       quantity = nextQuantity;
       price = nextPrice;
       t.mock.timers.tick(elapsed);
       fake.clock.set(new Date().toISOString());
-      const result = await synchronization.request({ intent: { reason: "manual-source", sourceId } });
+      const result = mode === "prices" ? await synchronization.prices()
+        : await synchronization.request({ intent: { reason: "manual-source", sourceId } });
       assert.equal(result.successCount, 1);
     },
     async adjustments() {
-      return (await books.readInvestmentBooks()).scopeChanges?.map(({ reason, amount }) => [reason, amount]);
+      return (await books.readInvestmentBooks()).scopeChanges?.filter(row => row.reason !== "join").map(({ reason, amount }) => [reason, amount]);
     },
     async exit() {
       await books.confirmBookMember({
         bookId: "crypto", sourceId, fromDay, toDay: today, previous: { fromDay, toDay: null, confirmed: true },
       }, fake.clock.now().toISOString());
     },
-    async check({ total, profit, changes, complete = true, bookTotal = complete ? total : null }: {
+    async check({ total, profit, changes, complete = true, bookTotal = complete ? total : null, observed = total }: {
+      observed?: string;
       total: string; profit: string | null; changes: WalletChange[]; complete?: boolean; bookTotal?: string | null;
     }) {
       const [wallet] = await sources.list();
@@ -217,16 +244,21 @@ async function walletFixture(t: TestContext, backend: WalletBackend, price: numb
         bookTotal: analysis.current?.total,
         netInvestment: analysis.current?.netInvestment,
         profit: analysis.current?.profit,
-        changes: (state.scopeChanges ?? []).map(({ reason, amount }) => [reason, amount]),
+        changes: (state.scopeChanges ?? []).filter(row => row.reason !== "join" || row.day > openingDay).map(({ reason, amount }) => [reason, amount]),
       }, {
-        quantity: String(quantity), sourceTotal: total, trendTotal: total, observedTotal: total, complete,
-        bookTotal, netInvestment: "100", profit, changes,
+        quantity: String(quantity), sourceTotal: total, trendTotal: observed, observedTotal: observed, complete,
+        bookTotal, netInvestment: capital, profit, changes,
       });
-      const period = indexInvestmentBook(analysis, false).read({ start: fromDay, end: today, includeStart: true });
+      const period = indexInvestmentBook(analysis, false).read({ start: openingDay, end: today, includeStart: true });
       assert.equal(period.net, "0");
       assert.equal(period.profit, profit);
-      assert.equal(period.scope, profit === null ? null : String(Number(bookTotal) - 100 - Number(profit)));
+      const effective = changes.some(([reason]) => reason === "exit")
+        ? changes.filter(([reason]) => reason === "exit") : changes;
+      assert.deepEqual(analysis.scopeChanges.map(({ reason, amount }) => [reason, amount]), effective);
+      assert.equal(period.scope, effective.some(([, amount]) => amount === null) ? null
+        : String(effective.reduce((sum, [, amount]) => sum + Number(amount), 0)));
       for (const change of state.scopeChanges ?? []) {
+        if (change.reason === "join" && change.day <= openingDay) continue;
         if (change.amount !== null) assert.equal(change.pendingPrices, undefined);
         assert.equal(change.day, today);
         assert.equal(change.bookId, "crypto");
@@ -241,6 +273,62 @@ async function walletFixture(t: TestContext, backend: WalletBackend, price: numb
 }
 
 for (const backend of ["SQLite", "fake"] as const) {
+  test(`EVM ${backend} 再关注未报价就退出，补价以退出时一枚同时结算两端`, async t => {
+    const wallet = await walletFixture(t, backend, 25);
+    await wallet.set("ignored");
+    await wallet.set("included");
+    await wallet.exit();
+    await wallet.refresh(32, 1_000, 2);
+    await wallet.check({ total: "164", bookTotal: "0", profit: "25",
+      changes: [["unfollow", "-25"], ["follow", "32"], ["exit", "-125"]] });
+  });
+
+  test(`EVM ${backend} 首次纳入拒绝前日报价，按纳入时一枚而非刷新后两枚补价`, async t => {
+    const wallet = await walletFixture(t, backend, 25, true, "later-join", true);
+    await wallet.check({ total: "100", complete: false, profit: null, changes: [["join", null]] });
+    await wallet.refresh(32, 1_000, 2);
+    await wallet.check({ total: "164", profit: "32", changes: [["join", "132"]] });
+  });
+
+  test(`EVM ${backend} 期初日期往返后保留纳入时估值`, async t => {
+    const wallet = await walletFixture(t, backend, 25, true, "later-join");
+    await wallet.refresh(32);
+    await wallet.check({ total: "132", profit: "7", changes: [["join", "125"]] });
+    await wallet.opening("2026-10-12");
+    await wallet.opening("2026-10-10");
+    await wallet.check({ total: "132", profit: "7", changes: [["join", "125"]] });
+    await wallet.set("ignored");
+    await wallet.check({ total: "100", profit: "7", changes: [["join", "125"], ["unfollow", "-32"]] });
+  });
+
+  test(`EVM ${backend} 昨日一枚，今日退出后读到两枚不能反推退出数量`, async t => {
+    const wallet = await walletFixture(t, backend, 25, true, "yesterday");
+    await wallet.exit();
+    await wallet.refresh(32, 1_000, 2);
+    await wallet.check({ total: "164", bookTotal: "0", profit: null, changes: [["exit", null]] });
+  });
+
+  test(`EVM ${backend} 仅行情首价锁定再关注调整，不生成完整观测`, async t => {
+    const wallet = await walletFixture(t, backend, 25);
+    await wallet.set("ignored");
+    await wallet.set("included");
+    await wallet.refresh(32, 1_000, 1, "prices");
+    const changes: WalletChange[] = [["unfollow", "-25"], ["follow", "32"]];
+    await wallet.check({ total: "132", observed: "100", complete: false, profit: null, changes });
+    await wallet.refresh(39);
+    await wallet.check({ total: "139", profit: "32", changes });
+  });
+
+  test(`EVM ${backend} 刷新时间是今天也不能以昨日旧价作为再关注首价`, async t => {
+    const wallet = await walletFixture(t, backend, 25);
+    await wallet.set("ignored");
+    await wallet.set("included");
+    await wallet.refresh(32, 1_000, 1, "stale");
+    await wallet.check({ total: "100", complete: false, profit: null, changes: [["unfollow", "-25"], ["follow", null]] });
+    await wallet.refresh(39);
+    await wallet.check({ total: "139", profit: "25", changes: [["unfollow", "-25"], ["follow", "39"]] });
+  });
+
   test(`EVM ${backend} 重新关注保留数量，不复用退出旧价，首笔新价不制造盈亏`, async t => {
     const wallet = await walletFixture(t, backend, 25);
     await wallet.check({ total: "125", profit: "25", changes: [] });
@@ -372,6 +460,8 @@ test("升级到显式 EVM 关注规则时，旧版自动计入的代币按范围
     const today = shanghaiDay(now);
     const fromDay = shanghaiDay(new Date(now.getTime() - 86_400_000));
     const base = source();
+    const valuation = base.snapshot.holdings[0].valuation;
+    if (valuation.status === "valued") valuation.pricedAt = at;
     const tokenKey = "evm:1:0x" + "b".repeat(40);
     const authorization: EvmWatchAuthorizationResult & {
       enrollment?: { bookId: "crypto"; fromDay: string };
@@ -419,8 +509,9 @@ test("升级到显式 EVM 关注规则时，旧版自动计入的代币按范围
 
     migrated = new SqliteDashboardDatabase(databasePath);
     const state = await migrated.readInvestmentBooks();
-    assert.equal(state.scopeChanges?.length, 1);
-    const [scopeChange] = state.scopeChanges ?? [];
+    const migratedChanges = state.scopeChanges?.filter(row => row.reason !== "join") ?? [];
+    assert.equal(migratedChanges.length, 1);
+    const [scopeChange] = migratedChanges;
     if (scopeChange?.reason !== "unfollow") {
       assert.fail("升级后应记录取消关注的范围变更");
     }

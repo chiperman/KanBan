@@ -1,4 +1,5 @@
-import { createTimeWeightedSum, decimalAdd, decimalSubtract } from "./decimal";
+import type { BookRecord } from "./investment-books";
+import { createTimeWeightedSum, decimalAdd, decimalCompare, decimalSubtract } from "./decimal";
 import type { BookMember, InvestmentBookId } from "./source-investment-book";
 import { isBookMemberOnDay } from "./source-investment-book";
 
@@ -10,14 +11,36 @@ export type ScopeChange = {
   /** 缺价时冻结边界持仓，补齐后只留调整金额。 */
   pendingPrices?: { valued: string; positions: { assetKey: string; quantity: string }[] };
 } & (
-  | { reason: "join"; sourceId: string }
+  | { reason: "join"; sourceId: string; needsFundingReview?: true }
   | { reason: "exit"; sourceId: string; valuationDay?: string }
   | { reason: "follow" | "unfollow"; sourceId: string; assetKey: string }
   | { reason: "removed"; erasedFrom?: string }
 );
 
+type Join = Extract<ScopeChange, { reason: "join" }>;
+
+export function matchesJoin(change: ScopeChange, bookId: InvestmentBookId, day: string, amount: string): change is Join {
+  return change.reason === "join" && change.bookId === bookId && change.day === day &&
+    change.amount !== null && decimalCompare(change.amount, amount) === 0;
+}
+
+// 同日同额只能提示核对。明确关联的入金仍全额计入本金，原始纳入市值保持不变。
+export function resolveJoinFunding(join: Join, records: readonly BookRecord[]): Join {
+  const amount = join.amount;
+  if (amount === null) return join;
+  const deposits = records.filter(row => row.kind === "deposit" && !row.voidedAt &&
+    row.bookId === join.bookId && row.day === join.day);
+  const linked = deposits.find(row => row.joinSourceId === join.sourceId);
+  if (linked && decimalCompare(linked.amount, amount) === 0) return { ...join, amount: "0" };
+  if (linked || deposits.some(row => row.joinSourceId === undefined && row.origin === "manual" &&
+      decimalCompare(row.amount, amount) === 0)) {
+    return { ...join, amount: null, needsFundingReview: true };
+  }
+  return join;
+}
+
 export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], members: BookMember[],
-  bookId: InvestmentBookId, openingDay?: string) {
+  bookId: InvestmentBookId, openingDay: string | undefined, records: readonly BookRecord[]) {
   return changes.filter(change => {
     if (change.bookId !== bookId || !openingDay || change.day < openingDay) return false;
     // 期初日已在账内的来源属于起始组合，本金和当日出入金已单独入账。
@@ -26,7 +49,7 @@ export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], memb
     const member = members.find(row => row.sourceId === change.sourceId && row.bookId === bookId);
     return member?.confirmed && (change.reason === "exit" ? member.toDay === change.day :
       isBookMemberOnDay(member, change.day));
-  });
+  }).map(row => row.reason === "join" ? resolveJoinFunding(row, records) : row);
 }
 
 /** 范围调整与资金流共用时间权重，但始终独立于累计净投入和出入金。 */

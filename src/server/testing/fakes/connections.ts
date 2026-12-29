@@ -11,6 +11,7 @@ import type {
   LongbridgeAuthorizationResult,
   OkxAuthorizationResult,
 } from "@/server/ports";
+import { walletRefresh } from "@/server/valuation-scope";
 import type { InMemoryInvestmentBooks } from "./investments";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 
@@ -83,21 +84,22 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
         error: null,
       },
     };
+    const updated = walletRefresh(existing, connected);
     const updatedSources: AssetSourceSummary[] = existing
       ? currentSources.map((source) =>
-          source.id === sourceId ? connected : source,
+          source.id === sourceId ? updated : source,
         )
-      : [...currentSources, connected];
+      : [...currentSources, updated];
     if (!existing) {
       try {
-        await this.investmentBooks.registerSource(connected, this.clock.now().toISOString(), result.enrollment);
+        await this.investmentBooks.registerSource(updated, this.clock.now().toISOString(), result.enrollment);
       } catch (error) {
         await this.secrets.remove(credentialReference);
         throw error;
       }
     }
     await this.sources.replaceAll(updatedSources);
-    if (existing) await this.investmentBooks.resolveScopeValues(connected);
+    if (existing) await this.investmentBooks.resolveScopeValues(updated);
     if (!existing) {
       await this.cards.replaceAll([
         ...(await this.cards.list()),

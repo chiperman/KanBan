@@ -28,6 +28,7 @@ import {
   sourceSnapshot,
 } from "@/domain/daily-asset-snapshots";
 import { assertManualRecordCurrent, hasManualAssetRecord, InvalidManualAssetRecordError, manualAssetRecordChange } from "@/domain/manual-asset-records";
+import { walletRefresh } from "@/server/valuation-scope";
 import { withEffectiveEvmSnapshot } from "@/domain/evm-token-preferences";
 import { manualAssetUpdate, type ManualTrendChange } from "@/server/persistence/observations";
 
@@ -95,9 +96,9 @@ export class FakeAssetSources implements AssetSourceDirectory {
     const index = this.sources.findIndex((item) => item.id === source.id);
     if (index === -1) return;
     const previous = this.sources[index];
-    const updated = withEffectiveEvmSnapshot(source);
+    const updated = walletRefresh(previous, source);
     this.sources = this.sources.with(index, updated);
-    if (updated.sync.status === "current" && updated.snapshot !== previous.snapshot) {
+    if (updated.sync.status === "current" && source.snapshot !== previous.snapshot) {
       await this.onRefresh(updated);
     }
   }

@@ -1,4 +1,7 @@
 import { useMemo, useState } from "react";
+import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
+import { isSourceInvestmentRecordAmount } from "@/domain/source-investment-records";
+import { matchesJoin, type ScopeChange } from "@/domain/valuation-scope";
 import { decimalCompare } from "@/domain/decimal";
 import { INVESTMENT_BOOKS, type InvestmentBookId, bookFundingDateIssue, bookValuationMoveIssue, changesBookRecord, keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
@@ -20,7 +23,7 @@ import { labels, type InvestmentBookSource } from "./shared";
 type Selection = { bookId?: InvestmentBookId; kind: BookRecord["kind"]; day: string; sourceId: string };
 
 export function RecordDialog({
-  ledger: { book, members, valuations }, currentDay, initialDay, entryDay, onBookChange, initialKind, initialSourceId, sources, manualRecords, records, record, onClose, onVoid,
+  ledger: { book, members, valuations, opening }, scopeChanges = [], currentDay, initialDay, entryDay, onBookChange, initialKind, initialSourceId, sources, manualRecords, records, record, onClose, onVoid,
 }: {
   ledger: Pick<BookLedger, "book" | "members" | "opening" | "valuations">;
   currentDay: string;
@@ -32,6 +35,7 @@ export function RecordDialog({
   sources: InvestmentBookSource[];
   manualRecords: ManualAssetRecord[];
   records: BookRecord[];
+  scopeChanges?: readonly ScopeChange[];
   record?: BookRecord;
   onClose(): void;
   onVoid?(record: BookRecord): void;
@@ -57,7 +61,7 @@ export function RecordDialog({
     const source: NonNullable<BookRecord["valuationSource"]> =
       manual?.valuationSource ?? (valuation?.automatic && !manual ? "automatic" : "manual");
     return {
-      id: crypto.randomUUID(), kind, day, sourceId, manual, amount, note, source,
+      id: crypto.randomUUID(), kind, day, sourceId, manual, amount, note, source, joinSourceId: record?.joinSourceId,
       original: { amount, note, previous, previousCurrency, source, record: valuation?.record },
     };
   }
@@ -72,6 +76,18 @@ export function RecordDialog({
   const { id, kind, day, sourceId, note, manual, original } = draft;
   const amount = kind === "opening" && zeroOpening ? "0" : draft.amount;
   const inputDay = dateCleared ? "" : day;
+  const joins = kind === "deposit" && inputDay && isSourceInvestmentRecordAmount(amount, kind) &&
+    (inputDay !== opening?.day || record?.joinSourceId != null) ? scopeChanges.flatMap(row => {
+      if (!matchesJoin(row, book.id, inputDay, amount) ||
+          !members.some(member => member.sourceId === row.sourceId && member.confirmed &&
+            member.fromDay === inputDay && member.toDay !== inputDay) ||
+          records.some(other => !other.voidedAt && other.id !== record?.id && other.joinSourceId === row.sourceId)) return [];
+      const source = sources.find(item => item.id === row.sourceId);
+      return source ? [{ value: "join:" + source.id, label: "已计入" + assetSourceDisplayName(source) + "的纳入市值" }] : [];
+    }) : [];
+  const reviewJoin = joins.length > 0 || record?.joinSourceId != null;
+  const joinSourceId = draft.joinSourceId && !joins.some(item => item.value === "join:" + draft.joinSourceId)
+    ? undefined : draft.joinSourceId;
   const dateIssue = useMemo(() => {
     if (!inputDay) return null;
     if (kind === "valuation") return record ? bookValuationMoveIssue(records, record, inputDay) : null;
@@ -105,7 +121,7 @@ export function RecordDialog({
     : kind === "opening" ? "设置期初本金" : "记账";
   const amountLabel = asset || bookAmount ? "当日余额" : kind === "deposit" || kind === "withdrawal" ? `${labels[kind]}金额` : labels[kind];
   const modified = replacing
-    ? changesBookRecord(replacing, { day, amount, currency: book.currency, note, valuationSource: draft.source })
+    ? changesBookRecord(replacing, { day, amount, currency: book.currency, note, valuationSource: draft.source, joinSourceId })
     : amount !== original.amount || note !== original.note || draft.source !== original.source;
   const { hidden, reveal } = useRecordVisibility(id);
   const duplicate = !record && (kind === "deposit" || kind === "withdrawal") &&
@@ -134,7 +150,7 @@ export function RecordDialog({
     setDateCleared(!value);
     if (!value) return;
     if (asset || bookAmount) request({ day: value });
-    else setDraft({ ...draft, day: value });
+    else setDraft({ ...draft, day: value, joinSourceId: undefined });
   }
 
   return (
@@ -146,7 +162,7 @@ export function RecordDialog({
       checkBookId={book.id}
       checkHref={checkHref}
       dirty={modified || dateCleared || (kind !== "valuation" && day !== startDay)}
-      disabled={dateCleared || !!dateIssue || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
+      disabled={dateCleared || (reviewJoin && joinSourceId === undefined) || !!dateIssue || hidden || (asset && !selected) || (!!original.previousCurrency && !amount.trim()) ||
         ((!!record || bookAmount) && !modified) || (bookAmount && (!amount || needsChoice))}
       onClose={onClose}
       secondaryAction={fixedDay && onVoid && !hidden && original.record ? (
@@ -174,6 +190,7 @@ export function RecordDialog({
           record: {
             id, kind, ...fields, ...(replacing && { replacesId: replacing.id, previous: replacing }),
             ...(bookAmount && { valuationSource: draft.source }),
+            ...(joinSourceId !== undefined && { joinSourceId }),
           },
         }, signal);
       }}
@@ -222,7 +239,7 @@ export function RecordDialog({
         ) : (
           <VibeAmountField key={kind === "valuation" ? sourceId + day : kind} fieldId="book-record-amount"
             label={`${amountLabel}（${book.currency}）`}
-            disabled={kind === "opening" && zeroOpening} kind={asset ? "balance" : kind} value={amount} onValueChange={amount => setDraft({ ...draft, amount, source: "manual" })} />
+            disabled={kind === "opening" && zeroOpening} kind={asset ? "balance" : kind} value={amount} onValueChange={amount => setDraft({ ...draft, amount, source: "manual", joinSourceId: undefined })} />
         )}
         {needsChoice ? (
           <VibeNotice tone="warning" role="status" actions={
@@ -233,6 +250,10 @@ export function RecordDialog({
         ) : missingAutomatic ? (
           <p className="trend-note">当前采用手动金额，自动同步恢复后将采用自动金额。</p>
         ) : null}
+        {reviewJoin && <VibeSelectField fieldId="book-record-join" label="这笔入金是否已计入来源纳入市值？"
+          value={joinSourceId === undefined ? null : joinSourceId === null ? "independent" : "join:" + joinSourceId}
+          options={[...joins, { value: "independent", label: "独立入金，未计入纳入市值" }]}
+          onValueChange={value => setDraft({ ...draft, joinSourceId: value === "independent" ? null : value.slice(5) })} />}
         {duplicate && <p role="status" className="trend-note">当天已有同额{labels[kind]}，请确认这是另一笔。</p>}
         <VibeField fieldId="book-record-note" label="备注（选填）" maxLength={1000}
           value={note} onChange={event => setDraft({ ...draft, note: event.target.value })} />

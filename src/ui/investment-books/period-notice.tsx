@@ -33,6 +33,7 @@ export function PeriodNotice({ result, actions, children }: {
       switch (row.issue) {
         case "unassigned": return "请先核对上方的旧资金归属";
         case "erased": return name + "已删除来源的历史估值无法核对";
+        case "join-funding": return name + "入金与来源纳入可能重复，请更正入金并核对关联";
         case "scope": return name + "范围变更缺少估值，请更新来源或核对纳入日期";
         case "funding-rate": return name + "缺少结单汇率";
         case "opening": return name + "未设置期初本金";

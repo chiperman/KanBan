@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { indexInvestmentBook } from "@/domain/investment-periods";
-import { analyzeInvestmentBook } from "@/domain/investment-books";
+import { analyzeInvestmentBook, createInvestmentBookIntervalAnalyzer } from "@/domain/investment-books";
 import { createTestServices } from "../testing/fakes";
 import { DatabaseAssetSources, DatabaseDailyAssetSnapshots, DatabaseManualAssetRecords } from "./adapters";
 import { SqliteDashboardDatabase } from "./sqlite-database";
@@ -185,6 +185,74 @@ for (const adapter of ["SQLite", "fake"]) {
     }
     return { books, manual, sources, snapshots, add, check };
   }
+
+  for (const relation of ["同笔", "不同笔", "未核对"] as const) {
+    test(`${adapter} 零期初次日纳入 137 并入金 137，${relation}时按明确关联核算`, async t => {
+      const { books, manual, snapshots, add, check } = await fixture(t);
+      const day = "2026-10-11";
+      await books.saveBookRecord(bookId, opening("2026-10-10", "0"), at);
+      const id = await add(day);
+      await manual.record(id, { day, amount: "137", currency });
+      const deposit = { id: "deposit", day, amount: "137", currency, kind: "deposit",
+        ...(relation !== "未核对" && { joinSourceId: relation === "同笔" ? id : null }) };
+      await books.saveBookRecord(bookId, deposit, at);
+      await manual.record(id, { day: today, amount: "183", currency });
+      assert.equal((await snapshots.readTrendObservation(day))?.total.CNY, "137");
+      assert.equal((await snapshots.readTrendObservation(today))?.total.CNY, "183");
+      const state = await books.readInvestmentBooks();
+      assert.equal(state.scopeChanges?.[0].amount, "137");
+      const startDay = "2026-10-10";
+      const points = [{ day: startDay, total: "0" }, { day, total: "137" }, { day: today, total: "183" }];
+      const interval = createInvestmentBookIntervalAnalyzer({ bookId, state, startDay, points })(today);
+      assert.equal(interval.netCashflow, "137");
+      assert.equal(interval.profit, relation === "同笔" ? "46" : relation === "不同笔" ? "-91" : null);
+      assert.equal(createInvestmentBookIntervalAnalyzer({ bookId, state, startDay: day, points })(today).profit, "46");
+      if (relation === "未核对") assert.equal(interval.returnRatio, null);
+      if (relation === "同笔") {
+        await check("183", "137", "46", ["0"]);
+        await books.saveBookRecord(bookId, deposit, at);
+        await assert.rejects(books.saveBookRecord(bookId, { ...deposit, id: "again" }, at), /关联/);
+        const record = (await books.readInvestmentBooks()).records.find(row => row.id === deposit.id)!;
+        await books.voidBookRecord(bookId, record.id, record, at);
+        await check("183", "0", "46", ["137"]);
+      } else if (relation === "不同笔") {
+        await check("183", "137", "-91", ["137"]);
+      } else {
+        await check("183", "137", null, [null]);
+        const previous = (await books.readInvestmentBooks()).records.find(row => row.id === deposit.id)!;
+        await books.saveBookRecord(bookId, { ...deposit, id: "confirm", replacesId: previous.id, previous, joinSourceId: id }, at);
+        await check("183", "137", "46", ["0"]);
+      }
+    });
+  }
+
+  test(`${adapter} 同额来源只关联指定的一笔，边界更正后重新核对`, async t => {
+    const { books, manual, snapshots, add, check } = await fixture(t);
+    const day = "2026-10-11";
+    await books.saveBookRecord(bookId, opening("2026-10-10", "0"), at);
+    const first = await add(day);
+    const second = await add(day);
+    assert.notEqual(first, second);
+    for (const sourceId of [first, second]) {
+      await manual.record(sourceId, { day, amount: "137", currency });
+      await manual.record(sourceId, { day: today, amount: "183", currency });
+    }
+    const deposit = { id: "in", day, amount: "137", kind: "deposit", currency, joinSourceId: second };
+    await assert.rejects(books.saveBookRecord(bookId, { ...deposit, joinSourceId: "missing" }, at), /关联来源/);
+    await assert.rejects(books.saveBookRecord(bookId, { ...deposit, amount: "136" }, at), /关联来源/);
+    await assert.rejects(books.saveBookRecord(bookId, { ...deposit, day: today }, at), /关联来源/);
+    await assert.rejects(books.saveBookRecord("crypto", { ...deposit, currency: "USD" }, at), /关联来源/);
+    await assert.rejects(books.saveBookRecord(bookId, { ...deposit, kind: "withdrawal" }, at), /只有入金/);
+    await books.saveBookRecord(bookId, deposit, at);
+    await check("366", "137", "92", ["137", "0"]);
+    const record = (await manual.list()).find(row => row.sourceId === second && row.day === day)!;
+    await manual.record(second, { day, amount: "148", currency }, record);
+    assert.equal((await snapshots.readTrendObservation(day))?.total.CNY, "285");
+    await check("366", "137", null, ["137", null]);
+    const previous = (await books.readInvestmentBooks()).records.find(row => row.id === deposit.id)!;
+    await books.saveBookRecord(bookId, { ...deposit, id: "recheck", replacesId: previous.id, previous, joinSourceId: null }, at);
+    await check("366", "137", "-56", ["137", "148"]);
+  });
 
   test(`${adapter} 明确零期初与零余额可计算零盈亏，收益率留空`, async t => {
     const { books, manual, add, check } = await fixture(t);

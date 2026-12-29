@@ -37,6 +37,8 @@ export type BookRecord = {
   recordedAt: string;
   origin: "import" | "manual" | "legacy" | "statement" | "provider";
   originKey: string;
+  /** 入金与来源纳入为同笔时记录来源 ID，null 为确认独立，未提供表示未核对。 */
+  joinSourceId?: string | null;
   voidedAt?: string;
   replacesId?: string;
   valuationSource?: "manual" | "automatic";
@@ -133,10 +135,10 @@ function sameBookAmount(previous: BookRecord, amount: string) {
 }
 
 export function changesBookRecord(
-  previous: BookRecord, next: Pick<BookRecord, "day" | "amount" | "currency" | "note" | "valuationSource">,
+  previous: BookRecord, next: Pick<BookRecord, "day" | "amount" | "currency" | "note" | "valuationSource" | "joinSourceId">,
 ) {
   return previous.day !== next.day || previous.currency !== next.currency ||
-    previous.note.trim() !== next.note.trim() ||
+    previous.note.trim() !== next.note.trim() || previous.joinSourceId !== next.joinSourceId ||
     (previous.valuationSource ?? "manual") !== (next.valuationSource ?? "manual") ||
     !sameBookAmount(previous, next.amount);
 }
@@ -413,6 +415,20 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
       }
     }
   }
+  const fundedJoins = new Set<string>();
+  for (const row of state.records) {
+    if (row.joinSourceId === undefined) continue;
+    if (row.kind !== "deposit" || row.origin !== "manual") throw new InvalidInvestmentBookError("只有手工入金可核对来源纳入");
+    if (row.joinSourceId === null) continue;
+    text(row.joinSourceId);
+    if (row.voidedAt) continue;
+    if (fundedJoins.has(row.joinSourceId) || !state.scopeChanges?.some(change =>
+        change.reason === "join" && change.sourceId === row.joinSourceId &&
+        change.day === row.day && change.bookId === row.bookId)) {
+      throw new InvalidInvestmentBookError("纳入与入金关联重复或已变化，请先核对原入金");
+    }
+    fundedJoins.add(row.joinSourceId);
+  }
   const cutoffs: InvestmentBookState["historyThroughDay"] = {};
   for (const history of imports) {
     const prefix = bookHistoryPrefix(history);
@@ -596,7 +612,7 @@ export function createInvestmentBookIntervalAnalyzer(input: {
   const firstPendingFXDay = firstUnconvertedFundingDay(records, currency);
   const totals = createDailyCashflowTotals(records, input.startDay, "closing");
   const scope = indexScopeChanges(effectiveScopeChanges(input.state.scopeChanges, input.state.members,
-    input.bookId, opening?.day), input.startDay);
+    input.bookId, opening?.day, records), input.startDay);
   const fundingCompleteAtStart = opening !== undefined && opening.day <= input.startDay &&
     input.state.unassignedLegacyIds.length === 0;
 
@@ -796,7 +812,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   const liveSourceIds = !providers.has(currentDay) &&
     (todayRecord ? todayRecord.valuationSource === "automatic" : acceptsAutomatic(currentDay)) ? readySourceIds : [];
   const opening = records.find(row => row.kind === "opening");
-  const scopeChanges = effectiveScopeChanges(input.state.scopeChanges, members, book.id, opening?.day);
+  const scopeChanges = effectiveScopeChanges(input.state.scopeChanges, members, book.id, opening?.day, records);
   const firstExit = scopeChanges.filter(row => row.reason === "exit" || row.reason === "removed")
     .map(row => row.day).sort()[0];
   function project(amount: string | null) {
@@ -944,6 +960,9 @@ function bookFunding({ opening, records, book, scopeChanges }: Ledger, unresolve
       if (fundingMissingReason) return fundingMissingReason;
       if (point && scopeChanges.some(row => row.reason === "removed" && row.erasedFrom &&
           point.day >= row.erasedFrom && point.day < row.day)) return "已删除来源的历史估值无法核对。";
+      if (point && scopeChanges.some(row => row.reason === "join" && row.needsFundingReview && row.day <= point.day)) {
+        return "入金与来源纳入是否为同一笔待核对，请在管理记录中更正入金。";
+      }
       if (point && scopeChanges.some(row => row.amount === null && row.day <= point.day)) {
         return "范围变更缺少估值，请更新来源或核对纳入日期。";
       }
