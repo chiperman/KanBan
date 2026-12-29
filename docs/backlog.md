@@ -6,11 +6,11 @@
 
 | 范围 | 还需确认 |
 | --- | --- |
-| 官方集成 | 在最小只读权限下验收新增、确认重验、刷新、跨来源故障恢复、断开和恢复。长桥覆盖 CLI、SDK、OAuth 与报价推送。交易所覆盖 Binance、OKX、Bitget 和 BIT。Ethereum 与 BNB 钱包只用公开地址，检查节点和参考价格设置 |
+| 官方集成 | 在最小只读权限下验收新增、确认重验、刷新、跨账户故障恢复、断开和恢复。长桥覆盖 CLI、SDK、OAuth 与报价推送。交易所覆盖 Binance、OKX、Bitget 和 BIT。Ethereum 与 BNB 钱包只用公开地址，检查节点和参考价格设置 |
 | 特殊持仓 | Binance Stocks 用持有 `EQ_*` 的账户核对报价权限、快照持久化与缺价时保留数量。BIT DCP 核对真实订单字段、分页边界和总头寸 |
 | 插件市场 | 用公开第三方 Release 验证社区目录、GitHub 安装与版本管理，覆盖明暗主题和会话过期 |
 | 后台调度 | 核对重新登录后的[自动采集](deployment.md#后台自动采集)、睡眠恢复及[正式日结](deployment.md#正式日结)的实际收盘窗口 |
 
 ## 通知状态标记人工验收
 
-核对 [VibeNotice](../src/ui/vibe/vibe-notice.tsx) 成功通知的常规与紧凑样式，并在登录、来源、账本和设置页检查 `role="alert"` 与 `role="status"` 的实际读屏播报。判据见[内联通知](ui.md#内联通知)。
+核对 [VibeNotice](../src/ui/vibe/vibe-notice.tsx) 成功通知的常规与紧凑样式，并在登录、账户、账本和设置页检查 `role="alert"` 与 `role="status"` 的实际读屏播报。判据见[内联通知](ui.md#内联通知)。

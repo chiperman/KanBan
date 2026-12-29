@@ -21,7 +21,7 @@
 - 本机 HTTP 限 `localhost`、`127.0.0.1` 和 `[::1]`。页面会把回环 IP [重定向到 localhost](../src/server/auth/canonical-origin.ts)。远程入口设置 `PAD_PUBLIC_ORIGIN=https://主机名[:端口]`，不用路径、末尾斜线或用户信息。反向代理应阻止外部直连后端 HTTP。`pnpm dev:tailnet` 沿用这份配置。
 - WebAuthn 使用配置入口的 origin 与主机名作为 RP ID 的依据，凭证不能跨 RP ID 复用。[来源检查](../src/server/auth/request-origin.ts)拒绝不匹配的 `Origin` 和跨站写请求。配置公开入口后，仍可识别监听端口上的本机 HTTP 来源。缺少浏览器来源头不免除认证。
 - [登录与挑战 Cookie](../src/server/auth/cookies.ts)的名称带监听端口。二者均为 HttpOnly，HTTPS 下设置和清除均带 Secure。登录会话用 SameSite=Lax，挑战用 Strict，五分钟有效且只能消费一次。
-- [会话](../src/server/auth/session.ts)驻留单个进程，浏览器会话结束、[空闲超时](../src/shared/session-policy.ts)或服务重启后需重新验证。同一入口不支持多个独立认证实例。网页登录和来源授权各自独立。
+- [会话](../src/server/auth/session.ts)驻留单个进程，浏览器会话结束、[空闲超时](../src/shared/session-policy.ts)或服务重启后需重新验证。同一入口不支持多个独立认证实例。网页登录和账户授权各自独立。
 - 需要隔离验收时，在已构建的隔离副本运行 [`node scripts/check-https-auth.mjs`](../scripts/check-https-auth.mjs)。它用临时 TLS 代理和虚拟认证器，不在 `pnpm test` 内，也不覆盖真实证书或代理配置。
 
 ## 长桥原生扩展
@@ -85,22 +85,22 @@ pnpm deploy:manual "$sha" --check
 
 | 任务 | 调度与失败处理 |
 | --- | --- |
-| 来源全量读取 | 从批次开始计时，每小时一轮。失败来源在本轮第 5、15 分钟补试，跳过已恢复或断开的来源。补试与单来源手动刷新不重置周期 |
+| 账户全量读取 | 从批次开始计时，每小时一轮。失败账户在本轮第 5、15 分钟补试，跳过已恢复或断开的账户。补试与单账户手动刷新不重置周期 |
 | 长桥 SDK 授权 | 启用 SDK 的连接每 24 小时检查本地到期时间，距到期不超过 24 小时才联网续期。暂时失败按第 5、15 分钟补试，明确拒绝或越权则等待重新授权 |
-| 长桥逐日资产 | 只处理显式启用的来源。后台每轮检查触发一次，网页根据实际刷新结果触发。共用租约和[补取限制](operations/plugin-development.md#长桥逐日资产) |
+| 长桥逐日资产 | 只处理显式启用的账户。后台每轮检查触发一次，网页根据实际刷新结果触发。共用租约和[补取限制](operations/plugin-development.md#长桥逐日资产) |
 | 正式日结 | 每 15 分钟检查一次，仍须符合独立的市场窗口。启用综合后台后不要同时运行独立日结任务 |
 
-网页和后台[共用刷新周期](architecture.md#刷新与并发)。补试计划在读取前持久化。设置中的任务加载状态、近期心跳、批次报告和今日覆盖分别核对。查询状态不触发采集。`pnpm background:run` 会执行一次**真实**后台检查，必须设置绝对路径 `KANBAN_DATA_DIR`，拒绝 `APP_ENV=test`。
+网页和后台[共用刷新周期](architecture.md#刷新与并发)。补试计划在读取前持久化。「设置 → 数据与维护」只提醒采集和日结异常。查看状态不触发采集。`pnpm background:run` 会执行一次**真实**后台检查，必须设置绝对路径 `KANBAN_DATA_DIR`，拒绝 `APP_ENV=test`。
 
 ### 正式日结
 
-[执行器](../src/server/settlement/formal-daily-settlement.ts)按持仓市场交易日历和已确认的常规盘收盘价确定锚点，处理休市、半日市和夏令时。无证券时用上海自然日加密资产截点。按来源单独保留市场、身份和时间证据，重启后继续判定。采集结束再次核验窗口，漏采不补造。[唯一键](../src/server/persistence/sqlite-formal-settlements.ts)防止重复覆盖，不改写实时快照、基准和趋势。
+[执行器](../src/server/settlement/formal-daily-settlement.ts)按持仓市场交易日历和已确认的常规盘收盘价确定锚点，处理休市、半日市和夏令时。无证券时用上海自然日加密资产截点。按账户单独保留市场、身份和时间证据，重启后继续判定。采集结束再次核验窗口，漏采不补造。[唯一键](../src/server/persistence/sqlite-formal-settlements.ts)防止重复覆盖，不改写实时快照、基准和趋势。
 
 独立的 [`pnpm daily-settlement:run`](../scripts/run-formal-daily-settlement.ts)始终使用生产装配，`APP_ENV=test` 不会隔离它。[`pnpm daily-settlement:launchd`](../scripts/formal-daily-settlement-launchd.mjs)支持 `print`、`install`、`status`、`remove`。执行前核对实例和数据目录。
 
 ## 备份与恢复
 
-- 完整迁机需要数据目录和原服务端密钥。[业务备份](../src/server/backup/business-data-backup.ts)不含本机凭证，不能替代完整迁机备份。恢复后自动来源需要重新授权。外部服务配置和长桥归档不随业务备份替换。
+- 完整迁机需要数据目录和原服务端密钥。[业务备份](../src/server/backup/business-data-backup.ts)不含本机凭证，不能替代完整迁机备份。恢复后自动账户需要重新授权。[行情和钱包节点配置](operations/plugin-development.md#行情和钱包节点)及长桥归档不随业务备份替换。
 - 导出和恢复预演在只读事务中获取快照，不触发账本迁移。正式恢复校验预演返回的 `checksum`。旧格式缺少现有历史时，先核对受影响条数，再提交 `discardConfirmation`。取得写事务后再次检查，文件或将丢弃的历史变化时须重新预演。
 - 旧备份缺少趋势时使用备份内的日初快照，其他缺失集合按空集合恢复。替换时撤销旧任务的写入资格，清除旧刷新周期、采集报告及补试计划。心跳和租约不属于业务备份。凭证清理见[写入与恢复](architecture.md#写入与恢复)。
 
@@ -108,7 +108,7 @@ pnpm deploy:manual "$sha" --check
 
 旧 JSON 不在启动时自动导入。[`pnpm migrate:json-to-sqlite <dashboard.sqlite> <dashboard.json> <cards.json>`](../scripts/migrate-json-to-sqlite.ts)要求目标库为空，并备份原文件。
 
-日常历史导入使用收益页的「管理记录」。单独使用[来源历史导入脚本](../scripts/import-source-investment-history.ts)时，以下命令默认只读分析，确认后追加 `--apply` 才会备份并导入。结果中可能含账户信息，不要公开转发。
+日常历史导入使用收益页的「管理记录」。单独使用[账户历史导入脚本](../scripts/import-source-investment-history.ts)时，以下命令默认只读分析，确认后追加 `--apply` 才会备份并导入。结果中可能含账户信息，不要公开转发。
 
 ```sh
 node --experimental-transform-types --import ./scripts/register-ts-alias.mjs \

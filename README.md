@@ -8,14 +8,16 @@ KanBan 在自己的设备上汇总投资资产，供一位所有者查看持仓�
 
 | 页面 | 可以做什么 |
 | --- | --- |
-| 总览 | 查看总资产、今日变动和趋势，选择区间查看变动来源，按日期回看来源快照 |
-| 资产 | 按来源和类型筛选持仓，搜索标的，查看账户、证券 K 线和手工余额，新增或管理来源 |
+| 总览 | 查看总资产、今日变动和趋势，选择区间查看变动来源，按日期回看账户快照 |
+| 资产 | 在「全部账户」筛选或查看持仓，添加和管理平台账户、观察钱包与手工账户 |
 | 收益 | 切换全部账本、美股、A股和虚拟货币，比较收益率与指数，查看月历和年历，记账、导入和核对历史 |
 | 设置 | 调整显示偏好，管理登录方式、数据检查、备份恢复和插件市场 |
 
 总览、资产和收益共用美元、人民币、港币显示及隐藏金额开关。入金也会增加总资产，判断投资表现请看「收益」。计算口径见[业务规则](CONTEXT.md)。
 
-支持长桥、Binance、OKX、Bitget、BIT / Matrixport、Ethereum 和 BNB 观察钱包。CoinGecko 提供参考价格。可以[接入账户或手工记录余额](docs/operations/plugin-development.md#接入资产来源)。安装第三方插件会在本机执行其代码，安装前请先了解[来源与权限](docs/operations/plugin-development.md#来源分类与安装入口)。
+从「资产 → [添加账户](docs/operations/plugin-development.md#添加账户)」选择长桥、Binance、OKX、Bitget、BIT / Matrixport、EVM 观察钱包或手工账户。同一平台可按不同账户身份分别添加。点「全部账户」查看和管理已添加的账户。
+
+「设置 → 插件市场」管理插件和[行情或钱包节点](docs/operations/plugin-development.md#行情和钱包节点)。安装第三方插件会在本机执行其代码，安装前请先了解[来源与权限](docs/operations/plugin-development.md#来源分类与安装入口)。
 
 ## 本地运行
 
@@ -26,7 +28,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 [localhost:3000](http://localhost:3000/)。可先用[虚构总览](http://localhost:3000/?mode=demo)和[插件预览](http://localhost:3000/settings?view=plugins&mode=demo)体验，无需接入账户。独立[介绍页](landing/index.html)也可直接打开，演示数据与应用隔离。
+打开 [localhost:3000](http://localhost:3000/)。可先用[虚构总览](http://localhost:3000/?mode=demo)和[插件预览](http://localhost:3000/settings?view=plugins&mode=demo)体验，无需添加账户。独立[介绍页](landing/index.html)也可直接打开，演示数据与应用隔离。
 
 首次使用真实数据时，在私有入口设置所有者 Passkey。使用加密存储或备用登录前，按[本机配置](docs/deployment.md#本机配置)准备 `.env.local`。不要将凭证、密钥、数据库或真实持仓截图提交到仓库。长期运行请按 [macOS 安装说明](docs/deployment.md#永久运行副本)使用独立目录。
 
@@ -43,7 +45,7 @@ pnpm dev
 ## 文档
 
 - **开发**　[工作约定](AGENTS.md) · [架构与数据流](docs/architecture.md) · [设计规范](DESIGN.md) · [未完成事项](docs/backlog.md)
-- **接入与运维**　[来源与插件开发](docs/operations/plugin-development.md) · [部署、备份与恢复](docs/deployment.md)
+- **接入与运维**　[账户与插件开发](docs/operations/plugin-development.md) · [部署、备份与恢复](docs/deployment.md)
 - **协作与发布**　[贡献指南](.github/CONTRIBUTING.md) · [应用发版](.github/CONTRIBUTING.md#应用发版)
 
 项目代码采用 [MIT 许可证](LICENSE)。字体、图标、设计参考与第三方代码见[第三方声明](docs/third-party-notices.md)。
