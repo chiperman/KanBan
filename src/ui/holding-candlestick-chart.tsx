@@ -3,18 +3,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import type { LongbridgeTrade, LongbridgeTradeDaySummary, LongbridgeTradeSync } from "@/domain/longbridge-trades";
+import { longbridgeMarketTimeZone } from "@/domain/longbridge-symbols";
 import type { AssetHolding, LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
+import { AssetFinancialValue } from "@/ui/asset-financial-value";
+import { formatAssetQuantity } from "@/ui/asset-price-display";
 import { applyHoldingChartQuote, chartDecimal, holdingChartQuote, holdingQuotePeriod, type HoldingChartData } from "@/ui/holding-candlestick-live";
 import { HoldingCandlestickPlot } from "@/ui/holding-candlestick-plot";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
+import { TradeDayLegend } from "@/ui/trade-day-marker";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeSegmentedControl } from "@/ui/vibe/vibe-segmented-control";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { lockOnUnauthorizedResponse, OWNER_SESSION_EXPIRED_MESSAGE, readJsonResult } from "@/ui/owner-request-lock";
+import { requestLongbridgeTradeDays, requestLongbridgeTrades } from "@/ui/longbridge-trade-requests";
 
 interface CandlestickResponse {
   candles?: LongbridgeHoldingCandlestick[];
@@ -128,13 +134,119 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
   const [loaded, setLoaded] = useState<{ session: typeof session; period: LongbridgeHoldingCandlePeriod; data: LoadedData } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tradeDayReload, setTradeDayReload] = useState(0);
+  const tradeDaysKey = `${sourceId}\0${symbol}`;
+  const [tradeDays, setTradeDays] = useState<{
+    key: string;
+    days: LongbridgeTradeDaySummary[];
+    sync?: LongbridgeTradeSync;
+    loading: boolean;
+    error?: string;
+  }>({ key: "", days: [], loading: true });
+  const [selectedTradeDay, setSelectedTradeDay] = useState<string>();
+  const [tradeDetails, setTradeDetails] = useState<{
+    key: string;
+    trades: LongbridgeTrade[];
+    total: number;
+    loading: boolean;
+    error?: string;
+  }>();
+  const [tradeDetailReload, setTradeDetailReload] = useState(0);
   const requestCurrent = useRef<() => Promise<void>>(async () => {});
   const boundaryAttempt = useRef({ session, key: "", at: 0 });
   const boundaryTimer = useRef<number | null>(null);
   const previousConnection = useRef(realtimeState);
   const quote = useMemo(() => holdingChartQuote(holding, realtimeQuote), [holding, realtimeQuote]);
+  const tradeTime = useMemo(() => new Intl.DateTimeFormat("zh-CN", {
+    timeZone: longbridgeMarketTimeZone(symbol),
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }), [symbol]);
+  const activeTradeDays: typeof tradeDays = tradeDays.key === tradeDaysKey
+    ? tradeDays
+    : { key: tradeDaysKey, days: [], loading: true };
+  const tradeDaysByDay = useMemo(
+    () => new Map(activeTradeDays.days.map((day) => [day.day, day])),
+    [activeTradeDays.days],
+  );
 
   useEffect(() => () => session.clear(), [session]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+    setTradeDays(current => current.key === tradeDaysKey
+      ? { ...current, loading: true, error: undefined }
+      : { key: tradeDaysKey, days: [], loading: true });
+    void requestLongbridgeTradeDays(sourceId, {
+      scope: "market",
+      symbol,
+      refresh: tradeDayReload > 0,
+    }, signal).then((data) => {
+      if (!controller.signal.aborted) {
+        setTradeDays({ key: tradeDaysKey, days: data.days, sync: data.sync, loading: false });
+      }
+    }, (caught: unknown) => {
+      if (controller.signal.aborted) return;
+      const message = caught instanceof Error && caught.name === "TimeoutError"
+        ? "成交标记读取超时，K 线仍可查看。"
+        : caught instanceof Error ? caught.message : "未能读取成交标记，K 线仍可查看。";
+      setTradeDays(current => current.key === tradeDaysKey
+        ? { ...current, loading: false, error: message }
+        : { key: tradeDaysKey, days: [], loading: false, error: message });
+    });
+    return () => controller.abort();
+  }, [sourceId, symbol, tradeDayReload, tradeDaysKey]);
+
+  const selectedDaySummary = selectedTradeDay ? tradeDaysByDay.get(selectedTradeDay) : undefined;
+  const detailKey = `${sourceId}\0${symbol}\0${selectedTradeDay ?? ""}`;
+  useEffect(() => {
+    if (period !== "day" || !selectedTradeDay || !selectedDaySummary) {
+      setTradeDetails(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+    setTradeDetails(current => current?.key === detailKey
+      ? { ...current, loading: true, error: undefined }
+      : { key: detailKey, trades: [], total: 0, loading: true });
+    void requestLongbridgeTrades(sourceId, {
+      scope: "market",
+      symbol,
+      fromDay: selectedTradeDay,
+      toDay: selectedTradeDay,
+      limit: 200,
+      offset: 0,
+    }, signal).then((data) => {
+      if (!controller.signal.aborted) {
+        setTradeDetails({
+          key: detailKey,
+          trades: data.trades,
+          total: data.total,
+          loading: false,
+        });
+      }
+    }, (caught: unknown) => {
+      if (controller.signal.aborted) return;
+      const message = caught instanceof Error && caught.name === "TimeoutError"
+        ? "当日成交读取超时。"
+        : caught instanceof Error ? caught.message : "未能读取当日成交。";
+      setTradeDetails(current => current?.key === detailKey
+        ? {
+          ...current,
+          loading: false,
+          error: current.trades.length > 0 ? `更新失败，继续显示上次结果：${message}` : message,
+        }
+        : { key: detailKey, trades: [], total: 0, loading: false, error: message });
+    });
+    return () => controller.abort();
+  }, [detailKey, period, selectedDaySummary, selectedTradeDay, sourceId, symbol, tradeDetailReload]);
+
+  useEffect(() => {
+    if (period !== "day") setSelectedTradeDay(undefined);
+  }, [period]);
 
   useEffect(() => {
     let active = true;
@@ -241,7 +353,8 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
           <VibeSegmentedControl<LongbridgeHoldingCandlePeriod> label="K线周期" options={PERIODS} value={period} onValueChange={setPeriod} />
         </div>
   );
-  const chart = (
+  const currentTradeDetails = tradeDetails?.key === detailKey ? tradeDetails : undefined;
+  const plotChart = (
       <div className="holding-candlestick-chart" data-testid="holding-candlestick-chart">
         {realtimeState && onRetryRealtime ? <LongbridgeRealtimeNotice state={realtimeState} retry={onRetryRealtime} sourceId={sourceId} /> : null}
         {error ? <VibeNotice
@@ -255,7 +368,13 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
         </VibeNotice> : null}
         {current ? (
           <div aria-busy={loading}>
-            <HoldingCandlestickPlot candles={current.candles} currency={currency} key={`${sourceId}:${symbol}:${period}`} period={period} profitColorScheme={profitColorScheme} realtimeQuote={quote ?? undefined} symbol={symbol} trend={current.trend} />
+            <HoldingCandlestickPlot candles={current.candles} currency={currency}
+              key={`${sourceId}:${symbol}:${period}`}
+              onSelectDay={period === "day" ? setSelectedTradeDay : undefined}
+              period={period} profitColorScheme={profitColorScheme}
+              realtimeQuote={quote ?? undefined} symbol={symbol}
+              tradeDays={period === "day" ? activeTradeDays.days : undefined}
+              trend={current.trend} />
           </div>
         ) : (
           <div className="holding-candlestick-chart__status" role="status">
@@ -263,16 +382,79 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
             {!loading ? <VibeButton onClick={reload} size="compact" type="button">重试</VibeButton> : null}
           </div>
         )}
+        {current && period === "day" && activeTradeDays.days.length > 0 ? (
+          <TradeDayLegend className="holding-candlestick-chart__trade-legend" />
+        ) : null}
       </div>
   );
+  const tradeDetailsPanel = period === "day" ? <>
+        {activeTradeDays.loading && activeTradeDays.days.length === 0 ? (
+          <p className="holding-candlestick-chart__trade-note" role="status">正在读取成交标记…</p>
+        ) : null}
+        {activeTradeDays.error ? (
+          <div className="holding-candlestick-chart__trade-note" role="alert">
+            <span>成交标记暂不可用，K 线仍可查看：{activeTradeDays.error}</span>
+            <VibeButton type="button" variant="text" size="compact"
+              onClick={() => setTradeDayReload(value => value + 1)}>重试</VibeButton>
+          </div>
+        ) : null}
+        {!activeTradeDays.error && activeTradeDays.sync?.refreshFailed ? (
+          <p className="holding-candlestick-chart__trade-note" role="status">
+            成交标记更新失败，沿用上次成功结果。
+            <VibeButton type="button" variant="text" size="compact"
+              onClick={() => setTradeDayReload(value => value + 1)}>重试</VibeButton>
+          </p>
+        ) : null}
+        {selectedTradeDay && selectedDaySummary ? (
+          <section aria-label={`${selectedTradeDay} 成交明细`} className="holding-candlestick-chart__trades">
+            <header>
+              <strong>{selectedTradeDay} · 成交 {selectedDaySummary.count} 笔</strong>
+              <small>交易所时间</small>
+            </header>
+            {!currentTradeDetails ? (
+              <p role="status">正在读取当日成交…</p>
+            ) : <>
+              {currentTradeDetails.loading ? (
+                <p role="status">{currentTradeDetails.trades.length > 0 ? "正在更新当日成交…" : "正在读取当日成交…"}</p>
+              ) : null}
+              {currentTradeDetails.error ? (
+                <p role="alert">{currentTradeDetails.error}
+                  <VibeButton type="button" variant="text" size="compact"
+                    onClick={() => setTradeDetailReload(value => value + 1)}>重试</VibeButton>
+                </p>
+              ) : null}
+              {!currentTradeDetails.loading && !currentTradeDetails.error && currentTradeDetails.trades.length === 0 ? (
+                <p>该日成交明细暂不可用。</p>
+              ) : null}
+              {currentTradeDetails.trades.length > 0 ? <>
+                <ol>
+                  {currentTradeDetails.trades.map((trade) => <li key={trade.tradeId}
+                    title={`${trade.orderId ? `订单 ${trade.orderId} · ` : ""}成交 ${trade.tradeId}`}>
+                    <time dateTime={trade.tradeDoneAt}>{tradeTime.format(new Date(trade.tradeDoneAt))}</time>
+                    <span className="trade-side" data-side={trade.side}>
+                      {trade.side === "buy" ? "买入" : trade.side === "sell" ? "卖出" : "方向未知"}
+                    </span>
+                    <span>{formatAssetQuantity(trade.quantity)} @ <AssetFinancialValue unit={trade.currency}>{formatAssetQuantity(trade.price)}</AssetFinancialValue></span>
+                    <AssetFinancialValue unit={trade.currency}>{formatAssetQuantity(trade.amount)}</AssetFinancialValue>
+                  </li>)}
+                </ol>
+                {currentTradeDetails.total > currentTradeDetails.trades.length ? (
+                  <p>仅展示前 {currentTradeDetails.trades.length} 笔，完整记录可在账户交易记录中分页查看。</p>
+                ) : null}
+              </> : null}
+            </>}
+          </section>
+        ) : null}
+  </> : null;
   if (inline && !expanded) return <section className="inline-candles" aria-label={name + " K线"}>
     <div className="slim-row"><small>{description}</small>
       <VibeButton type="button" aria-label="放大K线" size="compact" variant="text" shape="square" onClick={() => setExpanded(true)}>
         <VibeIcon name="fullscreen" />
       </VibeButton>
     </div>
-    {chart}
+    {plotChart}
     {periods}
+    {tradeDetailsPanel}
   </section>;
   return (
     <VibeDialog
@@ -289,7 +471,8 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
       title={`${name} K线`}
       titleId="holding-candlestick-chart-title"
     >
-      {chart}
+      {plotChart}
+      {tradeDetailsPanel}
     </VibeDialog>
   );
 }

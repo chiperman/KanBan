@@ -183,6 +183,11 @@ function CurrentAssets({ sources, manualRecords, members, bookHistory, liveSourc
         <AccountView source={source} sources={accounts} snapshot={sources} manualRecords={manualRecords}
           members={members} trendHistory={bookHistory[source.id]} visible={visible} currency={currency} scheme={scheme} currentDay={currentDay}
           onSource={id => onSource(id,true)} total={totals.get(source.id)}
+          onSymbol={symbol => {
+            const group = groups.find(row => row.holding?.symbol === symbol &&
+              row.parts.some(part => part.source.id === source.id));
+            if (group) onPosition(group.key);
+          }}
           share={visible && !portfolio.incomplete && !portfolio.missingConversion ? share(totals.get(source.id) ?? null, portfolio.amount)?.label : undefined}>
           {table}
         </AccountView>}

@@ -14,6 +14,7 @@ import { benchmarkAssetLabel, trendFrame, type AssetTrendChartProps } from "./as
 import { TrendTooltip } from "./asset-trend/tooltip";
 import { TrendValueAxis } from "./asset-trend/value-axis";
 import { valuePlot } from "./asset-trend/value-plot";
+import { TradeDayLegend, TradeDayMarker } from "./trade-day-marker";
 
 type Plot = NonNullable<ReturnType<typeof benchmarkPlot>> | Exclude<ReturnType<typeof valuePlot>, { empty: unknown }>;
 
@@ -42,7 +43,12 @@ export function AssetTrendChart(props: AssetTrendChartProps) {
           </div>
         )}
         <TrendChartSurface plot={plot} options={props} />
-        <FundingEventLegend points={plot.data} />
+        <div className="asset-trend-legends">
+          <FundingEventLegend points={plot.data} />
+          {!isSensitiveHidden && plot.dataKey === "value" && plot.data.some(point => point.tradeSummary) ? (
+            <TradeDayLegend className="asset-trend-trade-legend" />
+          ) : null}
+        </div>
       </>}
     </div>
   );
@@ -110,6 +116,13 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
             showEndMarker={marker} glow={glow} dots={showDotFill ? dots : undefined}
             historical={plot.dataKey === "value" ? plot.historical : undefined}
             comparisons={plot.dataKey === "assets" ? plot.lines : undefined} />
+          {!isSensitiveHidden && plot.dataKey === "value" && plot.data.map((point, index) => {
+            const value = plot.values[index];
+            if (!point.tradeSummary || value == null) return null;
+            const x = bounds.x(index);
+            const y = bounds.y(value);
+            return <TradeDayMarker key={point.day} summary={point.tradeSummary} x={x} y={y} />;
+          })}
           {hit && active != null && !plot.data[hit.index].events?.length && (
             <circle cx={bounds.x(hit.index)} cy={bounds.y(active)} r={5}
               fill="var(--trend-ink, var(--display))" stroke="var(--surface)" strokeWidth={2} />

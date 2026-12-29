@@ -3,10 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 
 import { longbridgeQuoteSession, longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
+import type { LongbridgeTradeDaySummary } from "@/domain/longbridge-trades";
+import { longbridgeMarketDay } from "@/domain/longbridge-symbols";
 import type { LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { longbridgeMarketTimeZone } from "@/domain/longbridge-symbols";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
+import { TradeDayMarker } from "@/ui/trade-day-marker";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
@@ -15,13 +18,15 @@ const percentFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 
 const volumeFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-export function HoldingCandlestickPlot({ candles, currency, period, profitColorScheme, realtimeQuote, symbol, trend }: {
+export function HoldingCandlestickPlot({ candles, currency, onSelectDay, period, profitColorScheme, realtimeQuote, symbol, tradeDays, trend }: {
   candles: LongbridgeHoldingCandlestick[];
   currency: string;
+  onSelectDay?: (day: string | undefined) => void;
   period: LongbridgeHoldingCandlePeriod;
   profitColorScheme: ProfitColorScheme;
   realtimeQuote?: LongbridgeRealtimeQuote;
   symbol: string;
+  tradeDays?: LongbridgeTradeDaySummary[];
   trend: LongbridgeHoldingTrendPoint[];
 }) {
   const isTrend = period === "five-day";
@@ -31,6 +36,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
       time: candle.time, close: Number(candle.close), open: Number(candle.open), high: Number(candle.high), low: Number(candle.low),
       volume: candle.volume.trim() !== "" && Number.isFinite(Number(candle.volume)) && Number(candle.volume) >= 0 ? Number(candle.volume) : null,
     })), [candles, isTrend, trend]);
+  const tradeDaysByDay = useMemo(() => new Map((tradeDays ?? []).map((day) => [day.day, day])), [tradeDays]);
   const total = series.length;
   const defaultCount = isTrend ? total : Math.min(80, total);
   const [windowRange, setWindowRange] = useState<{ count: number | null; endTime: string | null }>({ count: isTrend ? null : defaultCount, endTime: null });
@@ -40,6 +46,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
   const start = end - count;
   const visible = useMemo(() => series.slice(start, end), [series, start, end]);
   const [selection, setSelection] = useState<{ time: string; y: number | null } | null>(null);
+  const pinnedTimeRef = useRef<string | null>(null);
   const selectedOffset = selection ? visible.findIndex(entry => entry.time === selection.time) : -1;
   const selectedIndex = selectedOffset < 0 ? end - 1 : start + selectedOffset;
   const selected = series[selectedIndex];
@@ -139,23 +146,33 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
     setWindowRange({ count: nextCount === total ? null : nextCount, endTime: nextEnd === total ? null : series[nextEnd - 1].time });
   }
 
+  function pinSelection(time: string | null) {
+    pinnedTimeRef.current = time;
+  }
+
+  function clearSelection() {
+    pinSelection(null);
+    setSelection(null);
+    onSelectDay?.(undefined);
+  }
+
   function zoom(factor: number, anchor = 1) {
     const nextCount = clamp(Math.round(count * factor), Math.min(10, total), total);
     const nextEnd = clamp(Math.round(end + (nextCount - count) * (1 - anchor)), nextCount, total);
     setView(nextCount, nextEnd);
-    setSelection(null);
+    clearSelection();
   }
 
   function resetView() {
     setView(defaultCount, total);
-    setSelection(null);
+    clearSelection();
   }
 
   wheelHandler.current = (event) => {
     event.preventDefault();
     if (Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.ctrlKey) {
       setView(count, clamp(end + Math.round(event.deltaX / geometry.step), count, total));
-      setSelection(null);
+      clearSelection();
       return;
     }
     const rect = svgRef.current!.getBoundingClientRect();
@@ -170,6 +187,12 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
     const y = (event.clientY - rect.top) * size.height / rect.height;
     const index = start + clamp(Math.floor((x - geometry.left) / geometry.step), 0, count - 1);
     setSelection({ time: series[index].time, y: y <= geometry.priceBottom ? y : null });
+    return series[index].time;
+  }
+
+  function settleSelection() {
+    const time = pinnedTimeRef.current;
+    setSelection(time ? { time, y: null } : null);
   }
 
   const reference = showQuote ? Number(realtimeQuote.prev_close ?? NaN)
@@ -206,11 +229,11 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
       </div>
       <div className="holding-candlestick-chart__frame" ref={frameRef}>
         <svg
-          aria-label={`${symbol} ${isTrend ? "近五日走势" : "K线与成交量"}`}
+          aria-label={`${symbol} ${isTrend ? "近五日走势" : period === "day" && tradeDays?.length ? "日K、成交量与成交标记" : "K线与成交量"}`}
           aria-describedby="holding-candlestick-chart-help"
           className="holding-candlestick-chart__svg"
           ref={svgRef}
-          onBlur={() => setSelection(null)}
+          onBlur={settleSelection}
           onDoubleClick={resetView}
           onKeyDown={(event) => {
             if (["+", "=", "-", "0"].includes(event.key)) {
@@ -225,8 +248,11 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
             if (index < start) setView(count, index + count);
             if (index >= end) setView(count, index + 1);
             setSelection({ time: series[index].time, y: null });
+            const day = longbridgeMarketDay(symbol, Date.parse(series[index].time));
+            pinSelection(tradeDaysByDay.has(day) ? series[index].time : null);
+            onSelectDay?.(day);
           }}
-          onPointerCancel={() => { pointers.current.clear(); pinch.current = null; drag.current = null; setSelection(null); }}
+          onPointerCancel={() => { pointers.current.clear(); pinch.current = null; drag.current = null; clearSelection(); }}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -236,13 +262,13 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
               const rect = event.currentTarget.getBoundingClientRect();
               pinch.current = { distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)), count, end, anchor: clamp(((a.x + b.x) / 2 - rect.left - geometry.left) / geometry.width, 0, 1) };
               drag.current = null;
-              setSelection(null);
+              clearSelection();
               return;
             }
             drag.current = { x: event.clientX, end, moved: false };
             selectAt(event);
           }}
-          onPointerLeave={() => { if (!drag.current) setSelection(null); }}
+          onPointerLeave={() => { if (!drag.current) settleSelection(); }}
           onPointerMove={(event) => {
             if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
             if (pinch.current && pointers.current.size >= 2) {
@@ -257,7 +283,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
               active.moved = true;
               const offset = Math.round((event.clientX - active.x) / geometry.step);
               setView(count, clamp(active.end - offset, count, total));
-              setSelection(null);
+              clearSelection();
             } else if (!active?.moved) selectAt(event);
           }}
           onPointerUp={(event) => {
@@ -269,7 +295,12 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
               return;
             }
             if (!drag.current) return;
-            if (!drag.current.moved) selectAt(event);
+            if (!drag.current.moved) {
+              const time = selectAt(event);
+              const day = longbridgeMarketDay(symbol, Date.parse(time));
+              pinSelection(tradeDaysByDay.has(day) ? time : null);
+              onSelectDay?.(day);
+            }
             drag.current = null;
             event.currentTarget.releasePointerCapture(event.pointerId);
           }}
@@ -297,10 +328,15 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
             const top = geometry.y(Math.max(entry.open!, entry.close));
             const bottom = geometry.y(Math.min(entry.open!, entry.close));
             const volumeHeight = entry.volume === null ? 0 : entry.volume / geometry.maxVolume * geometry.volumeHeight;
+            const tradeSummary = period === "day"
+              ? tradeDaysByDay.get(longbridgeMarketDay(symbol, Date.parse(entry.time)))
+              : undefined;
+            const markerY = clamp(geometry.y(entry.high) - 12, geometry.top + 8, geometry.priceBottom - 8);
             return <g className={`holding-candlestick-chart__candle holding-candlestick-chart__candle--${rising ? "up" : "down"}`} data-testid="holding-candlestick" key={entry.time}>
               <line x1={geometry.x(index)} x2={geometry.x(index)} y1={geometry.y(entry.high)} y2={geometry.y(entry.low)} />
               <rect height={Math.max(1, bottom - top)} width={bodyWidth} x={geometry.x(index) - bodyWidth / 2} y={top} />
               {entry.volume !== null ? <rect className="holding-candlestick-chart__volume" height={volumeHeight} width={bodyWidth} x={geometry.x(index) - bodyWidth / 2} y={geometry.bottom - volumeHeight} /> : null}
+              {tradeSummary ? <TradeDayMarker summary={tradeSummary} x={geometry.x(index)} y={markerY} /> : null}
             </g>;
           })}
           {!isTrend ? <g aria-hidden="true" className="holding-candlestick-chart__axis"><line x1={geometry.left} x2={geometry.left + geometry.width} y1={geometry.priceBottom + 16} y2={geometry.priceBottom + 16} /><text x={geometry.left + geometry.width + 10} y={geometry.priceBottom + 36}>成交量</text></g> : null}
@@ -317,8 +353,8 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
           </g> : null}
         </svg>
       </div>
-      {end < total ? <div className="holding-candlestick-chart__return"><VibeButton onClick={() => { setView(count, total); setSelection(null); }} size="compact" type="button"><VibeIcon name="arrow-right" />回到最新</VibeButton></div> : null}
-      <p hidden id="holding-candlestick-chart-help">悬停或轻触查看历史读数，主报价始终显示最新价。滚轮或双指缩放，拖动平移，双击重置。左右键逐根查看，加减键缩放，0 重置，Home 查看最早记录，End 返回最新。</p>
+      {end < total ? <div className="holding-candlestick-chart__return"><VibeButton onClick={() => { setView(count, total); clearSelection(); }} size="compact" type="button"><VibeIcon name="arrow-right" />回到最新</VibeButton></div> : null}
+      <p hidden id="holding-candlestick-chart-help">悬停或轻触查看历史读数，主报价始终显示最新价。日 K 上用 B 表示有买入、S 表示有卖出，同一天双向显示 B/S；点选可读取当日成交。滚轮或双指缩放，拖动平移，双击重置。左右键逐根查看，加减键缩放，0 重置，Home 查看最早记录，End 返回最新。</p>
     </div>
   );
 }

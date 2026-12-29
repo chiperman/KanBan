@@ -21,9 +21,11 @@ import { VibeSearchField } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
 import { categoryOf } from "./model";
 import { PositionAmount } from "./table";
+import { LongbridgeTradePanel } from "./longbridge-trade-panel";
+import { useLongbridgeTradeDays } from "../longbridge-trade-requests";
 
 export function AccountView({ source, sources, members, currentDay, visible, scheme, currency, snapshot, manualRecords,
-  total, share, trendHistory, onSource, children }: {
+  total, share, trendHistory, onSource, onSymbol, children }: {
   trendHistory?: AssetSourceView["trendHistory"];
   source: WorkbenchSource;
   sources: WorkbenchSource[];
@@ -37,6 +39,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   total?: string;
   share?: string;
   onSource(id: string): void;
+  onSymbol?(symbol: string): void;
   children: ReactNode;
 }) {
   const [search, setSearch] = useState("");
@@ -47,6 +50,8 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const latest = records[0];
   const firstDay = [records.at(-1)?.day, trendHistory?.firstDay].filter(Boolean).sort()[0];
   const manual = source.kind === "manual";
+  const connectedLongbridge = !manual && source.kind === "longbridge" && source.lifecycle !== "disconnected";
+  const tradeDays = useLongbridgeTradeDays(connectedLongbridge && visible ? source.id : null);
   const { data, retry } = useAccountHistory(manual ? null : source.id, snapshot);
   const history = data && "history" in data ? data.history : [];
   const name = assetSourceDisplayName(source);
@@ -58,6 +63,13 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
     {manual && <VibeButton type="button" variant="outline" onClick={() => setEditing(undefined)}>
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
+  const tradeStatus = !connectedLongbridge || !visible ? undefined :
+    tradeDays.error ? <p className="trend-note" role="alert">{tradeDays.error}
+      <VibeButton type="button" variant="text" size="compact" onClick={tradeDays.retry}>重试</VibeButton></p> :
+    tradeDays.loading && tradeDays.days.length === 0 ? <p className="trend-note" role="status">正在读取历史成交…</p> :
+    tradeDays.sync?.refreshFailed ? <p className="trend-note" role="status">
+      成交记录更新失败，沿用上次结果（{formatShanghaiShortDateTime(tradeDays.sync.lastSuccessfulAt ?? tradeDays.sync.lastAttemptAt ?? "")}）。
+      <VibeButton type="button" variant="text" size="compact" onClick={tradeDays.retry}>重试</VibeButton></p> : undefined;
   return <div className="slim-account">
     <aside aria-label="切换来源">
       <VibeSearchField fieldId="account-source-query" label="搜索来源" hideLabel placeholder="搜索来源" value={search} onValueChange={setSearch} />
@@ -80,6 +92,12 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
             <>　≈ <PositionAmount visible value={total ?? null} unit={currency} /></>}</small> :
             <small>{source.lifecycle === "disconnected" ? "已断开" : source.sync.status === "expired" ? "上次成功同步" : "同步于"} {formatShanghaiShortDateTime(source.sync.lastSuccessfulAt)}</small>,
           holdings: !manual && children,
+          trades: connectedLongbridge ? {
+            days: tradeDays.days,
+            status: tradeStatus,
+            render: ({ day, onDayChange }) => <LongbridgeTradePanel source={source} visible={visible}
+              focusDay={day} onFocusDay={onDayChange} onSymbol={onSymbol} />,
+          } : undefined,
           records: manual ? interaction => <div className="assets-manual">
             {review && <BalanceReview record={review} name={name} />}
             <ManualAssetHistory interaction={interaction} profitColorScheme={scheme}

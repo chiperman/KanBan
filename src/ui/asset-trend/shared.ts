@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { LongbridgeTradeDaySummary } from "@/domain/longbridge-trades";
 import {
   type MarketBenchmarkComparison,
   type MarketBenchmarkSymbol,
@@ -18,6 +19,7 @@ export type AssetTrendChartPoint = {
     status: AssetTrendChartPoint["status"];
     day?: string;
   };
+  tradeSummary?: LongbridgeTradeDaySummary;
 };
 
 export type AssetTrendEvent = {

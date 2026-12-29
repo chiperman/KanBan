@@ -224,7 +224,18 @@ export function trendTooltipRows(
     },
     { tag: "small", text: quality },
     ...fundingEventRows(point.events, formatAmount, isSensitiveHidden),
+    ...tradeSummaryRows(point, isSensitiveHidden),
   ];
+}
+
+function tradeSummaryRows(point: AssetTrendChartPoint, isSensitiveHidden: boolean): TrendTooltipRow[] {
+  const summary = point.tradeSummary;
+  if (!summary || isSensitiveHidden) return [];
+  const unknown = summary.count - summary.buyCount - summary.sellCount;
+  return [{
+    tag: "small",
+    text: `成交 ${summary.count} 笔 · 买 ${summary.buyCount} · 卖 ${summary.sellCount}${unknown > 0 ? ` · 方向未知 ${unknown}` : ""}`,
+  }];
 }
 
 function fundingEventRows(

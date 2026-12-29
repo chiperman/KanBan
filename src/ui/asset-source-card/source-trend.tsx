@@ -14,6 +14,7 @@ import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetTrendPanel, type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
+import type { LongbridgeTradeDaySummary } from "@/domain/longbridge-trades";
 import { assetSourceTrendModel, indexSourceTrend } from "./source-trend-model";
 import type { AssetSourceView } from "./types";
 
@@ -22,6 +23,12 @@ export type RecordInteraction = {
   hoverDay?: string;
   select(day: string): void;
   setHoverDay(day?: string): void;
+};
+
+export type AccountTradeView = {
+  days: LongbridgeTradeDaySummary[];
+  status?: ReactNode;
+  render(options: { day?: string; onDayChange(day?: string): void }): ReactNode;
 };
 
 export function AssetSourceTrend({
@@ -42,6 +49,7 @@ export function AssetSourceTrend({
     share?: string;
     records?: (interaction: RecordInteraction) => ReactNode;
     holdings?: ReactNode;
+    trades?: AccountTradeView;
   };
   history: SourceTrendEntry[];
   historyStatus?: ReactNode;
@@ -59,6 +67,14 @@ export function AssetSourceTrend({
   const { points, notice, emptyMessage } = useMemo(() => assetSourceTrendModel(
     index, trendCurrency, rangeDays(preset, currentDay, firstDay, customRange),
   ), [index, trendCurrency, preset, currentDay, firstDay, customRange]);
+  const tradeDays = account?.trades?.days;
+  const tradeByDay = useMemo(() => new Map((tradeDays ?? []).map(day => [day.day, day])), [tradeDays]);
+  const displayPoints = useMemo(() => showSensitiveInfo && tradeDays?.length
+    ? points.map((point) => {
+      const tradeSummary = tradeByDay.get(point.day);
+      return tradeSummary ? { ...point, tradeSummary } : point;
+    })
+    : points, [points, showSensitiveInfo, tradeByDay, tradeDays?.length]);
   const records = points.filter(point => point.observed && point.status === "complete" && point.amount != null);
   const selection = useTrendSelection(records.map(point => point.day), range, isManual || !account ? "all" : "1m");
   const end = selection.selectedDay ?? customRange?.endDay ?? records.at(-1)?.day;
@@ -67,7 +83,8 @@ export function AssetSourceTrend({
   const balance = records.find(point => point.day === end)?.amount;
   const initial = records.find(point => point.day === first)?.amount;
   const { hoverDay, setHoverDay } = selection;
-  const [view, setView] = useState<"holdings" | "records">("holdings");
+  const [view, setView] = useState<"holdings" | "trades" | "records">("holdings");
+  const [tradeDay, setTradeDay] = useState<string>();
   const historical = !!(selection.selectedDay || customRange);
   const primary = historical || !account ? balance : account.latest;
   const delta = balance != null && initial != null && first !== end ? decimalSubtract(balance, initial) : null;
@@ -90,6 +107,13 @@ export function AssetSourceTrend({
     {display(balance)}
     {delta != null && <span>变动 {display(delta, true)}</span>}
   </div>;
+  const selectedTradeDay = showSensitiveInfo && end ? tradeByDay.get(end) : undefined;
+  const details = [
+    ...(account?.holdings ? [{ value: "holdings" as const, label: "当前持仓" }] : []),
+    ...(account?.trades ? [{ value: "trades" as const, label: "交易记录" }] : []),
+    ...(account?.holdings ? [{ value: "records" as const, label: "余额记录" }] : []),
+  ];
+  const detailView = details.some(option => option.value === view) ? view : details[0]?.value;
   return <>
     {account && <>
       <div className="ledger-heading">{account.heading}{!historyStatus && selection.controls}</div>
@@ -122,7 +146,7 @@ export function AssetSourceTrend({
         formatAmount={formatAmount}
         isSensitiveHidden={!showSensitiveInfo}
         lineType={isManual ? "stepAfter" : undefined}
-        points={points}
+        points={displayPoints}
         emptyMessage={emptyMessage ?? (firstDay ? "所选区间无可用趋势" : isManual ? "等待首条记录" : "等待首次同步")}
         variant="source"
       />}
@@ -130,15 +154,29 @@ export function AssetSourceTrend({
         <p className="trend-note">{notice}</p>
       ) : null}
     </section>
+    {account?.trades?.status}
+    {selectedTradeDay && detailView !== "trades" && !isManual ? <div className="trade-day-summary">
+      <span>{end} · 成交 {selectedTradeDay.count} 笔{selectedTradeDay.buyCount || selectedTradeDay.sellCount
+        ? `（买入 ${selectedTradeDay.buyCount} · 卖出 ${selectedTradeDay.sellCount}${selectedTradeDay.count > selectedTradeDay.buyCount + selectedTradeDay.sellCount ? " · 方向未知 " + (selectedTradeDay.count - selectedTradeDay.buyCount - selectedTradeDay.sellCount) : ""}）`
+        : ""}</span>
+      <VibeButton type="button" variant="text" size="compact" onClick={() => {
+        setTradeDay(end);
+        setView("trades");
+      }}>查看当日成交</VibeButton>
+    </div> : null}
     {account?.records?.(interaction)}
-    {account?.holdings && <>
+    {details.length > 0 && <>
       <VibeSegmentedControl<typeof view>
         label="账户明细"
-        value={view}
+        value={detailView ?? "holdings"}
         onValueChange={setView}
-        options={[{ value: "holdings", label: "当前持仓" }, { value: "records", label: "余额记录" }]}
+        options={details}
       />
-      {view === "holdings" ? account.holdings : !historyStatus && <BalanceRecords
+      {detailView === "holdings" ? account?.holdings :
+        detailView === "trades" && account?.trades ? account.trades.render({
+          day: tradeDay,
+          onDayChange: setTradeDay,
+        }) : !historyStatus && <BalanceRecords
         rows={records.flatMap(row => row.amount == null ? [] : [{ day: row.day, amount: row.amount }]).reverse()}
         interaction={interaction} display={display} />}
     </>}
