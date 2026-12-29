@@ -382,18 +382,21 @@ export class SqliteDashboardDatabase
   }
 
   async validateBusinessData(state: BusinessDataState): Promise<void> {
-    this.database.exec("BEGIN IMMEDIATE");
+    const { database, businessData, transactions } = openSqliteDashboard(null);
     try {
-      this.stores.businessData.replace(state);
-      this.stores.transactions.assertIntegrity();
-      this.database.exec("ROLLBACK");
+      database.exec("BEGIN IMMEDIATE");
+      businessData.replace(state);
+      transactions.assertIntegrity();
+      database.exec("ROLLBACK");
     } catch (error) {
       try {
-        this.database.exec("ROLLBACK");
+        if (database.isTransaction) database.exec("ROLLBACK");
       } catch {
         // 优先抛出备份验证错误。
       }
       throw error;
+    } finally {
+      database.close();
     }
   }
 

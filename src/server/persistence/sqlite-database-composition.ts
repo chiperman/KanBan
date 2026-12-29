@@ -28,11 +28,12 @@ const { DatabaseSync } = sqlite;
 
 /** 装配共享连接上的 SQLite 模块；启动成功后移交连接，失败时负责关闭。 */
 export function openSqliteDashboard(
-  databasePath: string,
+  databasePath: string | null,
 ) {
   let database: SqliteConnection | undefined;
   try {
-    database = new DatabaseSync(databasePath);
+    // 空文件名由 SQLite 创建私有临时库，允许大备份溢写到磁盘，关闭连接时自动清理。
+    database = new DatabaseSync(databasePath ?? "");
     const transactions = new SqliteTransactionStore(database, databasePath);
     const cards = new SqliteAssetCardStore(database);
     const metadata = new SqliteMetadataStore(database);
@@ -64,11 +65,13 @@ export function openSqliteDashboard(
       metadata,
     );
 
-    chmodSync(databasePath, 0o600);
-    database.exec("PRAGMA busy_timeout = 5000");
     database.exec("PRAGMA foreign_keys = ON");
-    database.exec("PRAGMA journal_mode = WAL");
-    database.exec("PRAGMA synchronous = FULL");
+    if (databasePath !== null) {
+      chmodSync(databasePath, 0o600);
+      database.exec("PRAGMA busy_timeout = 5000");
+      database.exec("PRAGMA journal_mode = WAL");
+      database.exec("PRAGMA synchronous = FULL");
+    }
     initialization.initialize();
     transactions.assertIntegrity();
     transactions.hardenFiles();
@@ -100,6 +103,9 @@ export function openSqliteDashboard(
       // 保留原始启动错误。
     }
     const detail = error instanceof Error ? error.message : String(error);
+    if (databasePath === null) {
+      throw new Error(`备份试恢复临时数据库初始化失败: ${detail}`, { cause: error });
+    }
     throw new Error(
       `SQLite 业务数据初始化失败，已停止启动；请保留 ${databasePath} 后恢复: ${detail}`,
       { cause: error },

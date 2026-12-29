@@ -6,7 +6,7 @@ import type { SqliteRow } from "./contracts";
 export class SqliteTransactionStore {
   constructor(
     private readonly database: DatabaseSync,
-    private readonly databasePath: string,
+    private readonly databasePath: string | null,
   ) {}
 
   /** WAL 读事务固定跨表快照，允许其他连接继续提交；回调必须同步结束。 */
@@ -59,6 +59,7 @@ export class SqliteTransactionStore {
   }
 
   hardenFiles(): void {
+    if (this.databasePath === null) return;
     for (const filePath of [
       this.databasePath,
       `${this.databasePath}-wal`,
