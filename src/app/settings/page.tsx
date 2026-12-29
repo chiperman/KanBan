@@ -14,7 +14,7 @@ import {
   type PageSearchParams,
 } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
-import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
+import { readSettingsAssets } from "@/server/settings-data";
 import { assetRefreshRegistration, readSavedProfitColorScheme } from "@/server/workbench-pages";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend";
@@ -70,23 +70,22 @@ export default async function SettingsPage({
   const ownerPasskeyConfigured = ownerCredential !== null;
   const ownerPasskeyBoundAt = ownerCredential?.createdAt ?? null;
   const recoveryConfigured = recoveryCredential !== null;
-  const [execution, scheduler, collection, storedSources, observations, fullRefreshState, externalServiceStatus] = await Promise.all([
+  const now = services.clock.now();
+  const [execution, scheduler, assets, externalServiceStatus] = await Promise.all([
     view === "data" ? services.formalSettlementExecutions.latest() : null,
     view === "data" ? services.formalSettlementScheduler.read() : null,
-    view === "data" ? services.backgroundCollection?.read() ?? null : null,
-    view === "data" ? services.assetSources.list() : [],
-    view === "data" ? services.dailyAssetSnapshots.listTrendObservations() : [],
-    view === "data" ? readAssetRefreshState(services) : undefined,
+    view === "data" ? readSettingsAssets(services, now) : null,
     view === "data" ? services.externalServices.status() : null,
   ]);
 
+  const { storedSources = [], observations = [], fullRefreshState, collection = null } = assets ?? {};
   const [books, manualRecords, imported] = await Promise.all([
     observations.length ? services.investmentBooks.readStoredInvestmentBooks() : undefined,
     observations.length && storedSources.some(source => source.kind === "manual") ? services.manualAssetRecords.list() : [],
     observations.length
       ? services.dailyAssetSnapshots.listImportedSourceHistoryObservations() : [],
   ]);
-  const currentDay = shanghaiDay(services.clock.now());
+  const currentDay = shanghaiDay(now);
   return (
     <WorkbenchPage
       currentDay={view === "data" ? currentDay : undefined}

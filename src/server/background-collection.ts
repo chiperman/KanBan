@@ -3,7 +3,7 @@ import { compareObservationTimes } from "@/domain/asset-history";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { fullRefreshLeaseMs } from "@/server/refresh/asset-refresh-state";
-import type { AssetFullRefreshState, AssetRefreshReport, AssetSourceSummary, AssetSourceSyncState, AssetSources, AssetSynchronization, Clock, DailyAssetSnapshots, FormalDailySettlementRunner } from "@/server/ports";
+import type { AssetFullRefreshState, AssetRefreshReport, AssetSourceSummary, AssetSourceSyncState, AssetSources, AssetSynchronization, Clock, DailyAssetSnapshots, DailyAssetTrendObservation, FormalDailySettlementRunner } from "@/server/ports";
 
 export const COLLECTION_INTERVAL_MS = 60 * 60_000;
 const RETRY_OFFSETS = [5 * 60_000, 15 * 60_000];
@@ -71,17 +71,21 @@ export class BackgroundAssetCollection {
     private readonly dailyAssetHistory?: { run(): Promise<void> },
   ) {}
 
-  async read(): Promise<CollectionStatus> {
-    const now = this.clock.now();
+  async read({ now, sources, observations, attemptedAt }: {
+    now: Date;
+    sources: readonly AssetSourceSummary[];
+    observations: readonly DailyAssetTrendObservation[];
+    attemptedAt: string | null;
+  }): Promise<CollectionStatus> {
     const day = shanghaiDay(now);
-    const [state, sources, today, baseline, cycle] = await Promise.all([
-      this.store.readCollectionState(), this.sources.list(), this.observations.readTrendObservation(day),
-      this.observations.readBaseline(day), this.refreshState.read(),
+    const today = observations.find(row => row.day === day);
+    const [state, baseline] = await Promise.all([
+      this.store.readCollectionState(), this.observations.readBaseline(day),
     ]);
     const targets = sources.filter(isRefreshableAssetSource);
-    const nextFull = cycle.attemptedAt ? Date.parse(cycle.attemptedAt) + COLLECTION_INTERVAL_MS : now.getTime();
-    const retry = cycle.attemptedAt && state?.cycleAt === cycle.attemptedAt && state.nextRetryAt &&
-      sources.some(source => state.retrySourceIds.includes(source.id) && sourceNeedsRetry(source, cycle.attemptedAt!))
+    const nextFull = attemptedAt ? Date.parse(attemptedAt) + COLLECTION_INTERVAL_MS : now.getTime();
+    const retry = attemptedAt && state?.cycleAt === attemptedAt && state.nextRetryAt &&
+      sources.some(source => state.retrySourceIds.includes(source.id) && sourceNeedsRetry(source, attemptedAt))
       ? Date.parse(state.nextRetryAt) : Infinity;
     return {
       state,
