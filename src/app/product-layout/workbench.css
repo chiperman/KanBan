@@ -737,7 +737,7 @@
 }
 .workbench-shell .workbench-sidebar .workbench-utility-group,
 .workbench-shell .workbench-sidebar .workbench-utility-group__controls {display:contents;}
-.workbench-shell .workbench-sidebar .workbench-utility-primary :is(.vibe-tooltip,.workbench-command,.vibe-button) {
+.workbench-shell .workbench-sidebar .workbench-utility-primary :is(.vibe-tooltip,.workbench-command,.workbench-privacy-toggle,.command-menu-trigger) {
   width:var(--vibe-control-height);
   min-height:var(--vibe-control-height);
   padding:0;

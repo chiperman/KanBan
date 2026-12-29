@@ -31,13 +31,13 @@ export function SourceSelector({ sources, selected, totals, visible, initialOpen
     if (!value) setQuery("");
   }
   return <Popover open={open} onOpenChange={changeOpen}>
-    <PopoverTrigger render={<VibeButtonSurface variant="outline" className="source-selector-trigger">
-      <VibeIcon name="holdings" still />{single ? assetSourceDisplayName(single) : selected.length ? `已选 ${selected.length} 个来源` : "全部来源"}
+    <PopoverTrigger render={<VibeButtonSurface variant="text" className="source-selector-trigger">
+      <VibeIcon name="holdings" still /><span>{single ? assetSourceDisplayName(single) : selected.length ? `已选 ${selected.length} 个账户` : "全部账户"}</span>
       <VibeIcon name="chevron" still />
     </VibeButtonSurface>} />
-    <PopoverContent className="source-selector" aria-label="选择来源" side="bottom" align="end" sideOffset={8} collisionPadding={12}>
-      <VibeSearchField fieldId="source-selector-query" hideLabel label="搜索来源" placeholder="搜索来源" value={query} onValueChange={setQuery} />
-      <div className="slim-row"><small>{selected.length ? `已选 ${selected.length} 个来源` : `全部来源 · ${sources.length}`}</small>
+    <PopoverContent className="source-selector" aria-label="选择账户" side="bottom" align="end" sideOffset={8} collisionPadding={12}>
+      <VibeSearchField fieldId="source-selector-query" hideLabel label="搜索账户" placeholder="搜索账户" value={query} onValueChange={setQuery} />
+      <div className="slim-row"><small>{selected.length ? `已选 ${selected.length} 个账户` : `全部账户 · ${sources.length}`}</small>
         <VibeButton type="button" variant="text" size="compact" disabled={!selected.length} onClick={() => onChange([])}>清空筛选</VibeButton></div>
       <div className="source-options">
         {filtered.map(source => {
@@ -53,7 +53,7 @@ export function SourceSelector({ sources, selected, totals, visible, initialOpen
             </VibeButton>
           </div>;
         })}
-        {!filtered.length && <p className="slim-empty">{query.trim() ? "没有匹配的来源" : "暂无来源"}</p>}
+        {!filtered.length && <p className="slim-empty">{query.trim() ? "没有匹配的账户" : "暂无账户"}</p>}
       </div>
     </PopoverContent>
   </Popover>;
@@ -84,7 +84,7 @@ export function CategoryStrip({ selected, onChange, sources, valuation, visible 
     onFocus: () => setActive(category), onBlur: () => setActive(null),
     onClick: () => onChange(selected === category ? null : category), weight,
   }));
-  return <div className="category-strip" role="group" aria-label="按来源类型筛选">
+  return <div className="category-strip" role="group" aria-label="按账户类型筛选">
     {current && visible && current.amount != null && <div role="tooltip">{current.category} <AssetFinancialValue unit={valuation.currency}>{formatAssetAmount(current.amount)}</AssetFinancialValue></div>}
     {rows.every(row => row.weight) && <div className="category-strip__bar" aria-hidden="true">
       {buttons.map(({key, weight, ...props}) => <VibeButton key={key} type="button" variant="text" tabIndex={-1}

@@ -32,7 +32,7 @@ export function DataChecksSettings({ currentDay, history, members, sources }: {
       <section aria-labelledby="source-checks-title">
         <header className="data-maintenance-subheading">
           <h3 id="source-checks-title">同步与估值</h3>
-          <VibeEntityLink href="/assets?picker=open">全部来源</VibeEntityLink>
+          <VibeEntityLink href="/assets?picker=open">全部账户</VibeEntityLink>
           <VibeStatusTag tone={tone}>
             {summary}
           </VibeStatusTag>

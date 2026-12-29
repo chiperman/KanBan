@@ -360,9 +360,9 @@ export function AssetSourceDetail({
       <section className="asset-source-detail__header">
         <WorkbenchPageHeader
           description={realtimeActive ? <LongbridgeRealtimeStatus state={realtimeState} /> : undefined}
-          title={view === "manage" ? name + " · 来源设置" : name}
-          backLink={{ href: view === "manage" ? returnTo : "/assets", label: view === "manage" ? "返回来源详情" : "返回资产" }}
-          actionsLabel="来源详情快捷操作"
+          title={view === "manage" ? name + " · 账户设置" : name}
+          backLink={{ href: view === "manage" ? returnTo : "/assets", label: view === "manage" ? "返回账户详情" : "返回资产" }}
+          actionsLabel="账户详情快捷操作"
           actions={view === "overview" && <>
             <VibeSelect
               fieldId="asset-source-detail-reporting-currency"
@@ -389,8 +389,8 @@ export function AssetSourceDetail({
         />
       </section>
 
-      {view === "overview" && <VibeLink variant="outline" href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>来源设置</VibeLink>}
-      {view === "overview" ? <section aria-label="来源分析" className="asset-source-detail__analysis">
+      {view === "overview" && <VibeLink variant="outline" href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>账户设置</VibeLink>}
+      {view === "overview" ? <section aria-label="账户分析" className="asset-source-detail__analysis">
         {manual && checkRecordDay ? <ManualAssetRecordCheck sourceId={source.id} sourceName={name} day={checkRecordDay} records={source.manualRecords ?? []} /> : null}
         {member ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
         <LongbridgeRealtimeNotice state={realtimeState} retry={retry} sourceId={source.id} />

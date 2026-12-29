@@ -62,13 +62,13 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
       <Popover>
         <PopoverTrigger render={<VibeButtonSurface size="compact" variant="text">切换账户<VibeIcon name="chevron" /></VibeButtonSurface>} />
         <PopoverContent className="source-selector account-switcher" aria-label="切换账户" side="bottom" align="start" sideOffset={8} collisionPadding={12}>
-          <VibeSearchField fieldId="account-source-query" label="搜索来源" hideLabel placeholder="搜索来源" value={search} onValueChange={setSearch} />
+          <VibeSearchField fieldId="account-source-query" label="搜索账户" hideLabel placeholder="搜索账户" value={search} onValueChange={setSearch} />
           <div className="source-options">{filtered.map(row => <VibeButton type="button" variant="text" key={row.id} title={assetSourceDisplayName(row)} aria-pressed={row.id === source.id}
             onClick={() => { if (row.id !== source.id) { setEditing(null); onSource(row.id); } }}>
             <SourceSymbol source={row} /><span>{assetSourceDisplayName(row)}<small>{categoryOf(row)}{row.lifecycle === "disconnected" && " · 已断开"}</small></span>
             {row.id === source.id && <VibeIcon name="check" still />}
           </VibeButton>)}
-          {!filtered.length && <p className="slim-empty">没有匹配的来源</p>}</div>
+          {!filtered.length && <p className="slim-empty">没有匹配的账户</p>}</div>
         </PopoverContent>
       </Popover>
     </div>
