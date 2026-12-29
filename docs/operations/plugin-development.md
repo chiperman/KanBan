@@ -62,7 +62,7 @@
 | [长桥](../../plugins/longbridge/src/longbridge-connections.ts) | 账户净资产、行情调整和逐日美元金额按不同时间口径处理。不要将现金和持仓再次加到总额上 |
 | [Binance](../../plugins/binance/src/binance.ts) | Funding 的 `EQ_*` 仍属于原平台。仅在 Stocks 订单数量守恒时计算含买入费用的剩余加权成本。Spot 成交与当前报价不能替代成本，缺价保留数量 |
 | [OKX](../../plugins/okx/src/okx.ts) | 平台总额与明细覆盖分别解释。Trading Bot 按币种汇总 `stgyEq`，不能推断逐策略明细 |
-| [Bitget](../../plugins/bitget/src/bitget.ts) | Classic 总览的 `earn` 已含普通理财，不叠加理财宝汇总。账户明细未列出 Cash+ 时，按最新凭证流水的 `balance` 补入，空流水查单币余额。凭证按 1:1 USDT 估算。UTA 优先用账户内 Cash+ 的美元估值，缺少时查现金宝持仓，拒绝含合约仓位或挂单的连接 |
+| [Bitget](../../plugins/bitget/src/bitget.ts) | Classic 只汇总全账户总览中的现货、资金、理财、机器人与合约。Earn 按申购币种汇总，活期、定期和 Cash+ 分开核对，不把持仓再加到总额。账户未单列 Cash+ 时查最新凭证流水的 `balance`，空流水查单币余额。凭证按 1:1 USDT 估算。明细无法核对时标记部分覆盖，总额明显漏项时拒绝本次快照。UTA 用账户或独立持仓的美元估值，无法排除理财重复、存在合约仓位或挂单时拒绝读取 |
 | [BIT / Matrixport](../../plugins/bit/src/bit.ts) | Wallet 和 Balance+ 用独立 Prices 估值，不调用交易 RFQ。DCP 使用美元总头寸 `total_position`，订单只解释明细。明细失败仍可保留已取得的总头寸 |
 | [Ethereum 与 BNB 观察钱包](../../plugins/evm/src/ethereum.ts) | 只读公开地址。发现与询价分离，默认关注原生 ETH 或 BNB，其他代币只按[明确关注](../../CONTEXT.md#金额与估值)的链和合约地址询价并计入。未关注的代币不影响完整性；已关注但缺价或余额未知时保留数量，不按零处理。专用协议仓位独立读取，读取失败标记未知或部分覆盖 |
 

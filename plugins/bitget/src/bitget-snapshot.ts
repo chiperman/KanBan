@@ -11,8 +11,11 @@ import {
 } from "./bitget-identity";
 import {
   classicSpotQuantity,
+  earnBalances,
   extractClassicPositions,
   extractUtaPositions,
+  isCashPlus,
+  reconcileEarn,
   type BitgetPosition,
 } from "./bitget-positions";
 import {
@@ -24,10 +27,6 @@ import {
 
 const { record, list, text, nonNegativeDecimal: decimal } = createJsonDecoder("Bitget");
 
-function isCashPlus(asset: string): boolean {
-  return asset.toUpperCase() === CASH_PLUS_COIN.toUpperCase();
-}
-
 async function classicCashPlusBalance(client: BitgetClient): Promise<string> {
   // Classic 的 hold_only 可能不列出现金宝。凭证流水的 balance 已含复利和赎回。
   const bills = list(await client.classicCashPlusBills(), "Bitget Cash+ bills");
@@ -37,35 +36,37 @@ async function classicCashPlusBalance(client: BitgetClient): Promise<string> {
     }
     return decimal(bills[0].balance, "Cash+ balance");
   }
-  // 流水有查询期限，空列表不能证明余额为零。单币查询的 limitAvailable 可为 null。
+  // 流水有查询期限，空列表不能证明余额为零。
   const assets = list(await client.classicCashPlusAsset(), "Bitget Cash+ assets");
   if (assets.length !== 1 || !isCashPlus(text(assets[0].coin, "coin"))) {
     throw new Error("Bitget 无法确认现金宝余额");
   }
-  const [asset] = assets;
-  return classicSpotQuantity({ ...asset, limitAvailable: asset.limitAvailable ?? "0" });
+  return classicSpotQuantity(assets[0]);
 }
 
 async function includeCashPlus(
   client: BitgetClient,
   mode: BitgetAccountMode,
   accounts: BitgetPosition[],
+  earnReceipt: string | undefined,
   observedAt: string,
-) {
+): Promise<BitgetPosition[]> {
   const receipts = accounts.filter(position => isCashPlus(position.asset));
-  const [receipt] = receipts;
-  if (receipts.some(row => decimalCompare(row.quantity, receipt.quantity) !== 0)) {
+  const quantity = earnReceipt && decimalCompare(earnReceipt, "0") > 0
+    ? earnReceipt
+    : receipts[0]?.quantity;
+  if (quantity !== undefined && receipts.some(row => decimalCompare(row.quantity, quantity) !== 0)) {
     throw new Error("Bitget 多处现金宝凭证余额不一致");
   }
   const classic = mode === "classic";
   const currency = classic ? "USDT" : "USD";
-  const native = receipt?.nativeValue;
+  const native = receipts.find(row => row.nativeValue?.currency === currency)?.nativeValue;
   // 账户明细中已有凭证时只重分类，保留可用的平台估值。UTA 独立持仓金额也是 USD。
   let value: NonNullable<BitgetPosition["nativeValue"]>;
   if (native?.currency === currency && decimalCompare(native.amount, "0") > 0) {
     value = native;
   } else if (classic) {
-    const amount = receipt?.quantity ?? await classicCashPlusBalance(client);
+    const amount = quantity ?? await classicCashPlusBalance(client);
     value = { amount, currency, pricedAt: observedAt, source: "Bitget Cash+ 凭证按 1:1 USDT 估算" };
   } else {
     const cash = record(await client.utaCashPlusPositions(), "Bitget Cash+ positions");
@@ -73,19 +74,21 @@ async function includeCashPlus(
     value = { amount, currency, pricedAt: observedAt, source: "Bitget Cash+ 美元估值" };
   }
   if (decimalCompare(value.amount, "0") === 0) {
-    if (receipt) throw new Error("Bitget 现金宝有持仓但平台估值为零");
-    return { positions: accounts, additionalCashPlusUsdt: "0" };
+    if (quantity !== undefined) {
+      throw new Error("Bitget 现金宝有持仓但平台估值为零");
+    }
+    return accounts;
   }
   const positions = accounts.filter(position => !isCashPlus(position.asset));
   positions.push({
-    asset: classic || receipt ? CASH_PLUS_COIN : "USD",
-    quantity: receipt?.quantity ?? value.amount,
+    asset: classic || quantity !== undefined ? CASH_PLUS_COIN : "USD",
+    quantity: quantity ?? value.amount,
     account: "earn",
     sourceProduct: "cash-plus",
     providerPositionId: "aggregate",
     nativeValue: value,
   });
-  return { positions, additionalCashPlusUsdt: classic && !receipt ? value.amount : "0" };
+  return positions;
 }
 
 async function collectSavingsPages(
@@ -203,7 +206,7 @@ export async function readFullSnapshot(input: {
     : null;
   const accountAssets = accountAssetsObservation.data;
   const funding = fundingObservation.data;
-  const savingsOverview = await input.client.earnOverview();
+  const overview = earnBalances(await input.client.earnOverview());
   const flexiblePages = await collectSavingsPages(
     input.client,
     "flexible",
@@ -233,7 +236,6 @@ export async function readFullSnapshot(input: {
         spot: accountAssets,
         funding,
         botFutures: botObservation?.data ?? [],
-        savingsOverview,
         flexiblePages,
         fixedPages,
         sharkfinAccount,
@@ -245,7 +247,6 @@ export async function readFullSnapshot(input: {
     : extractUtaPositions({
         assets: accountAssets,
         funding,
-        savingsOverview,
         flexiblePages,
         fixedPages,
         sharkfinAccount,
@@ -253,11 +254,21 @@ export async function readFullSnapshot(input: {
         observedAt: input.observedAt,
         assetsObservedAt: accountAssetsObservation.requestTime,
       });
-  const { positions, additionalCashPlusUsdt } = await includeCashPlus(
-    input.client, input.accountMode, accounts, input.observedAt,
+  const withCash = await includeCashPlus(
+    input.client, input.accountMode, accounts, overview.get(CASH_PLUS_COIN), input.observedAt,
   );
+  const { positions, mismatch } = reconcileEarn(withCash, overview);
+  if (mismatch && input.accountMode === "uta") {
+    throw new Error("Bitget 统一账户理财汇总与产品明细无法核对，请稍后重新同步");
+  }
   const classic = input.accountMode === "classic"
-    ? classicAccountCoverage({ overview: allAccountBalance, positions, additionalCashPlusUsdt })
+    ? classicAccountCoverage({
+        overview: allAccountBalance,
+        positions,
+        earnMismatch: mismatch,
+        earnUsdt: overview.get("USDT") ?? "0",
+        receiptAccounts: accounts.filter(row => isCashPlus(row.asset)).map(row => row.account),
+      })
     : null;
   const snapshot = valuePositions({
     positions,

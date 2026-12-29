@@ -1,5 +1,6 @@
 import {
   decimalAdd,
+  decimalCompare,
   decimalDivide,
   decimalMultiply,
 } from "@/domain/decimal";
@@ -39,17 +40,20 @@ export function bitgetCoverage(
       AssetSnapshot["coverage"]
     >["unexplainedValue"];
     excludedPositiveAccounts: string[];
+    earnMismatch?: boolean;
   },
 ): NonNullable<AssetSnapshot["coverage"]> {
   const hasAggregateEarn = positions.some(
     ({ sourceProduct }) => sourceProduct === "savings",
   );
-  const savingsCapability = hasAggregateEarn
-    ? "aggregate-only" as const
-    : "detailed" as const;
-  const savingsMessage = hasAggregateEarn
-    ? "Earn 总览与逐仓明细不一致，按币种保留平台汇总资产"
-    : null;
+  const savings = input.earnMismatch
+    ? {
+        capability: "unknown" as const,
+        message: "Earn 汇总与产品明细暂时不一致，保留独立持仓，总额按平台账户总览计算",
+      }
+    : hasAggregateEarn
+      ? { capability: "aggregate-only" as const, message: "Earn 总览与逐仓明细不一致，按币种保留平台汇总资产" }
+      : { capability: "detailed" as const, message: null };
   const products: NonNullable<AssetSnapshot["coverage"]>["products"] = [
     {
       product: "spot",
@@ -65,15 +69,13 @@ export function bitgetCoverage(
     },
     {
       product: "savings-flexible",
-      capability: savingsCapability,
       freshness: "current",
-      message: savingsMessage,
+      ...savings,
     },
     {
       product: "savings-fixed",
-      capability: savingsCapability,
       freshness: "current",
-      message: savingsMessage,
+      ...savings,
     },
     {
       product: "cash-plus",
@@ -116,7 +118,7 @@ export function bitgetCoverage(
   );
   return {
     status: input.status,
-    totalIsAuthoritative: input.excludedPositiveAccounts.length === 0,
+    totalIsAuthoritative: accountMode === "classic" && input.excludedPositiveAccounts.length === 0,
     products,
     unexplainedValue: input.unexplainedValue,
     excludedPositiveAccounts: input.excludedPositiveAccounts,
@@ -126,7 +128,9 @@ export function bitgetCoverage(
 export function classicAccountCoverage(input: {
   overview: unknown;
   positions: readonly BitgetPosition[];
-  additionalCashPlusUsdt: string;
+  earnMismatch: boolean;
+  earnUsdt: string;
+  receiptAccounts: readonly BitgetPosition["account"][];
 }): {
   total: AssetSnapshot["total"];
   coverage: NonNullable<AssetSnapshot["coverage"]>;
@@ -148,24 +152,46 @@ export function classicAccountCoverage(input: {
     );
   }
   const totalTypes = ["spot", "funding", "earn", "bots", "futures"] as const;
+  if (!totalTypes.some(type => balances.has(type))) {
+    throw new Error("Bitget 全账户总览缺少可核对的账户余额");
+  }
+  const earn = balances.get("earn") ?? "0";
+  const products = input.positions.filter(row =>
+    row.account === "earn-flexible" || row.account === "earn-locked" ||
+    row.account === "staking" || row.account === "earn"
+  );
+  // 只比较同单位的下限，不把 USDC 数量当成 USDT 金额。
+  const usdt = decimalAdd(...products.filter(row => row.asset === "USDT").map(row => row.quantity));
+  const hasCash = products.some(row => row.sourceProduct === "cash-plus");
+  const needsEarn = products.some(row => row.sourceProduct !== "cash-plus");
+  const receiptInFundedAccount = input.receiptAccounts.some(account =>
+    (account === "spot" || account === "funding") && positive(balances.get(account) ?? "0")
+  );
+  const comparedToUsdt = decimalCompare(earn, usdt);
+  if (
+    (needsEarn && !positive(earn)) ||
+    comparedToUsdt < 0 ||
+    (!receiptInFundedAccount && decimalCompare(earn, input.earnUsdt) < 0) ||
+    (hasCash && !receiptInFundedAccount && comparedToUsdt === 0)
+  ) {
+    throw new Error("Bitget 全账户总览未覆盖已确认的理财持仓，请稍后重新同步");
+  }
   const excludedPositiveAccounts = [...balances.entries()]
     .filter(([accountType, amount]) =>
       !totalTypes.includes(accountType as typeof totalTypes[number]) &&
       positive(amount)
     )
     .map(([accountType]) => accountType);
-  // earn 已经包含普通理财。只有未列入账户的真实 Cash+ 凭证才补入总额。
-  const total = decimalAdd(
-    ...totalTypes.map((accountType) => balances.get(accountType) ?? "0"),
-    input.additionalCashPlusUsdt,
-  );
+  // 全账户总览已包含理财权益。hold_only 没有单列 Cash+ 不能证明平台总额遗漏了现金宝。
+  const total = decimalAdd(...totalTypes.map(accountType => balances.get(accountType) ?? "0"));
   return {
     total: { amount: total, currency: "USDT" },
     coverage: bitgetCoverage("classic", input.positions, {
-        status: excludedPositiveAccounts.length === 0 ? "complete" : "partial",
-        unexplainedValue: null,
-        excludedPositiveAccounts,
-      }),
+      status: excludedPositiveAccounts.length || input.earnMismatch ? "partial" : "complete",
+      unexplainedValue: null,
+      excludedPositiveAccounts,
+      earnMismatch: input.earnMismatch,
+    }),
   };
 }
 
