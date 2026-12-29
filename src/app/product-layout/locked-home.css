@@ -25,6 +25,7 @@
 }
 
 .locked-footer {
+  translate: 0 var(--login-overflow, 0px);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -88,10 +89,6 @@
   margin-top: 0;
 }
 
-.page-locked .login-flow > .login-error {
-  margin: 0 0 var(--vibe-space-4);
-}
-
 .page-locked .login-actions--choice,
 .page-locked .first-run-actions {
   display: grid;
@@ -115,12 +112,26 @@
 }
 
 .login-alternatives {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: var(--vibe-space-2) var(--vibe-space-6);
   margin-top: calc(var(--vibe-space-8) * -1);
+}
+
+.login-feedback {
+  position: absolute;
+  inset: 100% 0 auto;
+}
+
+.login-pending {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .page-locked .login-form {

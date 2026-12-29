@@ -51,6 +51,26 @@ function LoginVisual() {
   return <div className="login-visual-stage" ref={stage}>{computer}</div>;
 }
 
+function observeLoginFeedback(feedback: HTMLDivElement | null) {
+  const page = feedback?.closest<HTMLElement>(".page-locked");
+  const main = feedback?.closest("main");
+  const column = feedback?.closest(".login-auth-column");
+  if (!feedback || !page || !main || !column) return;
+
+  // 提示不参与登录区居中，只让超出可用空间的部分推低页脚。
+  const observer = new ResizeObserver(() => {
+    const overflow = feedback.getBoundingClientRect().bottom - main.getBoundingClientRect().bottom;
+    page.style.setProperty("--login-overflow", `${Math.max(0, overflow)}px`);
+  });
+  observer.observe(main);
+  observer.observe(column);
+  observer.observe(feedback);
+  return () => {
+    observer.disconnect();
+    page.style.removeProperty("--login-overflow");
+  };
+}
+
 export function OwnerLogin({
   ownerProvisioned,
   recoveryConfigured,
@@ -67,6 +87,7 @@ export function OwnerLogin({
   const recoveryCodeRef = useRef<VibeVerificationCodeHandle>(null);
   // 只要存在任一登录方式即为锁定态：允许仅剩 TOTP 时仍能登录与恢复。
   const locked = ownerProvisioned || recoveryConfigured;
+  const error = mode === "recovery-totp" ? recoveryError : loginError;
 
   useEffect(() => {
     if (recoveryRetryDeadline === null) return;
@@ -210,14 +231,6 @@ export function OwnerLogin({
       <div className="login-auth-column">
         <h1 id="login-title">资产看板</h1>
         <div className="login-flow" key={locked ? mode : "setup"}>
-          <div role="status" className={notice ? "login-error" : undefined}>
-            {notice ? <VibeNotice tone="info">{notice}</VibeNotice> : null}
-          </div>
-          {loginError ? (
-            <VibeNotice className="login-error" role="alert" tone="error">
-              {loginError}
-            </VibeNotice>
-          ) : null}
           {!locked ? (
             <div className="login-actions first-run-actions">
               <VibeLink className="login-enter" href="/setup" variant="primary">
@@ -272,16 +285,6 @@ export function OwnerLogin({
                 ref={recoveryCodeRef}
                 required
               />
-              {recoveryError ? (
-                <VibeNotice
-                  className="login-error"
-                  id="recovery-totp-error"
-                  role="alert"
-                  tone="error"
-                >
-                  {recoveryError}
-                </VibeNotice>
-              ) : null}
               <div className="login-actions">
                 <VibeButton
                   type="submit"
@@ -317,6 +320,24 @@ export function OwnerLogin({
           <VibeLink href="/?mode=demo" variant="text" aria-label="进入演示模式">
             演示模式
           </VibeLink>
+          <div className="login-feedback" ref={observeLoginFeedback}>
+            <div role="status" aria-atomic="true">
+              {state === "pending" || recoveryPending ? (
+                <span className="login-pending">正在验证…</span>
+              ) : null}
+              {notice ? <VibeNotice tone="info">{notice}</VibeNotice> : null}
+            </div>
+            <div role="alert" aria-atomic="true">
+              {error ? (
+                <VibeNotice
+                  id={mode === "recovery-totp" ? "recovery-totp-error" : undefined}
+                  tone="error"
+                >
+                  {error}
+                </VibeNotice>
+              ) : null}
+            </div>
+          </div>
         </div>
       </div>
       <LoginVisual />
