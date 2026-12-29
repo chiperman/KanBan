@@ -2,7 +2,7 @@ import "./product-layout/locked-home.css"
 import Image from "next/image"
 import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend"
 import { snapshotHistory } from "@/ui/daily-overview/snapshots"
-import { prepareOverviewTrend } from "@/ui/daily-overview/model"
+import { prepareOverviewTrend } from "@/domain/overview-history"
 
 import { createDemoDashboardData } from "@/domain/demo-dashboard"
 import {

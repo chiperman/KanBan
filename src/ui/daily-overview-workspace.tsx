@@ -20,8 +20,8 @@ import {
   buildOverviewTotal,
   prepareOverviewRange,
   compareOverviewObservations,
-  type OverviewTrend,
 } from "./daily-overview/model";
+import type { OverviewTrend } from "@/domain/overview-history";
 import { BalanceReview } from "./balance-review";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";

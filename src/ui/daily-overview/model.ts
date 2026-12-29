@@ -1,58 +1,15 @@
 import { decimalSubtract } from "@/domain/decimal";
-import { hasCurrentAssetBalance, hasDailyAmount, shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { PortfolioObservation } from "@/domain/investment-performance";
 import { rangeDays } from "@/domain/investment-performance-trend";
-import type { BookMember } from "@/domain/source-investment-book";
-import { totalAssetTrendPoints, totalAssetTrendStatus } from "@/domain/total-asset-trend";
+import { hasValuedTotal, type OverviewTrend } from "@/domain/overview-history";
+import { totalAssetTrendStatus } from "@/domain/total-asset-trend";
 import type { ReportingCurrency, TotalValuation } from "@/domain/valuation";
-import { compareObservationTimes, type DailyAssetTrendObservation } from "@/domain/asset-history";
 import { missingRateLabel, trendRateMessages, type AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import { formatShanghaiDayLabel } from "@/ui/shanghai-date-time";
 
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
-
-function hasValuedTotal(point: Pick<DailyAssetTrendObservation, "status" | "total">) {
-  return point.status !== "expired" && hasDailyAmount(point.total);
-}
-
-export function prepareOverviewTrend(
-  observations: DailyAssetTrendObservation[], currentDay: string, members: BookMember[] = [],
-) {
-  const points = totalAssetTrendPoints(observations, members);
-  function endpoints(currency: ReportingCurrency) {
-    let prior: DailyAssetTrendObservation | null = null;
-    let today: DailyAssetTrendObservation | null = null;
-    const firstDay = points.find(point => point.total[currency] != null || hasValuedTotal(point) ||
-      (point.day < currentDay && point.carry?.[currency] != null))?.day;
-    for (const row of observations) {
-      if (totalAssetTrendStatus(row, currency) !== "complete") continue;
-      if (row.day === currentDay && (!today || compareObservationTimes(row.capturedAt, today.capturedAt) > 0)) today = row;
-      if (row.day < currentDay && (!prior || row.day > prior.day ||
-          (row.day === prior.day && compareObservationTimes(row.capturedAt, prior.capturedAt) > 0))) prior = row;
-    }
-    return {
-      firstDay,
-      prior: prior && {
-        day: prior.day,
-        amount: prior.total[currency]!,
-        sources: prior.sources.map(({ sourceId, complete, status, total }) =>
-          [sourceId, complete && (status ?? "complete") === "complete" ? total[currency] ?? null : null] as const),
-      },
-      today: today && {
-        observation: { amount: today.total[currency]!, complete: true, observedAt: today.capturedAt },
-        sourceIds: today.sources.map(source => source.sourceId),
-      },
-    };
-  }
-  return {
-    USD: endpoints("USD"), CNY: endpoints("CNY"), HKD: endpoints("HKD"),
-    points,
-  };
-}
-
-export type OverviewTrend = ReturnType<typeof prepareOverviewTrend>;
-export type OverviewPrior = OverviewTrend[ReportingCurrency]["prior"];
 
 function daysBetweenShanghaiDays(startDay: string, endDay: string): number {
   const start = Date.parse(`${startDay}T00:00:00.000Z`);

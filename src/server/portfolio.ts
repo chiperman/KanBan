@@ -19,7 +19,7 @@ import type { PageSearchParams } from "@/server/auth/canonical-origin";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import { assetRefreshRegistration, readProfitColorScheme, workbenchSource } from "@/server/workbench-pages";
 import { balanceReview } from "@/ui/balance-review";
-import { prepareOverviewTrend } from "@/ui/daily-overview/model";
+import { prepareOverviewTrend } from "@/domain/overview-history";
 import { snapshotHistory, snapshotWindowStart } from "@/ui/daily-overview/snapshots";
 
 type Entry = "overview" | "assets" | "performance";
