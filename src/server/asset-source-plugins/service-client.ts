@@ -4,7 +4,7 @@ import type { ExternalServiceConfiguration, Prices } from "@/server/ports";
 import type { ExternalServiceVerifier } from "@/server/credentials/external-service-store";
 import { AssetSourcePluginUnavailableError } from "@/server/asset-sync-diagnostics";
 import { invokePlugin, type PluginPackage } from "./stdio-host";
-type Packages = PluginPackage[] | (() => PluginPackage[]);
+type Packages = readonly PluginPackage[] | (() => readonly PluginPackage[]);
 const current = (p: Packages) => typeof p === "function" ? p() : p;
 const context = () => ({ signal: AbortSignal.timeout(60_000), persistCredentials: async () => { throw new Error("服务插件不能保存来源凭证"); } });
 

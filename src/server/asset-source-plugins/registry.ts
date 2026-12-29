@@ -1,5 +1,5 @@
 import path from "node:path";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type {
   PluginInstallOrigin,
@@ -58,12 +58,55 @@ function validRegistration(id: string, value: unknown): value is PluginRegistrat
     Object.entries(value.versions).every(([version, release]) => validRelease(version, release));
 }
 
-export function readInstalledManifest(directory: string): InstalledPluginManifest {
-  const manifest: unknown = JSON.parse(readFileSync(path.join(directory, "manifest.json"), "utf8"));
+function readManifestBytes(file: string): Buffer {
+  if (!lstatSync(file).isFile()) throw new Error("插件清单文件无效");
+  return readFileSync(file);
+}
+
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function parseManifest(bytes: Buffer): InstalledPluginManifest {
+  const manifest: unknown = JSON.parse(utf8.decode(bytes));
   assertPluginManifest(manifest);
-  const base = realpathSync(directory) + path.sep;
-  if (!realpathSync(path.join(directory, manifest.entry)).startsWith(base)) throw new Error("插件入口越出安装目录");
   return manifest;
+}
+
+function checkedEntry(directory: string, entry: string): string {
+  const file = path.join(directory, entry);
+  const base = realpathSync.native(directory) + path.sep;
+  if (!realpathSync.native(file).startsWith(base)) throw new Error("插件入口越出安装目录");
+  return file;
+}
+
+export function readInstalledManifest(directory: string): InstalledPluginManifest {
+  const manifest = parseManifest(readManifestBytes(path.join(directory, "manifest.json")));
+  checkedEntry(directory, manifest.entry);
+  return manifest;
+}
+
+// Only directory discovery uses metadata. Identical timestamps cannot prove
+// that a manifest is still readable or that its contents are unchanged.
+function directoryStamp(root: string) {
+  const { dev, ino, size, mtimeNs, ctimeNs } = statSync(root, { bigint: true });
+  return [dev, ino, size, mtimeNs, ctimeNs].join(":");
+}
+
+function packageFilesAvailable(directory: string, manifest: InstalledPluginManifest) {
+  const file = path.join(directory, "manifest.json");
+  let parsed: { bytes: Buffer; manifest: InstalledPluginManifest } | undefined;
+  return () => {
+    try {
+      const bytes = readManifestBytes(file);
+      if (!parsed?.bytes.equals(bytes)) {
+        parsed = { bytes, manifest: parseManifest(bytes) };
+      }
+      return isDeepStrictEqual(parsed.manifest, manifest) &&
+        statSync(checkedEntry(directory, manifest.entry)).isFile();
+    } catch {
+      parsed = undefined;
+      return false;
+    }
+  };
 }
 
 export const pluginDirectoryName = (id: string) => encodeURIComponent(id);
@@ -83,7 +126,11 @@ export function readRegisteredPlugin(root: string, id: string, version: string, 
 export function readPluginRegistry(root: string): PluginRegistry {
   const file = path.join(root, "registry.json");
   if (!existsSync(file)) return {};
-  const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+  return parsePluginRegistry(readFileSync(file, "utf8"));
+}
+
+function parsePluginRegistry(raw: string): PluginRegistry {
+  const value: unknown = JSON.parse(raw);
   if (!isRecord(value)) throw new Error("插件注册表无效");
   const entries = Object.entries(value).filter(([id]) => !isOfficialPluginId(id));
   if (entries.some(([id, registration]) => !validRegistration(id, registration))) {
@@ -92,110 +139,129 @@ export function readPluginRegistry(root: string): PluginRegistry {
   return Object.fromEntries(entries) as PluginRegistry;
 }
 
-export function installedPluginPackages(root: string) {
-  let registry: PluginRegistry;
-  try { registry = readPluginRegistry(root); } catch { return []; }
-  return Object.entries(registry).flatMap(([id, registration]) => {
-    try {
-      const { version } = registration;
-      const { directory, manifest } = readRegisteredPlugin(root, id, version, registration.versions[version]);
-      return [{ directory, manifest, available: () => {
-        try {
-          const current = readPluginRegistry(root)[id];
-          return current?.enabled === true && current.version === manifest.version && current.revision === registration.revision &&
-            existsSync(path.join(directory, manifest.entry)) && statSync(path.join(directory, manifest.entry)).isFile();
-        } catch { return false; }
-      } }];
-    } catch { return []; }
-  });
-}
-
-/** Each process observes atomic registry changes without rebuilding database/auth/onboarding state. */
-export function pluginPackageLoader(root: string): () => ReturnType<typeof installedPluginPackages> {
-  let fingerprint: string | undefined, packages: ReturnType<typeof installedPluginPackages> = [];
-  return () => {
-    let next: string;
-    try { next = readFileSync(path.join(root, "registry.json"), "utf8"); } catch { next = ""; }
-    if (fingerprint !== next) {
-      const previous = new Map(packages.map(p => [p.manifest.id, p]));
-      let oldRegistry: PluginRegistry = {};
-      try { oldRegistry = fingerprint ? JSON.parse(fingerprint) as PluginRegistry : {}; } catch { /* Invalid registry disables all. */ }
-      let newRegistry: PluginRegistry = {};
-      try { newRegistry = JSON.parse(next || "{}") as PluginRegistry; } catch { /* Invalid registry disables all. */ }
-      packages = installedPluginPackages(root).map(p => {
-        const old = previous.get(p.manifest.id);
-        return old && isDeepStrictEqual(oldRegistry[p.manifest.id], newRegistry[p.manifest.id]) ? old : p;
-      });
-      fingerprint = next;
-    }
-    return packages;
-  };
-}
-
-/** Read only the package directories generated by the application build. */
 export type LoadedPluginPackage = {
   directory: string;
   manifest: InstalledPluginManifest;
   available: () => boolean;
 };
 
-export function bundledPluginPackages(root: string): LoadedPluginPackage[] {
-  if (!existsSync(root)) return [];
-  return readdirSync(root, { withFileTypes: true }).flatMap(entry => {
-    if (!entry.isDirectory()) return [];
+function samePackages(previous: LoadedPluginPackage[], next: LoadedPluginPackage[]) {
+  return previous.length === next.length && previous.every((pkg, index) => pkg === next[index]);
+}
+
+function installedPackage(root: string, id: string, registration: PluginRegistration): LoadedPluginPackage {
+  const { version, revision } = registration;
+  const { directory, manifest } = readRegisteredPlugin(root, id, version, registration.versions[version]);
+  const filesAvailable = packageFilesAvailable(directory, manifest);
+  return { directory, manifest, available: () => {
     try {
-      const directory = path.join(root, entry.name);
+      const current = readPluginRegistry(root)[id];
+      return current?.enabled === true && current.version === version &&
+        current.revision === revision && filesAvailable();
+    } catch { return false; }
+  } };
+}
+
+/** Use one atomic registry read for both change detection and registration. */
+export function pluginPackageLoader(root: string): () => LoadedPluginPackage[] {
+  const file = path.join(root, "registry.json");
+  let fingerprint: string | undefined;
+  let registry: PluginRegistry = {};
+  let packages: LoadedPluginPackage[] = [];
+  let incomplete = false;
+  return () => {
+    let next: string;
+    try { next = readFileSync(file, "utf8"); } catch { next = ""; }
+    if (fingerprint === next && !incomplete) return packages;
+
+    let current = registry;
+    if (fingerprint !== next) {
+      try { current = parsePluginRegistry(next || "{}"); } catch { current = {}; }
+    }
+    const previous = new Map<string, LoadedPluginPackage>(packages.map(p => [p.manifest.id, p]));
+    const entries = Object.entries(current);
+    const loaded = entries.flatMap(([id, registration]) => {
+      const old = previous.get(id);
+      if (old && isDeepStrictEqual(registry[id], registration)) return [old];
+      try { return [installedPackage(root, id, registration)]; } catch { return []; }
+    });
+    incomplete = loaded.length !== entries.length;
+    if (!samePackages(packages, loaded)) packages = loaded;
+    registry = current;
+    fingerprint = next;
+    return packages;
+  };
+}
+
+function bundledDirectories(root: string) {
+  return readdirSync(root, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => path.join(root, entry.name));
+}
+
+function loadBundledPackages(directories: string[], previous: LoadedPluginPackage[] = []): LoadedPluginPackage[] {
+  return directories.flatMap(directory => {
+    const loaded = previous.find(pkg => pkg.directory === directory);
+    if (loaded) return [loaded];
+    try {
       const manifest = readInstalledManifest(directory);
-      if (!isExternalPluginId(manifest.id)) return [{ directory, manifest, available: () => {
-        try {
-          const current = readInstalledManifest(directory);
-          return isDeepStrictEqual(current, manifest) && statSync(path.join(directory, manifest.entry)).isFile();
-        } catch {
-          return false;
-        }
-      } }];
-      return [];
+      if (isExternalPluginId(manifest.id)) return [];
+      return [{ directory, manifest, available: packageFilesAvailable(directory, manifest) }];
     } catch {
       return [];
     }
   });
 }
 
+export function bundledPluginPackages(root: string): LoadedPluginPackage[] {
+  return existsSync(root) ? loadBundledPackages(bundledDirectories(root)) : [];
+}
+
 export function bundledPluginPackageLoader(root: string): () => LoadedPluginPackage[] {
-  let fingerprint: string | undefined;
-  let packages: ReturnType<typeof bundledPluginPackages> = [];
+  let stamp: string | undefined;
+  let directories: string[] = [];
+  let packages: LoadedPluginPackage[] = [];
   return () => {
-    let next = "";
     try {
-      next = readdirSync(root, { withFileTypes: true })
-        .filter(entry => entry.isDirectory())
-        .map(entry => entry.name)
-        .sort()
-        .join("\n");
+      const next = directoryStamp(root);
+      // A build can create the directory before its manifest or entry exists.
+      if (next === stamp && packages.length === directories.length) return packages;
+      if (next !== stamp) directories = bundledDirectories(root);
+      stamp = next;
+      const loaded = loadBundledPackages(directories, packages);
+      if (!samePackages(packages, loaded)) packages = loaded;
     } catch {
-      next = "";
-    }
-    if (next !== fingerprint) {
-      fingerprint = next;
-      packages = bundledPluginPackages(root);
+      stamp = undefined;
+      directories = [];
+      if (packages.length) packages = [];
     }
     return packages;
   };
 }
 
-/** Runtime view of the immutable bundled packages plus enabled user packages. */
+/** A stable catalog identifies registrations, never their live availability. */
 export function combinedPluginPackageLoader(
   bundledRoot: string,
   installedRoot: string,
-): () => LoadedPluginPackage[] {
+): () => readonly LoadedPluginPackage[] {
   const bundled = bundledPluginPackageLoader(bundledRoot);
   const installed = pluginPackageLoader(installedRoot);
+  let previous: {
+    bundled: LoadedPluginPackage[];
+    installed: LoadedPluginPackage[];
+    catalog: readonly LoadedPluginPackage[];
+  } | undefined;
   return () => {
-    const byId = new Map<string, LoadedPluginPackage>();
-    for (const pkg of bundled()) byId.set(pkg.manifest.id, pkg);
-    for (const pkg of installed()) {
-      if (!byId.has(pkg.manifest.id)) byId.set(pkg.manifest.id, pkg);
+    const official = bundled();
+    const external = installed();
+    if (previous?.bundled !== official || previous.installed !== external) {
+      const byId = new Map<string, LoadedPluginPackage>();
+      for (const pkg of official) byId.set(pkg.manifest.id, pkg);
+      for (const pkg of external) {
+        if (!byId.has(pkg.manifest.id)) byId.set(pkg.manifest.id, pkg);
+      }
+      previous = { bundled: official, installed: external, catalog: Object.freeze([...byId.values()]) };
     }
-    return [...byId.values()];
+    return previous.catalog;
   };
 }
