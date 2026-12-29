@@ -83,7 +83,7 @@ export default async function SettingsPage({
   const [books, manualRecords, imported] = await Promise.all([
     observations.length ? services.investmentBooks.readStoredInvestmentBooks() : undefined,
     observations.length && storedSources.some(source => source.kind === "manual") ? services.manualAssetRecords.list() : [],
-    observations.length && storedSources.some(source => source.kind === "longbridge")
+    observations.length
       ? services.dailyAssetSnapshots.listImportedSourceHistoryObservations() : [],
   ]);
   const currentDay = shanghaiDay(services.clock.now());
@@ -142,6 +142,12 @@ export default async function SettingsPage({
           />
         </section>
         {externalServiceStatus ? <ExternalServiceSettings initialStatus={externalServiceStatus} /> : null}
+        {services.cryptoHistory && <section className="data-maintenance-section" aria-labelledby="crypto-history-title">
+          <h2 id="crypto-history-title">虚拟货币历史</h2>
+          <div className="data-maintenance-section__content">
+            <VibeLink href="/settings/crypto-history" variant="outline" prefetch={false}>导入与核对历史</VibeLink>
+          </div>
+        </section>}
         <BusinessDataBackupSettings />
       </div>}
     </WorkbenchPage>

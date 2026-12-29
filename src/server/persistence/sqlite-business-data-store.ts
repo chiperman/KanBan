@@ -65,9 +65,7 @@ export class SqliteBusinessDataStore {
     const importedHistory = "importedAssetSourceHistoryObservations" in state
       ? state.importedAssetSourceHistoryObservations
       : [];
-    importedHistory.forEach((observation) =>
-      this.observations.insertImportedHistory(observation),
-    );
+    this.observations.writeImportedHistory(importedHistory, "restore");
 
     const investmentCashflows = "investmentCashflows" in state
       ? state.investmentCashflows

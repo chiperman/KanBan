@@ -35,6 +35,8 @@ KanBan 由 Next.js 工作台、本机服务和独立的来源插件组成。网�
 
 来源接入先预览、再重验。新建来源与收益归属登记在同一事务中完成，已有账户沿用已保存的计入范围。凭证由核心管理，供应商能力经[插件协议](operations/plugin-development.md#进程协议与动态授权)调用。
 
+[虚拟货币历史接口](../src/app/api/crypto-history/route.ts)先只读预览，再在同一写事务内重算[导入计划](../src/server/crypto-history.ts)并校验预览版本。按来源、类型和外部账户标识核对身份，以来源和日期去重。依据升级保留前一版，同级冲突整批拒绝。金额与证据写入来源历史表，由[来源、账本与总览](../src/domain/crypto-history.ts)按[核对规则](../CONTEXT.md#导入更正与核对)选值。业务备份保留依据与旧版记录。
+
 账本和手工余额共用[保存弹窗](../src/ui/financial-record-dialog.tsx)与[结果判定](../src/ui/financial-record-requests.ts)。[写入错误边界](../src/server/investment-book-errors.ts)只转换写入前可识别的校验与业务冲突。读取、迁移、实际落库或响应中断导致结果未知时，保留输入并先核对已存记录，不能提示用户直接重复提交。
 
 删除来源时，在写事务中登记凭证与归档清理任务。清理长桥归档前复核当前账户绑定，在事务内改名隔离，事务外删除。恢复备份时只登记新数据不再引用的旧来源凭证，失败后可重试。详见[备份与恢复](deployment.md#备份与恢复)。

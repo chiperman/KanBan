@@ -5,6 +5,7 @@ export function compareObservationTimes(left: string, right: string) {
 }
 
 export interface DailyAssetSourceSnapshot {
+  historyBasis?: CryptoHistoryBasis;
   sourceId: string;
   label: string;
   kind: string;
@@ -23,11 +24,20 @@ export interface DailyAssetSourceSnapshot {
   assetClassTotals?: Record<AssetTrendClass, DailyAssetClassTotal>;
 }
 
-/**
- * 从外部系统补录的单一来源历史金额。它只用于该来源自己的历史展示，
- * 不代表完整组合或分类观察，因此不会写入每日趋势观测。
- */
+export type CryptoHistoryBasis = "official" | "reconciled" | "reconstructed" | "estimated";
+export type CryptoHistoryEvidence = {
+  basis: CryptoHistoryBasis;
+  reference: string;
+  reportedUsd?: string;
+};
+export type CryptoHistoryProof = CryptoHistoryEvidence & {
+  account: string;
+  prior?: (CryptoHistoryEvidence & { usd: string })[];
+};
+
+// 单一来源的日末证据。保留原采集，只有已确认范围的分项齐全才能合计。
 export interface ImportedAssetSourceHistoryObservation {
+  cryptoHistory?: CryptoHistoryProof;
   day: string;
   sourceId: string;
   label: string;

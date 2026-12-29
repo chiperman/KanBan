@@ -1,3 +1,4 @@
+import { projectCryptoHistory } from "@/domain/crypto-history";
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { manualDailySource, withDailyConversions } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
@@ -77,8 +78,10 @@ export function projectTotalAssetTrendObservations(
       (row.status ?? "complete") === "complete")
     .map(row => [`${row.sourceId}:${row.day}`, row]));
 
+  const calibrated = projectCryptoHistory(observations, importedHistory, "portfolio");
   return observations.map(({ observation, expected, byId }) => {
-    const rows = [...byId.values()].map(row => {
+    const selected = calibrated.get(observation.day) ?? byId;
+    const rows = [...selected.values()].map(row => {
       const official = officialByDay.get(`${row.sourceId}:${observation.day}`);
       // 官方历史的美元完整性独立于缺失的其他币种，必须与已校准分量匹配。
       if (row.kind === "longbridge" && official &&
@@ -88,7 +91,7 @@ export function projectTotalAssetTrendObservations(
       }
       return row;
     });
-    const covered = expected.size > 0 && byId.size === expected.size;
+    const covered = expected.size > 0 && selected.size === expected.size;
     const sum = (currency: "USD" | "CNY" | "HKD") => {
       if (!covered || rows.some(row => !row.complete || row.status === "incomplete" ||
           row.total[currency] == null)) return null;

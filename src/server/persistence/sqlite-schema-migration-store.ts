@@ -156,6 +156,16 @@ export class SqliteSchemaMigrationStore {
       });
       schemaVersion = "26";
     }
+    if (schemaVersion === "26") {
+      this.transaction(() => {
+        if (!this.database.prepare("SELECT 1 FROM pragma_table_info('imported_asset_source_history_observations') WHERE name = 'crypto_history_json'").get()) {
+          this.database.exec(`ALTER TABLE imported_asset_source_history_observations ADD COLUMN crypto_history_json TEXT
+            CHECK (crypto_history_json IS NULL OR json_valid(crypto_history_json))`);
+        }
+        this.database.prepare("UPDATE schema_metadata SET value = '27' WHERE key = 'schema_version'").run();
+      });
+      schemaVersion = "27";
+    }
     if (schemaVersion !== String(SQLITE_SCHEMA_VERSION)) {
       throw new Error(`不支持的 SQLite schema 版本: ${schemaVersion}`);
     }

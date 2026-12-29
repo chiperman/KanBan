@@ -42,6 +42,10 @@ export function matchesSourceConnection(
     current.accountId === expected.accountId && current.credentialReference === expected.credentialReference;
 }
 
+export function hasPortfolioSnapshot(source: Pick<AssetSourceSummary, "lifecycle" | "snapshot">): boolean {
+  return source.lifecycle !== "disconnected" || source.snapshot.coverage?.historyOnly !== true;
+}
+
 export function hasSourceCredential(source: { credentialReference?: string | null }): boolean {
   return Boolean(source.credentialReference?.trim());
 }

@@ -137,6 +137,7 @@ export function createProductionServices(
     assetCards: new DatabaseAssetCardStore(database),
     assetSources,
     assetSourceDetails: database,
+    cryptoHistory: database,
     investmentBooks: database,
     manualAssetRecords,
     investmentCashflows,

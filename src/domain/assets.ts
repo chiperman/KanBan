@@ -47,6 +47,8 @@ export interface AssetProductCoverage {
 }
 
 export interface AssetSnapshotCoverage {
+  /** 仅为历史导入登记的快照，不能用末日金额代替当前余额。 */
+  historyOnly?: true;
   status: "complete" | "partial" | "unknown";
   /**
    * 平台账户总额可作为总资产的权威依据；持仓明细只描述当前可见明细。

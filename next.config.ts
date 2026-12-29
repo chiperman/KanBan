@@ -34,7 +34,7 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "no-store" }],
       },
       {
-        source: "/settings",
+        source: "/settings/:path*",
         headers: [{ key: "Cache-Control", value: "no-store" }],
       },
     ];

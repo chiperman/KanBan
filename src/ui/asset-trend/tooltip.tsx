@@ -209,7 +209,7 @@ export function trendTooltipRows(
   const formattedAmount =
     amount === null ? null : isSensitiveHidden ? "••••••" : formatAmount(amount);
   const prefix = inferred ? "推算 " : showingHistorical ? `${point.historicalLabel} ` : undefined;
-  const quality = inferred ? "按累计资金推算" : showingHistorical ? "早期记录" : "";
+  const quality = point.historyLabel ?? (inferred ? "按累计资金推算" : showingHistorical ? "早期记录" : "");
   const marker = inferred || showingHistorical ? undefined : trendAmountMarker(point);
 
   return [

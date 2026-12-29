@@ -16,11 +16,12 @@ import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { isIsoInstant } from "@/shared/guards";
 import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import type { AssetExchangeRate, AssetHolding, AssetMoney, AssetSnapshot } from "@/domain/assets";
-import type { AssetSourceSummary } from "@/domain/asset-sources";
+import { hasPortfolioSnapshot, type AssetSourceSummary } from "@/domain/asset-sources";
 
 export type ValuationSource = Pick<
   AssetSourceSummary,
   | "id"
+  | "lifecycle"
   | "kind"
   | "investmentBookId"
   | "label"
@@ -421,7 +422,7 @@ export function buildTotalValuation(
   const reconciliationIssues: ValuationReconciliationIssue[] = [];
 
   for (const source of sources) {
-    if (!hasManualAssetRecord(source)) continue;
+    if (!hasPortfolioSnapshot(source) || !hasManualAssetRecord(source)) continue;
     const { holdings, rates, gap, unvaluedCount: missing, amountIn } = sourceValuationInputs(source, reportingRates);
     if (source.sync.status === "expired") expiredCount++;
     if (source.snapshot.coverage?.products.some(({ capability, freshness }) =>

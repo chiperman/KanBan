@@ -1,4 +1,5 @@
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
+import { cryptoBasisLabel } from "@/domain/crypto-history";
 import { hasDailyAmount } from "@/domain/daily-asset-snapshots";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { ReportingCurrency } from "@/domain/valuation";
@@ -70,7 +71,8 @@ export function assetSourceTrendModel(
     if (!observation) missing++;
     else if (amount === null) unavailable++;
     else if (status !== "complete") abnormal++;
-    return { day, amount, observed: !!observation, status };
+    return { day, amount, observed: !!observation, status,
+      ...(observation?.historyBasis && { historyLabel: cryptoBasisLabel[observation.historyBasis] }) };
   });
   const { notice: rateNotice, emptyMessage } = trendRateMessages(missingRateDays, points, reportingCurrency);
   const limits = [

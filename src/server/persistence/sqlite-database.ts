@@ -9,6 +9,7 @@ import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/do
 import type { BookMemberChange, InvestmentBookId, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import type { DatabaseSync } from "node:sqlite";
+import { CryptoHistoryError, planCryptoHistory } from "@/server/crypto-history";
 import { openSqliteDashboard, type SqliteDashboardComposition } from "./sqlite-database-composition";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { manualAssetRecordChange } from "@/domain/manual-asset-records";
@@ -37,6 +38,26 @@ export class SqliteDashboardDatabase
     this.stores = openSqliteDashboard(databasePath);
     this.database = this.stores.database;
     this.longbridgeDailyAssets = new SqliteLongbridgeDailyAssets(this.stores);
+  }
+
+  reviewCryptoHistory(today: string, contents?: unknown, revision?: string) {
+    const { readModel, transactions, observations, investmentBooks } = this.stores;
+    const plan = () => planCryptoHistory(today, {
+      accounts: readModel.listSourcesSync(),
+      history: readModel.listImportedSourceHistoryObservationsSync(),
+      observations: readModel.listDailyAssetTrendObservationsSync(),
+      state: investmentBooks.preview(),
+      manualRecords: readModel.listManualAssetRecordsSync(),
+    }, contents);
+    if (revision === undefined) return transactions.read(() => plan().review);
+    return this.transaction(() => {
+      const { review, changes } = plan();
+      if (!contents || revision !== review.revision) {
+        throw new CryptoHistoryError("文件、账户范围或账本记录有变化，请重新预览");
+      }
+      observations.writeImportedHistory(changes, "import");
+      return review;
+    });
   }
 
   async listLongbridgeDailyAssets(now: string) {

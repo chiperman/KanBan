@@ -76,6 +76,7 @@ export function totalTrendObservationStatus(
 }
 
 export type SourceTrendEntry = {
+  historyBasis?: DailyAssetSourceSnapshot["historyBasis"];
   day: string;
   status?: TrendObservationStatus;
   total: DailyAssetSourceSnapshot["total"];
@@ -108,7 +109,8 @@ export function sourceTrendEntries(
   for (const [day, row] of byDay) {
     if (row.kind === "manual") continue;
     const source = withDailyConversions(row, { day, exchangeRates: rates.get(day) });
-    entries.push({ day, total: source.total, status: sourceTrendObservationStatus(source) });
+    entries.push({ day, total: source.total, status: sourceTrendObservationStatus(source),
+      ...(source.historyBasis && { historyBasis: source.historyBasis }) });
   }
   return entries.sort((a, b) => a.day.localeCompare(b.day));
 }

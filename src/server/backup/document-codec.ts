@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cryptoCutoff, cryptoSource, readCryptoProof } from "@/server/crypto-history";
 import { manualAssetNote } from "@/domain/manual-asset-records";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
@@ -28,8 +29,8 @@ import { validateBookLegacyCoverage, validateInvestmentBookState, type Investmen
 import { isCalendarDay, isIsoInstant, isRecord } from "@/shared/guards";
 
 const BACKUP_FORMAT = "personal-asset-dashboard-business-data";
-export const BACKUP_FORMAT_VERSION = 9;
-const SUPPORTED_BACKUP_VERSIONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, BACKUP_FORMAT_VERSION]);
+export const BACKUP_FORMAT_VERSION = 10;
+const SUPPORTED_BACKUP_VERSIONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, BACKUP_FORMAT_VERSION]);
 
 export const SENSITIVE_ASSET_DATA_WARNING =
   "备份仍包含敏感资产数据，请仅存放在受保护的位置。";
@@ -301,6 +302,7 @@ function restoredImportedSourceHistory(
       throw new Error("备份字段无效: " + label + ".complete/status");
     }
     return {
+      ...(raw.cryptoHistory === undefined ? {} : { cryptoHistory: readCryptoProof(raw.cryptoHistory, label) }),
       day: raw.day,
       sourceId: raw.sourceId,
       label: raw.label,
@@ -655,7 +657,19 @@ function validateReferences(state: BusinessDataState): void {
     ),
     "导入来源历史记录重复",
   );
+  const accounts = new Map(state.assetSources.map(source => [source.id, cryptoSource(source)]));
   for (const observation of state.importedAssetSourceHistoryObservations) {
+    const proof = observation.cryptoHistory;
+    if (proof) {
+      const account = accounts.get(observation.sourceId);
+      if (!account || account.kind !== observation.kind || account.account !== proof.account ||
+          observation.capturedAt !== cryptoCutoff(observation.day) || observation.total.USD == null ||
+          observation.total.CNY != null || observation.total.HKD != null ||
+          observation.complete !== (proof.basis !== "estimated") ||
+          observation.status !== (observation.complete ? "complete" : "incomplete")) {
+        throw new Error("备份中的虚拟货币来源身份、日末时间或金额与依据不一致");
+      }
+    }
     if (!sourceIds.has(observation.sourceId)) {
       throw new Error(
         "备份引用完整性失败: 导入历史 " + observation.day + " 引用了不存在的来源 " + observation.sourceId,

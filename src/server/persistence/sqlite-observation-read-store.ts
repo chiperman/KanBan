@@ -1,3 +1,4 @@
+import { preferSourceHistory } from "@/domain/crypto-history";
 import type { AssetExchangeRate } from "@/domain/assets";
 import { hasAllDailyAmounts, hasDailyAmount } from "@/domain/daily-asset-snapshots";
 import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
@@ -73,10 +74,12 @@ export class SqliteObservationReadStore {
     const { where, args } = observationFilters(query);
     const rows = this.database.prepare(`
       SELECT * FROM imported_asset_source_history_observations
-      ${where} ${query ? "AND kind = 'longbridge'" : ""}
+      ${where} ${query ? "AND (kind = 'longbridge' OR crypto_history_json IS NOT NULL)" : ""}
       ORDER BY day, source_id
     `).all(...args) as SqliteRow[];
-    return rows.map(row => ({ day: row.day as string, ...sourceFields(row) }));
+    return rows.map(row => ({ day: row.day as string, ...sourceFields(row),
+      ...(row.crypto_history_json && { cryptoHistory: JSON.parse(row.crypto_history_json as string) }),
+    }));
   }
 
   sourceTrend(query: AssetSourceDetailQuery, records: ManualAssetRecord[]) {
@@ -103,7 +106,10 @@ export class SqliteObservationReadStore {
       FROM daily_asset_source_trend_observations ${where}
     `).all(...args) as SqliteRow[];
     const byDay = new Map<string, DailyAssetSourceSnapshot>(rows.map(row => [row.day as string, sourceFields(row)]));
-    for (const row of this.listImportedSourceHistoryObservationsSync(query)) byDay.set(row.day, row);
+    for (const row of this.listImportedSourceHistoryObservationsSync(query)) {
+      const selected = preferSourceHistory(row, byDay.get(row.day));
+      if (selected) byDay.set(row.day, selected);
+    }
 
     const days: string[] = [];
     for (const [day, { total }] of byDay) {
@@ -126,7 +132,7 @@ export class SqliteObservationReadStore {
         SELECT MIN(day) AS day FROM daily_asset_source_trend_observations WHERE source_id = ?
         UNION ALL
         SELECT MIN(day) AS day FROM imported_asset_source_history_observations
-        WHERE source_id = ? AND kind = 'longbridge'
+        WHERE source_id = ? AND (kind = 'longbridge' OR crypto_history_json IS NOT NULL)
       )
     `).get(sourceId, sourceId);
     return typeof row?.day === "string" ? row.day : undefined;
