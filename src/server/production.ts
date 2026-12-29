@@ -141,6 +141,7 @@ export function createProductionServices(
     investmentCashflows,
     assetSourceLifecycle,
     dailyAssetSnapshots,
+    portfolioHistory: { version: () => database.dataVersion() },
     formalDailySettlements,
     formalSettlementExecutions,
     formalSettlementScheduler: new LocalFormalSettlementScheduler(undefined, { workspace: process.cwd(), dataDir }),

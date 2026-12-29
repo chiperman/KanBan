@@ -17,11 +17,12 @@ export default async function AssetsPage({ searchParams }: { searchParams: PageS
   await redirectLoopbackIpToLocalhost("/assets", searchParams);
   const query = await searchParams;
   const services = getServices();
-  if ((await services.auth.currentSession()) === null) redirect("/");
+  const session = await services.auth.currentSession();
+  if (session === null) redirect("/");
   const currentDay = shanghaiDay(services.clock.now());
   const day = query.day;
   if (!isCalendarDay(day) || day > currentDay) {
-    return <PortfolioWorkspace data={await readPortfolio(services, "assets")} />;
+    return <PortfolioWorkspace data={await readPortfolio(services, session, "assets")} />;
   }
 
   const id = typeof query.source === "string" ? query.source : "";

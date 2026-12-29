@@ -97,7 +97,8 @@ export default async function AssetDashboardPage({
   }
 
   const services = getServices()
-  if (await services.auth.currentSession() === null) {
+  const session = await services.auth.currentSession()
+  if (session === null) {
     const [owner, recovery] = await Promise.all([
       services.ownerCredentials.get(),
       services.ownerRecoveryCredentials.get(),
@@ -122,5 +123,5 @@ export default async function AssetDashboardPage({
     )
   }
 
-  return <PortfolioWorkspace data={await readPortfolio(services, "overview", await searchParams)} />
+  return <PortfolioWorkspace data={await readPortfolio(services, session, "overview", await searchParams)} />
 }
