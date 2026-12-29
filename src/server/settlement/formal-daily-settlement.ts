@@ -460,6 +460,10 @@ export class MarketCloseFormalDailySettlement
     if (hasUnsupportedSecurities(capturedSources)) {
       return this.recordUnsupportedSecurities(anchor, attemptedAt);
     }
+    // 先保留成功来源的市场证据并复核锚点和窗口。采集失败时留待重试，无需请求日 K。
+    if (captures.some((capture) => capture.snapshot === null)) {
+      return { outcome: "error", reason: "source-read-failed" };
+    }
     const closeErrors: string[] = [];
     let candleReadFailed = false;
     const confirmedCloses = new Map<string, ConfirmedClose>();
@@ -511,12 +515,6 @@ export class MarketCloseFormalDailySettlement
       }),
     );
 
-    const captureErrors = captures.flatMap((capture) =>
-      capture.snapshot === null
-        ? [`${capture.source.label}：${capture.diagnostic ?? "日结来源读取失败"}`]
-        : [],
-    );
-    if (captureErrors.length > 0) return { outcome: "error", reason: "source-read-failed" };
     if (candleReadFailed) return { outcome: "error", reason: "candle-read-failed" };
     if (closeErrors.length > 0) return { outcome: "waiting", reason: "official-close-pending" };
 
