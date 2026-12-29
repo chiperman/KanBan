@@ -25,6 +25,7 @@ import { useCloseOnFieldDisabled } from "@/ui/vibe/use-close-on-field-disabled";
 import { useNarrowViewport } from "@/ui/vibe/use-narrow-viewport";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
+import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 
 const calendarSettings = {
   locale: "zh-CN",
@@ -38,8 +39,12 @@ function CalendarNavigation({ clear }: { clear?: () => void }) {
   return (
     <div className="vibe-date-field__head-actions">
       {clear ? <Button type="button" className="vibe-date-field__clear" onClick={clear}>清空</Button> : null}
-      <CalendarPrevious className="vibe-date-field__month-button is-previous" aria-label="上个月"><span /></CalendarPrevious>
-      <CalendarNext className="vibe-date-field__month-button is-next" aria-label="下个月"><span /></CalendarNext>
+      <VibeTooltip label="上个月">
+        <CalendarPrevious className="vibe-date-field__month-button is-previous" aria-label="上个月"><span /></CalendarPrevious>
+      </VibeTooltip>
+      <VibeTooltip label="下个月">
+        <CalendarNext className="vibe-date-field__month-button is-next" aria-label="下个月"><span /></CalendarNext>
+      </VibeTooltip>
     </div>
   );
 }
@@ -169,9 +174,11 @@ export function VibeDateField({
                   if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
                 }}
               />
-              <DatePickerTrigger ref={triggerRef} className="vibe-date-field__calendar-button" aria-label={`选择${label}`}>
-                <VibeIcon name="calendar" className="vibe-date-field__calendar-icon" still={disabled} />
-              </DatePickerTrigger>
+              <VibeTooltip label={`选择${label}`}>
+                <DatePickerTrigger ref={triggerRef} className="vibe-date-field__calendar-button" aria-label={`选择${label}`}>
+                  <VibeIcon name="calendar" className="vibe-date-field__calendar-icon" still={disabled} />
+                </DatePickerTrigger>
+              </VibeTooltip>
             </span>
             {invalid ? <p className="vibe-date-field__error" id={errorId} role="alert">请输入可选日期，格式为 YYYY/MM/DD。</p> : null}
           </>

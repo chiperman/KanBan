@@ -46,7 +46,7 @@ export function ManualRecordDeleteDialog({
   const name = assetSourceDisplayName(source);
   const latest = source.manualRecords?.find(row => row.day !== record.day);
   const description = !latest
-    ? "这是唯一一笔记录。删除后此来源将没有余额记录。"
+    ? "这是唯一一笔记录。删除后此账户将没有余额记录。"
     : latest.day > record.day
       ? "删除这笔历史记录不会改变当前余额。"
       : `删除后将恢复为 ${latest.day} 的余额。`;

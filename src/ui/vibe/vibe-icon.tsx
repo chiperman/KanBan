@@ -13,8 +13,10 @@ import Eye from "kubai-icons-react/line/icons/eye";
 import EyeOff from "kubai-icons-react/line/icons/eye-off";
 import Key from "kubai-icons-react/line/icons/key";
 import LayoutGrid from "kubai-icons-react/line/icons/layout-grid";
+import List from "kubai-icons-react/line/icons/list";
 import Lock from "kubai-icons-react/line/icons/lock";
 import Monitor from "kubai-icons-react/line/icons/monitor";
+import MoreHorizontal from "kubai-icons-react/line/icons/more-horizontal";
 import Moon from "kubai-icons-react/line/icons/moon";
 import Plus from "kubai-icons-react/line/icons/plus";
 import Search from "kubai-icons-react/line/icons/search";
@@ -52,12 +54,14 @@ const icons = {
   "arrow-right": ArrowRight,
   search: Search,
   calendar: Calendar,
+  list: List,
   eye: Eye,
   "eye-off": EyeOff,
   key: Key,
   lock: Lock,
   sun: Sun,
   moon: Moon,
+  more: MoreHorizontal,
   computer: Monitor,
   upload: Upload,
 };

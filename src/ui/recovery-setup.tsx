@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import {
   requestRecoveryCheck,
@@ -16,7 +16,7 @@ import { VibeVerificationCode, type VibeVerificationCodeHandle } from "@/ui/vibe
 
 interface RecoverySetupProps {
   configured: boolean;
-  onConfigured?(): void;
+  onConfigured(): void;
 }
 
 export function RecoverySetup({ configured, onConfigured }: RecoverySetupProps) {
@@ -26,7 +26,6 @@ export function RecoverySetup({ configured, onConfigured }: RecoverySetupProps) 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [configuredNow, setConfiguredNow] = useState(configured);
   const [needsCheck, setNeedsCheck] = useState(false);
   const [notice, setNotice] = useState("");
   const [showSecret, setShowSecret] = useState(false);
@@ -34,8 +33,7 @@ export function RecoverySetup({ configured, onConfigured }: RecoverySetupProps) 
   const codeRef = useRef<VibeVerificationCodeHandle>(null);
   const pendingRef = useRef(false);
   const needsCheckRef = useRef(false);
-
-  useEffect(() => { setConfiguredNow(configured); }, [configured]);
+  const action = needsCheck ? "核对" : configured ? "更新" : "配置";
 
   function openDialog() {
     if (pendingRef.current) return;
@@ -89,13 +87,12 @@ export function RecoverySetup({ configured, onConfigured }: RecoverySetupProps) 
   function savedSuccessfully() {
     needsCheckRef.current = false;
     setNeedsCheck(false);
-    setConfiguredNow(true);
     setOpen(false);
     setOptions(null);
     setCode("");
     setError("");
     setSaved(true);
-    onConfigured?.();
+    onConfigured();
   }
 
   async function checkSavedSecret() {
@@ -149,14 +146,20 @@ export function RecoverySetup({ configured, onConfigured }: RecoverySetupProps) 
   }
 
   return (
-    <>
+    <div className="settings-row security-method">
+      <div>
+        <h2>TOTP 登录</h2>
+        <p>{needsCheck ? "保存结果待核对" : configured ? "已配置" : "未配置"}</p>
+      </div>
       <VibeButton
         type="button"
+        size="compact"
+        aria-label={`${action} TOTP 登录`}
         disabled={pending}
         onClick={openDialog}
         variant="outline"
       >
-        {needsCheck ? "核对 TOTP 登录" : configuredNow ? "更新 TOTP 登录" : "配置 TOTP 登录"}
+        {action}
       </VibeButton>
       {saved ? (
         <VibeNotice
@@ -254,6 +257,6 @@ export function RecoverySetup({ configured, onConfigured }: RecoverySetupProps) 
           ) : null}
         </VibeDialog>
       ) : null}
-    </>
+    </div>
   );
 }

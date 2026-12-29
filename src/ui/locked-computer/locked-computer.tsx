@@ -4,6 +4,7 @@ import { Toggle } from "@ui-sdk/react/toggle";
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
+import { VibeTooltip } from "../vibe/vibe-tooltip";
 import {
   ART, CABLE, CABLE_WIDTH, FRONT, GLASS, KEYS, KEYBOARD_TOP, MONITOR_SIDE, MONITOR_TOP,
   POWER_FACE, POWER_POINT, SCREEN_CONTENT, SCREEN_OUTLINE, SCREEN_RECESS, SYSTEM_FRONT,
@@ -168,7 +169,8 @@ export function LockedComputer() {
   return (
     <div className="login-product-visual" data-powered={powered}>
       <svg
-        aria-labelledby={`${id}-title ${id}-description`}
+        aria-label={`个人资产看板电脑，${powered ? "已开机" : "已关机"}`}
+        aria-describedby={`${id}-description`}
         className="locked-product-flow locked-computer"
         data-testid="locked-product-flow"
         focusable="false"
@@ -179,7 +181,6 @@ export function LockedComputer() {
         role="img"
         viewBox="0 0 680 600"
       >
-        <title id={`${id}-title`}>{`个人资产看板电脑，${powered ? "已开机" : "已关机"}`}</title>
         <desc id={`${id}-description`}>
           屏幕展示 Longbridge、Binance、OKX、Bitget 和 Web3 只读资产汇总动画。
           电源可开关，键盘仅有按压反馈。
@@ -277,13 +278,15 @@ export function LockedComputer() {
           ))}
         </g>
       </svg>
-      <Toggle
-        aria-label="电脑电源"
-        pressed={powered}
-        className="locked-computer-power"
-        onPressedChange={togglePower}
-        style={{ left: `${POWER_POINT[0] / 6.8}%`, top: `${POWER_POINT[1] / 6}%` }}
-      />
+      <VibeTooltip label={powered ? "关闭插画电源" : "打开插画电源"}>
+        <Toggle
+          aria-label="电脑电源"
+          pressed={powered}
+          className="locked-computer-power"
+          onPressedChange={togglePower}
+          style={{ left: `${POWER_POINT[0] / 6.8}%`, top: `${POWER_POINT[1] / 6}%` }}
+        />
+      </VibeTooltip>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
 
 // 首屏 HTML 可以先于 React 到达。仅接管工作台的普通主导航，脚本未能加载时仍可打开原链接。
@@ -31,16 +31,25 @@ const PORTFOLIO_BOOTSTRAP = `(() => {
 
 type NavigationScript = HTMLScriptElement & { takeDestination?(): string | undefined };
 
+const subscribe = () => () => {};
+const clientSnapshot = () => false;
+const serverSnapshot = () => true;
+
 export function InitialPortfolioNavigation() {
   const navigate = usePortfolioNavigation();
+  // 仅首屏 HTML 和水合时匹配脚本。站内导航由 React 直接接管，不再创建脚本。
+  const initial = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
   const script = useRef<NavigationScript>(null);
+  const mounted = useRef(false);
   useEffect(() => {
-    const element = script.current;
+    mounted.current = true;
+    const href = script.current?.takeDestination?.();
     // Next 在上层的 effect 中接管 history，等本轮挂载结束再交接最后一次选择。
-    queueMicrotask(() => {
-      const href = element?.takeDestination?.();
-      if (href && element?.isConnected) navigate?.(href);
+    if (href) queueMicrotask(() => {
+      if (mounted.current) navigate?.(href);
     });
+    return () => { mounted.current = false; };
   }, [navigate]);
+  if (!initial) return null;
   return <script ref={script} dangerouslySetInnerHTML={{ __html: PORTFOLIO_BOOTSTRAP }} />;
 }

@@ -4,11 +4,6 @@
   margin-block-end: var(--vibe-space-4);
 }
 
-.settings-main > .workspace-view-navigation {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
 .workbench-sidebar > .workbench-utilities {
   gap: var(--vibe-space-2);
 }
@@ -301,8 +296,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .asset-source-detail__setting-section,
-  .data-maintenance-section {
+  .asset-source-detail__setting-section {
     grid-template-columns: minmax(8em, 1fr) minmax(0, 4fr);
   }
 
@@ -313,13 +307,11 @@
 }
 
 @media (max-width: 639px) {
-  .asset-source-detail__settings,
-  .data-maintenance-panel {
+  .asset-source-detail__settings {
     padding-inline: var(--vibe-space-4);
   }
 
-  .asset-source-detail__setting-section,
-  .data-maintenance-section {
+  .asset-source-detail__setting-section {
     padding-block: var(--vibe-space-6);
   }
 

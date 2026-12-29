@@ -1,3 +1,4 @@
+import { PLUGIN_SERVICES } from "@/domain/plugin-services";
 import { managedRecordsHref } from "./investment-books/navigation";
 
 export const PRIMARY_DESTINATIONS = [
@@ -19,22 +20,24 @@ export const SETTINGS_SECTIONS = [
 
 export const QUICK_COMMANDS = [
   { href: "/performance?entry=balance", label: "更新余额", keywords: "手工 当日余额 资产", icon: "plus" },
-  { href: "/performance?entry=settings", label: "账本设置", keywords: "期初本金 收益 归属", icon: "sliders" },
+  { href: "/performance?view=manage", label: "管理记录", keywords: "账本 记账记录 期初本金 出入金 估值 历史导入", icon: "list" },
   { href: "/performance?entry=record", label: "记账", keywords: "入金 出金 记录", icon: "plus" },
   { href: "/performance?view=records", label: "收益日历", keywords: "每日记录 年度对比 月历 流水", icon: "calendar" },
   { href: "/performance?view=performance", label: "收益分析", keywords: "账本 收益率 走势", icon: "performance" },
 ] as const;
 
 export const COMMAND_SHORTCUTS = [
-  { href: "/asset-sources/new", label: "新增来源", keywords: "添加 接入 账户" },
+  { href: "/asset-sources/new", label: "添加账户", keywords: "新增 接入 平台 钱包 手工" },
   { href: managedRecordsHref("funds"), label: "资金流水", keywords: "投资 出入金" },
   { href: managedRecordsHref("valuations"), label: "历史估值", keywords: "投资 资产金额" },
-  { href: "/performance?view=manage", label: "管理记录", keywords: "账本 记账记录 出入金 估值 历史导入" },
   ...SETTINGS_SECTIONS,
-  { href: "/assets?picker=open", label: "全部来源", keywords: "资产 账户 管理" },
-  { href: "/settings?view=data#collection-settlement-title", label: "自动采集与日结", keywords: "设置 后台" },
-  { href: "/settings?view=data#data-checks-title", label: "数据检查", keywords: "设置 同步 诊断" },
-  { href: "/settings?view=data#history-coverage", label: "历史覆盖", keywords: "设置 观测 缺口 过期" },
-  { href: "/settings?view=data#external-services", label: "行情与链上服务", keywords: "设置 节点 参考价格" },
+  { href: "/assets?picker=open", label: "全部账户", keywords: "资产 管理 筛选" },
+  { href: "/settings?view=data#source-checks-title", label: "账户同步", keywords: "设置 数据检查 估值 采集 日结 诊断" },
+  { href: "/settings?view=data#history-coverage", label: "历史记录", keywords: "设置 历史覆盖 观测 缺口 过期" },
+  ...Object.values(PLUGIN_SERVICES).map(({ pluginId, title, field }) => ({
+    href: `/settings?view=plugins#plugin-${pluginId}`,
+    label: `${title}设置`,
+    keywords: `插件 行情 节点 ${field}`,
+  })),
   { href: "/settings?view=data#business-data-backup-title", label: "备份与恢复", keywords: "设置 导入 导出" },
 ] as const;

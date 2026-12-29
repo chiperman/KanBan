@@ -16,7 +16,7 @@ import {
   SelectLabel,
   SelectTrigger,
 } from "@ui-sdk/react/select";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { restoreFocusAfterOutsidePress } from "@/ui/vibe/restore-focus-after-outside-press";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
@@ -102,6 +102,7 @@ export interface VibeSelectProps<Value extends string = string> {
   label: string;
   onValueChange(value: Value): void;
   options: readonly VibeSelectOption<Value>[];
+  placeholder?: string;
   status?: ReactNode;
   description?: string;
   value: Value | null;
@@ -115,6 +116,7 @@ export function VibeSelect<Value extends string>({
   label,
   onValueChange,
   options,
+  placeholder = "请选择",
   status,
   description,
   value,
@@ -122,13 +124,27 @@ export function VibeSelect<Value extends string>({
 }: VibeSelectProps<Value>) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const items = useMemo(() => [...options], [options]);
   const selected = items.find((option) => option.value === value);
+  const displayLabel = selected?.label ?? placeholder;
   const rootClassName = variant === "field"
     ? "vibe-select vibe-field vibe-select--field"
     : `vibe-select vibe-select--compact${variant === "wide" ? " vibe-select--wide" : ""}`;
 
   useCloseOnFieldDisabled(triggerRef, open, setOpen);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!open || !list) return;
+    // 弹层避让视口时可能在键盘高亮之后缩短。
+    const observer = new ResizeObserver(() => {
+      if (list.dataset.modality !== "keyboard" || list.scrollHeight <= list.clientHeight) return;
+      list.querySelector("[data-highlighted]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [open]);
 
   return (
     <div className={rootClassName} data-vibe-component="select" data-vibe-variant={variant}>
@@ -154,18 +170,19 @@ export function VibeSelect<Value extends string>({
         {hideLabel ? null : <SelectLabel className="vibe-field__label">{label}</SelectLabel>}
         <SelectTrigger ref={triggerRef} id={fieldId} aria-describedby={[
           status && fieldId + "-status", description && fieldId + "-description",
-        ].filter(Boolean).join(" ") || undefined} className="vibe-select__trigger" aria-label={hideLabel ? `${label}：${selected?.label ?? "请选择"}` : undefined}>
+        ].filter(Boolean).join(" ") || undefined} className="vibe-select__trigger" aria-label={hideLabel ? `${label}：${displayLabel}` : undefined}>
           {status && <span className="vibe-select__signal" id={fieldId + "-status"}>{status}</span>}
-          <span>{selected?.label ?? "请选择"}</span>
+          <span>{displayLabel}</span>
           <span className="vibe-select__chevron" aria-hidden="true" />
         </SelectTrigger>
         <SelectContent
+          ref={listRef}
           className="vibe-select__options"
           data-vibe-component="select-options"
           data-vibe-variant={variant}
           align="start"
           alignItemWithTrigger={false}
-          sideOffset={4}
+          sideOffset={8}
           collisionPadding={12}
         >
           {description && <div aria-hidden="true" className="vibe-select__description">{description}</div>}

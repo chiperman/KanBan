@@ -6,12 +6,13 @@ import { longbridgeReferenceRates, sourceValuationInputs } from "@/domain/valuat
 import type { AssetSourceSummary, DailyAssetTrendObservation } from "@/server/ports";
 import { sourceSyncFailureReason, sourceSyncTone } from "@/ui/asset-source-status";
 
-export type DataHealthSource = Omit<AssetSourceSummary, "credentialReference">;
+export type DataHealthSource = Omit<AssetSourceSummary, "credentialReference"> & { credentialAvailable: boolean };
 
 type DiagnosticReason = {
   label: string;
   tone: "error" | "warning" | "muted";
   recovery?: boolean;
+  priceSetup?: boolean;
 };
 
 function valuationReasons(source: DataHealthSource, rates: DataHealthSource["snapshot"]["exchangeRates"]): DiagnosticReason[] {
@@ -20,10 +21,17 @@ function valuationReasons(source: DataHealthSource, rates: DataHealthSource["sna
   const { holdings, amountIn, hasValueGap } = sourceValuationInputs(source, rates);
   const coverage = source.snapshot.coverage;
   if (!coverage?.totalIsAuthoritative) {
-    const reasons = new Set(holdings.flatMap(({ valuation }) =>
-      valuation.status === "unvalued" ? [valuation.reason] : []
-    ));
-    if (reasons.size) return Array.from(reasons, label => ({ label, tone: "error" }));
+    const reasons = new Map<string, DiagnosticReason>();
+    for (const { valuation } of holdings) {
+      if (valuation.status !== "unvalued") continue;
+      const priceSetup = valuation.missingPriceService === "coinGecko";
+      reasons.set(valuation.reason, {
+        label: priceSetup ? "上次同步时未配置 CoinGecko 行情" : valuation.reason,
+        tone: priceSetup ? "warning" : "error",
+        priceSetup,
+      });
+    }
+    if (reasons.size) return [...reasons.values()];
   }
 
   const incomplete = hasValueGap || amountIn("USD") === null;
@@ -32,8 +40,8 @@ function valuationReasons(source: DataHealthSource, rates: DataHealthSource["sna
   if (!incomplete && (coverage?.totalIsAuthoritative || (!partial && !unknown))) return [];
 
   const tone = incomplete && !unknown ? "error" : "warning";
-  const reason = partial ? "来源覆盖不完整"
-    : unknown ? "尚未确认来源总额覆盖"
+  const reason = partial ? "账户覆盖不完整"
+    : unknown ? "尚未确认账户总额覆盖"
       : "缺少可靠估值或折算依据";
   const details = coverage?.products.flatMap(({ message }) => message ? [message] : []) ?? [];
   return Array.from(new Set([reason, ...details]), label => ({ label, tone }));
@@ -42,11 +50,16 @@ function valuationReasons(source: DataHealthSource, rates: DataHealthSource["sna
 export function diagnoseSources(sources: DataHealthSource[]) {
   const rates = longbridgeReferenceRates(sources);
   return sources.flatMap(source => {
+    const name = assetSourceDisplayName(source);
+    if (source.lifecycle === "disconnected") {
+      const reasons: DiagnosticReason[] = [{ label: "已断开", tone: "muted" }];
+      return [{ name, reasons, source }];
+    }
     const reasons = valuationReasons(source, rates);
     const tone = sourceSyncTone(source);
     if (tone === "error") reasons.unshift({ label: `同步失败：${sourceSyncFailureReason(source)}`, tone, recovery: true });
     if (tone === "warning") reasons.unshift({ label: "最后成功数据已过期", tone });
-    return reasons.length ? [{ name: assetSourceDisplayName(source), reasons, source }] : [];
+    return reasons.length ? [{ name, reasons, source }] : [];
   });
 }
 

@@ -1,11 +1,13 @@
 "use client";
 
-import { VibeIcon, type VibeIconName } from "./vibe-icon";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
+
+import { VibeIcon, type VibeIconName } from "./vibe-icon";
+import { VibeTooltip } from "./vibe-tooltip";
 
 export function VibeSegmentedControl<const Value extends string>({
   label, options, value, disabled, onValueChange,
@@ -27,12 +29,16 @@ export function VibeSegmentedControl<const Value extends string>({
       }}
     >
       <SegmentedControlIndicator className="vibe-segmented__indicator" />
-      {options.map(option => (
-        <SegmentedControlItem key={option.value} className="vibe-segmented__item" value={option.value}
-          aria-label={option.icon ? option.label : undefined} title={option.icon ? option.label : undefined}>
-          {option.icon ? <VibeIcon name={option.icon} /> : option.label}{option.count !== undefined && <small> {option.count}</small>}
-        </SegmentedControlItem>
-      ))}
+      {options.map(option => {
+        const item = (
+          <SegmentedControlItem key={option.value} className="vibe-segmented__item" data-value={option.value} value={option.value}
+            aria-label={option.icon ? option.label : undefined}>
+            {option.icon ? <VibeIcon name={option.icon} /> : option.label}
+            {option.count !== undefined && <small> {option.count}</small>}
+          </SegmentedControlItem>
+        );
+        return option.icon ? <VibeTooltip key={option.value} label={option.label}>{item}</VibeTooltip> : item;
+      })}
     </SegmentedControl>
   );
 }

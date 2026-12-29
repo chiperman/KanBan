@@ -72,7 +72,7 @@ export function ManualAssetRecordDialog({sourceId,sourceName,currentDay,defaultC
         disabled={inAShares} value={currency} onValueChange={setSelectedCurrency} options={CURRENCY_OPTIONS} />
       <p className="trend-note">{previous && (!record || replacingCurrency)
         ? <>当天已记录 <AssetFinancialValue unit={previous.currency}>{previous.amount}</AssetFinancialValue>，{replacingCurrency && `请填写 ${currency} 金额，`}保存后将更新这笔余额。</>
-        : "每天保留一条资产总额。最新记录会更新来源当前金额，入金和出金另行记录。"}</p>
+        : "每天保留一条资产总额。最新记录会更新账户当前金额，入金和出金另行记录。"}</p>
     </>}
   </FinancialRecordDialog>;
 }

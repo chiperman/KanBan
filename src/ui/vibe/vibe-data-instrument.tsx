@@ -1,6 +1,7 @@
 import type { HTMLAttributes, ReactNode } from "react";
 
 import { VibeLiveCounter } from "@/ui/vibe/vibe-live-counter";
+import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 
 export interface VibeBarSegment {
   key: string;
@@ -153,6 +154,7 @@ type VibeStatusTone =
   | "error";
 
 interface VibeStatusTagProps extends HTMLAttributes<HTMLSpanElement> {
+  hint?: string;
   children: ReactNode;
   tone?: VibeStatusTone;
 }
@@ -160,10 +162,11 @@ interface VibeStatusTagProps extends HTMLAttributes<HTMLSpanElement> {
 export function VibeStatusTag({
   children,
   className,
+  hint,
   tone = "muted",
   ...props
 }: VibeStatusTagProps) {
-  return (
+  const tag = (
     <span
       className={["vibe-status-tag", `vibe-status-tag--${tone}`, className]
         .filter(Boolean)
@@ -176,4 +179,5 @@ export function VibeStatusTag({
       {children}
     </span>
   );
+  return hint ? <VibeTooltip label={hint}>{tag}</VibeTooltip> : tag;
 }

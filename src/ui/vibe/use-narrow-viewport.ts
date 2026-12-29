@@ -1,21 +1,15 @@
 import { useSyncExternalStore } from "react";
 
-const narrowViewport = "(max-width: 639px)";
-
-function subscribe(onChange: () => void) {
-  const media = window.matchMedia(narrowViewport);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
+function viewportQuery(query: string) {
+  function subscribe(onChange: () => void) {
+    const media = window.matchMedia(query);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }
+  return function useViewportQuery() {
+    return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
+  };
 }
 
-function getSnapshot() {
-  return window.matchMedia(narrowViewport).matches;
-}
-
-function getServerSnapshot() {
-  return false;
-}
-
-export function useNarrowViewport() {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-}
+export const useNarrowViewport = viewportQuery("(max-width: 639px)");
+export const useCompactToolbar = viewportQuery("(max-width: 1023px)");

@@ -10,6 +10,7 @@ import type {
   ReactNode,
 } from "react";
 import Link from "next/link";
+import { VibeTooltip } from "./vibe-tooltip";
 
 type VibeButtonVariant = "primary" | "outline" | "text" | "tab";
 type VibeButtonSize = "regular" | "compact";
@@ -18,6 +19,7 @@ type VibeButtonTone = "default" | "danger";
 
 interface VibeButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
+  hint?: string;
   ref?: Ref<HTMLButtonElement>;
   variant?: VibeButtonVariant;
   size?: VibeButtonSize;
@@ -37,7 +39,8 @@ interface VibeLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
   wrap?: boolean;
 }
 
-function actionClasses(
+function actionPresentation(
+  component: "button" | "link",
   variant: VibeButtonVariant,
   size: VibeButtonSize,
   shape: VibeButtonShape,
@@ -45,7 +48,7 @@ function actionClasses(
   wrap: boolean,
   className?: string,
 ) {
-  return [
+  const classes = [
     "vibe-button",
     `vibe-button--${variant}`,
     `vibe-button--${size}`,
@@ -56,6 +59,14 @@ function actionClasses(
   ]
     .filter(Boolean)
     .join(" ");
+  return {
+    className: classes,
+    "data-vibe-component": component,
+    "data-vibe-variant": variant,
+    "data-vibe-size": size,
+    "data-vibe-shape": shape,
+    "data-vibe-tone": tone,
+  };
 }
 
 export function VibeButton(props: VibeButtonProps) {
@@ -65,27 +76,30 @@ export function VibeButton(props: VibeButtonProps) {
 export function VibeButtonSurface({
   children,
   className,
+  hint,
   ref,
-  variant = "outline",
   size = "regular",
   shape = "default",
+  variant = shape === "square" ? "text" : "outline",
   tone = "default",
   wrap = false,
   sdk = false,
   ...props
 }: VibeButtonProps & { sdk?: boolean }) {
-  const presentation = {
-    ref,
-    className: actionClasses(variant, size, shape, tone, wrap, className),
-    "data-vibe-component": "button",
-    "data-vibe-variant": variant,
-    "data-vibe-size": size,
-    "data-vibe-shape": shape,
-    "data-vibe-tone": tone,
-  };
-  return sdk
-    ? <Button {...presentation} {...props} onClick={props.onClick as ComponentProps<typeof Button>["onClick"]}>{children}</Button>
-    : <button {...presentation} {...props}>{children}</button>;
+  const presentation = actionPresentation("button", variant, size, shape, tone, wrap, className);
+  const button = sdk ? (
+    <Button
+      ref={ref}
+      {...presentation}
+      {...props}
+      focusableWhenDisabled={!!hint && !props["aria-busy"]}
+      onClick={props.onClick as ComponentProps<typeof Button>["onClick"]}
+    >
+      {children}
+    </Button>
+  ) : <button ref={ref} {...presentation} {...props}>{children}</button>;
+  const label = hint ?? (shape === "square" ? props["aria-label"] : undefined);
+  return label ? <VibeTooltip label={label}>{button}</VibeTooltip> : button;
 }
 
 type VibeToggleProps = Omit<VibeButtonProps, "onClick" | "type" | "value"> &
@@ -107,43 +121,20 @@ export function VibeLink({
   onNavigate,
   prefetch,
   className,
-  variant = "outline",
   size = "regular",
   shape = "default",
+  variant = shape === "square" ? "text" : "outline",
   tone = "default",
   wrap = false,
   ...props
 }: VibeLinkProps) {
-  const classNames = actionClasses(variant, size, shape, tone, wrap, className);
-  if (typeof props.href === "string" && props.href.startsWith("/")) {
-    return (
-      <Link
-        onNavigate={onNavigate}
-        prefetch={prefetch}
-        className={classNames}
-        data-vibe-component="link"
-        data-vibe-variant={variant}
-        data-vibe-size={size}
-        data-vibe-shape={shape}
-        data-vibe-tone={tone}
-        {...props}
-        href={props.href}
-      >
-        {children}
-      </Link>
-    );
-  }
-  return (
-    <a
-      className={classNames}
-      data-vibe-component="link"
-      data-vibe-variant={variant}
-      data-vibe-size={size}
-      data-vibe-shape={shape}
-      data-vibe-tone={tone}
-      {...props}
-    >
+  const presentation = actionPresentation("link", variant, size, shape, tone, wrap, className);
+  const link = typeof props.href === "string" && props.href.startsWith("/") ? (
+    <Link onNavigate={onNavigate} prefetch={prefetch} {...presentation} {...props} href={props.href}>
       {children}
-    </a>
+    </Link>
+  ) : (
+    <a {...presentation} {...props}>{children}</a>
   );
+  return shape === "square" ? <VibeTooltip label={props["aria-label"]}>{link}</VibeTooltip> : link;
 }

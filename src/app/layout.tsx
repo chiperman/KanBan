@@ -1,3 +1,4 @@
+import { LongbridgeRealtimeProvider } from "@/ui/use-longbridge-realtime";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { Suspense, type ReactNode } from "react";
@@ -9,8 +10,8 @@ import "./command-menu.css";
 import "./product-layout.css";
 import "./vibe-components.css";
 import { HoldingsHistoryProvider } from "@/ui/holdings/navigation";
-import { ThemeInitializer } from "@/ui/theme-switcher";
-import { THEME_BOOTSTRAP_SCRIPT } from "@/ui/theme-bootstrap";
+import { ThemeBootstrap, ThemeProvider } from "@/ui/theme-switcher";
+import { VibeTooltipProvider } from "@/ui/vibe/vibe-tooltip";
 import { AssetRefreshProvider } from "@/ui/asset-refresh-provider";
 import { DisplayFontPreload } from "@/ui/display-font-preload";
 import {
@@ -23,8 +24,9 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const storedSensitiveInfoPreference =
-    (await cookies()).get("pad-sensitive-info")?.value;
+  const preferences = await cookies();
+  const currency = preferences.get("pad-reporting-currency")?.value;
+  const storedSensitiveInfoPreference = preferences.get("pad-sensitive-info")?.value;
   const initialSensitiveInfoPreference =
     storedSensitiveInfoPreference === "shown" ||
     storedSensitiveInfoPreference === "hidden"
@@ -34,10 +36,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="zh-CN" suppressHydrationWarning>
       <head>
-        <script
-          dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }}
-          id="theme-bootstrap"
-        />
+        <ThemeBootstrap />
       </head>
       {/* 在文档层等待入口脚本，避免 React 在模块下载期间反复尝试接管。
           边界包含 body，首屏和普通链接在脚本执行前仍可见。 */}
@@ -45,11 +44,17 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <body>
           <DisplayFontPreload />
           <WorkbenchDisplayPreferencesProvider
+            initialCurrency={currency === "CNY" || currency === "HKD" ? currency : "USD"}
             initialSensitiveInfoPreference={initialSensitiveInfoPreference}
           >
             <AssetRefreshProvider>
-              <ThemeInitializer />
-              <HoldingsHistoryProvider>{children}</HoldingsHistoryProvider>
+              <ThemeProvider>
+                <VibeTooltipProvider>
+                  <LongbridgeRealtimeProvider>
+                    <HoldingsHistoryProvider>{children}</HoldingsHistoryProvider>
+                  </LongbridgeRealtimeProvider>
+                </VibeTooltipProvider>
+              </ThemeProvider>
             </AssetRefreshProvider>
           </WorkbenchDisplayPreferencesProvider>
         </body>

@@ -222,18 +222,6 @@ html {
   padding-bottom: var(--vibe-space-16);
 }
 
-@media (hover: hover) {
-  .workbench-page-header__actions > .vibe-select .vibe-select__trigger:hover {
-    background: var(--raised);
-  }
-}
-
-.workbench-page-header__actions
-  > .vibe-select
-  .vibe-select__trigger[aria-expanded="true"] {
-  background: var(--raised);
-}
-
 .workbench-page-header__actions .asset-refresh-controls {
   position: relative;
   display: flex;

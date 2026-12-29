@@ -16,7 +16,7 @@ export default function NotFound() {
         <p className="not-found-code">404</p>
         <h1 className="setup-title">页面不存在</h1>
         <p className="setup-copy">
-          链接可能已失效，或对应的资产来源已被删除。
+          链接可能已失效，或对应的账户已被删除。
         </p>
         <div className="not-found-actions">
           <VibeLink href="/" variant="primary">返回总览</VibeLink>

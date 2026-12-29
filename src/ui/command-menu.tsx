@@ -2,7 +2,7 @@
 
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
-import { useShortcut } from "@ui-sdk/react/shortcuts";
+import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -13,7 +13,7 @@ import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferenc
 import { type AssetRefreshRegistration, useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeIcon, type VibeIconName } from "@/ui/vibe/vibe-icon";
-import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
+import { useCompactToolbar } from "@/ui/vibe/use-narrow-viewport";
 
 interface WorkbenchCommand {
   id: string;
@@ -38,6 +38,8 @@ export function CommandMenu({
   refreshEnabled, sources,
 }: { refreshEnabled: boolean; sources?: AssetRefreshRegistration["sources"] }) {
   const router = useRouter();
+  const compact = useCompactToolbar();
+  const shortcut = useShortcutHint("mod+k");
   const navigate = usePortfolioNavigation();
   const refresh = useAssetRefresh();
   const [query, setQuery] = useState("");
@@ -103,7 +105,7 @@ export function CommandMenu({
       for (const source of sources ?? []) {
         if (source.displayName) accounts.push(link({
           href: "/assets?source=" + encodeURIComponent(source.id),
-          label: source.displayName, keywords: "来源 账户", icon: "holdings",
+          label: source.displayName, keywords: "账户", icon: "holdings",
         }));
         for (const item of source.holdings ?? []) {
           if (item.toLowerCase().includes(search)) holdings.add(item);
@@ -144,7 +146,7 @@ export function CommandMenu({
     });
     return [
       quick,
-      { label: "来源", items: accounts },
+      { label: "账户", items: accounts },
       { label: "持仓", items: [...holdings].slice(0, 20).map(label => link({
         href: "/assets?query=" + encodeURIComponent(label.trim()),
         label, keywords: "持仓", icon: "performance",
@@ -157,21 +159,19 @@ export function CommandMenu({
 
   return (
     <Dialog open={open} onOpenChange={(next) => next ? show(triggerRef.current) : close()}>
-      <VibeTooltip label="快捷命令 · ⌘K / Ctrl K" side="right">
-        <DialogTrigger
-          ref={triggerRef}
-          className="command-menu-trigger"
-          aria-label="打开快捷命令"
-          aria-keyshortcuts="Meta+K Control+K"
-          render={
-            <VibeButtonSurface variant="outline">
-              <VibeIcon name="search" />
-              <span className="workbench-control-label">搜索</span>
-              <kbd>⌘K</kbd>
-            </VibeButtonSurface>
-          }
-        />
-      </VibeTooltip>
+      <DialogTrigger
+        ref={triggerRef}
+        className="command-menu-trigger"
+        aria-label="打开快捷命令"
+        aria-keyshortcuts="Meta+K Control+K"
+        render={
+          <VibeButtonSurface variant="text" hint={compact ? "搜索" : undefined}>
+            <VibeIcon name="search" />
+            <span className="workbench-control-label">搜索</span>
+            <kbd aria-hidden="true">{shortcut.text}</kbd>
+          </VibeButtonSurface>
+        }
+      />
       <DialogBackdrop className="command-menu-backdrop" />
       <DialogContent
         ref={contentRef}
@@ -210,7 +210,7 @@ export function CommandMenu({
             <CommandInput
               ref={searchRef}
               aria-label="搜索命令"
-              placeholder={showSensitiveInfo ? "搜索来源、持仓或操作" : "搜索页面或操作"}
+              placeholder={showSensitiveInfo ? "搜索账户、持仓或操作" : "搜索页面或操作"}
               className="vibe-field__input"
               render={<input type="search" />}
               autoComplete="off"

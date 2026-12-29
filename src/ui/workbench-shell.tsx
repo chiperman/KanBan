@@ -7,23 +7,22 @@ import {
   type ReactNode,
   memo,
   useEffect,
-  useLayoutEffect,
   useState,
 } from "react";
 
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
-import { WorkbenchActionSlot } from "./workbench-page-header";
+import { useNarrowViewport } from "./vibe/use-narrow-viewport";
 import { PRIMARY_DESTINATIONS, SETTINGS_DESTINATION } from "@/ui/workbench-navigation";
 import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
 import { CommandMenu } from "@/ui/command-menu";
 import { LogoutButton } from "@/ui/logout-button";
+import { HeaderCurrency, PortfolioActions } from "@/ui/assets-header";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
 import {
   useWorkbenchDisplayPreferences,
 } from "@/ui/workbench-display-preferences";
 import { VibeButtonSurface, VibeLink, VibeToggle } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
-import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 import {
   AssetRefreshAvailabilityProvider,
   type AssetRefreshRegistration,
@@ -116,19 +115,17 @@ function WorkbenchPrivacyToggle() {
     useWorkbenchDisplayPreferences();
 
   return (
-    <VibeTooltip label="隐藏或显示关键信息" side="bottom">
-      <VibeToggle
-        aria-label="隐藏关键信息"
-        pressed={!showSensitiveInfo}
-        className="workbench-privacy-toggle"
-        data-testid="global-sensitive-info-toggle"
-        onPressedChange={toggleSensitiveInfo}
-        variant="outline"
-      >
-        <VibeIcon name={showSensitiveInfo ? "eye" : "eye-off"} />
-        <span className="workbench-control-label">{showSensitiveInfo ? "隐藏关键信息" : "显示关键信息"}</span>
-      </VibeToggle>
-    </VibeTooltip>
+    <VibeToggle
+      aria-label="隐藏关键信息"
+      hint={showSensitiveInfo ? "隐藏关键信息" : "显示关键信息"}
+      pressed={!showSensitiveInfo}
+      className="workbench-privacy-toggle"
+      data-testid="global-sensitive-info-toggle"
+      onPressedChange={toggleSensitiveInfo}
+      shape="square"
+    >
+      <VibeIcon name={showSensitiveInfo ? "eye" : "eye-off"} />
+    </VibeToggle>
   );
 }
 
@@ -136,21 +133,18 @@ function SettingsMenu({ onNavigate }: { onNavigate: (href: string) => void }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const settings = SETTINGS_DESTINATION;
-  const settingsHref = open
-    ? settings.href + "?from=" + encodeURIComponent(pathname + window.location.search)
-    : settings.href;
   useEffect(() => setOpen(false), [pathname]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={
-        <VibeButtonSurface className="workbench-tools-trigger" aria-label="设置菜单" variant="text" shape="square">
+        <VibeButtonSurface className="workbench-tools-trigger" aria-current={pathname === settings.href ? "page" : undefined} aria-label="设置菜单" hint="设置" shape="square">
           <VibeIcon name="settings" />
         </VibeButtonSurface>
       } />
       <PopoverContent aria-label="设置与登录" className="workbench-tools-panel"
         align="end" side="bottom" sideOffset={8} collisionPadding={12} keepMounted>
-        <VibeLink href={settingsHref} variant="text"
+        <VibeLink href={settings.href} variant="text"
           aria-current={isCurrentDestination(pathname, settings.href) ? "page" : undefined}
           onClick={event => {
             setOpen(false);
@@ -158,7 +152,7 @@ function SettingsMenu({ onNavigate }: { onNavigate: (href: string) => void }) {
           }}>
           <VibeIcon name={settings.icon} />{settings.label}
         </VibeLink>
-        <LogoutButton />
+        <div className="vibe-menu-group"><LogoutButton /></div>
       </PopoverContent>
     </Popover>
   );
@@ -199,15 +193,8 @@ export function WorkbenchShell({
   const { register, reload } = useAssetRefreshLifecycle();
   const pathname = usePathname();
   const portfolioPage = ["/", "/assets", "/performance", "/asset-sources"].includes(pathname);
-  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
-  const [desktop, setDesktop] = useState(false);
-  useLayoutEffect(() => {
-    const query = window.matchMedia("(min-width: 640px)");
-    const sync = () => setDesktop(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
+  const narrow = useNarrowViewport();
+  const showCurrency = !narrow && (portfolioPage || pathname === "/settings");
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   useEffect(() => {
@@ -249,12 +236,6 @@ export function WorkbenchShell({
     if (refreshRegistration !== undefined) register(refreshRegistration);
   }, [refreshRegistration, register]);
 
-  if (pathname === "/settings") {
-    return <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
-      {children}
-    </AssetRefreshAvailabilityProvider>;
-  }
-
   return (
     <div className="workbench-shell" data-portfolio={portfolioPage || undefined} data-testid="workbench-shell">
       <aside
@@ -277,14 +258,16 @@ export function WorkbenchShell({
             />
           </div>
         </nav>
-        <div ref={setActionSlot} className="portfolio-actions" />
+        {showCurrency && <div className="portfolio-actions">
+          <PortfolioActions investment={pathname === "/performance"} header />
+        </div>}
         <WorkbenchUtilities sources={refreshRegistration?.sources} refreshEnabled={refreshEnabled} onNavigate={setPendingHref} />
       </aside>
       <div className="workbench-shell-content">
         <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
-          <WorkbenchActionSlot.Provider value={portfolioPage && desktop ? actionSlot : null}>
+          <HeaderCurrency.Provider value={showCurrency}>
             {children}
-          </WorkbenchActionSlot.Provider>
+          </HeaderCurrency.Provider>
         </AssetRefreshAvailabilityProvider>
       </div>
       <nav
