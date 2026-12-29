@@ -464,6 +464,7 @@
 }
 
 .vibe-verification-code__control {
+  display: block;
   position: relative;
   width: fit-content;
   max-width: 100%;
