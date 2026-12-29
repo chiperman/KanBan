@@ -10,6 +10,7 @@ import {
 import type { AssetHolding } from "@/server/ports";
 import { assetHoldingKeys } from "../asset-holding-display";
 import { holdingFloatingProfit } from "../asset-source-card/holding-detail-model";
+import { isLocalTzzbSource } from "../tzzb-sources";
 
 export const categories = ["证券", "交易所", "钱包", "手工", "其他"] as const;
 export type SourceCategory = typeof categories[number];
@@ -44,8 +45,10 @@ export function positionsFor(sources: WorkbenchSource[], records: ManualAssetRec
       return balance ? [{ key: "manual:" + source.id, source, holding: null,
         value: convert(balance.amount, balance.currency), price: null, cost: null, profit: null }] : [];
     }
-    const keys = assetHoldingKeys(source.id, source.snapshot.holdings);
-    return activeSourceHoldings(source).map(holding => {
+    const holdings = isLocalTzzbSource(source) && source.quoteValuation?.holdings.length
+      ? source.quoteValuation.holdings : source.snapshot.holdings;
+    const keys = assetHoldingKeys(source.id, holdings);
+    return activeSourceHoldings({ ...source, snapshot: { ...source.snapshot, holdings } }).map(holding => {
       const { currentPrice, currency: unit, sourceMarketValue } = holding;
       return {
         key: keys.get(holding)!, source, holding,

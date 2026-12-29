@@ -41,7 +41,11 @@ export function assetRefreshSummary(
     const stamp = Number.isFinite(success) ? assetTime(success, currentDay) : null;
     // The normal batch cannot update the local broker view. Direct the
     // owner to the connection instead of offering an ineffective batch retry.
-    const reason = stale && isLocalTzzbSource(source) ? source.sync.error ?? "同花顺尚未同步今天的券商数据" :
+    const tzzbReason = isLocalTzzbSource(source)
+      ? source.sync.diagnostic?.code ? sourceSyncFailureReason(source)
+        : source.sync.error ?? "同花顺尚未同步今天的券商数据"
+      : null;
+    const reason = stale && tzzbReason !== null ? tzzbReason :
       latest.sync?.error != null ? sourceSyncFailureReason(latest) :
       failure && failure.sync?.status !== "expired" ? "刷新未完成" : null;
     return { source, automatic, balance, stale, needsFullSync, success, stamp,

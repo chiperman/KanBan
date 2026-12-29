@@ -22,6 +22,7 @@ export async function tzzbMarketData(directory: AssetSourceDirectory) {
   const connection = localTzzbSync();
   await connection.ready;
   const status = connection.status();
-  if (!status.connected || !status.readAt || !status.snapshot?.syncedAt || status.issue) return null;
+  if (!status.connected || !status.lastSuccessfulAt || !status.snapshot?.syncedAt || status.issue ||
+      status.snapshot.holdingsCheck.status !== "verified") return null;
   return { targetId: target.id, accountId: target.accountId, provider, symbols: tzzbQuoteSymbols(status.snapshot) };
 }

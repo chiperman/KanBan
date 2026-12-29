@@ -6,7 +6,7 @@ import { TzzbBalances } from "./tzzb-balances";
 import { VibeDialog } from "./vibe/vibe-dialog";
 import { useTzzbConnection } from "./tzzb-connection";
 import {
-  previewIssues, type TzzbSnapshot, type TzzbStatus,
+  previewIssues, tzzbHoldingsIssueLabels, type TzzbSnapshot, type TzzbStatus,
 } from "@/shared/tzzb-preview";
 import { formatAssetQuantity, formatRecordedAmount } from "./asset-price-display";
 import { share } from "./holdings/model";
@@ -21,6 +21,7 @@ import { WorkbenchPageHeader } from "./workbench-page-header";
 import { SourceFlowSteps } from "./asset-source/flow-steps";
 import { SourceSymbol } from "./source-symbol";
 import { TzzbGuideButton, TzzbInstructions, tzzbManagement } from "./tzzb-guide";
+import { tzzbPrivateMask, tzzbPrivateText } from "./tzzb-privacy";
 
 function Holdings({ snapshot, scheme, connection }: {
   snapshot: TzzbSnapshot;
@@ -28,15 +29,22 @@ function Holdings({ snapshot, scheme, connection }: {
   connection: TzzbStatus;
 }) {
   const { showSensitiveInfo: visible } = useWorkbenchDisplayPreferences();
-  const masked = "••••••";
-  const { holdings, asset } = snapshot;
+  const { holdings, asset, holdingsCheck } = snapshot;
+  const verified = holdingsCheck.status === "verified";
   return (
     <section className="slim-section slim-enter tzzb-details" aria-label="同花顺持仓与资金" data-agent-hidden="">
-      <TzzbBalances snapshot={snapshot} readAt={connection.issue ? null : connection.readAt} />
+      <TzzbBalances snapshot={snapshot} attemptAt={connection.lastAttemptAt ?? connection.lastSuccessfulAt} />
       <div className="slim-row">
         <h2>持仓明细 <small>{holdings.length} 项</small></h2>
-        <small role="status">市值核对一致</small>
+        <small role="status">{!verified ? "持仓明细未通过核对" :
+          connection.issue === "stale" ? "沿用上次核对，账本待更新" :
+            connection.issue ? "沿用上次核对结果" :
+              holdings.length ? "市值核对一致" : "空仓已核对"}</small>
       </div>
+      {!verified && <VibeNotice tone="warning" role="alert">
+        同花顺返回 {holdingsCheck.reportedRows} 行，{holdingsCheck.issues.map(issue => tzzbHoldingsIssueLabels[issue]).join("；")}。
+        总资产仍按原始账本保留，持仓金额未修改，且不会用于长桥重估。请在手机投资账本同步并上传后重新读取。
+      </VibeNotice>}
       <div className="slim-table-wrap" role="region" aria-label="持仓明细表" tabIndex={0}>
         <table className="slim-table tzzb-table" aria-label="持仓明细">
           <thead><tr>
@@ -45,13 +53,13 @@ function Holdings({ snapshot, scheme, connection }: {
           </tr></thead>
           <tbody>{holdings.map(row => (
             <tr key={row.code}>
-              <td>{visible ? <>{row.name ?? row.code}{row.name && <><br /><small>{row.code}</small></>}</> : masked}</td>
-              <td className="slim-quantity">{visible ? formatAssetQuantity(row.quantity) : masked}</td>
-              <td className="slim-quantity">{!visible ? masked : row.cost === null ? "—" : formatRecordedAmount(row.cost)}</td>
-              <td className="slim-quantity">{visible ? formatRecordedAmount(row.price) : masked}</td>
+              <td>{visible ? <>{row.name ?? row.code}{row.name && <><br /><small>{row.code}</small></>}</> : tzzbPrivateMask}</td>
+              <td className="slim-quantity">{tzzbPrivateText(formatAssetQuantity(row.quantity), visible)}</td>
+              <td className="slim-quantity">{!visible ? tzzbPrivateMask : row.cost === null ? "—" : formatRecordedAmount(row.cost)}</td>
+              <td className="slim-quantity">{!visible ? tzzbPrivateMask : row.price === null ? "—" : formatRecordedAmount(row.price)}</td>
               <td><PositionAmount visible={visible} value={row.profit} scheme={scheme} /></td>
               <td><PositionAmount visible={visible} value={row.value} /></td>
-              <td className="slim-quantity">{visible ? share(row.value, asset)?.label ?? "—" : masked}</td>
+              <td className="slim-quantity">{tzzbPrivateText(share(row.value, asset)?.label ?? "—", visible)}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -91,8 +99,10 @@ function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connec
   const { authorization, progress } = connection;
   if (progress) return <section className="slim-section tzzb-details"><AuthorizationProgress connection={connection} /></section>;
   return <>
-    {status.issue && authorization?.phase !== "error" && <VibeNotice role="alert" tone="warning">{previewIssues[status.issue]}
-      {status.snapshot && " 当前保留上次验证通过的数据。"}
+    {status.issue && authorization?.phase !== "error" && authorization?.phase !== "updated" &&
+      <VibeNotice role="alert" tone="warning">{previewIssues[status.issue]}
+      {status.snapshot && status.issue !== "holdingMismatch" && status.issue !== "stale" &&
+        ` 当前显示${status.lastSuccessfulAt ? " " + time(status.lastSuccessfulAt) + " 的最后成功数据" : "上次成功数据"}，并非本次核对结果。`}
       {status.issue === "revokeLocal" && <CheckAuthorizedApps />}
     </VibeNotice>}
     {authorization?.phase === "error" &&
@@ -100,7 +110,9 @@ function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connec
         {authorization.issue === "cancelled" ? "已取消重新授权，原连接未更改。" : previewIssues[authorization.issue]}
         {authorization.issue === "revokeLocal" && <CheckAuthorizedApps />}
       </VibeNotice>}
-    {authorization?.phase === "updated" && (authorization.previousRevocationUnconfirmed ?
+    {authorization?.phase === "updated" && (status.issue ? (
+      <VibeNotice role="alert" tone="warning">授权已更新，但本次核对未完全通过：{previewIssues[status.issue]}</VibeNotice>
+    ) : authorization.previousRevocationUnconfirmed ?
       <VibeNotice role="alert" tone="warning">新授权已生效，但未能确认旧授权已撤销。请只核对旧授权，保留本次连接。<CheckAuthorizedApps /></VibeNotice> :
       <VibeNotice role="status" tone="success">已重新授权，持仓和资金已更新。</VibeNotice>)}
   </>;
@@ -112,7 +124,8 @@ function ConnectionInfo({ status, reauthorize }: { status: TzzbStatus; reauthori
       <div className="slim-actions">
         <strong role="status">{status.running === "sync" ? "正在同步" : status.running === "reauthorize" ? "正在重新授权" :
           status.nextReadAt ? "自动同步已开启" : "自动同步已暂停"}</strong>
-        {status.readAt && <small>KanBan 读取于 {time(status.readAt)}</small>}
+        {status.lastSuccessfulAt && <small>最后成功读取 {time(status.lastSuccessfulAt)}</small>}
+        {status.lastAttemptAt && <small>最近尝试读取 {time(status.lastAttemptAt)}</small>}
         {status.nextReadAt && <small>下次读取 {time(status.nextReadAt)}</small>}
       </div>
       <div className="slim-actions">
@@ -164,7 +177,7 @@ function TzzbSetup({ connection, matched, back }: {
           <p>请在 5 分钟内完成授权。在同花顺官网核对应用名 <strong>KanBan TZZB Local</strong>，确认「仅限读取」后点「同意并连接」。</p>
           <p>授权覆盖电脑端全部已同步账户。KanBan 会读取账户列表，只查询华林证券普通账户的持仓和可用资金。若唯一的普通账户未标明券商，请先确认它属于华林证券。</p>
           <p>授权在本机加密保存，30 天后需重新确认。服务运行时，关闭网页也会定期读取。KanBan 不会下单或写入收益账本。</p>
-          {matched ? <p>持仓和同步时间核对通过后，总览和资产页将用同花顺总资产替代手工 A 股金额，只计入一次，历史记录保留。</p>
+          {matched ? <p>总资产、同步时间、账户和必要字段核对通过后，总览和资产页将用同花顺总资产替代手工 A 股金额，只计入一次，历史记录保留。</p>
             : <UnmatchedSourceNotice />}
         </> : <TzzbInstructions />}
         {state.phase === "error" && <VibeNotice role="alert" tone={state.issue === "cancelled" ? "info" : "error"}>

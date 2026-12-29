@@ -19,8 +19,9 @@ import { formatShanghaiShortDateTime } from "../shanghai-date-time";
 import { SourceSymbol } from "../source-symbol";
 import { TzzbBalances } from "../tzzb-balances";
 import { isLocalTzzbSource } from "../tzzb-sources";
+import { sourceRecoveryAction, sourceSyncStatus } from "../asset-source-status";
 import { VibeNotice } from "../vibe/vibe-notice";
-import { VibeButton, VibeButtonSurface } from "../vibe/vibe-button";
+import { VibeButton, VibeButtonSurface, VibeLink } from "../vibe/vibe-button";
 import { VibeSearchField } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
 import { categoryOf } from "./model";
@@ -55,6 +56,8 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const firstDay = [records.at(-1)?.day, trendHistory?.firstDay].filter(Boolean).sort()[0];
   const manual = source.kind === "manual";
   const tzzb = isLocalTzzbSource(source) ? source : null;
+  const tzzbStatus = tzzb ? sourceSyncStatus(source) : null;
+  const tzzbRecovery = tzzbStatus ? sourceRecoveryAction(source) : null;
   const { data, retry } = useAccountHistory(manual || tzzb ? null : source.id, snapshot);
   const history = data && "history" in data ? data.history : [];
   const name = assetSourceDisplayName(source);
@@ -81,8 +84,13 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   </>;
   return <div className="slim-account slim-section slim-enter">
       {tzzb ? <>
-        {source.sync.error && <VibeNotice role="alert" tone="warning">{source.sync.error} 当前保留上次核对通过的数据。</VibeNotice>}
-        <TzzbBalances account={tzzb} readAt={source.sync.error ? null : Date.parse(source.sync.lastAttemptAt)} />
+        {tzzbStatus && tzzbRecovery && <VibeNotice role="alert" tone={tzzbStatus.tone}
+          actions={tzzbRecovery.href
+            ? <VibeLink href={tzzbRecovery.href} variant="text" size="compact">{tzzbRecovery.label}</VibeLink>
+            : undefined}>
+          {tzzbStatus.label}
+        </VibeNotice>}
+        <TzzbBalances account={tzzb} attemptAt={Date.parse(source.sync.lastAttemptAt)} />
         {children}
         <small>本地展示已替代手工 A 股余额，未改动历史记录或收益账本。</small>
       </> : <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}

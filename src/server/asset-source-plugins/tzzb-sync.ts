@@ -1,6 +1,7 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { decimalCompare } from "@/domain/decimal";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { isRecord } from "@/shared/guards";
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
 import type { TzzbAuthorization, TzzbEvent, TzzbIssue, TzzbSnapshot, TzzbStatus } from "@/shared/tzzb-preview";
@@ -17,7 +18,7 @@ type Grant = {
 const reference = "tzzb-local";
 const minute = 60_000;
 const empty = (): TzzbStatus => ({
-  connected: false, running: null, issue: null, readAt: null, nextReadAt: null,
+  connected: false, running: null, issue: null, lastSuccessfulAt: null, lastAttemptAt: null, nextReadAt: null,
   renewedAt: null, refreshUntil: null, snapshot: null,
 });
 
@@ -47,8 +48,13 @@ function changes(prev: TzzbSnapshot, next: TzzbSnapshot) {
       decimalCompare(old.get(row.code)!, row.quantity) !== 0) ? "changed" : "same",
     available: prev.available === null || next.available === null ? "unknown" :
       decimalCompare(prev.available, next.available) ? "changed" : "same",
-    market: decimalCompare(prev.market, next.market) ? "changed" : "same",
+    market: prev.market === null || next.market === null ? "unknown" :
+      decimalCompare(prev.market, next.market) ? "changed" : "same",
   };
+}
+
+function priorDay(snapshot: TzzbSnapshot, now: number) {
+  return !!snapshot.syncedAt && shanghaiDay(new Date(snapshot.syncedAt)) < shanghaiDay(new Date(now));
 }
 
 // Next loads instrumentation and route handlers separately. Keep only the
@@ -136,12 +142,15 @@ class LocalTzzbSync {
       this.state.issue = "older";
       return;
     }
+    const now = Date.now();
     this.state.snapshot = snapshot;
-    this.state.readAt = Date.now();
-    this.state.issue = null;
+    this.state.lastSuccessfulAt = now;
+    this.state.issue = snapshot.holdingsCheck.status === "unverified" ? "holdingMismatch" :
+      priorDay(snapshot, now) ? "stale" : null;
     // Only non-identifying validation flags. Never log source values or errors.
     console.info("[tzzb-local]", JSON.stringify({
-      reason, reconciled: true, fundsPresent: snapshot.available !== null,
+      reason, reconciled: snapshot.holdingsCheck.status === "verified", fundsPresent: snapshot.available !== null,
+      issue: this.state.issue,
       ...(prior ? changes(prior, snapshot) : {}),
     }));
   }
@@ -151,6 +160,7 @@ class LocalTzzbSync {
     const replacing = action === "reauthorize";
     if (this.state.connected !== replacing || this.state.running) return { phase: "error", issue: "busy" };
     this.state.running = action;
+    this.state.lastAttemptAt = Date.now();
     let saved: Grant | undefined;
     let previousRevocationUnconfirmed = false;
     try {
@@ -204,6 +214,7 @@ class LocalTzzbSync {
     const saved = await this.load();
     if (!saved) { this.runtime.state = empty(); return; }
     if (saved.phase !== "active") return;
+    this.state.lastAttemptAt = Date.now();
     let current = saved;
     const replace = async (next: Grant) => {
       await this.commit(current, next);
@@ -243,7 +254,8 @@ class LocalTzzbSync {
       const disabled: Grant = { ...saved, phase: "disconnecting" };
       await this.commit(saved, disabled);
       this.state.snapshot = null;
-      this.state.readAt = null;
+      this.state.lastSuccessfulAt = null;
+      this.state.lastAttemptAt = null;
       const revoked = await disconnectTzzb(saved.credentials).catch(() => false);
       await this.commit(disabled, null);
       this.runtime.state = empty();

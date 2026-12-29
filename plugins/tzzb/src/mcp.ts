@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport, type Tool } from "@modelcontextprotocol/client";
 import manifest from "../manifest.json" with { type: "json" };
 import { isRecord } from "@/shared/guards";
-import { AccountError, inspectPositions, PreviewError, requirePreview, selectBroker } from "./positions";
+import { AccountError, inspectPositions, PreviewError, QueryError, requirePreview, selectBroker } from "./positions";
 
 export const issuer = "https://tzzb.10jqka.com.cn/";
 export const resource = issuer + "mcp";
@@ -64,6 +64,13 @@ async function queryPositions(client: Client, signal: AbortSignal, expectedAccou
 export async function readPreview(accessToken: string, signal: AbortSignal, expectedAccount?: string) {
   let stage = "连接";
   let status: number | undefined;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), 65_000);
+  timer.unref();
+  const requestTimeout = new AbortController();
+  const requestTimer = setTimeout(() => requestTimeout.abort(), 25_000);
+  requestTimer.unref();
+  const querySignal = AbortSignal.any([signal, timeout.signal, requestTimeout.signal]);
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
     authProvider: { token: async () => accessToken },
     requestInit: { redirect: "error", cache: "no-store" },
@@ -76,7 +83,7 @@ export async function readPreview(accessToken: string, signal: AbortSignal, expe
         if (request.method === "tools/call") stage = request.params.name === accounts ? "查询账户" : "查询持仓";
       }
       const response = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.any([
-        signal, AbortSignal.timeout(25000), ...(init?.signal ? [init.signal] : []),
+        querySignal, ...(init?.signal ? [init.signal] : []),
       ]) });
       if (init?.method === "POST") status = response.status;
       return response;
@@ -84,13 +91,25 @@ export async function readPreview(accessToken: string, signal: AbortSignal, expe
   });
   const client = new Client({ name: "KanBan TZZB", version: manifest.version }, { listMaxPages: 5 });
   try {
-    await client.connect(transport, { signal, timeout: 20000 });
-    return await queryPositions(client, signal, expectedAccount);
+    await client.connect(transport, { signal: querySignal, timeout: 20000 });
+    return await queryPositions(client, querySignal, expectedAccount);
   } catch (e) {
     if (e instanceof PreviewError) throw e;
-    throw new PreviewError(signal.aborted ? "已取消或查询超时。" :
-      "MCP " + stage + "失败" + (status ? "（HTTP " + status + "）" : "") + "，未保留原始错误。");
+    if (timeout.signal.aborted || requestTimeout.signal.aborted) {
+      throw new QueryError("timeout", "同花顺查询超时，未保留原始错误。");
+    }
+    if (signal.aborted) throw new QueryError("connection", "已取消同花顺查询，未保留原始错误。");
+    if (status === 401 || status === 403) {
+      throw new QueryError("reauthorize", "同花顺拒绝了当前只读授权，未保留原始错误。");
+    }
+    if (status === undefined) {
+      throw new QueryError("network", "未能连接同花顺 MCP 服务，未保留原始错误。");
+    }
+    throw new QueryError("connection", "MCP " + stage + "失败" + (status ? "（HTTP " + status + "）" : "") +
+      "，未保留原始错误。");
   } finally {
+    clearTimeout(timer);
+    clearTimeout(requestTimer);
     if (transport.sessionId) await transport.terminateSession().catch(() => {});
     await client.close().catch(() => {});
   }

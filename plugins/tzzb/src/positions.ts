@@ -1,11 +1,27 @@
 import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import { isCalendarDay, isRecord, type RecordValue } from "@/shared/guards";
-import type { TzzbSnapshot } from "@/shared/tzzb-preview";
+import type { TzzbHoldingsIssue, TzzbIssue, TzzbSnapshot } from "@/shared/tzzb-preview";
 
 export class PreviewError extends Error {}
 export class AccountError extends PreviewError {}
+export class AuthorizationError extends PreviewError {
+  constructor(readonly issue: "connection" | "reauthorize", message: string) {
+    super(message);
+  }
+}
+export class QueryError extends PreviewError {
+  constructor(readonly issue: "network" | "connection" | "timeout" | "reauthorize", message: string) {
+    super(message);
+  }
+}
 export function requirePreview(condition: unknown, message: string): asserts condition {
   if (!condition) throw new PreviewError(message);
+}
+
+export function issueForError(error: unknown): TzzbIssue | null {
+  if (error instanceof AccountError) return "mismatch";
+  if (error instanceof AuthorizationError || error instanceof QueryError) return error.issue;
+  return null;
 }
 
 export function selectBroker(data: RecordValue) {
@@ -67,7 +83,7 @@ const labels = {
 // Only field names declared here may leave the plugin. Remote keys can contain identifiers.
 function fieldPresent(key: string, raw: unknown) {
   if (key === "stockName") return typeof raw === "string" && /[\p{Letter}\d]/u.test(raw);
-  if (key === "stockCode") return typeof raw === "string" && raw.trim() !== "" && !/[*＊]/.test(raw);
+  if (key === "stockCode") return typeof raw === "string" && /^[A-Za-z0-9._-]{1,24}$/.test(raw.trim());
   if (typeof raw === "string" && /(?:Rate|Ratio)$/.test(key)) return amount(raw.trim().replace(/[%％]$/, "")) !== null;
   return amount(raw) !== null;
 }
@@ -112,60 +128,72 @@ export function inspectPositions(data: RecordValue, account: ReturnType<typeof s
   }
   const active: RecordValue[] = [];
   const codes = new Set<string>();
-  let valid = true;
+  const issues = new Set<TzzbHoldingsIssue>();
+  const holdings: TzzbSnapshot["holdings"] = [];
   for (const row of rows) {
     const quantity = amount(row.holdQuantity);
     const value = amount(row.marketValue);
-    if (quantity === null || decimalCompare(quantity, "0") < 0) { valid = false; continue; }
-    if (decimalCompare(quantity, "0") === 0) {
-      if (value !== null && decimalCompare(value, "0") !== 0) valid = false;
+    const code = String(row.stockCode ?? "").trim();
+    if (quantity === null || decimalCompare(quantity, "0") < 0 ||
+        !fieldPresent("stockCode", row.stockCode) || codes.has(code) || value === null) {
+      issues.add("invalid-row");
       continue;
     }
-    const code = String(row.stockCode ?? "").trim();
-    if (!fieldPresent("stockCode", row.stockCode) || codes.has(code) || value === null || decimalCompare(value, "0") < 0) valid = false;
+    if (decimalCompare(quantity, "0") === 0) {
+      if (decimalCompare(value, "0") !== 0) issues.add("invalid-row");
+      continue;
+    }
     codes.add(code);
     active.push(row);
+    holdings.push({
+      name: fieldPresent("stockName", row.stockName) ? String(row.stockName).trim() : null,
+      code, quantity,
+      price: amount(row.currentPrice), cost: amount(row.costPrice), value, profit: amount(row.holdProfit),
+    });
   }
-  lines.push("持仓返回 " + rows.length + " 行，正数量 " + active.length + " 行");
+  lines.push("持仓返回 " + rows.length + " 行，可读正数量 " + active.length + " 行");
   const fields = active.length ? active : rows;
   for (const [key, label] of Object.entries(labels)) {
     if (!fields.some(row => Object.hasOwn(row, key))) continue;
     const count = fields.filter(row => fieldPresent(key, row[key])).length;
     lines.push(label + " " + key + "　" + count + "/" + fields.length + " 行可读");
   }
-  if (!active.length || !valid) {
-    lines.push("持仓为空、代码重复或关键字段不全，无法确认完整性。");
-    return { lines, complete: false };
-  }
-  const sum = decimalAdd(...active.map(row => amount(row.marketValue)!));
+  if (issues.has("invalid-row")) lines.push("部分持仓行字段不完整、代码重复或数量异常，未纳入明细核对");
+  const sum = decimalAdd(...holdings.map(row => row.value!));
   const matches = market !== null && decimalCompare(sum, market) === 0;
-  const prices = active.every(row => {
-    const px = amount(row.currentPrice);
-    if (px === null || decimalCompare(px, "0") <= 0) return false;
-    const delta = decimalSubtract(decimalMultiply(px, amount(row.holdQuantity)!), amount(row.marketValue)!);
+  if (market === null) issues.add("market-missing");
+  else if (!matches) issues.add("market-total");
+  const prices = holdings.every(row => {
+    const px = row.price;
+    if (px === null || decimalCompare(px, "0") <= 0 || row.value === null) return false;
+    const delta = decimalSubtract(decimalMultiply(px, row.quantity), row.value);
     return decimalCompare(delta, "-0.01") >= 0 && decimalCompare(delta, "0.01") <= 0;
   });
-  lines.push(matches ? "逐项市值之和与总市值一致" : "逐项市值之和与总市值待核",
+  if (!prices) issues.add("price-value");
+  lines.push(!active.length && market !== null && decimalCompare(market, "0") === 0
+    ? "持仓列表为空，总市值为 0，按空仓核对"
+    : matches ? "逐项市值之和与总市值一致" : "逐项市值之和与总市值待核",
     prices ? "每行股数乘现价与市值相符（误差不超过一分）" : "现价缺失或逐项市值待核");
+  if (syncedAt === null) lines.push("同花顺未提供有效同步时间，不能作为当前账本使用");
+  if (asset === null) lines.push("同花顺未提供有效总资产，不能形成可信账本总额");
   const sample: Sample = {
     accountId: account.id, syncedAt, asset, market, available,
     balances: new Map(cash.map(k => [k, amount(data[k])!])),
-    positions: new Map(active.map(row => [String(row.stockCode).trim(), {
-      quantity: amount(row.holdQuantity)!, price: amount(row.currentPrice), cost: amount(row.costPrice),
-      profit: amount(row.holdProfit),
+    positions: new Map(holdings.map(row => [row.code, {
+      quantity: row.quantity, price: row.price, cost: row.cost, profit: row.profit,
     }])),
   };
-  if (!matches || !prices || asset === null) return { lines, complete: false, sample };
+  const holdingsCheck: TzzbSnapshot["holdingsCheck"] = {
+    status: issues.size ? "unverified" : "verified",
+    issues: [...issues],
+    reportedRows: rows.length,
+  };
+  if (asset === null || syncedAt === null) return { lines, complete: false, sample };
   const snapshot: TzzbSnapshot = {
     brokerNamed: account.named, syncedAt, asset, market, available,
-    holdings: active.map(row => ({
-      name: fieldPresent("stockName", row.stockName) ? String(row.stockName).trim() : null,
-      code: String(row.stockCode).trim(), quantity: amount(row.holdQuantity)!,
-      price: amount(row.currentPrice)!, cost: amount(row.costPrice),
-      value: amount(row.marketValue)!, profit: amount(row.holdProfit),
-    })),
+    holdings, holdingsCheck,
   };
-  return { lines, complete: true, sample, snapshot };
+  return { lines, complete: holdingsCheck.status === "verified", sample, snapshot };
 }
 
 function difference(a: Amount, b: Amount) {

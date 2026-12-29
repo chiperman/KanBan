@@ -6,7 +6,9 @@ import { isRecord } from "@/shared/guards";
 import type { TzzbCredentials } from "@/shared/tzzb-credentials";
 import { issuer, readPreview, resource } from "./mcp";
 import type { TzzbIssue, TzzbSnapshot } from "@/shared/tzzb-preview";
-import { AccountError, beijingTime, compareSamples, PreviewError, requirePreview, type Sample } from "./positions";
+import {
+  AuthorizationError, beijingTime, compareSamples, issueForError, PreviewError, requirePreview, type Sample,
+} from "./positions";
 
 export const clientName = "KanBan TZZB Preview";
 export const observationName = "KanBan TZZB Sync Check";
@@ -16,16 +18,18 @@ const endpoint = (path: string) => issuer + "oauth2/" + path;
 const metadataUrl = issuer + ".well-known/oauth-authorization-server";
 const basic = "client_secret_basic";
 
-function restrictedFetch(expected: string, signal: AbortSignal) {
+function restrictedFetch(expected: string, signal: AbortSignal, fetcher: typeof fetch = fetch) {
   return (url: string | URL, init?: RequestInit) => {
     requirePreview(String(url) === expected, "同花顺授权服务地址不符，已停止。");
-    return fetch(expected, { ...init, redirect: "error", cache: "no-store",
+    return fetcher(expected, { ...init, redirect: "error", cache: "no-store",
       signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
   };
 }
 
-async function authorizationMetadata(signal: AbortSignal) {
-  const metadata = await discoverAuthorizationServerMetadata(issuer, { fetchFn: restrictedFetch(metadataUrl, signal) });
+async function authorizationMetadata(signal: AbortSignal, fetcher: typeof fetch = fetch) {
+  const metadata = await discoverAuthorizationServerMetadata(issuer, {
+    fetchFn: restrictedFetch(metadataUrl, signal, fetcher),
+  });
   requirePreview(metadata && "revocation_endpoint" in metadata && metadata.issuer === issuer && metadata.authorization_endpoint === endpoint("authorize")
     && metadata.registration_endpoint === endpoint("register") && metadata.token_endpoint === endpoint("token")
     && metadata.revocation_endpoint === endpoint("revoke") && metadata.introspection_endpoint === endpoint("introspect")
@@ -68,8 +72,9 @@ export function callbackCode(query: URLSearchParams, state: string) {
   return one("code") || null;
 }
 
-function post(path: "token" | "revoke" | "introspect", auth: string, body: URLSearchParams, signal: AbortSignal) {
-  return fetch(endpoint(path), {
+function post(path: "token" | "revoke" | "introspect", auth: string, body: URLSearchParams,
+  signal: AbortSignal, fetcher: typeof fetch = fetch) {
+  return fetcher(endpoint(path), {
     method: "POST", headers: { Authorization: auth, Accept: "application/json" },
     body, signal, cache: "no-store", redirect: "error",
   });
@@ -77,18 +82,65 @@ function post(path: "token" | "revoke" | "introspect", auth: string, body: URLSe
 
 
 type TokenKind = "access_token" | "refresh_token";
-type Introspection = { active: boolean; expiry?: number; scope?: string };
+export type IntrospectionData = { active: boolean; expiry?: number; scope?: string };
+export type IntrospectionRead = { ok: true; data: IntrospectionData } | { ok: false };
+export type TokenCheck =
+  | { ok: true; expiresAt: number }
+  | { ok: false; issue: "connection" | "reauthorize"; reason: "inactive" | "expired" | "scope" | "unavailable"; message: string };
 
-async function introspect(auth: string, token: string, kind: TokenKind): Promise<Introspection | undefined> {
+function exactScope(value: unknown) {
+  return typeof value === "string" && value.trim().split(/\s+/).length === 1 && value.trim() === scope;
+}
+
+/** Introspection is an allow/deny input, never a best-effort hint. */
+export function validateIntrospection(read: IntrospectionRead, now: number, fallback: {
+  fallbackExpiry?: number;
+  label: string;
+}): TokenCheck {
+  if (!read.ok) {
+    return { ok: false, issue: "connection", reason: "unavailable",
+      message: `未能确认${fallback.label}状态，未查询账户。` };
+  }
+  const { active, scope: reportedScope, expiry } = read.data;
+  if (active !== true) {
+    return { ok: false, issue: "reauthorize", reason: "inactive",
+      message: `${fallback.label}已失效，未查询账户。` };
+  }
+  if (reportedScope === undefined) {
+    return { ok: false, issue: "connection", reason: "unavailable",
+      message: `${fallback.label}未确认单一只读权限，未查询账户。` };
+  }
+  if (!exactScope(reportedScope)) {
+    return { ok: false, issue: "reauthorize", reason: "scope",
+      message: `${fallback.label}权限不只是 tools.read，未查询账户。` };
+  }
+  const expiresAt = expiry ?? fallback.fallbackExpiry;
+  if (expiresAt === undefined || !Number.isFinite(expiresAt)) {
+    return { ok: false, issue: "connection", reason: "unavailable",
+      message: `未能确认${fallback.label}有效期，未查询账户。` };
+  }
+  if (expiresAt <= now) {
+    return { ok: false, issue: "reauthorize", reason: "expired",
+      message: `${fallback.label}已过期，未查询账户。` };
+  }
+  return { ok: true, expiresAt };
+}
+
+async function introspect(auth: string, token: string, kind: TokenKind,
+  fetcher: typeof fetch = fetch): Promise<IntrospectionRead> {
   try {
-    const r = await post("introspect", auth, new URLSearchParams({ token, token_type_hint: kind }), AbortSignal.timeout(6000));
-    if (!r.ok) return;
+    const r = await post("introspect", auth, new URLSearchParams({ token, token_type_hint: kind }),
+      AbortSignal.timeout(6000), fetcher);
+    if (!r.ok) return { ok: false };
     const info: unknown = await r.json();
-    if (!isRecord(info) || typeof info.active !== "boolean") return;
+    if (!isRecord(info) || typeof info.active !== "boolean") return { ok: false };
     const expiry = typeof info.exp === "number" && Number.isSafeInteger(info.exp) && info.exp > 0 && info.exp < 1e11
       ? info.exp * 1000 : undefined;
-    return { active: info.active, expiry, scope: typeof info.scope === "string" ? info.scope.trim() : undefined };
-  } catch { return; }
+    return { ok: true, data: {
+      active: info.active, expiry,
+      scope: typeof info.scope === "string" ? info.scope.trim() : undefined,
+    } };
+  } catch { return { ok: false }; }
 }
 
 export type Outcome = { ok: boolean; lines: string[]; snapshot?: TzzbSnapshot; issue?: TzzbIssue };
@@ -106,80 +158,119 @@ function failure(error: unknown) {
   return error instanceof PreviewError ? error.message : "同花顺连接未完成，请检查网络或重新授权。";
 }
 
+export type SessionDeps = {
+  fetcher: typeof fetch;
+  reader: typeof readPreview;
+  now: () => number;
+};
+
+function sessionDeps(input: Partial<SessionDeps> = {}): SessionDeps {
+  return { fetcher: input.fetcher ?? fetch, reader: input.reader ?? readPreview, now: input.now ?? Date.now };
+}
+
 // Only explicit local connections can pass credentials to the private host
 // callback. Browser events, CLI results and diagnostics never contain tokens.
-class ReadSession implements Observation {
+export class ReadSession implements Observation {
   private auth: string;
   private clientId: string;
   private metadata?: Grant["metadata"];
   private name: string;
+  private readonly fetcher: typeof fetch;
+  private readonly reader: typeof readPreview;
+  private readonly now: () => number;
   private access = "";
   private refresh = "";
   private validUntil = 0;
   private active?: boolean;
-  private refreshInfo?: Introspection;
+  private refreshInfo?: { active: true; expiry: number };
+  private refreshSpent = false;
   private baseline?: Sample;
   private last?: Sample;
   private closed = false;
   private pending?: Promise<Outcome>;
 
-  constructor({ auth, metadata, name, clientId }: Pick<Grant, "auth" | "clientId" | "name"> & Partial<Pick<Grant, "metadata">>) {
+  constructor({ auth, metadata, name, clientId }: Pick<Grant, "auth" | "clientId" | "name"> & Partial<Pick<Grant, "metadata">>,
+    deps: Partial<SessionDeps> = {}) {
     this.auth = auth;
     this.clientId = clientId;
     this.metadata = metadata;
     this.name = name;
+    ({ fetcher: this.fetcher, reader: this.reader, now: this.now } = sessionDeps(deps));
   }
 
-  static restore(saved: TzzbCredentials) {
-    const session = new ReadSession({ auth: saved.auth, clientId: saved.clientId, name: localName });
+  static restore(saved: TzzbCredentials, deps: Partial<SessionDeps> = {}) {
+    const session = new ReadSession({ auth: saved.auth, clientId: saved.clientId, name: localName }, deps);
     session.access = saved.access;
     session.refresh = saved.refresh;
     session.validUntil = saved.validUntil;
-    session.active = true;
-    session.refreshInfo = { active: true, expiry: saved.refreshUntil };
     return session;
   }
 
   credentials(accountId = this.baseline?.accountId): TzzbCredentials {
-    requirePreview(accountId && this.active && this.refreshInfo?.active && this.refreshInfo.expiry &&
-      (!this.refreshInfo.scope || this.refreshInfo.scope === scope) &&
-      this.refreshInfo.expiry > Date.now() && this.validUntil > Date.now() && this.access && this.refresh,
-      "未确认持续只读授权，未保存凭证。");
+    if (!(accountId && this.active === true && this.refreshInfo?.active && this.refreshInfo.expiry &&
+      this.refreshInfo.expiry > this.now() && this.validUntil > this.now() && this.access && this.refresh)) {
+      throw new AuthorizationError("reauthorize", "未确认可持续的只读授权，未保存凭证。");
+    }
     return {
       clientId: this.clientId, auth: this.auth, accountId, access: this.access,
       refresh: this.refresh, validUntil: this.validUntil, refreshUntil: this.refreshInfo.expiry, scope,
     };
   }
 
+  private async verify(token: string, kind: TokenKind, fallbackExpiry?: number): Promise<TokenCheck> {
+    const read = await introspect(this.auth, token, kind, this.fetcher);
+    return validateIntrospection(read, this.now(), {
+      fallbackExpiry,
+      label: kind === "access_token" ? "访问令牌" : "刷新令牌",
+    });
+  }
+
+  private tokenExpiry(tokens: Record<string, unknown>) {
+    const ttl = tokens.expires_in;
+    return typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 && ttl < 1e9
+      ? this.now() + ttl * 1000 : undefined;
+  }
+
   private async accept(tokens: Record<string, unknown>, lines: string[], renewed: boolean) {
     const previous = this.refresh;
     const priorExpiry = this.refreshInfo?.expiry;
     const oldAccess = this.access;
-    if (typeof tokens.access_token === "string" && tokens.access_token) this.access = tokens.access_token;
+    const access = typeof tokens.access_token === "string" ? tokens.access_token : "";
+    if (!access || access === oldAccess) {
+      throw new AuthorizationError("connection", "未获得新的访问令牌，未查询账户。");
+    }
+    if (tokens.refresh_token !== undefined &&
+        (typeof tokens.refresh_token !== "string" || tokens.refresh_token.length === 0)) {
+      throw new AuthorizationError("connection", "同花顺返回了无法识别的刷新令牌，未查询账户。");
+    }
+    const tokenScope = tokens.scope;
+    if (!(!renewed ? exactScope(tokenScope) : tokenScope === undefined || exactScope(tokenScope))) {
+      throw new AuthorizationError("reauthorize", "未获得 tools.read 单一授权，未查询账户。");
+    }
+    if (typeof tokens.token_type !== "string" || tokens.token_type.toLowerCase() !== "bearer") {
+      throw new AuthorizationError("connection", "同花顺返回了无法识别的令牌类型，未查询账户。");
+    }
+    this.access = access;
     if (typeof tokens.refresh_token === "string" && tokens.refresh_token) this.refresh = tokens.refresh_token;
     this.active = undefined;
     this.refreshInfo = undefined;
-    requirePreview(this.access && this.access !== oldAccess && typeof tokens.token_type === "string" &&
-      tokens.token_type.toLowerCase() === "bearer" && typeof tokens.scope === "string" && tokens.scope.trim() === scope,
-      "未获得新的 tools.read 单一授权，未查询账户。");
-    lines.push(renewed ? "已自动换取新的访问令牌，权限仍仅为 tools.read" : "授权范围　tools.read");
-    const accessInfo = await introspect(this.auth, this.access, "access_token");
-    this.active = accessInfo?.active;
-    requirePreview(this.active !== false && (accessInfo?.scope === undefined || accessInfo.scope === scope),
-      "访问令牌无效或权限不符，未查询账户。");
+    this.validUntil = 0;
     const ttl = tokens.expires_in;
     const hasTtl = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 && ttl < 1e9;
-    this.validUntil = accessInfo?.expiry ?? (hasTtl ? Date.now() + ttl * 1000 : 0);
+    const accessCheck = await this.verify(this.access, "access_token", this.tokenExpiry(tokens));
+    if (!accessCheck.ok) throw new AuthorizationError(accessCheck.issue, accessCheck.message);
+    this.active = true;
+    this.validUntil = accessCheck.expiresAt;
+    lines.push(renewed ? "已自动换取新的访问令牌，权限仍仅为 tools.read" : "授权范围　tools.read");
     if (hasTtl) lines.push("访问令牌有效期　" + ttl + " 秒，不代表应用授权期限");
     if (!this.refresh) { lines.push("本次未收到刷新令牌"); return; }
     lines.push(!renewed ? "收到刷新令牌" : previous === this.refresh ? "沿用原刷新令牌" : "服务端已轮换刷新令牌");
-    this.refreshInfo = await introspect(this.auth, this.refresh, "refresh_token");
-    const expiration = this.refreshInfo?.active && this.refreshInfo.expiry;
-    if (expiration) {
-      const shift = priorExpiry ? expiration - priorExpiry : null;
-      lines.push("刷新令牌报告的到期时间　" + beijingTime(expiration) + "（北京时间）" +
-        (shift === null ? "" : shift === 0 ? "，与上次相同" : shift > 0 ? "，比上次延后" : "，比上次提前"));
-    } else lines.push("未确认刷新令牌的到期时间");
+    const refreshCheck = await this.verify(this.refresh, "refresh_token");
+    if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message);
+    this.refreshInfo = { active: true, expiry: refreshCheck.expiresAt };
+    const shift = priorExpiry ? refreshCheck.expiresAt - priorExpiry : null;
+    lines.push("刷新令牌报告的到期时间　" + beijingTime(refreshCheck.expiresAt) + "（北京时间）" +
+      (shift === null ? "" : shift === 0 ? "，与上次相同" : shift > 0 ? "，比上次延后" : "，比上次提前"));
   }
 
   async open(grant: Grant, code: string, signal: AbortSignal, lines: string[], expectedAccount?: string) {
@@ -188,71 +279,109 @@ class ReadSession implements Observation {
     signal.throwIfAborted();
     // Once sent, finish the exchange even if the tab closes. We need the
     // issued token to revoke it. The subsequent read remains cancellable.
-    const response = await post("token", this.auth, body, AbortSignal.timeout(20000));
-    requirePreview(response.ok, "同花顺未完成授权码兑换（HTTP " + response.status + "）。");
-    const data: unknown = await response.json();
-    requirePreview(isRecord(data), "同花顺未返回授权结果。");
+    let response: Response;
+    try {
+      response = await post("token", this.auth, body, AbortSignal.timeout(20000), this.fetcher);
+    } catch {
+      throw new AuthorizationError("connection", "同花顺未完成授权码兑换，请检查网络后重试。");
+    }
+    if (!response.ok) {
+      throw new AuthorizationError(response.status === 400 || response.status === 401 || response.status === 403
+        ? "reauthorize" : "connection",
+      "同花顺未完成授权码兑换（HTTP " + response.status + "）。");
+    }
+    let data: unknown;
+    try { data = await response.json(); }
+    catch { throw new AuthorizationError("connection", "同花顺未返回可确认的授权结果。"); }
+    requirePreview(isRecord(data), "同花顺未返回可确认的授权结果。");
     await this.accept(data, lines, false);
     signal.throwIfAborted();
-    const report = await readPreview(this.access, AbortSignal.any([signal, AbortSignal.timeout(65000)]), expectedAccount);
+    const report = await this.reader(this.access, signal, expectedAccount);
     lines.push(...report.lines);
     if (report.complete) this.baseline = this.last = report.sample;
     return report.snapshot;
   }
 
   canObserve() {
-    return !!this.refresh && !!this.baseline && this.validUntil > 0 && !this.closed;
+    return !!this.refresh && !!this.baseline && this.active === true && !!this.refreshInfo &&
+      this.refreshInfo.expiry > this.now() && !this.refreshSpent && !this.closed;
   }
 
   private async renew(signal: AbortSignal, lines: string[], beforeExchange?: () => Promise<void>) {
-    const metadata = this.metadata ?? await authorizationMetadata(signal);
-    requirePreview(metadata.grant_types_supported?.includes("refresh_token"), "同花顺未声明续期支持。");
-    const info = await introspect(this.auth, this.access, "access_token");
-    lines.push(info?.active === false ? "原访问令牌已失效" : "已到原访问令牌的预计过期时间");
+    const metadata = this.metadata ?? await authorizationMetadata(signal, this.fetcher);
+    if (!metadata.grant_types_supported?.includes("refresh_token")) {
+      throw new AuthorizationError("reauthorize", "同花顺未声明续期支持。");
+    }
+    const refreshCheck = await this.verify(this.refresh, "refresh_token");
+    if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message);
     let status: number | undefined;
-    const send = restrictedFetch(endpoint("token"), signal);
-    const tokens = await refreshAuthorization(issuer, {
-      metadata, clientInformation: { client_id: this.clientId }, resource, refreshToken: this.refresh, scope,
-      addClientAuthentication: headers => { headers.set("Authorization", this.auth); },
-      fetchFn: async (url, init) => {
-        await beforeExchange?.();
-        const response = await send(url, init);
-        status = response.status;
-        return response;
-      },
-    }).catch(() => {
-      const reason = status === 400 || status === 401 || status === 403
-        ? "官方未接受刷新，请在官网重新授权。" : "刷新请求未完成，未查询账户。";
-      throw new PreviewError(reason + (status ? "（HTTP " + status + "）" : ""));
-    });
+    let sent = false;
+    const send = restrictedFetch(endpoint("token"), signal, this.fetcher);
+    let tokens: Record<string, unknown>;
+    try {
+      tokens = await refreshAuthorization(issuer, {
+        metadata, clientInformation: { client_id: this.clientId }, resource, refreshToken: this.refresh, scope,
+        addClientAuthentication: headers => { headers.set("Authorization", this.auth); },
+        fetchFn: async (url, init) => {
+          if (sent) throw new PreviewError("同一次续期不得重复发送刷新请求。");
+          await beforeExchange?.();
+          sent = true;
+          this.refreshSpent = true;
+          const response = await send(url, init);
+          status = response.status;
+          return response;
+        },
+      });
+    } catch (error) {
+      if (error instanceof PreviewError) throw error;
+      const explicit = status === 400 || status === 401 || status === 403;
+      const issue = explicit || sent ? "reauthorize" as const : "connection" as const;
+      const reason = explicit ? "官方未接受刷新，请重新授权。"
+        : sent ? "刷新请求已发送但结果未确认，请重新授权。"
+          : "刷新请求未完成，未查询账户。";
+      throw new AuthorizationError(issue, reason + (status ? "（HTTP " + status + "）" : ""));
+    }
     await this.accept(tokens, lines, true);
-    requirePreview(this.validUntil > 0, "未确认新访问令牌到期时间。");
+    requirePreview(this.validUntil > this.now(), "未确认新访问令牌到期时间。");
+    this.refreshSpent = false;
+  }
+
+  private async ensureAccess(signal: AbortSignal, lines: string[], beforeExchange?: () => Promise<void>): Promise<TokenCheck> {
+    const access = await this.verify(this.access, "access_token");
+    if (access.ok) {
+      this.active = true;
+      this.validUntil = access.expiresAt;
+      if (access.expiresAt > this.now() + 15_000) return access;
+      lines.push("访问令牌即将过期，尝试安全续期");
+    } else if (access.issue === "connection" || access.reason === "scope") {
+      return access;
+    } else {
+      lines.push(access.reason === "expired" ? "原访问令牌已过期" : "原访问令牌已失效");
+    }
+    const refresh = await this.verify(this.refresh, "refresh_token");
+    if (!refresh.ok) return refresh;
+    await this.renew(signal, lines, beforeExchange);
+    return { ok: true, expiresAt: this.validUntil };
   }
 
   async synchronize(saved: TzzbCredentials, signal: AbortSignal, beforeExchange: () => Promise<void>, save: SaveGrant):
     Promise<{ snapshot: TzzbSnapshot } | { issue: TzzbIssue }> {
-    if (saved.refreshUntil <= Date.now()) return { issue: "reauthorize" };
+    if (saved.refreshUntil <= this.now()) return { issue: "reauthorize" };
     let exchanged = false;
     try {
-      const access = this.validUntil > Date.now() + 15_000
-        ? await introspect(this.auth, this.access, "access_token") : { active: false };
-      if (!access) return { issue: "connection" };
-      if (access.scope && access.scope !== scope) return { issue: "reauthorize" };
-      if (!access.active) {
-        const grant = await introspect(this.auth, this.refresh, "refresh_token");
-        if (!grant) return { issue: "connection" };
-        if (!grant.active || (grant.scope && grant.scope !== scope)) return { issue: "reauthorize" };
-        await this.renew(signal, [], async () => {
-          requirePreview(!exchanged, "同一次同步不得重复续期。");
-          await beforeExchange();
-          exchanged = true;
-        });
-        // A rotation invalidates the old token even if the following MCP
-        // query fails. The host must commit the replacement before we read.
+      const access = await this.ensureAccess(signal, [], async () => {
+        requirePreview(!exchanged, "同一次同步不得重复续期。");
+        await beforeExchange();
+        exchanged = true;
+      });
+      if (!access.ok) return { issue: access.issue };
+      // A rotation invalidates the old token even if the following MCP
+      // query fails. The host must commit the replacement before we read.
+      if (exchanged) {
         await save(this.credentials(saved.accountId));
         exchanged = false;
       }
-      const report = await readPreview(this.access, AbortSignal.any([signal, AbortSignal.timeout(65_000)]), saved.accountId);
+      const report = await this.reader(this.access, signal, saved.accountId);
       return report.snapshot ? { snapshot: report.snapshot } : { issue: "incomplete" };
     } catch (error) {
       if (exchanged) {
@@ -262,33 +391,31 @@ class ReadSession implements Observation {
         }
         return { issue: "reauthorize" };
       }
-      return { issue: error instanceof AccountError ? "mismatch" : "connection" };
+      return { issue: issueForError(error) ?? (this.refreshSpent ? "reauthorize" : "connection") };
     }
   }
 
   private async compare(signal: AbortSignal): Promise<Outcome> {
-    const lines = ["本机核对时间　" + beijingTime(Date.now()) + "（北京时间）"];
+    const lines = ["本机核对时间　" + beijingTime(this.now()) + "（北京时间）"];
     try {
-      requirePreview(this.baseline && this.canObserve(), "没有可用的跨日核对会话。");
-      if (Date.now() >= this.validUntil) {
-        try { await this.renew(signal, lines); }
-        catch (error) {
-          // The server might have consumed a rotating refresh token. Do not replay it.
-          this.validUntil = 0;
-          throw error;
-        }
-      } else lines.push("访问令牌仍在有效期内，本次未触发刷新");
-      const report = await readPreview(this.access, AbortSignal.any([signal, AbortSignal.timeout(65000)]), this.baseline.accountId);
+      if (!this.baseline || !this.canObserve()) throw new AuthorizationError("reauthorize", "没有可用的跨日核对会话。");
+      const access = await this.ensureAccess(signal, lines);
+      if (!access.ok) {
+        lines.push(access.message);
+        return { ok: false, lines, issue: access.issue };
+      }
+      const report = await this.reader(this.access, signal, this.baseline.accountId);
       lines.push(...report.lines);
       if (report.sample) {
         lines.push("与首次核对相比", ...compareSamples(this.baseline, report.sample));
         if (this.last && this.last !== this.baseline) lines.push("与上次完整核对相比", ...compareSamples(this.last, report.sample));
         if (report.complete) this.last = report.sample;
       }
-      return { ok: report.complete, lines };
+      return { ok: report.complete, lines,
+        ...(report.complete ? {} : { issue: report.snapshot ? "holdingMismatch" : "incomplete" }) };
     } catch (error) {
       lines.push(failure(error));
-      return { ok: false, lines };
+      return { ok: false, lines, issue: issueForError(error) ?? (this.refreshSpent ? "reauthorize" : "connection") };
     }
   }
 
@@ -308,39 +435,46 @@ class ReadSession implements Observation {
       const token = kind === "refresh_token" ? this.refresh : this.access;
       if (!token) continue;
       try {
-        const r = await post("revoke", this.auth, new URLSearchParams({ token, token_type_hint: kind }), AbortSignal.timeout(8000));
+        const r = await post("revoke", this.auth, new URLSearchParams({ token, token_type_hint: kind }),
+          AbortSignal.timeout(8000), this.fetcher);
         const text = (await r.text()).trim();
         if (r.status !== 200 || (text && JSON.parse(text)?.error !== undefined)) accepted = false;
       } catch { accepted = false; }
     }
-    const after = this.access && this.active ? await introspect(this.auth, this.access, "access_token") : undefined;
-    const refreshAfter = this.refresh ? await introspect(this.auth, this.refresh, "refresh_token") : undefined;
-    if (after?.active === false) lines.push("已确认访问令牌失效。");
-    if (this.refreshInfo?.active && refreshAfter?.active === false) lines.push("已确认刷新令牌失效。");
-    const ok = accepted && after?.active === false && (!this.refresh || (this.refreshInfo?.active && refreshAfter?.active === false));
+    const after = this.access ? await introspect(this.auth, this.access, "access_token", this.fetcher) : { ok: false as const };
+    const refreshAfter = this.refresh
+      ? await introspect(this.auth, this.refresh, "refresh_token", this.fetcher) : { ok: false as const };
+    const accessInactive = after.ok && after.data.active === false;
+    const refreshInactive = refreshAfter.ok && refreshAfter.data.active === false;
+    if (accessInactive) lines.push("已确认访问令牌失效。");
+    if (refreshInactive) lines.push("已确认刷新令牌失效。");
+    const ok = accepted && (!this.access || accessInactive) && (!this.refresh || refreshInactive);
     if (!ok) {
-      const message = !accepted || after?.active || refreshAfter?.active ? "未确认撤销" :
+      const message = !accepted || (this.access && !accessInactive) || (this.refresh && !refreshInactive) ? "未确认撤销" :
         "未独立确认全部令牌失效";
       lines.push(message + "，请在官网「已授权应用」检查并撤回 " + this.name + "。");
     }
     this.refresh = this.access = this.auth = "";
+    this.active = undefined;
+    this.refreshInfo = undefined;
+    this.refreshSpent = false;
     this.baseline = this.last = undefined;
     return { ok: !!ok, lines };
   }
 }
 
 export async function syncGrant(saved: TzzbCredentials, signal: AbortSignal,
-  beforeExchange: () => Promise<void>, save: SaveGrant) {
-  return ReadSession.restore(saved).synchronize(saved, signal, beforeExchange, save);
+  beforeExchange: () => Promise<void>, save: SaveGrant, deps: Partial<SessionDeps> = {}) {
+  return ReadSession.restore(saved, deps).synchronize(saved, signal, beforeExchange, save);
 }
 
-export async function revokeGrant(saved: TzzbCredentials) {
-  return (await ReadSession.restore(saved).close()).ok;
+export async function revokeGrant(saved: TzzbCredentials, deps: Partial<SessionDeps> = {}) {
+  return (await ReadSession.restore(saved, deps).close()).ok;
 }
 
 export async function finishGrant(grant: Grant, code: string, signal: AbortSignal,
-  mode?: PreviewMode): Promise<Outcome> {
-  const session = new ReadSession(grant);
+  mode?: PreviewMode, deps: Partial<SessionDeps> = {}): Promise<Outcome> {
+  const session = new ReadSession(grant, deps);
   const lines: string[] = [];
   let snapshot: TzzbSnapshot | undefined;
   let issue: TzzbIssue = "incomplete";
@@ -366,11 +500,15 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
   } catch (error) {
     lines.push(failure(error));
     snapshot = undefined;
-    if (issue !== "storage") issue = error instanceof AccountError
-      ? typeof mode === "object" && mode.expectedAccount ? "otherAccount" : "account"
-      : "connection";
+    if (issue !== "storage") {
+      const mapped = issueForError(error);
+      issue = mapped === "mismatch"
+        ? typeof mode === "object" && mode.expectedAccount ? "otherAccount" : "account"
+        : mapped ?? "connection";
+    }
   }
   const cleanup = await session.close();
   if (typeof mode === "object") return { ok: false, lines: [], issue: cleanup.ok ? issue : "revokeLocal" };
-  return { ok: !!snapshot && cleanup.ok, lines: [...lines, ...cleanup.lines] };
+  return { ok: !!snapshot && snapshot.holdingsCheck.status === "verified" && cleanup.ok,
+    lines: [...lines, ...cleanup.lines] };
 }

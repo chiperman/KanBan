@@ -26,25 +26,37 @@ function optionalAmount(value: unknown) {
   return value === null ? null : amount(value);
 }
 
+const holdingIssues = new Set(["market-total", "price-value", "invalid-row", "market-missing"]);
+
 // Rebuild the response field by field. Do not forward arbitrary plugin JSON.
-function snapshot(raw: unknown): TzzbSnapshot {
+export function parseTzzbSnapshot(raw: unknown): TzzbSnapshot {
   if (!isRecord(raw) || typeof raw.brokerNamed !== "boolean" ||
-    (raw.syncedAt !== null && (typeof raw.syncedAt !== "number" || !Number.isSafeInteger(raw.syncedAt) ||
-      raw.syncedAt <= 0 || raw.syncedAt > Date.now() + 120_000)) ||
-    !Array.isArray(raw.holdings) || !raw.holdings.length) throw new Error();
+    typeof raw.syncedAt !== "number" || !Number.isSafeInteger(raw.syncedAt) ||
+    raw.syncedAt <= 0 || raw.syncedAt > Date.now() + 120_000 ||
+    !Array.isArray(raw.holdings) || !isRecord(raw.holdingsCheck)) throw new Error();
   const holdings = raw.holdings.map((item: unknown) => {
     if (!isRecord(item) || typeof item.code !== "string" || !/^[A-Za-z0-9._-]{1,24}$/.test(item.code) ||
       (item.name !== null && (typeof item.name !== "string" || item.name.length > 80 || /[\p{C}<>]/u.test(item.name)))) {
       throw new Error();
     }
     return {
-      code: item.code, name: item.name, quantity: amount(item.quantity), price: amount(item.price),
-      cost: optionalAmount(item.cost), value: amount(item.value), profit: optionalAmount(item.profit),
+      code: item.code, name: item.name, quantity: amount(item.quantity), price: optionalAmount(item.price),
+      cost: optionalAmount(item.cost), value: optionalAmount(item.value), profit: optionalAmount(item.profit),
     };
   });
+  const issues = raw.holdingsCheck.issues;
+  if (!Array.isArray(issues) || !issues.every(issue => typeof issue === "string" && holdingIssues.has(issue)) ||
+      typeof raw.holdingsCheck.reportedRows !== "number" || !Number.isSafeInteger(raw.holdingsCheck.reportedRows) ||
+      raw.holdingsCheck.reportedRows < holdings.length ||
+      (raw.holdingsCheck.status !== "verified" && raw.holdingsCheck.status !== "unverified") ||
+      (raw.holdingsCheck.status === "verified") !== (issues.length === 0)) throw new Error();
   return {
     brokerNamed: raw.brokerNamed, syncedAt: raw.syncedAt, asset: amount(raw.asset),
-    market: amount(raw.market), available: optionalAmount(raw.available), holdings,
+    market: optionalAmount(raw.market), available: optionalAmount(raw.available), holdings,
+    holdingsCheck: {
+      status: raw.holdingsCheck.status, issues: [...new Set(issues)] as TzzbSnapshot["holdingsCheck"]["issues"],
+      reportedRows: raw.holdingsCheck.reportedRows,
+    },
   };
 }
 
@@ -58,7 +70,7 @@ function workerFor(writer?: { accept: Accept } | { save: Save; renewing: () => P
     pkg.manifest.capabilities[0] !== "extension.call" || pkg.manifest.configuration?.length) throw new Error();
   return new PluginSession(pkg, undefined, undefined, async (method, input) => {
     if (writer && "accept" in writer && method === "tzzb.save" && isRecord(input)) {
-      await writer.accept(credentialsFrom(input.credentials), snapshot(input.snapshot));
+      await writer.accept(credentialsFrom(input.credentials), parseTzzbSnapshot(input.snapshot));
     } else if (writer && "renewing" in writer && method === "tzzb.renewing" && input === null) await writer.renewing();
     else if (writer && "save" in writer && method === "tzzb.save") await writer.save(credentialsFrom(input));
     else throw new Error("不允许此凭证操作");
@@ -78,7 +90,7 @@ function parseResult(result: unknown): ReadResult {
     return { phase: "error", issue: result.issue as TzzbIssue };
   }
   if (!isRecord(result) || result.phase !== "result") throw new Error();
-  try { return { phase: "result", snapshot: snapshot(result.snapshot) }; }
+  try { return { phase: "result", snapshot: parseTzzbSnapshot(result.snapshot) }; }
   catch { return { phase: "error", issue: "incomplete" }; }
 }
 

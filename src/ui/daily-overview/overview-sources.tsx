@@ -98,7 +98,7 @@ export function OverviewSources({
                   </div>
                   {!history ? <span className="portfolio-method">
                     {source.lifecycle === "disconnected" ? "已断开" : source.kind === "manual" ? "手动记录"
-                      : isLocalTzzbSource(source) && source.quoteSummary?.applied ? "长桥估值" : "自动同步"}
+                      : isLocalTzzbSource(source) && source.quoteValuation?.applied ? "长桥行情另示" : "自动同步"}
                   </span> : <div className="daily-overview__source-comparison">
                     <div
                       className="daily-overview__source-change"

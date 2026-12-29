@@ -13,5 +13,6 @@ export function tzzbTarget(sources: WorkbenchSource[]) {
 }
 
 export function tzzbQuoteSymbols(snapshot: TzzbSnapshot) {
+  if (snapshot.holdingsCheck.status !== "verified") return [];
   return [...new Set(snapshot.holdings.map(row => mainlandQuoteSymbol(row.code)).filter(code => code !== null))];
 }
