@@ -1,4 +1,5 @@
 import { withQuoteRound } from "@/server/refresh/reference-quote-round";
+import { FULL_REFRESH_INTERVAL_MS } from "@/shared/asset-refresh-policy";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import type {
   AssetFullRefreshState,
@@ -18,8 +19,6 @@ import { SourceRefreshExecutor, type SourceRefreshOutcome } from "@/server/refre
 import { RefreshObservationRecorder } from "@/server/refresh/refresh-observation-recorder";
 import { RefreshScheduler, type RefreshPlan } from "@/server/refresh/refresh-scheduler";
 import { ASSET_SOURCE_TIMEOUT_MS, fullRefreshLeaseMs } from "@/server/refresh/asset-refresh-state";
-
-const FULL_REFRESH_INTERVAL_MS = 60 * 60 * 1_000;
 
 /**
  * 资产刷新服务端批次入口。客户端的判断只减少无效请求；本类以持久化周期

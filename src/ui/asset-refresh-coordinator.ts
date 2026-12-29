@@ -3,9 +3,8 @@ import type {
   AssetRefreshReport,
 } from "@/server/ports";
 import { manualRefreshReportSatisfies } from "@/domain/asset-refresh-manual";
+import { FULL_REFRESH_INTERVAL_MS } from "@/shared/asset-refresh-policy";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
-
-const FULL_REFRESH_INTERVAL_MS = 60 * 60 * 1_000;
 
 export interface RefreshableAssetSource {
   id: string;
