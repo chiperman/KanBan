@@ -201,7 +201,7 @@ export function RecordDialog({
         </div>
       ) : null}
       {showAccounts && !dateCleared ? (
-        <VibeSelectField fieldId="book-record-source" label="资产账户" value={sourceId}
+        <VibeSelectField fieldId="book-record-source" label="账户" value={sourceId}
           onValueChange={sourceId => request({ sourceId })}
           options={available} />
       ) : null}
@@ -209,7 +209,7 @@ export function RecordDialog({
         <VibeNotice tone="info" role="status">请选择记录日期，查看当天的资产金额。</VibeNotice>
       ) : asset && !selected ? (
         <VibeNotice tone="info" role="status">
-          {available.length ? "账户范围已变化，请重新选择资产账户。" : "所选日期没有可用的 A 股账户，请检查手工证券来源及其纳入日期。"}
+          {available.length ? "账户范围已变化，请重新选择账户。" : "所选日期没有可用的 A 股账户，请检查手工证券账户及其纳入日期。"}
         </VibeNotice>
       ) : hidden ? reveal : <>
         {kind === "opening" && <VibeSegmentedControl label="期初本金" value={zeroOpening ? "zero" : "known"}
@@ -238,7 +238,7 @@ export function RecordDialog({
           value={note} onChange={event => setDraft({ ...draft, note: event.target.value })} />
         {!bookAmount ? <p className="trend-note">
           {kind === "opening" ? zeroOpening ? "从第一笔入金前开始记录，首笔入金只需记一次。" : "填写起始日前的净投入，不含投资盈亏。"
-            : original.previousCurrency ? `原记录使用 ${original.previousCurrency}。请填写 ${book.currency} 金额，保存后将替换当天的来源余额。`
+            : original.previousCurrency ? `原记录使用 ${original.previousCurrency}。请填写 ${book.currency} 金额，保存后将替换当天的账户余额。`
             : asset ? "填写持仓和现金合计。当天有出入金，请另记一笔。"
               : kind === "valuation" ? "更正当天资产总额，不改变本金。"
                 : "出入金只改变净投入。买卖、分红和同一本账内的互转无需记录。"}

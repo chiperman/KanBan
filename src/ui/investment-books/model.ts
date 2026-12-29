@@ -1,6 +1,6 @@
-import { compareObservationTimes } from "@/domain/asset-history";
+import { compareObservationTimes, createDayLookup } from "@/domain/asset-history";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
+import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { decimalAdd } from "@/domain/decimal";
@@ -97,7 +97,7 @@ export function buildBookValuePoints(
 ) {
   const pointMap = new Map(analysis.points.map((row) => [row.day, row]));
   const inferredTotals = buildBookInferredTotals(analysis, days, funding.rows);
-  const manualOn = !analysis.book.automatic ? createManualRecordLookup(analysis.points) : null;
+  const manualOn = !analysis.book.automatic ? createDayLookup(analysis.points) : null;
   const carryLimit = manualOn && createBookCarryLimit(analysis.members);
   return days.map((day) => {
     const row = pointMap.get(day);

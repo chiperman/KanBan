@@ -24,7 +24,7 @@ function RecordNote({ record, note }: { record?: BookRecord; note: string }) {
   const [, provider, account, id] = imported;
   return (
     <dl>
-      <div><dt>来源</dt><dd>{provider}</dd></div>
+      <div><dt>平台</dt><dd>{provider}</dd></div>
       <div><dt>账户</dt><dd>{account}</dd></div>
       <div><dt>原始记录</dt><dd>{id}</dd></div>
     </dl>
@@ -94,7 +94,7 @@ export function BookRecordsView({
           />
         ) : (
           <VibeNotice tone="warning">
-            来源不可用，暂时无法核对资产记录。请先核对来源状态。
+            账户不可用，暂时无法核对资产记录。请先核对账户状态。
           </VibeNotice>
         )
       ) : null}
@@ -107,7 +107,7 @@ export function BookRecordsView({
           value={text}
           onValueChange={setText}
         />
-        <VibeButton type="button" variant="outline" disabled={!showSensitiveInfo} title={showSensitiveInfo ? undefined : "批量导入需先显示金额"} onClick={onImport}>
+        <VibeButton type="button" variant="outline" disabled={!showSensitiveInfo} hint={!showSensitiveInfo ? "批量导入需先显示金额" : undefined} onClick={onImport}>
           导入历史记账
         </VibeButton>
       </div>

@@ -2,6 +2,8 @@ import { isCalendarDay } from "@/shared/guards";
 import type { InvestmentBookId } from "@/domain/investment-books";
 import type { Period } from "@/domain/investment-periods";
 
+export const DEFAULT_PERFORMANCE_PRESET = "all";
+
 export type RecordFilter = "all" | "funds" | "valuations";
 type RecordCheck = { recordId: string } | { recordDay: string; recordSource: string } | { voidCheck: string };
 

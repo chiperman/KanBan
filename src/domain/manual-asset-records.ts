@@ -1,3 +1,4 @@
+import { createDayLookup } from "@/domain/asset-history";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { ManualAssetClass } from "@/domain/assets";
 import { decimalCompare } from "@/domain/decimal";
@@ -25,27 +26,6 @@ export function manualTrendOpeningDay(records: readonly ManualAssetRecord[], fro
   return day === from ? undefined : day;
 }
 
-export function createManualRecordLookup<T extends { day: string }>(records: readonly T[]) {
-  const byDay = new Map<string, T>();
-  for (const record of records) {
-    if (!byDay.has(record.day)) byDay.set(record.day, record);
-  }
-  let days: string[] | undefined;
-  return (day: string): T | undefined => {
-    const exact = byDay.get(day);
-    if (exact) return exact;
-    days ??= [...byDay.keys()].sort();
-    let lower = 0;
-    let upper = days.length;
-    while (lower < upper) {
-      const middle = Math.floor((lower + upper) / 2);
-      if (days[middle] <= day) lower = middle + 1;
-      else upper = middle;
-    }
-    return lower === 0 ? undefined : byDay.get(days[lower - 1]);
-  };
-}
-
 export function indexManualRecords(records: readonly ManualAssetRecord[]) {
   const bySource = new Map<string, ManualAssetRecord[]>();
   for (const record of records) {
@@ -53,7 +33,7 @@ export function indexManualRecords(records: readonly ManualAssetRecord[]) {
     if (group) group.push(record);
     else bySource.set(record.sourceId, [record]);
   }
-  return new Map([...bySource].map(([id, rows]) => [id, createManualRecordLookup(rows)]));
+  return new Map([...bySource].map(([id, rows]) => [id, createDayLookup(rows)]));
 }
 
 export interface CreateManualAssetSourceInput {

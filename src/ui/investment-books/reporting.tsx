@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { AssetExchangeRate } from "@/domain/assets";
+import { createAnalysisRates } from "@/domain/investment-analysis";
 import { convertCurrencyAmount, latestReportingRates, type ReportingCurrency } from "@/domain/valuation";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
@@ -49,7 +50,7 @@ export function bookReporting(currency: ReportingCurrency, history: BookRates, t
         : missing ? "缺少当日汇率的日期不显示折算金额" : null,
     };
   }
-  return { currency, convert, money, series };
+  return { currency, convert, money, series, analysisRates: createAnalysisRates(history, today, live) };
 }
 
 export const BookReporting = createContext<ReturnType<typeof bookReporting> | null>(null);

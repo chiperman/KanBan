@@ -17,23 +17,23 @@ export class SqliteSourceInvestmentStore {
 
   private requireManualSource(sourceId: string): void {
     const source = this.database.prepare("SELECT kind FROM asset_sources WHERE id = ?").get(sourceId) as { kind: string } | undefined;
-    if (!source) throw new InvalidSourceInvestmentRecordError("资产来源不存在");
-    if (source.kind !== "manual") throw new InvalidSourceInvestmentRecordError("只有手工资产来源可以维护手动记账记录");
+    if (!source) throw new InvalidSourceInvestmentRecordError("账户不存在");
+    if (source.kind !== "manual") throw new InvalidSourceInvestmentRecordError("只有手工账户可以维护手动记账记录");
   }
 
   saveRecord(sourceId: string, record: SourceInvestmentRecordInput, capturedAt: string): void {
     this.requireManualSource(sourceId);
     const existing = this.readModel.listSourceInvestmentRecordsSync(sourceId);
     const other = this.database.prepare("SELECT source_id FROM source_investment_records WHERE id = ?").get(record.id) as { source_id: string } | undefined;
-    if (other && other.source_id !== sourceId) throw new InvalidSourceInvestmentRecordError("记录 ID 属于其他来源");
+    if (other && other.source_id !== sourceId) throw new InvalidSourceInvestmentRecordError("记录 ID 属于其他账户");
     const unchanged = existing.find(row => row.id === record.id);
     if (unchanged && ["day", "kind", "amount", "currency"].every(key => unchanged[key as keyof SourceInvestmentRecord] === record[key as keyof SourceInvestmentRecordInput])) return;
     const remaining = existing.filter(row => row.id !== record.id);
     const historyRow = this.database.prepare("SELECT payload_json FROM asset_source_investment_histories WHERE source_id = ?").get(sourceId) as { payload_json: string } | undefined;
     const history = historyRow ? parseSourceInvestmentHistory(JSON.parse(historyRow.payload_json)) : null;
-    if (history && record.currency !== history.currency) throw new InvalidSourceInvestmentRecordError("来源投资记录币种与导入历史不一致");
+    if (history && record.currency !== history.currency) throw new InvalidSourceInvestmentRecordError("账户投资记录币种与导入历史不一致");
     if (history && isFundingBeforeOpening(record, history.openingInvestment.day)) throw new InvalidSourceInvestmentRecordError("资金记录不能早于导入历史期初日期");
-    if (remaining.some(row => row.currency !== record.currency)) throw new InvalidSourceInvestmentRecordError("同一来源投资记录币种必须一致");
+    if (remaining.some(row => row.currency !== record.currency)) throw new InvalidSourceInvestmentRecordError("同一账户投资记录币种必须一致");
     if (record.kind === "opening") {
       if (history) throw new InvalidSourceInvestmentRecordError("已有导入历史，不能新增期初本金");
       if (remaining.some(row => row.kind === "opening" || isFundingBeforeOpening(row, record.day))) throw new InvalidSourceInvestmentRecordError("期初本金必须唯一且不晚于其他资金记录");
@@ -48,7 +48,7 @@ export class SqliteSourceInvestmentStore {
   deleteRecord(sourceId: string, id: string): void {
     this.requireManualSource(sourceId);
     const result = this.database.prepare("DELETE FROM source_investment_records WHERE source_id = ? AND id = ?").run(sourceId, id);
-    if (!result.changes) throw new InvalidSourceInvestmentRecordError("来源投资记录不存在");
+    if (!result.changes) throw new InvalidSourceInvestmentRecordError("账户投资记录不存在");
   }
 
   writeHistory(history: SourceInvestmentHistory): void {
@@ -58,7 +58,7 @@ export class SqliteSourceInvestmentStore {
 
   importHistory(history: SourceInvestmentHistory): { imported: boolean; records: number } {
     const source = this.database.prepare("SELECT kind, label FROM asset_sources WHERE id = ?").get(history.sourceId) as { kind: string; label: string } | undefined;
-    if (!source || (source.kind !== "manual" && source.kind !== "longbridge") || source.label !== history.sourceLabel) throw new Error("导入目标来源身份不匹配");
+    if (!source || (source.kind !== "manual" && source.kind !== "longbridge") || source.label !== history.sourceLabel) throw new Error("导入目标账户身份不匹配");
     const local = this.readModel.listSourceInvestmentRecordsSync(history.sourceId);
     if (local.some(record => record.kind === "opening" || record.currency !== history.currency || isFundingBeforeOpening(record, history.openingInvestment.day))) throw new Error("导入历史与已有手工记录期初、币种或日期冲突");
     const row = this.database.prepare("SELECT payload_json FROM asset_source_investment_histories WHERE source_id = ?").get(history.sourceId) as { payload_json: string } | undefined;

@@ -32,37 +32,37 @@ export interface SourceInvestmentPoint {
 export class InvalidSourceInvestmentHistoryError extends Error {}
 
 function assertDay(day: unknown): asserts day is string {
-  if (!isCalendarDay(day)) throw new InvalidSourceInvestmentHistoryError("来源历史日期无效");
+  if (!isCalendarDay(day)) throw new InvalidSourceInvestmentHistoryError("账户历史日期无效");
 }
 function assertAmount(amount: unknown, signed = false): asserts amount is string {
   if (typeof amount !== "string" || !(signed ? /^-?\d{1,18}(\.\d{1,8})?$/ : /^\d{1,18}(\.\d{1,8})?$/).test(amount)) {
-    throw new InvalidSourceInvestmentHistoryError("来源历史金额无效");
+    throw new InvalidSourceInvestmentHistoryError("账户历史金额无效");
   }
 }
 function text(value: unknown): string {
-  if (typeof value !== "string" || !value.trim() || value.length > 500) throw new InvalidSourceInvestmentHistoryError("来源历史身份无效");
+  if (typeof value !== "string" || !value.trim() || value.length > 500) throw new InvalidSourceInvestmentHistoryError("账户历史身份无效");
   return value;
 }
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new InvalidSourceInvestmentHistoryError("来源历史格式无效");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new InvalidSourceInvestmentHistoryError("账户历史格式无效");
   return value as Record<string, unknown>;
 }
 
 /** 导入是独立账户事实；不自动创建组合资金进出，也不补造历史汇率或组合快照。 */
 export function parseSourceInvestmentHistory(value: unknown): SourceInvestmentHistory {
   const raw = object(value);
-  if (typeof raw.provider !== "string" || !raw.provider.trim() || raw.provider.length > 500) throw new InvalidSourceInvestmentHistoryError("来源历史平台无效");
-  if (raw.currency !== "CNY" && raw.currency !== "USD" && raw.currency !== "HKD") throw new InvalidSourceInvestmentHistoryError("来源历史币种无效");
+  if (typeof raw.provider !== "string" || !raw.provider.trim() || raw.provider.length > 500) throw new InvalidSourceInvestmentHistoryError("账户历史平台无效");
+  if (raw.currency !== "CNY" && raw.currency !== "USD" && raw.currency !== "HKD") throw new InvalidSourceInvestmentHistoryError("账户历史币种无效");
   const opening = object(raw.openingInvestment);
   const openingDay = opening.day;
   assertDay(openingDay); assertAmount(opening.amount);
-  if (!Array.isArray(raw.records) || raw.records.length === 0) throw new InvalidSourceInvestmentHistoryError("来源历史记录不能为空");
+  if (!Array.isArray(raw.records) || raw.records.length === 0) throw new InvalidSourceInvestmentHistoryError("账户历史记录不能为空");
   const ids = new Set<string>(); const valuationDays = new Set<string>();
   const records = raw.records.map<SourceInvestmentHistory["records"][number]>(value => {
     const row = object(value); const id = text(row.id);
     assertDay(row.day); assertAmount(row.amount);
-    if (row.kind !== "valuation" && row.kind !== "deposit" && row.kind !== "withdrawal") throw new InvalidSourceInvestmentHistoryError("来源历史操作无效");
-    if (ids.has(id) || (row.kind === "valuation" && valuationDays.has(row.day))) throw new InvalidSourceInvestmentHistoryError("来源历史记录重复");
+    if (row.kind !== "valuation" && row.kind !== "deposit" && row.kind !== "withdrawal") throw new InvalidSourceInvestmentHistoryError("账户历史操作无效");
+    if (ids.has(id) || (row.kind === "valuation" && valuationDays.has(row.day))) throw new InvalidSourceInvestmentHistoryError("账户历史记录重复");
     if (isFundingBeforeOpening({ day: row.day, kind: row.kind }, openingDay)) throw new InvalidSourceInvestmentHistoryError("资金记录早于期初本金日期");
     ids.add(id); if (row.kind === "valuation") valuationDays.add(row.day);
     return { id, day: row.day, amount: row.amount, kind: row.kind };
@@ -71,7 +71,7 @@ export function parseSourceInvestmentHistory(value: unknown): SourceInvestmentHi
   assertDay(reconciliation.asOf); assertAmount(reconciliation.netInvestment, true);
   assertAmount(reconciliation.total); assertAmount(reconciliation.profit, true);
   const importedAt = text(raw.importedAt);
-  if (!isIsoInstant(importedAt)) throw new InvalidSourceInvestmentHistoryError("来源历史导入时间无效");
+  if (!isIsoInstant(importedAt)) throw new InvalidSourceInvestmentHistoryError("账户历史导入时间无效");
   if (reconciliation.asOf > shanghaiDay(importedAt)) throw new InvalidSourceInvestmentHistoryError("对账截止日不能晚于导入日期");
   const result: SourceInvestmentHistory = {
     sourceId: text(raw.sourceId), sourceLabel: text(raw.sourceLabel), provider: raw.provider,
@@ -89,7 +89,7 @@ export function parseSourceInvestmentHistory(value: unknown): SourceInvestmentHi
   if (!closing || openingDay > asOf || records.at(-1)!.day > asOf ||
       decimalCompare(net, netInvestment) !== 0 || decimalCompare(closing.amount, total) !== 0 ||
       decimalCompare(decimalSubtract(closing.amount, net), profit) !== 0) {
-    throw new InvalidSourceInvestmentHistoryError("来源历史对账不一致");
+    throw new InvalidSourceInvestmentHistoryError("账户历史对账不一致");
   }
   return result;
 }

@@ -57,7 +57,7 @@ test("旧投资记录 API 身份与来源隔离、跨站拒绝、原件只读", 
       for (const action of ["manual-record", "investment-record"]) {
         const save = await call("PATCH", source.id, { ...payload, action });
         assert.equal(save.status, 400);
-        assert.match((await save.json()).error, action === "manual-record" ? /只有手工资产/ : /资金记账已统一到三本账/);
+        assert.match((await save.json()).error, action === "manual-record" ? /只有手工账户/ : /资金记账已统一到三本账/);
         assert.equal((await call("DELETE", source.id, {
           action, recordId: "flow", day: payload.day,
         })).status, 400);

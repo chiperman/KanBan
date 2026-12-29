@@ -3,6 +3,7 @@ import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetFinancialValue } from "../asset-financial-value";
 import { profitDirection, type ProfitColorScheme } from "../profit-color-scheme";
 import { VibeLiveCounter } from "../vibe/vibe-live-counter";
+import { VibeTooltip } from "../vibe/vibe-tooltip";
 import { bookMoney } from "./shared";
 
 const signs = { USD: "$", CNY: "¥", HKD: "HK$" };
@@ -35,9 +36,11 @@ function CalendarValue({ value, currency, unit, text }: {
   const short = (prefix + plain).length <= 10 || decimalCompare(number, scale) < 0
     ? prefix + plain
     : prefix + decimalToFixed(decimalDivide(number, scale), 2) + (scale === "10000" ? "万" : "亿");
-  return <span className="calendar-value" title={text} data-long={text.length > 14 ? "extra" : text.length > 11 || undefined}>
+  return <span className="calendar-value" data-long={text.length > 14 ? "extra" : text.length > 11 || undefined}>
     <AssetFinancialValue className="calendar-full">{text}</AssetFinancialValue>
-    <AssetFinancialValue className="calendar-short">{short}</AssetFinancialValue>
+    <VibeTooltip label={text}>
+      <span className="calendar-short"><AssetFinancialValue>{short}</AssetFinancialValue></span>
+    </VibeTooltip>
   </span>;
 }
 

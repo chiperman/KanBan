@@ -8,7 +8,6 @@ export type PeriodActions = {
   valuation(id: InvestmentBookId, day: string): void;
   canRecord(id: InvestmentBookId, day: string): boolean;
   importHistory(id?: InvestmentBookId): void;
-  settings(): void;
   manage(): void;
 };
 
@@ -17,7 +16,7 @@ export function PeriodNotice({ result, actions, children }: {
   actions: PeriodActions;
   children?: ReactNode;
 }) {
-  const { period, rows, profit, returnRatio } = result;
+  const { period, rows, profit } = result;
   const active = rows.filter(row => row.active);
   const missing = active.filter(row => row.issue);
   const combined = active.length > 1;
@@ -26,12 +25,15 @@ export function PeriodNotice({ result, actions, children }: {
   let action: ReactNode;
   if (!active.length) {
     message = "这个区间还没有账本记录。";
-    action = <VibeButton type="button" variant="text" size="compact" onClick={actions.settings}>账本设置</VibeButton>;
+    action = <VibeButton type="button" variant="text" size="compact"
+      onClick={() => actions.importHistory(rows.length === 1 ? rows[0].book.id : undefined)}>导入历史</VibeButton>;
   } else if (missing.length) {
     const reasons = missing.map(row => {
       const name = row.book.name;
       switch (row.issue) {
         case "unassigned": return "请先核对上方的旧资金归属";
+        case "erased": return name + "已删除账户的历史估值无法核对";
+        case "scope": return name + "范围变更缺少估值，请更新账户或核对纳入日期";
         case "funding-rate": return name + "缺少结单汇率";
         case "opening": return name + "未设置期初本金";
         case "before-opening": return "区间起点早于" + name + "期初本金日";
@@ -47,7 +49,7 @@ export function PeriodNotice({ result, actions, children }: {
     const next = missing.find(row => row.issue === "opening" || row.issue === "valuation") ?? missing[0];
     const { id, name } = next.book;
     if (next.issue === "opening") {
-      action = <VibeButton type="button" variant="text" size="compact" onClick={() => actions.opening(id)}>
+      action = rows.length > 1 && <VibeButton type="button" variant="text" size="compact" onClick={() => actions.opening(id)}>
         设置{missing.length > 1 && name}期初本金
       </VibeButton>;
     } else if (next.issue === "valuation") {
@@ -67,8 +69,6 @@ export function PeriodNotice({ result, actions, children }: {
     message = "缺少 " + period.end + " 的折算汇率，暂时无法汇总不同币种的收益。";
   } else if (profit === null) {
     message = "请选择两个不同的估值日期。";
-  } else if (returnRatio === null) {
-    message = "区间不足一天或加权本金不为正，暂无收益率。";
   } else {
     return null;
   }

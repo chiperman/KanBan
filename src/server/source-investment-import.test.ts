@@ -102,7 +102,7 @@ test("长桥禁止手动记账，外部导入和旧记录备份恢复保持可�
     for (const kind of ["opening", "deposit", "withdrawal", "valuation"] as const) {
       await assert.rejects(database.saveSourceInvestmentRecord(source.id, {
         id: "new", day: "2026-09-28", kind, amount: "1", currency: "CNY",
-      }, "2026-09-29T12:00:00Z"), /只有手工资产/);
+      }, "2026-09-29T12:00:00Z"), /只有手工账户/);
     }
     const sql = (database as unknown as { database: DatabaseSync }).database;
     sql.prepare("INSERT INTO source_investment_records (id, source_id, day, kind, amount, currency, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -112,7 +112,7 @@ test("长桥禁止手动记账，外部导入和旧记录备份恢复保持可�
     await new CredentialFreeBusinessDataBackup(restored, root, { now: () => new Date("2026-09-29T12:00:00Z") }).restore("longbridge.json", exported);
     assert.deepEqual(await restored.listSourceInvestmentHistories(), [history]);
     assert.deepEqual(await restored.listSourceInvestmentRecords(source.id), await database.listSourceInvestmentRecords(source.id));
-    await assert.rejects(restored.deleteSourceInvestmentRecord(source.id, "legacy"), /只有手工资产/);
+    await assert.rejects(restored.deleteSourceInvestmentRecord(source.id, "legacy"), /只有手工账户/);
     assert.equal((await restored.listSourceInvestmentRecords(source.id)).length, 1);
   } finally {
     for (const db of [database, restored, fresh]) db.close();

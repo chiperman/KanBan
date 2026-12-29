@@ -38,7 +38,12 @@ export function BookValuationChart({ analysis, history, visible, currentDay, ini
     showLineGlow={false} animateCurrencyChange
     formatAmount={bookMoney}
     points={chart.points} currency={chart.currency} isSensitiveHidden={!visible}
-    emptyMessage="区间内没有估值记录" selectionSummary={selection.controls}
+    emptyMessage="区间内没有估值记录" selectionSummary={<>
+      {selection.dragLabel && <span className="trend-readout">
+        {selection.dragLabel}{!selection.selectedDay && " · 无估值记录"}
+      </span>}
+      {selection.controls}
+    </>}
     {...selection.chart}
   >
     {chart.note && <small>{chart.note}</small>}

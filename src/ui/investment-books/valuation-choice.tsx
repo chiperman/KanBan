@@ -6,6 +6,7 @@ import { formatAssetAmount, formatRecordedAmount } from "@/ui/asset-price-displa
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { VibeRadioControl } from "@/ui/vibe/vibe-choice-control";
 import { VibeRadioGroup } from "@/ui/vibe/vibe-radio";
+import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 
 type Choice = NonNullable<BookRecord["valuationSource"]>;
 
@@ -16,7 +17,7 @@ function SourceLabel({ source, label, at }: { source: Choice; label: string; at?
       <VibeRadioControl value={source} aria-label={label} />
       <span>
         {label}
-        {time ? <time dateTime={at} title={time}>{time.slice(11)}</time> : null}
+        {time ? <VibeTooltip label={time}><time dateTime={at}>{time.slice(11)}</time></VibeTooltip> : null}
       </span>
     </span>
   );

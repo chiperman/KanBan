@@ -95,9 +95,9 @@ test("持久化拒绝自动来源手动记账，已有历史记录保持只读",
     const before = await database.listSourceInvestmentRecords();
     for (const kind of ["binance", "longbridge", "okx", "bitget", "bit", "evm-watch-ethereum", "evm-watch-bsc"]) {
       sql.prepare("UPDATE asset_sources SET kind = ? WHERE id = ?").run(kind, source.id);
-      await assert.rejects(database.saveSourceInvestmentRecord(source.id, { ...record, id: "new" }, capturedAt), /只有手工资产/);
-      await assert.rejects(database.saveSourceInvestmentRecord(source.id, { ...record, amount: "20" }, capturedAt), /只有手工资产/);
-      await assert.rejects(database.deleteSourceInvestmentRecord(source.id, record.id), /只有手工资产/);
+      await assert.rejects(database.saveSourceInvestmentRecord(source.id, { ...record, id: "new" }, capturedAt), /只有手工账户/);
+      await assert.rejects(database.saveSourceInvestmentRecord(source.id, { ...record, amount: "20" }, capturedAt), /只有手工账户/);
+      await assert.rejects(database.deleteSourceInvestmentRecord(source.id, record.id), /只有手工账户/);
       assert.deepEqual(await database.listSourceInvestmentRecords(), before);
     }
   } finally {

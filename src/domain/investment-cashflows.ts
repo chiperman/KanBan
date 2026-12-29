@@ -1,4 +1,5 @@
-import { createTimeWeightedSum, decimalAdd, decimalCompare, decimalDivide, decimalMultiply, decimalSubtract } from "@/domain/decimal";
+import { indexScopeChanges, investmentGain, performanceBasis, type ScopeChange } from "./valuation-scope";
+import { createTimeWeightedSum, decimalAdd, decimalCompare, decimalDivide, decimalMultiply } from "@/domain/decimal";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import type { AssetExchangeRate } from "@/domain/assets";
 
@@ -71,14 +72,18 @@ export function modifiedDietzReturn(
 export function createInvestmentPointCalculator(
   opening: { day: string; amount: string },
   records: readonly Pick<SourceInvestmentRecord, "day" | "kind" | "amount">[],
+  changes: readonly ScopeChange[] = [],
 ) {
   const totals = createDailyCashflowTotals(records, opening.day, "opening");
+  const scope = indexScopeChanges(changes, opening.day);
   return (day: string, total: string | null) => {
     if (day < opening.day) return { day, total, netInvestment: null, profit: null, returnRatio: null };
     const flows = totals(day);
     const netInvestment = flows.hasFlows ? decimalAdd(opening.amount, flows.net) : opening.amount;
-    const profit = total === null ? null : decimalSubtract(total, netInvestment);
-    const returnRatio = profit === null ? null : modifiedDietzReturn(opening.amount, profit, flows, day === opening.day);
+    const adjustment = scope(day);
+    const basis = performanceBasis(flows, adjustment);
+    const profit = investmentGain(total, netInvestment, adjustment?.net ?? null);
+    const returnRatio = profit === null || !basis ? null : modifiedDietzReturn(opening.amount, profit, basis, day === opening.day);
     return { day, total, netInvestment, profit, returnRatio };
   };
 }

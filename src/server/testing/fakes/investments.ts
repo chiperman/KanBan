@@ -1,4 +1,5 @@
-import type { BookMemberChange, BookMemberSource, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
+import type { BookMemberChange, BookMemberSource, BookSource, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
 import type { AssetExchangeRate, ManualAssetClass } from "@/domain/assets";
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
@@ -116,7 +117,13 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     return structuredClone(this.state);
   }
   readInvestmentBooks() { return this.run(ledger => ledger.read()); }
-  registerSource(source: BookMemberSource, capturedAt: string, enrollment?: import("@/domain/source-investment-book").SourceEnrollment) {
+  changeWalletScope(source: BookSource, preferences: import("@/domain/evm-token-preferences").EvmPreferences, keys: string[]) {
+    return this.run(ledger => {
+      ledger.changeWalletScope(source, preferences, keys, shanghaiDay(source.snapshot.syncedAt));
+      ledger.resolveScopeValues({ ...source, ...preferences });
+    });
+  }
+  registerSource(source: BookSource, capturedAt: string, enrollment?: import("@/domain/source-investment-book").SourceEnrollment) {
     return this.run(ledger => ledger.registerSource(source, capturedAt, enrollment));
   }
   classifyManualSource(source: BookMemberSource, assetClass: ManualAssetClass | null) {
@@ -143,7 +150,7 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
   resolveLegacyCashflow(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown) {
     return this.run(ledger => ledger.resolveLegacy(bookId, cashflowId, recordId, previous));
   }
-  removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]) {
-    return this.run(ledger => ledger.removeSourceData(sourceId, sourceRecordIds));
+  removeSourceData(sourceId: string, sourceRecordIds?: readonly string[], source?: BookSource) {
+    return this.run(ledger => ledger.removeSourceData(sourceId, sourceRecordIds, source));
   }
 }

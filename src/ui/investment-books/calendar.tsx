@@ -166,12 +166,13 @@ export function EarningsCalendar(props: CalendarContext) {
         <tbody>{options.filter(row => row.value.slice(0,4) >= firstDay.slice(0,4)).map(row => {
           const period = calendarPeriod(row.value,limit(row.value.slice(0,4) + "-12-31"));
           const value = read(period);
-          const partialStart = firstDay > row.value && firstDay <= period.end;
+          const since = value.displayStart > firstDay ? value.displayStart : firstDay;
+          const partialStart = since > row.value && since <= period.end;
           const partialEnd = period.end.slice(5) !== "12-31";
           return <tr key={row.value} data-selected={row.value === start || undefined} onClick={() => move(row.value)}>
             <td><VibeButton type="button" size="compact" variant="text" aria-current={row.value === start ? "date" : undefined}>
               {row.label}
-              {partialStart && <small>自 {firstDay.slice(5)} 起</small>}
+              {partialStart && <small>自 {since.slice(5)} 起</small>}
               {partialEnd && <small>截至 {period.end.slice(5)}</small>}
             </VibeButton></td>
             {showFunds ? <>

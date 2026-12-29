@@ -61,7 +61,7 @@ export function MemberDialog({
     <ActionDialog
       checkBookId={member.bookId}
       checkHref={`/asset-sources/${encodeURIComponent(member.sourceId)}?view=manage#source-book-range`}
-      title={member.confirmed ? "调整来源范围" : "确认来源范围"}
+      title={member.confirmed ? "调整账户范围" : "确认账户范围"}
       description={member.confirmed ? "保存后将按新日期重新汇总历史资产，保留原始记录和整账金额。"
         : "请确认该账户从哪天起计入账本。接入账户不会记为入金。"}
       dirty={dirty}

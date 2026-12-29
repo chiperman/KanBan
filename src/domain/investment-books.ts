@@ -1,3 +1,5 @@
+import { isEvmManagedAssetKey } from "./evm-token-preferences";
+import { effectiveScopeChanges, indexScopeChanges, investmentGain, performanceBasis, type ScopeChange } from "./valuation-scope";
 import { isCalendarDay, isIsoInstant, isRecord } from "@/shared/guards";
 import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
@@ -40,13 +42,14 @@ export interface InvestmentBookState {
   version: 1;
   records: BookRecord[];
   members: BookMember[];
+  scopeChanges?: ScopeChange[];
   legacyLinks: Array<{ cashflowId: string; recordId: string }>;
   unassignedLegacyIds: string[];
   historyThroughDay: Partial<Record<InvestmentBookId, string>>;
   imports: SourceInvestmentHistory[];
 }
 export type BookViewState = Pick<InvestmentBookState,
-  "members" | "records" | "unassignedLegacyIds" | "historyThroughDay"
+  "members" | "scopeChanges" | "records" | "unassignedLegacyIds" | "historyThroughDay"
 >;
 
 export type ManualAssetWrite = {
@@ -368,7 +371,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
     const prefix = bookHistoryPrefix(history);
     const sourceId = historySources.get(prefix);
     if (sourceId !== undefined && sourceId !== history.sourceId) {
-      throw new InvalidInvestmentBookError("同一外部账户的历史不能归属多个来源，请核对来源后重新导入");
+      throw new InvalidInvestmentBookError("同一份平台历史记录只能关联一个账户，请核对后重新导入");
     }
     historySources.set(prefix, history.sourceId);
     const bookId = recordsById.get(`${prefix}:opening`)?.bookId;
@@ -386,18 +389,34 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
       INVESTMENT_BOOKS.some(book => state.historyThroughDay[book.id] !== cutoffs[book.id])) throw new InvalidInvestmentBookError("历史衔接日期或导入记录与原件不一致");
   for (const member of state.members) {
     text(member.sourceId); investmentBook(member.bookId);
-    if (members.has(member.sourceId) || typeof member.confirmed !== "boolean") throw new InvalidInvestmentBookError("账本来源重复或状态无效");
+    if (members.has(member.sourceId) || typeof member.confirmed !== "boolean") throw new InvalidInvestmentBookError("账本中的账户重复或状态无效");
     if (member.fromDay !== null) assertDay(member.fromDay);
     if (member.toDay !== null) {
       assertDay(member.toDay);
-      if (member.fromDay !== null && member.toDay < member.fromDay) throw new InvalidInvestmentBookError("来源退出日期早于加入日期");
+      if (member.fromDay !== null && member.toDay < member.fromDay) throw new InvalidInvestmentBookError("账户退出日期早于加入日期");
     }
     members.add(member.sourceId);
   }
   for (const row of state.records) {
     if (row.origin !== "provider") continue;
     if (row.id !== row.originKey || !dailyAssetMember(row, state.members)) {
-      throw new InvalidInvestmentBookError("长桥每日资产与来源或日期不匹配");
+      throw new InvalidInvestmentBookError("长桥每日资产与账户或日期不匹配");
+    }
+  }
+  if (state.scopeChanges !== undefined) {
+    if (!Array.isArray(state.scopeChanges)) throw new InvalidInvestmentBookError("估值范围记录无效");
+    for (const change of state.scopeChanges) {
+      if (!isRecord(change)) throw new InvalidInvestmentBookError("估值范围记录无效");
+      investmentBook(change.bookId);
+      assertDay(change.day);
+      if (change.reason === "removed" && change.erasedFrom !== undefined) assertDay(change.erasedFrom);
+      if (!["join", "exit", "follow", "unfollow", "removed"].includes(change.reason) ||
+          (change.reason !== "removed" && !state.members.some(m => m.bookId === change.bookId && m.sourceId === change.sourceId)) ||
+          ((change.reason === "follow" || change.reason === "unfollow") &&
+            (typeof change.assetKey !== "string" || !isEvmManagedAssetKey(change.assetKey))) ||
+          (change.amount !== null && (typeof change.amount !== "string" || !/^-?\d+(?:\.\d+)?$/.test(change.amount)))) {
+        throw new InvalidInvestmentBookError("估值范围变更无效");
+      }
     }
   }
   for (const link of state.legacyLinks) {
@@ -472,7 +491,7 @@ export function migrateInvestmentBooks(input: {
   }
   for (const history of input.histories) {
     const member = state.members.find(member => member.sourceId === history.sourceId);
-    if (!member) throw new Error("导入历史无法确定所属账本，请先核对来源类别");
+    if (!member) throw new Error("导入历史无法确定所属账本，请先核对账户类别");
     if (investmentBook(member.bookId).currency !== history.currency) throw new Error("历史币种与账本币种不一致");
     state.historyThroughDay[member.bookId] = [state.historyThroughDay[member.bookId] ?? "", history.reconciliation.asOf].sort().at(-1)!;
     state.records.push(...bookHistoryRecords(history, member.bookId));
@@ -555,6 +574,8 @@ export function createInvestmentBookIntervalAnalyzer(input: {
   const currency = investmentBook(input.bookId).currency;
   const firstPendingFXDay = firstUnconvertedFundingDay(records, currency);
   const totals = createDailyCashflowTotals(records, input.startDay, "closing");
+  const scope = indexScopeChanges(effectiveScopeChanges(input.state.scopeChanges, input.state.members,
+    input.bookId, opening?.day), input.startDay);
   const fundingCompleteAtStart = opening !== undefined && opening.day <= input.startDay &&
     input.state.unassignedLegacyIds.length === 0;
 
@@ -564,10 +585,11 @@ export function createInvestmentBookIntervalAnalyzer(input: {
       (firstPendingFXDay === null || firstPendingFXDay > endDay);
     const flows = fundingComplete ? totals(endDay) : null;
     const netCashflow = flows?.net ?? null;
-    const profit = !flows || flows.span === null || start?.total == null || end?.total == null
-      ? null : decimalSubtract(decimalSubtract(end.total, start.total), flows.net);
-    const returnRatio = profit === null || !flows || start?.total == null
-      ? null : modifiedDietzReturn(start.total, profit, flows);
+    const basis = flows && performanceBasis(flows, scope(endDay, input.startDay));
+    const profit = !basis || basis.span === null || start?.total == null || end?.total == null
+      ? null : decimalSubtract(decimalSubtract(end.total, start.total), basis.net);
+    const returnRatio = profit === null || !basis || start?.total == null
+      ? null : modifiedDietzReturn(start.total, profit, basis);
     return { total: end?.total ?? null, netCashflow, profit, returnRatio };
   };
 }
@@ -730,6 +752,9 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   const liveSourceIds = !providers.has(currentDay) &&
     (todayRecord ? todayRecord.valuationSource === "automatic" : acceptsAutomatic(currentDay)) ? readySourceIds : [];
   const opening = records.find(row => row.kind === "opening");
+  const scopeChanges = effectiveScopeChanges(input.state.scopeChanges, members, book.id, opening?.day);
+  const firstExit = scopeChanges.filter(row => row.reason === "exit" || row.reason === "removed")
+    .map(row => row.day).sort()[0];
   function project(amount: string | null) {
     const totals = new Map<string, BookValuation>();
     function setAutomatic(day: string, amount: string, at?: string, record?: BookRecord) {
@@ -757,12 +782,20 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     }
     for (const row of providers.values()) setAutomatic(row.day, row.amount, row.recordedAt, row);
     if (!book.automatic) {
-      const manual = manualBookValuations(members, book.currency, input.manualRecords);
-      for (const day of manual.days) {
+      const days = manualRecordsForBook(members, input.manualRecords).map(row => row.day);
+      const balanceOn = createManualBookBalance(members, book.currency, input.manualRecords);
+      for (const day of new Set([...days, ...scopeChanges.map(row => row.day)])) {
         if (day > currentDay) continue;
-        const balance = manual.on(day)?.amount ?? null;
+        const balance = balanceOn(day)?.amount ?? null;
         totals.set(day, { day, amount: balance, basis: balance === null ? "数据不完整" : "手动资产金额",
           assetAction: balance === null ? "补录" : "更新资产" });
+      }
+    }
+    // 只有明确退出最后一个来源才是空组合。失联、漏采和未核对都不能按零计价。
+    for (const day of new Set([currentDay, ...scopeChanges.map(row => row.day)])) {
+      if (day <= currentDay && firstExit && firstExit <= day &&
+          members.every(member => member.confirmed && !isBookMemberOnDay(member, day))) {
+        totals.set(day, { day, amount: "0", basis: "未纳入账户" });
       }
     }
     for (const record of explicit.values()) {
@@ -777,7 +810,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
       }
     }
     if (mode === "ledger" && (explicit.size || providers.size) && book.automatic) {
-      const carryLimit = createBookCarryLimit(members);
+      const carryLimit = createBookCarryLimit(members, scopeChanges);
       let lastRecord: BookValuation | undefined;
       for (const { day, missingAll } of input.automaticValues) {
         if (day > currentDay) continue;
@@ -794,7 +827,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
         }
       }
     }
-    return { book, members, opening, records, valuations: [...totals.values()], historyComparison };
+    return { book, members, opening, records, scopeChanges, valuations: [...totals.values()], historyComparison };
   }
   const snapshot = mode === "ledger" ? liveBookAmount(book, readySourceIds, input.sources) : null;
   const quoteSourceIds = mode === "ledger" ? readySourceIds : liveSourceIds;
@@ -829,20 +862,23 @@ export function projectInvestmentBook(input: BookInput) {
 
 type Ledger = ReturnType<typeof projectInvestmentBook>;
 
-function bookFunding({ opening, records, book }: Ledger, unresolved: boolean) {
+function bookFunding({ opening, records, book, scopeChanges }: Ledger, unresolved: boolean) {
   const firstPendingFXDay = firstUnconvertedFundingDay(records, book.currency);
   const fundingMissingReason = unresolved ? "旧资金记录尚有未确认归属，收益暂停计算，避免漏算或重复。" :
       firstPendingFXDay ? `结单资金缺少参考汇率，已保留原币金额。从 ${firstPendingFXDay} 起暂停计算美元本金、盈亏及收益率。` :
       !opening ? "历史本金待补齐。请导入历史，或填写起点日期、期初本金及之后的入金出金。" : null;
-  const assetMissingReason = "资产数据尚未完整。请检查来源同步、计价汇率和账本来源范围。";
+  const assetMissingReason = "资产数据尚未完整。请检查账户同步、计价汇率和账本纳入范围。";
   const pointAt = opening && !unresolved
-    ? createInvestmentPointCalculator({ day: opening.day, amount: decimalAdd(opening.amount) }, records)
+    ? createInvestmentPointCalculator({ day: opening.day, amount: decimalAdd(opening.amount) }, records, scopeChanges)
     : null;
   return {
     firstPendingFXDay,
     fundingMissingReason,
     missingReason(point: Pick<BookPoint, "day" | "total"> | null | undefined) {
       if (fundingMissingReason) return fundingMissingReason;
+      if (point && scopeChanges.some(row => row.reason === "removed" && row.erasedFrom &&
+          point.day >= row.erasedFrom && point.day < row.day)) return "已删除账户的历史估值无法核对。";
+      if (point && scopeChanges.some(row => row.amount === null && row.day <= point.day)) return "范围变更缺少估值，请更新账户或核对纳入日期。";
       if (point?.total == null) return assetMissingReason;
       return opening && point.day < opening.day
         ? `最近估值早于期初本金日 ${opening.day}。请补录该日或之后的资产金额以计算收益。`
@@ -872,6 +908,7 @@ export function prepareBookSummary(input: BookInput) {
     sourceIds: liveSourceIds,
     day: input.currentDay,
     netInvestment: funding.point(input.currentDay, null).netInvestment,
+    adjustment: indexScopeChanges(ledger.scopeChanges, ledger.opening?.day ?? input.currentDay)(input.currentDay)?.net ?? null,
     missingReason: funding.fundingMissingReason,
   } : null;
   return { book: ledger.book, live, summary, summaryMissingReason: funding.missingReason(summary) };
@@ -882,7 +919,7 @@ export function resolveBookSummary(input: ReturnType<typeof prepareBookSummary>,
   const total = live && liveBookAmount(book, live.sourceIds, sources);
   if (!live || total === null) return input;
   const { day, netInvestment } = live;
-  const profit = netInvestment === null ? null : decimalSubtract(total, netInvestment);
+  const profit = investmentGain(total, netInvestment, live.adjustment);
   return { book, summary: { day, netInvestment, total, profit }, summaryMissingReason: live.missingReason };
 }
 
@@ -919,7 +956,7 @@ function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
     ? cumulative(points.findLast(point => point.total !== null)) ?? current
     : current;
   return {
-    book, opening, records, members, valuations, points, current, summary,
+    book, opening, records, members, scopeChanges: ledger.scopeChanges, valuations, points, current, summary,
     firstRecordDay, firstAssetPointDay, firstTrendDay, historyComparison,
     fundingMissingReason: funding.fundingMissingReason,
     firstValuationDay, fundingProjection,

@@ -35,7 +35,7 @@ test("来源投资记录四类、金额日期约束、幂等、隔离、刷新�
     await save(a.id, record("w", "2026-09-03", "withdrawal", "5"));
     await save(a.id, record("v", "2026-09-03", "valuation", "0"));
     await assert.rejects(save(a.id, record("v2", "2026-09-03", "valuation", "1")), /同日/);
-    await assert.rejects(save(b.id, record("d1", "2026-09-02", "deposit", "1")), /其他来源/);
+    await assert.rejects(save(b.id, record("d1", "2026-09-02", "deposit", "1")), /其他账户/);
     await assert.rejects(db.saveSourceInvestmentRecord(a.id, { ...record("wrong", "2026-09-03", "deposit", "1"), currency: "USD" }, at), /币种/);
     await save(a.id, record("d1", "2026-09-02", "deposit", "100"), "2026-09-29T13:00:00Z");
     assert.equal((await db.listSourceInvestmentRecords(a.id)).find(row => row.id === "d1")?.recordedAt, at);

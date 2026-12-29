@@ -6,7 +6,7 @@ import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { type BookRecord } from "@/domain/investment-books";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
-import { type InvestmentPeriod, type InvestmentIndex, inPeriod, periodLabelStart } from "@/domain/investment-periods";
+import { type InvestmentPeriod, type InvestmentIndex, inPeriod } from "@/domain/investment-periods";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { accountHref } from "../portfolio-navigation";
 import type { ProfitColorScheme } from "../profit-color-scheme";
@@ -87,7 +87,7 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
   const back = new URLSearchParams(params.toString());
   if (query) back.set("sourceQuery",query);
   else back.delete("sourceQuery");
-  const title = interval ? `${periodLabelStart(period)} – ${period.end}` : yearly ? date.slice(0,7) : date;
+  const title = interval ? `${result.displayStart} – ${period.end}` : yearly ? date.slice(0,7) : date;
   function pane(balance: boolean) {
     setEarningsParams({pane:balance ? "balance" : undefined});
   }
@@ -110,6 +110,8 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
         <div><dt>入金</dt><dd><PeriodValue value={result.incoming} currency={currency} visible={visible} /></dd></div>
         <div><dt>出金</dt><dd><PeriodValue value={withdrawalMagnitude(result.outgoing)} currency={currency} visible={visible} /></dd></div>
       </> : <>
+        {visible && result.scope !== null && decimalCompare(result.scope, "0") !== 0 &&
+          <div><dt>范围变更</dt><dd><PeriodValue value={result.scope} currency={currency} visible={visible} signed /></dd></div>}
         <div><dt>期初余额</dt><dd><PeriodValue value={result.openingBalance} currency={currency} visible={visible} /></dd></div>
         <div><dt>{kindShown === "all" ? "净流入" : labels[kindShown]}</dt><dd><PeriodValue value={flowTotal} currency={currency} visible={visible} signed /></dd></div>
         <div><dt>期末余额</dt><dd><PeriodValue value={result.total} currency={currency} visible={visible} /></dd></div>
@@ -127,7 +129,7 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
           options={[{value:"all",label:"全部"},{value:"deposit",label:"入金"},{value:"withdrawal",label:"出金"}]}
           onValueChange={next => setEarningsParams({flowKind:next})} />}
     </div>
-    {balances && <VibeSearchField fieldId="daily-source-query" hideLabel label="搜索来源" placeholder="搜索来源"
+    {balances && <VibeSearchField fieldId="daily-source-query" hideLabel label="搜索账户" placeholder="搜索账户"
       value={query} onValueChange={setQuery} />}
     <div className="calendar-detail-list" key={title + balances + filter} tabIndex={0}>
       {balances ? details?.balanceStatus || <>
@@ -138,7 +140,7 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
             href={accountHref(row.id, "/performance?" + back, period.end)}>{content}</VibeLink> :
             <div key={row.id}>{content}</div>;
         })}
-        {!matches.length && <p className="slim-empty">{query.trim() ? "没有匹配的来源" : "暂无期末估值"}</p>}
+        {!matches.length && <p className="slim-empty">{query.trim() ? "没有匹配的账户" : "暂无期末估值"}</p>}
       </> : <>
         {filtered.map(row => {
           const book = indexes.find(item => item.ledger.book.id === row.bookId)!.ledger.book;
@@ -155,6 +157,5 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
         {!filtered.length && <p className="slim-empty">{heading}没有{filter === "all" ? "出入金" : labels[filter]}</p>}
       </>}
     </div>
-    <VibeButton type="button" variant="text" size="compact" onClick={actions.manage}>管理记录 <VibeIcon name="arrow-right" /></VibeButton>
   </aside>;
 }
