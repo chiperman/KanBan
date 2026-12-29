@@ -1,6 +1,6 @@
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { ManualAssetClass } from "@/domain/assets";
-import { decimalCompare } from "@/domain/decimal";
+import { decimalCompare, decimalMultiply } from "@/domain/decimal";
 import { isSourceEnrollment, sourceInvestmentBookId, type SourceEnrollment } from "./source-investment-book";
 import { isRecord } from "@/shared/guards";
 
@@ -46,13 +46,41 @@ export function createManualRecordLookup<T extends { day: string }>(records: rea
   };
 }
 
-export function indexManualRecords(records: readonly ManualAssetRecord[]) {
+function manualRecordsBySource(records: readonly ManualAssetRecord[]) {
   const bySource = new Map<string, ManualAssetRecord[]>();
   for (const record of records) {
     const group = bySource.get(record.sourceId);
     if (group) group.push(record);
     else bySource.set(record.sourceId, [record]);
   }
+  return bySource;
+}
+
+// Only flag an isolated drop between two equal balances in the same currency.
+export function balanceReview(records: ManualAssetRecord[]) {
+  return records.find((row, i) => {
+    const newer = records[i - 1], older = records[i + 1];
+    return newer && older && newer.currency === row.currency && older.currency === row.currency &&
+      decimalCompare(older.amount, newer.amount) === 0 && decimalCompare(older.amount, "0") > 0 &&
+      decimalCompare(row.amount, "0") >= 0 && decimalCompare(decimalMultiply(row.amount, "10"), older.amount) < 0;
+  });
+}
+
+export function latestBalanceReview(
+  sources: readonly Pick<AssetSourceSummary, "id" | "kind">[], records: readonly ManualAssetRecord[],
+) {
+  const bySource = manualRecordsBySource(records);
+  let latest: ManualAssetRecord | undefined;
+  for (const source of sources) {
+    if (source.kind !== "manual") continue;
+    const row = balanceReview(bySource.get(source.id) ?? []);
+    if (row && (!latest || row.day > latest.day)) latest = row;
+  }
+  return latest;
+}
+
+export function indexManualRecords(records: readonly ManualAssetRecord[]) {
+  const bySource = manualRecordsBySource(records);
   return new Map([...bySource].map(([id, rows]) => [id, createManualRecordLookup(rows)]));
 }
 

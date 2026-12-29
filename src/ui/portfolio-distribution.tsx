@@ -1,6 +1,6 @@
 import { VibeIcon } from "./vibe/vibe-icon";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import type { ChangeExplanation } from "./daily-overview/snapshots";
+import type { ChangeExplanation } from "@/domain/portfolio-snapshots";
 import { amount } from "./daily-overview/presentation";
 import { signedAmount } from "./signed-amount";
 import { useRouter } from "next/navigation";

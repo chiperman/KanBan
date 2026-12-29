@@ -9,7 +9,7 @@ import { connectionReference } from "./asset-sources/longbridge-connection";
 import { DatabaseAssetFullRefreshState, DatabaseAssetSources, DatabaseDailyAssetSnapshots } from "./persistence/adapters";
 import { SqliteDashboardDatabase } from "./persistence/sqlite-database";
 import type { AssetSourceSummary } from "./ports";
-import { availableSnapshots, explainChange, snapshotHistory, snapshotWindowStart } from "@/ui/daily-overview/snapshots";
+import { availableSnapshots, explainChange, snapshotHistory, snapshotWindowStart } from "@/domain/portfolio-snapshots";
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), "kanban-daily-trend-"));
