@@ -38,6 +38,15 @@ export class DashboardSchema {
           ),
         lifecycle TEXT CHECK (lifecycle IS NULL OR lifecycle IN ('connected', 'disconnected'))
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS longbridge_market_closes (
+        source_id TEXT NOT NULL REFERENCES asset_sources(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        next_check TEXT NOT NULL,
+        gap TEXT,
+        revisions TEXT NOT NULL CHECK(json_valid(revisions)),
+        PRIMARY KEY(source_id, day)
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS asset_source_snapshots (
         source_id TEXT PRIMARY KEY REFERENCES asset_sources(id) ON DELETE CASCADE,
         total_amount TEXT NOT NULL,

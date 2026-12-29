@@ -27,6 +27,7 @@ export function createDayLookup<T extends { day: string }>(records: readonly T[]
 }
 
 export interface DailyAssetSourceSnapshot {
+  marketClose?: "official" | "pending";
   historyBasis?: CryptoHistoryBasis;
   sourceId: string;
   label: string;
@@ -59,6 +60,7 @@ export type CryptoHistoryProof = CryptoHistoryEvidence & {
 
 // 单一来源的日末证据。保留原采集，只有已确认范围的分项齐全才能合计。
 export interface ImportedAssetSourceHistoryObservation {
+  marketClose?: "official" | "pending";
   cryptoHistory?: CryptoHistoryProof;
   day: string;
   sourceId: string;

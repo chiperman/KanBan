@@ -1,116 +1,176 @@
-import { dailyAssetRecordId, dailyAssetSourceId } from "@/domain/investment-books";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { historicalRecordTotals } from "@/domain/valuation";
+import type { DatabaseSync } from "node:sqlite";
+import { dailyAssetSourceId, dailyAssetRecordId, type InvestmentBookState } from "@/domain/investment-books";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
-import { dailyAssetAmount, dailyAssetQuery, type LongbridgeDailyAsset, type LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
-import { sameAccount } from "@/server/asset-sources/longbridge-connection";
+import { offsetDay } from "@/domain/calendar-day";
+import { localSettlementDay, marketClose, SETTLEMENT_MARKET_DETAILS } from "@/domain/formal-settlement-schedule";
+import { isCalendarDay } from "@/shared/guards";
+import type { ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
+import type { LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
+import { parseConnection, sameAccount } from "@/server/asset-sources/longbridge-connection";
+import { verifiedClose, type MarketCloseResult } from "../../../plugins/sdk/longbridge-market-close";
 import type { SqliteDashboardComposition } from "./sqlite-database-composition";
 
 const key = (sourceId: string) => `longbridge_daily_assets:${sourceId}`;
 const leaseKey = "longbridge_daily_assets_lease";
 
-/** 调用方持有共享 SQLite 事务；只替换资产，资金事实和其他来源不变。 */
+function eligible(state: InvestmentBookState, config: LongbridgeDailyAssetsConfig) {
+  const opening = state.records.find(r => r.bookId === "us-stocks" && r.kind === "opening" && !r.voidedAt);
+  const voided = new Set(state.records.filter(r => r.voidedAt && r.id === dailyAssetRecordId(config.sourceId, r.day)).map(r => r.day));
+  return (day: string) => day >= config.fromDay && (!opening || day >= opening.day) && !voided.has(day) &&
+    dailyAssetSourceId(state.members, day) === config.sourceId;
+}
+
+/** 只读投影。禁用、退出或变更账本范围后，无需反写基准、趋势、导入记录或资金。 */
+export function marketCloseHistory(database: DatabaseSync, sourceId?: string): ImportedAssetSourceHistoryObservation[] {
+  const rows = database.prepare(`
+    SELECT c.day, c.source_id, s.label, m.value, t.exchange_rates_json, c.checked_at,
+      json_extract(c.revisions, '$[#-1].value') AS valuation
+    FROM longbridge_market_closes c JOIN asset_sources s ON s.id=c.source_id
+    LEFT JOIN daily_asset_trend_observations t ON t.day=c.day
+    JOIN schema_metadata m ON m.key=? || c.source_id
+    WHERE s.kind='longbridge' AND json_extract(m.value,'$.marketClose')=1
+      AND json_extract(m.value,'$.accountId')=s.account_id
+      AND (? IS NULL OR c.source_id=?) AND (c.gap IS NULL OR c.gap NOT IN ('holiday','open') OR c.revisions!='[]')
+    ORDER BY c.day`).all(key(""), sourceId ?? null, sourceId ?? null);
+  if (!rows.length) return [];
+  const stored = database.prepare("SELECT payload_json FROM investment_book_state WHERE id=1").get();
+  if (!stored) return [];
+  const state = JSON.parse(stored.payload_json as string) as InvestmentBookState;
+  const scopes = new Map<string, ReturnType<typeof eligible>>();
+  const result: ImportedAssetSourceHistoryObservation[] = [];
+  for (const row of rows) {
+    const id = row.source_id as string, day = row.day as string;
+    if (!scopes.has(id)) scopes.set(id, eligible(state, JSON.parse(row.value as string)));
+    if (!scopes.get(id)!(day)) continue;
+    const value = typeof row.valuation === "string" ? JSON.parse(row.valuation) : null;
+    const CNY = value && row.exchange_rates_json
+      ? historicalRecordTotals({ currency: "USD", amount: value.USD }, JSON.parse(row.exchange_rates_json as string)).CNY : null;
+    result.push({ day, sourceId: id, label: row.label as string, kind: "longbridge",
+      marketClose: value ? "official" : "pending", capturedAt: value?.closeAt ?? row.checked_at as string,
+      complete: !!value, status: value ? "complete" : "incomplete",
+      total: { USD: value?.USD ?? null, HKD: value?.HKD ?? null, CNY } });
+  }
+  return result;
+}
+
 export class SqliteLongbridgeDailyAssets {
   constructor(private readonly stores: SqliteDashboardComposition) {}
 
+  enabled(id: string) {
+    const value = this.stores.metadata.get(key(id));
+    return !!value && JSON.parse(value).marketClose === true;
+  }
+
+  configure(id: string, fromDay: string, enabled: boolean) {
+    const { readModel, metadata, investmentBooks } = this.stores;
+    const source = readModel.sourceById(id);
+    const previous = metadata.get(key(id));
+    if (!enabled) {
+      if (!previous || !JSON.parse(previous).marketClose) throw new Error("该账户未启用日结");
+      this.revoke(id);
+      metadata.set(key(id), JSON.stringify({ ...JSON.parse(previous), marketClose: false }));
+      return;
+    }
+    const bound = parseConnection(source?.credentialReference ?? null);
+    const state = investmentBooks.stored();
+    if (!source || source.kind !== "longbridge" || !isRefreshableAssetSource(source) || !bound ||
+        bound.mode === "sdk" || bound.accountId !== source.accountId || !isCalendarDay(fromDay) ||
+        !state?.members.some(m => m.sourceId === id && m.confirmed && m.bookId === "us-stocks"))
+      throw new Error("需核对长桥 CLI 账户、日期和美股账本归属");
+    if (previous) {
+      const existing = JSON.parse(previous);
+      sameAccount(existing.account, bound.account);
+      if (existing.accountId !== source.accountId || existing.fromDay !== fromDay) throw new Error("原长桥历史范围不同");
+    }
+    const config: LongbridgeDailyAssetsConfig = { sourceId: id, accountId: bound.accountId,
+      credentialReference: source.credentialReference!, account: bound.account, fromDay, marketClose: true };
+    metadata.set(key(id), JSON.stringify(config));
+  }
+
   list(now: string) {
-    const { readModel, database } = this.stores;
-    const configured = database.prepare(`
-      SELECT source.id, settings.value FROM asset_sources AS source
-      JOIN schema_metadata AS settings ON settings.key = ? || source.id
-      WHERE source.kind = 'longbridge' AND source.lifecycle IS NOT 'disconnected'
-        AND source.credential_reference IS NOT NULL
-      ORDER BY source.position
-    `).all(key("")) as Array<{ id: string; value: string }>;
+    const { readModel, database, metadata, investmentBooks } = this.stores;
+    const configured = metadata.listByPrefix(key("")).flatMap(row => {
+      const config = JSON.parse(row.value) as LongbridgeDailyAssetsConfig;
+      return config.marketClose && key(config.sourceId) === row.key && isCalendarDay(config.fromDay) ? [config] : [];
+    });
     if (!configured.length) return [];
-    const state = this.stores.investmentBooks.stored();
-    const today = shanghaiDay(now);
-    return configured.flatMap(({ id, value }) => {
-      const source = readModel.sourceById(id);
-      if (!source || !isRefreshableAssetSource(source) || !value) return [];
-      const config = JSON.parse(value) as LongbridgeDailyAssetsConfig;
-      if (source.id !== config.sourceId || source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) return [];
-      dailyAssetQuery(config.fromDay);
-      const providerRecords = new Map(state?.records.filter(row => row.bookId === "us-stocks" && row.origin === "provider" &&
-        row.kind === "valuation" && row.id === dailyAssetRecordId(source.id, row.day)).map(row => [row.day, row]));
-      const imported = new Map((database.prepare("SELECT day, total_usd FROM imported_asset_source_history_observations WHERE source_id = ?").all(source.id) as Array<{ day: string; total_usd: string | null }>).map(row => [row.day, row.total_usd]));
-      const days: string[] = [];
-      for (let time = Date.parse(config.fromDay); time < Date.parse(today); time += 86_400_000) {
-        const day = new Date(time).toISOString().slice(0, 10);
-        if (state && dailyAssetSourceId(state.members, day) !== source.id) continue;
-        const record = providerRecords.get(day);
-        // 更正或作废保留的原件仍证明已补取，不能因此重新导入并复活旧金额。
-        if (imported.get(day) == null || (!record || (!record.voidedAt && imported.get(day) !== record.amount))) days.push(day);
+    const state = investmentBooks.stored();
+    if (!state) return [];
+    const today = localSettlementDay(new Date(now), SETTLEMENT_MARKET_DETAILS.US.timeZone);
+    // 13 点起先查询是否半日市。普通交易日由插件返回 open，等待实际收盘。
+    const last = marketClose(today, "US", { tradingDays: [], halfTradingDays: [today] }).getTime() <= Date.parse(now)
+      ? today : offsetDay(today, -1);
+    return configured.flatMap(config => {
+      const source = readModel.sourceById(config.sourceId);
+      if (!source || source.kind !== "longbridge" || !isRefreshableAssetSource(source) ||
+          source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) return [];
+      const inScope = eligible(state, config);
+      const checked = new Map(database.prepare("SELECT day,next_check FROM longbridge_market_closes WHERE source_id=?")
+        .all(source.id).map(r => [r.day as string, r.next_check as string]));
+      const due: string[] = [];
+      for (let day = last; day >= config.fromDay; day = offsetDay(day, -1)) {
+        if ((checked.get(day) ?? "") <= now && inScope(day)) due.push(day);
       }
-      return [{ config, source, days }];
+      if (!due.length) return [];
+      // 新交易日优先，旧缺口和已入账更正按到期时间轮询，避免同一张迟到结单堵住历史回补。
+      const weekStart = offsetDay(last, -6);
+      const target = due.find(d => d >= weekStart) ??
+        due.toSorted((a, b) => (checked.get(a) ?? "").localeCompare(checked.get(b) ?? ""))[0];
+      const start = offsetDay(target, -6);
+      const days = due.filter(d => d <= target && d >= start);
+      return [{ source, config, days }];
     });
   }
 
   claim(token: string, now: string) { return this.stores.refreshState.claimLease(leaseKey, token, now, 60_000); }
-  owns(token: string, now: string) { return this.stores.refreshState.ownsLease(leaseKey, token, now); }
+  private owns(token: string, now: string) { return this.stores.refreshState.ownsLease(leaseKey, token, now); }
+  resetAfterRestore() {
+    this.revoke();
+    // 业务备份没有本机授权和结单，恢复后须重新核对账户范围。
+    for (const row of this.stores.metadata.listByPrefix(key(""))) {
+      const config = JSON.parse(row.value) as LongbridgeDailyAssetsConfig;
+      if (config.marketClose) this.stores.metadata.set(row.key, JSON.stringify({ ...config, marketClose: false }));
+    }
+  }
   revoke(sourceId?: string) {
     if (sourceId === undefined || this.stores.metadata.get(key(sourceId)) !== null) this.stores.refreshState.revokeLease(leaseKey);
   }
   release(token: string) { this.stores.refreshState.releaseLease(leaseKey, token); }
 
-  save(config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string) {
-    const { database, readModel, investmentBooks, metadata, observations } = this.stores;
-    if (token && !this.owns(token, now)) throw new Error("长桥历史补取租约已失效");
+  save(config: LongbridgeDailyAssetsConfig, rows: MarketCloseResult[], now: string, token: string) {
+    const { database, readModel, investmentBooks, metadata } = this.stores;
     const source = readModel.sourceById(config.sourceId);
-    if (!source || source.kind !== "longbridge" || source.lifecycle === "disconnected" ||
-        source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) throw new Error("长桥历史目标来源已改变");
-    dailyAssetQuery(config.fromDay);
-    const previous = metadata.get(key(config.sourceId));
-    if (previous) {
-      const existing = JSON.parse(previous) as LongbridgeDailyAssetsConfig;
-      sameAccount(existing.account, config.account);
-      if (existing.fromDay !== config.fromDay || existing.credentialReference !== config.credentialReference || existing.accountId !== config.accountId) throw new Error("长桥历史配置已改变");
-    }
-    const state = investmentBooks.read();
-    const amounts = new Map<string, string>();
+    const state = investmentBooks.stored();
+    if (!this.owns(token, now) || !state || !source || source.kind !== "longbridge" || !isRefreshableAssetSource(source) ||
+        !config.marketClose || metadata.get(key(source.id)) !== JSON.stringify(config) ||
+        source.accountId !== config.accountId || source.credentialReference !== config.credentialReference)
+      throw new Error("长桥日结租约、账户或配置已改变");
+    const inScope = eligible(state, config);
+    if (new Set(rows.map(r => r.day)).size !== rows.length) throw new Error("日结日期重复");
+    const previous = database.prepare("SELECT revisions FROM longbridge_market_closes WHERE source_id=? AND day=?");
+    const write = database.prepare(`INSERT INTO longbridge_market_closes(source_id,day,checked_at,next_check,gap,revisions)
+      VALUES (?,?,?,?,?,?) ON CONFLICT(source_id,day) DO UPDATE SET checked_at=excluded.checked_at,
+      next_check=excluded.next_check,gap=excluded.gap,revisions=excluded.revisions`);
     for (const row of rows) {
-      if (amounts.has(row.day)) throw new Error("长桥每日资产日期重复");
-      sameAccount(config.account, row.account);
-      amounts.set(row.day, dailyAssetAmount(row, now));
-      if (row.sourceId !== source.id || row.day < config.fromDay ||
-          dailyAssetSourceId(state.members, row.day) !== source.id) throw new Error("长桥每日资产与账本来源范围不匹配");
-    }
-    const previousCount = state.records.length;
-    const voided = new Set<string>();
-    state.records = state.records.filter(row => {
-      if (row.origin !== "provider" || !amounts.has(row.day) || row.id !== dailyAssetRecordId(source.id, row.day)) return true;
-      if (row.voidedAt) voided.add(row.day);
-      return !!row.voidedAt;
-    });
-    const removed = previousCount - state.records.length;
-    for (const row of rows) {
-      const amount = amounts.get(row.day)!;
-      const id = dailyAssetRecordId(source.id, row.day);
-      if (!voided.has(row.day)) {
-        state.records.push({ id, originKey: id, bookId: "us-stocks", kind: "valuation", day: row.day, amount,
-          currency: "USD", origin: "provider", recordedAt: row.fetchedAt, note: "长桥每日资产 · 上海自然日 · ending_asset_value" });
+      if (!isCalendarDay(row.day) || !inScope(row.day)) throw new Error("交易日不在账本范围");
+      if (row.evidence && (row.gap || row.session === "holiday")) throw new Error("结单与交易状态冲突");
+      const holiday = row.session === "holiday";
+      const open = row.gap === "open";
+      const value = holiday || open || row.gap === "unavailable" ? null : verifiedClose(row, now);
+      const prior = previous.get(source.id, row.day);
+      const revisions = prior ? JSON.parse(prior.revisions as string) : [];
+      const last = revisions.at(-1);
+      if (value && (!last || last.evidence.digest !== row.evidence?.digest || last.value.closeAt !== value.closeAt)) {
+        revisions.push({ fetchedAt: now, evidence: row.evidence, value });
       }
-      const capturedAt = new Date(Number(row.query.end) * 1000).toISOString();
-      database.prepare("DELETE FROM source_investment_records WHERE source_id = ? AND day = ? AND kind = 'valuation'").run(source.id, row.day);
-      database.prepare(`INSERT INTO imported_asset_source_history_observations
-        (source_id, day, label, kind, captured_at, complete, status, total_usd, total_cny, total_hkd)
-        VALUES (?, ?, ?, 'longbridge', ?, 1, 'complete', ?, NULL, NULL)
-        ON CONFLICT(source_id, day) DO UPDATE SET label=excluded.label, kind=excluded.kind,
-          captured_at=excluded.captured_at, complete=1, status='complete', total_usd=excluded.total_usd, total_cny=NULL, total_hkd=NULL`)
-        .run(source.id, row.day, source.label, capturedAt, amount);
-      // 仅校正已有组合观测中的长桥分量，不为缺少其他来源的历史创建组合日记录。
-      for (const tables of [
-        { source: "daily_asset_source_snapshots", snapshot: "daily_asset_snapshots" },
-        { source: "daily_asset_source_trend_observations", snapshot: "daily_asset_trend_observations" },
-      ] as const) {
-        const updated = database.prepare(`UPDATE ${tables.source} SET captured_at=?, total_usd=?, total_cny=NULL,
-          total_hkd=NULL, complete=0, status='incomplete', asset_class_totals_json=NULL WHERE source_id=? AND day=?`)
-          .run(capturedAt, amount, source.id, row.day);
-        if (updated.changes) observations.recalculate(row.day, tables);
-      }
+      const recent = Date.parse(now) - Date.parse(row.day) < 7 * 86_400_000;
+      const minutes = row.gap === "unavailable" ? 5 : holiday ? 30 * 1440 :
+        recent ? (value ? 360 : 15) : value ? 30 * 1440 : 7 * 1440;
+      const next = open ? marketClose(row.day, "US", { tradingDays: [row.day], halfTradingDays: [] })
+        : new Date(Date.parse(now) + minutes * 60_000);
+      write.run(source.id, row.day, now, next.toISOString(),
+        holiday ? "holiday" : row.gap ?? null, JSON.stringify(revisions));
     }
-    if (rows.length) investmentBooks.write(state);
-    metadata.set(key(source.id), JSON.stringify({ ...config,
-      lastSuccessDay: [previous ? (JSON.parse(previous) as LongbridgeDailyAssetsConfig).lastSuccessDay ?? "" : "", ...rows.map(row => row.day)].sort().at(-1) || undefined }));
-    return { days: rows.length, removedValuations: removed };
   }
 }

@@ -1,4 +1,4 @@
-import { projectCryptoHistory } from "@/domain/crypto-history";
+import { projectSourceHistory } from "@/domain/source-history-projection";
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
 import { manualDailySource, sourceSnapshot, shanghaiDay, withDailyConversions } from "@/domain/daily-asset-snapshots";
@@ -86,7 +86,7 @@ export function projectTotalAssetTrendObservations(
       (row.status ?? "complete") === "complete")
     .map(row => [`${row.sourceId}:${row.day}`, row]));
 
-  const calibrated = projectCryptoHistory(observations, importedHistory, "portfolio");
+  const calibrated = projectSourceHistory(observations, importedHistory, "portfolio");
   return observations.map(({ observation, expected, byId }) => {
     const selected = calibrated.get(observation.day) ?? byId;
     const rows = [...selected.values()].map(row => {

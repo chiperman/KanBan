@@ -77,8 +77,8 @@ export class SqliteDashboardReadModel {
     return this.observations.listDailyAssetTrendObservationsSync(day);
   }
 
-  listImportedSourceHistoryObservationsSync(): ImportedAssetSourceHistoryObservation[] {
-    return this.observations.listImportedSourceHistoryObservationsSync();
+  listImportedSourceHistoryObservationsSync(includeCloses = true): ImportedAssetSourceHistoryObservation[] {
+    return this.observations.listImportedSourceHistoryObservationsSync(undefined, includeCloses);
   }
 
   readSourceDetail(query: AssetSourceDetailQuery) {

@@ -11,9 +11,9 @@ import { connectionReference, parseConnection, type LongbridgeConnection, type L
 import { KeychainLongbridgeOAuth, KeychainLongbridgeSourceRefresher, ServeLongbridgeHoldingCandlestickReader, ServeLongbridgeBenchmarkCandlestickReader, ServeLongbridgeFormalSettlementCandleReader, selectLongbridgeQuote } from "./longbridge";
 import { ServeLongbridgeSourceRefresher } from "./longbridge-serve-assets";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
-import { LongbridgeServeQuoteHub, type LongbridgeServeQuote, type LongbridgeServeStatus, LongbridgeServeClient } from "./longbridge-serve-client";
+import { LongbridgeServeQuoteHub, type LongbridgeServeQuote, type LongbridgeServeStatus } from "./longbridge-serve-client";
 import { LongbridgeTradingCalendar } from "./longbridge-trading-calendar";
-import { dailyAssetQuery, LONG_BRIDGE_DAILY_PATH } from "../../sdk/longbridge-daily-query";
+import { readMarketCloses } from "./market-close";
 
 const runFile = promisify(execFile);
 interface ConnectionStore {
@@ -243,17 +243,14 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
     },
   };
 
-  async readDailyAsset(source: AssetSourceSummary, account: LongbridgeAccountIdentity, day: string, signal: AbortSignal) {
+  async readDailyAsset(source: AssetSourceSummary, account: LongbridgeAccountIdentity, days: string[], signal: AbortSignal) {
     const bound = this.binding(source);
     sameAccount(account, bound.account);
-    const query = dailyAssetQuery(day);
-    return this.read(source.credentialReference!, bound, async () => {
-      const client = new LongbridgeServeClient();
-      const close = () => { void client.close(); };
-      signal.addEventListener("abort", close, { once: true });
-      try { signal.throwIfAborted(); return await client.call("api.get", { path: LONG_BRIDGE_DAILY_PATH, query }); }
-      finally { signal.removeEventListener("abort", close); await client.close(); }
-    }, () => this.sdk.readDailyAsset(query), signal);
+    if (bound.mode === "sdk") throw new Error("日结需要已绑定的长桥 CLI");
+    await this.check(bound, "cli", signal);
+    const rows = await readMarketCloses(days, signal);
+    await this.check(bound, "cli", signal);
+    return rows;
   }
 
   /** CLI 推送；SDK 每 15 秒读取报价。只更新页面，不逐 tick 写历史。 */

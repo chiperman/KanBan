@@ -1,6 +1,6 @@
 import type { BookMemberChange, BookMemberSource, BookSource, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { preferSourceHistory } from "@/domain/crypto-history";
+import { preferSourceHistory } from "@/domain/source-history-projection";
 import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
 import type { AssetExchangeRate, ManualAssetClass } from "@/domain/assets";
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";

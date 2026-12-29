@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -10,9 +10,15 @@ import type { DashboardDatabase } from "@/server/persistence/contracts";
 import type { AssetFullRefreshState, AssetSourceSummary, Clock, EvmWatchAuthorizationResult, SecretStore } from "@/server/ports";
 import type { TransactionalSecretStore } from "@/server/credentials/secret-store";
 import { SqliteDashboardDatabase } from "@/server/persistence/sqlite-database";
-import { archiveDailyAsset, dailyAssetQuery, LONG_BRIDGE_DAILY_PATH, removeArchivedDailyAssets } from "@/server/asset-sources/longbridge-daily-assets";
+import { removeArchivedDailyAssets } from "@/server/asset-sources/longbridge-daily-assets";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { analyzeInvestmentBook } from "@/domain/investment-books";
+
+async function legacyArchive(root: string, day: string) {
+  const folder = path.join(root, "provider-history", "longbridge", "fixture-123");
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, day + ".json"), "{}");
+}
 
 const evmAuthorization = (credentials: string): EvmWatchAuthorizationResult => ({
   credentials,
@@ -348,10 +354,7 @@ test("断开保留凭证、卡片和历史，直接恢复沿用身份，永久�
     const account = { memberId: "123", accountChannel: "fixture" };
     await database.pinLongbridgeAccount(connected.id, account);
     const day = "2026-09-19";
-    await archiveDailyAsset(archiveRoot, {
-      day, sourceId: connected.id, account, timeZone: "Asia/Shanghai", path: LONG_BRIDGE_DAILY_PATH,
-      query: dailyAssetQuery(day), fetchedAt: at, response: { source: "fixture" },
-    });
+    await legacyArchive(archiveRoot, day);
     await stat(path.join(archiveRoot, "provider-history", "longbridge", "fixture-123", `${day}.json`));
 
     await lifecycle.deleteData(connected.id);
@@ -644,16 +647,7 @@ test("来源删除的外部清理失败时保留可恢复记录，并保护同�
     const account = { memberId: "123", accountChannel: "fixture" };
     await database.pinLongbridgeAccount(connected.id, account);
     const day = "2026-09-19";
-    await archiveDailyAsset(archiveRoot, {
-      day,
-      sourceId: connected.id,
-      account,
-      timeZone: "Asia/Shanghai",
-      path: LONG_BRIDGE_DAILY_PATH,
-      query: dailyAssetQuery(day),
-      fetchedAt: original.snapshot.syncedAt,
-      response: { source: "fixture" },
-    });
+    await legacyArchive(archiveRoot, day);
     const archivedFile = path.join(
       archiveRoot,
       "provider-history",

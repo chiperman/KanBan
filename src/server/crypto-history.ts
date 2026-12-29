@@ -1,7 +1,8 @@
+import { projectSourceHistory, preferSourceHistory } from "@/domain/source-history-projection";
 import { createHash } from "node:crypto";
 import type { CryptoHistoryEvidence, CryptoHistoryProof, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
-import { combinedCryptoHistory, cryptoHistoryMembers, cryptoPriority, preferSourceHistory, projectCryptoHistory, usableCryptoObservation,
+import { combinedCryptoHistory, cryptoHistoryMembers, cryptoPriority, usableCryptoObservation,
   type CryptoHistoryDelta, type CryptoHistoryReview, type CryptoHistorySource } from "@/domain/crypto-history";
 import { automaticBookValues, projectInvestmentBook, type BookViewState } from "@/domain/investment-books";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
@@ -135,7 +136,7 @@ function bookTotals(today: string, inputs: ReviewInputs, series: CryptoHistoryRe
   const { members, records } = state;
   const scoped = scopeAssetObservations({ observations, sources, currentDay: today, members, manualRecords });
   function project(history: Imported[]) {
-    const days = projectCryptoHistory(scoped, history, "book");
+    const days = projectSourceHistory(scoped, history, "book");
     const roster = cryptoHistoryMembers(members, history, observations);
     const automaticValues = automaticBookValues("crypto", roster, scoped, today, records, days);
     const book = projectInvestmentBook({ state, bookId: "crypto", sources, manualRecords, currentDay: today, automaticValues });
