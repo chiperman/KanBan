@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { publicMarket } from "./public-market";
 import manifest from "../manifest.json";
 import { LongbridgeConnections } from "./longbridge-connections";
 import { serveAssetSourcePlugin } from "../../sdk/stdio-server";
@@ -51,6 +52,7 @@ serveAssetSourcePlugin((_prices, runtime) => {
     }),
     call: scoped(async (method, raw, context) => {
       const p = raw as { args: unknown[] };
+      if (method === "publicMarket") return publicMarket(p.args,context.signal);
       await store.listSources();
       let result: unknown;
       switch (method) {

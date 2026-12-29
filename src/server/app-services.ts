@@ -63,6 +63,7 @@ export interface AssetObservationServices {
 }
 
 export interface MarketServices {
+  publicMarket?: ReturnType<typeof import("./asset-source-plugins/longbridge-client").longbridgePluginClient>["publicMarket"];
   longbridgeConnections?: Pick<LongbridgeConnections, "status" | "checkCli" | "loginCli" | "subscribeQuotes" | "finishConnection" | "previewConnection">;
   prices: Prices;
   longbridge: LongbridgeOAuth;
@@ -89,6 +90,8 @@ export interface AppServices extends
   MarketServices,
   OwnerServices {
   clock: Clock;
+  statements?: import("./assistant/statements").StatementArchive;
+  assistant: import("./persistence/sqlite-assistant-store").SqliteAssistantStore;
   externalServices: ExternalServiceConfiguration;
   businessDataBackups: BusinessDataBackup;
 }

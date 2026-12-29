@@ -3,6 +3,7 @@ import type {
   FormalSettlementExecution,
   FormalSettlementSchedulerStatus,
 } from "@/server/ports";
+import { assistantSchema, SqliteAssistantStore } from "@/server/persistence/sqlite-assistant-store";
 import type { AppServices } from "@/server/app-services";
 import { SessionOwnerAuth } from "@/server/auth/session-auth";
 import { SourceIsolatedAssetSynchronization } from "@/server/refresh/asset-synchronization";
@@ -77,6 +78,8 @@ export interface TestServices extends AppServices {
 }
 
 export function createTestServices(): TestServices {
+  const assistantDB = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(":memory:");
+  assistantDB.exec(assistantSchema);
   const clock = new FakeClock();
   const assetCards = new InMemoryAssetCardStore();
   const assetSources = new FakeAssetSources();
@@ -185,6 +188,8 @@ export function createTestServices(): TestServices {
     formalSettlementExecutions: new InMemoryFormalSettlementExecutions(),
     formalSettlementScheduler: new InMemoryFormalSettlementScheduler(),
     externalServices,
+    assistant: new SqliteAssistantStore(assistantDB, { run: operation => operation() },
+      operation => investmentBooks.run(operation)),
     assetSynchronization,
     assetFullRefreshState: fullRefreshState,
     prices,

@@ -1,3 +1,4 @@
+import { statementArchive } from "./assistant/statements";
 import { longbridgePluginClient } from "@/server/asset-source-plugins/longbridge-client";
 import { pluginReferencePrices, pluginConfigurationVerifier } from "@/server/asset-source-plugins/service-client";
 import { PluginDistribution } from "@/server/asset-source-plugins/distribution";
@@ -137,6 +138,9 @@ export function createProductionServices(
     assetCards: new DatabaseAssetCardStore(database),
     assetSources,
     assetSourceDetails: database,
+    assistant: database.assistant,
+    statements: statementArchive(dataDir),
+    publicMarket: longbridgeRuntime.publicMarket,
     investmentBooks: database,
     manualAssetRecords,
     investmentCashflows,

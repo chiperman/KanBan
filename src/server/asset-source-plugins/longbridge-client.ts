@@ -80,5 +80,7 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
      return { close: () => controller.abort() };
    },
  };
- return { client, plugin, close: () => worker?.close() };
+ const publicMarket = (kind:"quote"|"news"|"financials",symbol:string,annual:boolean,signal?:AbortSignal) =>
+   call<unknown>("publicMarket",[kind,symbol,annual],signal);
+ return { client, plugin, publicMarket, close: () => worker?.close() };
 }
