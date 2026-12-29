@@ -93,7 +93,10 @@ async function introspect(auth: string, token: string, kind: TokenKind): Promise
 
 export type Outcome = { ok: boolean; lines: string[]; snapshot?: TzzbSnapshot; issue?: TzzbIssue };
 export type SaveGrant = (credentials: TzzbCredentials) => Promise<void>;
-export type PreviewMode = "web" | { save: SaveGrant } | ((observation: Observation) => void);
+export type PreviewMode = {
+  expectedAccount?: string;
+  save: (credentials: TzzbCredentials, snapshot: TzzbSnapshot) => Promise<void>;
+} | ((observation: Observation) => void);
 export type Observation = {
   check(signal: AbortSignal): Promise<Outcome>;
   close(): Promise<Outcome>;
@@ -179,7 +182,7 @@ class ReadSession implements Observation {
     } else lines.push("未确认刷新令牌的到期时间");
   }
 
-  async open(grant: Grant, code: string, signal: AbortSignal, lines: string[]) {
+  async open(grant: Grant, code: string, signal: AbortSignal, lines: string[], expectedAccount?: string) {
     const body = prepareAuthorizationCodeRequest(code, grant.codeVerifier, grant.redirectUri);
     body.set("resource", resource);
     signal.throwIfAborted();
@@ -191,7 +194,7 @@ class ReadSession implements Observation {
     requirePreview(isRecord(data), "同花顺未返回授权结果。");
     await this.accept(data, lines, false);
     signal.throwIfAborted();
-    const report = await readPreview(this.access, AbortSignal.any([signal, AbortSignal.timeout(65000)]));
+    const report = await readPreview(this.access, AbortSignal.any([signal, AbortSignal.timeout(65000)]), expectedAccount);
     lines.push(...report.lines);
     if (report.complete) this.baseline = this.last = report.sample;
     return report.snapshot;
@@ -342,13 +345,13 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
   let snapshot: TzzbSnapshot | undefined;
   let issue: TzzbIssue = "incomplete";
   try {
-    snapshot = await session.open(grant, code, signal, lines);
+    snapshot = await session.open(grant, code, signal, lines, typeof mode === "object" ? mode.expectedAccount : undefined);
     if (typeof mode === "object" && snapshot) {
       signal.throwIfAborted();
       const credentials = session.credentials();
       issue = "storage";
-      await mode.save(credentials);
-      return { ok: true, lines: [], snapshot };
+      await mode.save(credentials, snapshot);
+      return { ok: true, lines: [] };
     }
     const retain = typeof mode === "function" ? mode : undefined;
     if (retain && snapshot && session.canObserve() && !signal.aborted) {
@@ -363,12 +366,11 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
   } catch (error) {
     lines.push(failure(error));
     snapshot = undefined;
-    if (issue !== "storage") issue = error instanceof AccountError ? "account" : "connection";
+    if (issue !== "storage") issue = error instanceof AccountError
+      ? typeof mode === "object" && mode.expectedAccount ? "otherAccount" : "account"
+      : "connection";
   }
   const cleanup = await session.close();
-  const result = { ok: !!snapshot && cleanup.ok, lines: [...lines, ...cleanup.lines] };
   if (typeof mode === "object") return { ok: false, lines: [], issue: cleanup.ok ? issue : "revokeLocal" };
-  if (mode !== "web") return result;
-  // The web host gets the projection only after confirming revocation.
-  return snapshot && cleanup.ok ? { ...result, snapshot } : { ...result, issue: cleanup.ok ? issue : "revoke" };
+  return { ok: !!snapshot && cleanup.ok, lines: [...lines, ...cleanup.lines] };
 }

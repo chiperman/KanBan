@@ -1,4 +1,4 @@
-import { localPreviewEnabled, runTzzbPreview } from "@/server/asset-source-plugins/tzzb-client";
+import { localPreviewEnabled } from "@/server/asset-source-plugins/tzzb-client";
 import { localTzzbSync } from "@/server/asset-source-plugins/tzzb-sync";
 import { readCookie } from "@/server/auth/cookies";
 import { rejectCrossOrigin } from "@/server/auth/request-origin";
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   const action = request.headers.get("x-kanban-tzzb");
   if (!localPreviewEnabled(request.headers) || url.search) return new Response(null, { status: 404 });
   if (request.headers.get("origin") !== "http://localhost:3000" || rejectCrossOrigin(request) ||
-      !action || !["preview", "connect", "status", "sync", "disconnect"].includes(action)) {
+      (action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "sync" && action !== "disconnect")) {
     return new Response(null, { status: 403 });
   }
   const token = readCookie(request, SESSION_COOKIE);
@@ -56,8 +56,7 @@ export async function POST(request: Request) {
           controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
         } catch { close(); }
       };
-      const authorization = action === "connect" ? connection.connect(abort.signal, send) : runTzzbPreview(abort.signal, send);
-      void authorization.then(send)
+      void connection.connect(abort.signal, send, action).then(send)
         .catch(() => send({ phase: "error", issue: "connection" }))
         .finally(close);
     },

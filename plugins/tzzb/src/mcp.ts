@@ -1,4 +1,5 @@
 import { Client, StreamableHTTPClientTransport, type Tool } from "@modelcontextprotocol/client";
+import manifest from "../manifest.json" with { type: "json" };
 import { isRecord } from "@/shared/guards";
 import { AccountError, inspectPositions, PreviewError, requirePreview, selectBroker } from "./positions";
 
@@ -81,7 +82,7 @@ export async function readPreview(accessToken: string, signal: AbortSignal, expe
       return response;
     },
   });
-  const client = new Client({ name: "KanBan Preview", version: "0.1.0" }, { listMaxPages: 5 });
+  const client = new Client({ name: "KanBan TZZB", version: manifest.version }, { listMaxPages: 5 });
   try {
     await client.connect(transport, { signal, timeout: 20000 });
     return await queryPositions(client, signal, expectedAccount);
