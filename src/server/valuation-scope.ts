@@ -8,7 +8,7 @@ import { indexManualRecords } from "@/domain/manual-asset-records";
 import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
 import { offsetDay } from "@/domain/calendar-day";
 import { isIsoInstant } from "@/shared/guards";
-import { resolveJoinFunding, type ScopeChange } from "@/domain/valuation-scope";
+import { appliesToMember, resolveJoinFunding, type ScopeChange } from "@/domain/valuation-scope";
 import type { AssetHolding } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { InvestmentBookFacts } from "./investment-books";
@@ -219,20 +219,23 @@ export function changeMemberScope(state: InvestmentBookState, facts: InvestmentB
   previous: BookMember | undefined, source: BookSource | undefined, today: string) {
   const { bookId, sourceId, fromDay, toDay } = member;
   if (previous?.confirmed && previous.fromDay === fromDay && previous.toDay === toDay) return;
-  const entering = !previous?.confirmed || previous.fromDay !== fromDay ||
+  // 纳入和退出分别取证。只更正纳入日时，保留退出时的估值日、冻结数量或待定状态。
+  const empty = toDay !== null && fromDay === toDay;
+  const joinChanged = !previous?.confirmed || previous.fromDay !== fromDay ||
     (previous.toDay !== null && previous.toDay === previous.fromDay);
-  const changes = state.scopeChanges = (state.scopeChanges ?? []).filter(row =>
-    row.reason === "removed" || row.sourceId !== sourceId ||
-    (row.reason !== "exit" && (row.reason !== "join" || !entering)));
-  // 先登记来源也要保留纳入当时的证据，之后再由期初日期确定是否计入。
-  if (entering && fromDay && fromDay !== toDay) {
-    changes.push(joinChange(facts, member, fromDay, source));
+  const exitChanged = !previous?.confirmed || previous.toDay !== toDay;
+  const changes = state.scopeChanges = (state.scopeChanges ?? []).filter(row => {
+    if (row.reason === "removed" || row.sourceId !== sourceId) return true;
+    if (row.reason === "join") return !joinChanged && !empty;
+    if (row.reason === "exit") return !exitChanged;
+    return true;
+  });
+  if (joinChanged && fromDay && !empty) {
+    const join = joinChange(facts, member, fromDay, source);
+    const exit = changes.findIndex(row => row.reason === "exit" && row.sourceId === sourceId);
+    changes.splice(exit < 0 ? changes.length : exit, 0, join);
   }
-  if (!toDay) return;
-  if (toDay === fromDay) {
-    state.scopeChanges = changes.filter(row => row.reason !== "join" || row.sourceId !== sourceId);
-    return;
-  }
+  if (!exitChanged || !toDay || empty) return;
   const valuationDay = toDay === today ? today : offsetDay(toDay, -1);
   const value = boundaryValue(facts, member, valuationDay, source);
   const amount = exitAmount(changes, member, toDay, valuationDay, value);
@@ -294,7 +297,7 @@ export function removeScopeSource(state: InvestmentBookState, facts: InvestmentB
   state.scopeChanges = changes.flatMap((row): typeof changes => {
     if (row.reason === "removed" || row.sourceId !== sourceId) return [row];
     if (!opening || row.day < opening || (row.reason === "join" && row.day === opening)) return [];
-    if (!source || !member?.confirmed || (row.reason !== "exit" && !isBookMemberOnDay(member, row.day))) return [];
+    if (!source || !member || !appliesToMember(row, member)) return [];
     const amount = row.reason === "join" ? resolveJoinFunding(row, state.records).amount : row.amount;
     return [{ reason: "removed", day: row.day, bookId: row.bookId, amount }];
   });

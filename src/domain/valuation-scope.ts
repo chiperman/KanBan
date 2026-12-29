@@ -40,6 +40,13 @@ export function resolveJoinFunding(join: Join, records: readonly BookRecord[]): 
   return join;
 }
 
+// 仅移动纳入日可能暂时使范围为空。保留原退出证据，但不产生退出调整。
+export function appliesToMember(change: ScopeChange, member: BookMember) {
+  return member.confirmed && (change.reason === "exit"
+    ? member.toDay === change.day && member.fromDay !== change.day
+    : isBookMemberOnDay(member, change.day));
+}
+
 export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], members: BookMember[],
   bookId: InvestmentBookId, openingDay: string | undefined, records: readonly BookRecord[]) {
   return changes.filter(change => {
@@ -48,8 +55,7 @@ export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], memb
     if (change.reason === "join" && change.day === openingDay) return false;
     if (change.reason === "removed") return true;
     const member = members.find(row => row.sourceId === change.sourceId && row.bookId === bookId);
-    return member?.confirmed && (change.reason === "exit" ? member.toDay === change.day :
-      isBookMemberOnDay(member, change.day));
+    return member && appliesToMember(change, member);
   }).map(row => row.reason === "join" ? resolveJoinFunding(row, records) : row);
 }
 

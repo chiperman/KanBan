@@ -267,32 +267,68 @@ for (const adapter of ["SQLite", "fake"]) {
     });
   }
 
-  for (const [actionDay, valuationDay, exit, profit] of [
-    ["2026-10-15", "2026-10-15", "-199", "62"],
-    ["2026-10-16", "2026-10-14", "-158", "21"],
-  ]) {
-    test(`${adapter} ${actionDay} 操作退出至 15 日，17 日补期初仍沿用退出时保存的估值日`, async t => {
-      const { db, books, manual, add, check, reopen } = await fixture(t);
-      const start = "2026-10-10", day = "2026-10-11", toDay = "2026-10-15";
+  for (const [scenario, actionDay, valuationDay, exit, profit, cross] of [
+    ["实时", "2026-10-15", "2026-10-15", "-199", "62", "41"],
+    ["回溯", "2026-10-16", "2026-10-14", "-158", "21", "0"],
+    ["旧账缺证据", "2026-10-15", null, null, null, null],
+  ] as const) {
+    test(`${adapter} ${scenario}退出后补期初，反复更正纳入日保留退出证据，改退出日才重算`, async t => {
+      const { db, books, manual, sources, add, check, reopen } = await fixture(t);
+      const start = "2026-10-10", day = "2026-10-11", next = "2026-10-12";
+      const last = "2026-10-14", toDay = "2026-10-15";
       const a = await add(start);
       await manual.record(a, { day: start, amount: "100", currency });
       const b = await add(day);
-      await manual.record(b, { day, amount: "137", currency });
-      await manual.record(b, { day: "2026-10-14", amount: "158", currency });
+      for (const entry of [day, next]) await manual.record(b, { day: entry, amount: "137", currency });
+      await manual.record(b, { day: last, amount: "158", currency });
       await manual.record(b, { day: toDay, amount: "199", currency });
-      const previous = (await books.readInvestmentBooks()).members.find(row => row.sourceId === b)!;
-      await books.confirmBookMember({ ...previous, previous, toDay }, `${actionDay}T06:00:00.000Z`);
+      async function edit(fromDay: string, end: string | null, when = at) {
+        const previous = (await books.readInvestmentBooks()).members.find(row => row.sourceId === b)!;
+        await books.confirmBookMember({ ...previous, previous, fromDay, toDay: end }, when);
+      }
+      await manual.record(a, { day: toDay, amount: "100", currency });
+      await edit(day, toDay, `${actionDay}T06:00:00.000Z`);
       await books.saveBookRecord(bookId, opening(start, "100"), "2026-10-17T06:00:00.000Z");
       await manual.record(a, { day: today, amount: "100", currency });
-      const preview = db ? (await checkStoredPreview(db)).preview : await books.readStoredInvestmentBooks();
-      await check("100", "100", profit, ["137", exit]);
-      const state = (await reopen())!;
-      assert.deepEqual(state, preview);
-      const row = state.scopeChanges?.find(r => r.reason === "exit");
-      assert.equal(row?.reason === "exit" && row.valuationDay, valuationDay);
-      const interval = createInvestmentBookIntervalAnalyzer({ state, bookId, startDay: start,
-        points: [{ day: start, total: "100" }, { day: today, total: "100" }] })(today);
-      assert.equal(interval.profit, profit);
+      if (scenario === "旧账缺证据") {
+        const old = { ...await books.readInvestmentBooks(), scopeChanges: [] };
+        if (db) await checkStoredPreview(db, old);
+        else Object.assign(books, { state: old });
+      }
+      for (const fromDay of [day, next, day, toDay, day]) {
+        await edit(fromDay, toDay);
+        const preview = db ? (await checkStoredPreview(db)).preview : await books.readStoredInvestmentBooks();
+        const state = (await reopen())!;
+        assert.deepEqual(state, preview);
+        assert.deepEqual(await books.readInvestmentBooks(), state);
+        assert.deepEqual(state.scopeChanges?.filter(row => row.reason === "exit"),
+          [{ reason: "exit", bookId, sourceId: b, day: toDay, valuationDay, amount: exit }]);
+        if (fromDay === toDay) {
+          await check("100", "100", "0", []);
+          continue;
+        }
+        const ledger = analyzeInvestmentBook({ state, bookId, currentDay: today, sources: await sources.list(),
+          manualRecords: await manual.list(), automaticValues: [] });
+        const periods = indexInvestmentBook(ledger, false);
+        assert.equal(ledger.scopeChanges.find(row => row.reason === "join")?.day, fromDay);
+        const full = periods.read({ start, end: today, includeStart: true });
+        assert.deepEqual([ledger.current?.total, ledger.current?.netInvestment, ledger.current?.profit,
+          full.profit, full.scope], ["100", "100", profit, profit, profit && "-" + profit]);
+        for (const [first, end, expected] of [
+          [start, today, profit], [start, last, "21"], [last, today, cross], [toDay, today, "0"],
+        ] as const) {
+          const interval = createInvestmentBookIntervalAnalyzer({ state, bookId, startDay: first, points: ledger.points })(end);
+          assert.equal(interval.profit, expected);
+          assert.equal(periods.read({ start: first, end, includeStart: false }).profit, expected);
+        }
+      }
+      await edit(day, last);
+      await check("100", "100", "0", ["137", "-137"]);
+      await edit(day, null);
+      await check("299", "100", "62", ["137"]);
+      await edit(day, toDay);
+      await check("100", "100", "21", ["137", "-158"]);
+      assert.equal((await reopen())!.scopeChanges?.find(row => row.reason === "exit")?.valuationDay, last);
     });
   }
 
