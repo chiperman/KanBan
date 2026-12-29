@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { compareObservationTimes } from "@/domain/asset-history";
+import { FULL_REFRESH_INTERVAL_MS } from "@/shared/asset-refresh-policy";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { fullRefreshLeaseMs } from "@/server/refresh/asset-refresh-state";
 import type { AssetFullRefreshState, AssetRefreshReport, AssetSourceSummary, AssetSourceSyncState, AssetSources, AssetSynchronization, Clock, DailyAssetSnapshots, DailyAssetTrendObservation, FormalDailySettlementRunner } from "@/server/ports";
 
-export const COLLECTION_INTERVAL_MS = 60 * 60_000;
 const RETRY_OFFSETS = [5 * 60_000, 15 * 60_000];
 
 function sourceNeedsRetry(source: AssetSourceSummary, attemptedAt: string): boolean {
@@ -83,7 +83,7 @@ export class BackgroundAssetCollection {
       this.store.readCollectionState(), this.observations.readBaseline(day),
     ]);
     const targets = sources.filter(isRefreshableAssetSource);
-    const nextFull = attemptedAt ? Date.parse(attemptedAt) + COLLECTION_INTERVAL_MS : now.getTime();
+    const nextFull = attemptedAt ? Date.parse(attemptedAt) + FULL_REFRESH_INTERVAL_MS : now.getTime();
     const retry = attemptedAt && state?.cycleAt === attemptedAt && state.nextRetryAt &&
       sources.some(source => state.retrySourceIds.includes(source.id) && sourceNeedsRetry(source, attemptedAt))
       ? Date.parse(state.nextRetryAt) : Infinity;
