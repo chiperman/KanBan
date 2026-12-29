@@ -29,6 +29,18 @@ function sourceValues(source: AssetSourceSummary) {
   ];
 }
 
+function syncAttemptValues(state: AssetSourceSummary["sync"]) {
+  const sync = normalizeAssetSyncState(state);
+  return [
+    sync.status,
+    sync.lastAttemptAt,
+    sync.error,
+    sync.failedMode ?? null,
+    sync.diagnostic == null ? null : JSON.stringify(sync.diagnostic),
+    JSON.stringify(sync.recentAttempts ?? []),
+  ];
+}
+
 /** 来源资料、快照与同步诊断写入模块；事务边界由调用方持有。 */
 export class SqliteAssetSourceDataStore {
   constructor(private readonly database: DatabaseSync) {}
@@ -65,7 +77,6 @@ export class SqliteAssetSourceDataStore {
   }
 
   writeSnapshotAndSync(source: Pick<AssetSourceSummary, "id" | "snapshot" | "sync">): void {
-    const sync = normalizeAssetSyncState(source.sync);
     this.database
       .prepare(`
         INSERT OR REPLACE INTO asset_source_snapshots (
@@ -92,21 +103,20 @@ export class SqliteAssetSourceDataStore {
     this.database
       .prepare(`
         INSERT OR REPLACE INTO asset_source_sync_states (
-          source_id, status, last_successful_at, last_attempt_at, error, failed_mode,
+          source_id, last_successful_at, status, last_attempt_at, error, failed_mode,
           diagnostic_json, recent_attempts_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `)
-      .run(
-        source.id,
-        source.sync.status,
-        source.sync.lastSuccessfulAt,
-        source.sync.lastAttemptAt,
-        source.sync.error,
-        source.sync.failedMode ?? null,
-        sync.diagnostic === undefined || sync.diagnostic === null
-          ? null : JSON.stringify(sync.diagnostic),
-        JSON.stringify(sync.recentAttempts ?? []),
-      );
+      .run(source.id, source.sync.lastSuccessfulAt, ...syncAttemptValues(source.sync));
+  }
+
+  updateFailedSync(sourceId: string, sync: AssetSourceSummary["sync"]): void {
+    this.database.prepare(`
+      UPDATE asset_source_sync_states
+      SET status = ?, last_attempt_at = ?, error = ?, failed_mode = ?,
+          diagnostic_json = ?, recent_attempts_json = ?
+      WHERE source_id = ?
+    `).run(...syncAttemptValues(sync), sourceId);
   }
 
   setDisplayName(sourceId: string, displayName: string | null): void {

@@ -53,8 +53,8 @@ export class SourceRefreshExecutor {
       const current = await readRefreshSource(this.sources, source, lease);
       return typeof current === "string" ? null : current;
     };
-    const save = async (next: AssetSourceSummary, recordObservation: boolean) => {
-      if (guard) return guard.commit({ ...lease(), source: next, recordObservation });
+    const save = async (next: AssetSourceSummary, result: AssetRefreshMode | "failure") => {
+      if (guard) return guard.commit({ ...lease(), source: next, result });
       await this.sources.update(next);
       return true;
     };
@@ -127,7 +127,7 @@ export class SourceRefreshExecutor {
               lastAttemptAt: attemptedAt, error: null, failedMode: null,
               diagnostic: null, recentAttempts,
             },
-          }, mode === "all");
+          }, mode);
           return saved ? "success" : "superseded";
         }
         const saved = await save({
@@ -143,7 +143,7 @@ export class SourceRefreshExecutor {
             failedMode: mode,
             diagnostic, recentAttempts,
           },
-        }, false);
+        }, "failure");
         if (!saved) return "superseded";
         if (!diagnostic!.retryable || attempt === 3 || controller.signal.aborted) return "failure";
         const delay = Math.max(500 * 2 ** (attempt - 1),
