@@ -46,7 +46,10 @@ const sourceInserts = {
       total_usd = excluded.total_usd,
       total_cny = excluded.total_cny,
       total_hkd = excluded.total_hkd,
-      asset_class_totals_json = excluded.asset_class_totals_json`,
+      asset_class_totals_json = excluded.asset_class_totals_json
+    WHERE (label, kind, captured_at, complete, status, total_usd, total_cny, total_hkd, asset_class_totals_json)
+      IS NOT (excluded.label, excluded.kind, excluded.captured_at, excluded.complete, excluded.status,
+              excluded.total_usd, excluded.total_cny, excluded.total_hkd, excluded.asset_class_totals_json)`,
 };
 
 /** 观测写入共用拥有者的连接；调用方负责事务，不在模块内部开启嵌套事务。 */
@@ -118,6 +121,7 @@ export class SqliteObservationStore {
     }
     // 与分项的冲突更新一致，同一来源只按最后一笔汇总。
     const byId = new Map(snapshot.sources.map(source => [source.sourceId, source]));
+    const sources = [...byId.values()];
     this.database
       .prepare(`${insertTrend}
         ON CONFLICT(day) DO UPDATE SET
@@ -132,13 +136,15 @@ export class SqliteObservationStore {
       `)
       .run(
         snapshot.day,
-        ...snapshotValues({ ...snapshot, ...dailyTotals([...byId.values()]) }),
+        ...snapshotValues({ ...snapshot, ...dailyTotals(sources) }),
         JSON.stringify(snapshot.sourceScope ?? this.knownSourceScope([...byId.keys()])),
       );
-    this.database
-      .prepare("DELETE FROM daily_asset_source_trend_observations WHERE day = ?")
-      .run(snapshot.day);
-    this.writeSources("trend", snapshot.day, snapshot.sources);
+    // 合并汇率也可能补齐其他来源，以最终分项集合为准，不能只写本次刷新的来源。
+    this.database.prepare(`
+      DELETE FROM daily_asset_source_trend_observations
+      WHERE day = ? AND source_id NOT IN (SELECT value FROM json_each(?))
+    `).run(snapshot.day, JSON.stringify([...byId.keys()]));
+    this.writeSources("trend", snapshot.day, sources);
   }
 
   writeImportedHistory(
