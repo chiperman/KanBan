@@ -1,5 +1,5 @@
 import { readdirSync, existsSync, readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { buildSourcePlugin } from "./build-source-plugin.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -13,6 +13,7 @@ if (!Array.isArray(listedIds) || new Set(listedIds).size !== listedIds.length ||
 }
 const officialIds = new Set(listedIds);
 const builtIds = new Set();
+const transpiled = new Map();
 for (const folder of readdirSync(path.join(workspace, "plugins")).sort()) {
  if (folder === "template") continue;
  const source = path.join(workspace, "plugins", folder);
@@ -21,7 +22,7 @@ for (const folder of readdirSync(path.join(workspace, "plugins")).sort()) {
  if (!officialIds.has(manifest?.id)) throw new Error(`未登记的官方集成：${folder}（${String(manifest?.id)}）`);
  if (builtIds.has(manifest.id)) throw new Error(`官方集成 ID 重复：${manifest.id}`);
  builtIds.add(manifest.id);
- execFileSync(process.execPath, [path.join(workspace, "scripts/build-source-plugin.mjs"), source, path.join(destination, folder)], { cwd: workspace, stdio: "inherit" });
+ buildSourcePlugin(source, path.join(destination, folder), transpiled);
 }
 const missing = listedIds.filter(id => !builtIds.has(id));
 if (missing.length) throw new Error(`官方集成源码缺失：${missing.join(", ")}`);
