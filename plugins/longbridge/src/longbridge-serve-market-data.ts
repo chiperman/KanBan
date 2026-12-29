@@ -88,12 +88,20 @@ export class LongbridgeServeMarketData {
     if (!symbols.length) return [];
     return this.withClient(async client => {
       const result: LongbridgeServeDailyCandle[] = [];
-      for (const symbol of symbols) {
+      // 同一已验身的 serve 内成对读取。整组收尾后再继续，失败时不提前关闭连接。
+      const readLatest = async (symbol: string): Promise<LongbridgeServeDailyCandle> => {
         const candles = await this.candles(client, symbol, "day", 3);
         const latest = candles.reduce<LongbridgeServeCandlestick | undefined>((latest, candle) =>
           !latest || candle.timestamp > latest.timestamp ? candle : latest, undefined);
         if (!latest) throw new Error("长桥日 K 缺少数据：" + symbol);
-        result.push({ symbol, close: latest.close, timestamp: latest.timestamp, tradeSession: "intraday" });
+        return { symbol, close: latest.close, timestamp: latest.timestamp, tradeSession: "intraday" };
+      };
+      for (let index = 0; index < symbols.length; index += 2) {
+        const pair = await Promise.allSettled(symbols.slice(index, index + 2).map(readLatest));
+        for (const item of pair) {
+          if (item.status === "rejected") throw item.reason;
+          result.push(item.value);
+        }
       }
       return result;
     });
