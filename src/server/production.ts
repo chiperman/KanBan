@@ -94,8 +94,7 @@ export function createProductionServices(
     clock,
     fullRefreshState,
   );
-  const sourceRefresher = new AssetSourcePluginManager(() => {
-    const catalog = packages();
+  const sourceRefresher = new AssetSourcePluginManager(packages, catalog => {
     const longbridgePlugin = longbridgeRuntime.plugin(catalog.find(p => p.manifest.id === "longbridge"));
     return [
       ...(longbridgePlugin ? [longbridgePlugin] : []),

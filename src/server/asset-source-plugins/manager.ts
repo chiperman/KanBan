@@ -10,18 +10,31 @@ import { sourceAuthorizationProvider } from "./provider-id";
 import { pluginAuthorizationInput } from "./manifest";
 import type { AssetSourceProviderAdapter } from "@/server/asset-source-onboarding";
 import type { AssetSourcePluginId } from "./protocol";
+import type { LoadedPluginPackage } from "./registry";
 import { assertPluginSnapshot } from "./snapshot-validation";
 
 /** 注册及执行与持久化身份分离；构建产物缺失时不妨碍读取旧来源数据。 */
 export class AssetSourcePluginManager implements AssetSourceRefresher {
-  private readonly registered = new Map<string, AssetSourcePlugin>();
-  private readonly supplier?: () => readonly AssetSourcePlugin[];
-  private get plugins(): Map<string, AssetSourcePlugin> {
-    return this.supplier ? new AssetSourcePluginManager(this.supplier()).registered : this.registered;
+  private registration?: {
+    catalog: readonly LoadedPluginPackage[];
+    plugins: ReadonlyMap<string, AssetSourcePlugin>;
+  };
+
+  constructor(
+    private readonly load: () => readonly LoadedPluginPackage[],
+    private readonly adapt: (catalog: readonly LoadedPluginPackage[]) => readonly AssetSourcePlugin[],
+  ) {}
+
+  private get plugins(): ReadonlyMap<string, AssetSourcePlugin> {
+    const catalog = this.load();
+    if (catalog !== this.registration?.catalog) {
+      this.registration = { catalog, plugins: this.register(this.adapt(catalog)) };
+    }
+    return this.registration.plugins;
   }
 
-  constructor(plugins: readonly AssetSourcePlugin[] | (() => readonly AssetSourcePlugin[])) {
-    if (typeof plugins === "function") { this.supplier = plugins; return; }
+  private register(plugins: readonly AssetSourcePlugin[]) {
+    const registered = new Map<string, AssetSourcePlugin>();
     for (const plugin of plugins) {
       const manifest = plugin.manifest;
       if (!manifest || !isPersistedAssetSourceKind(manifest.id) || (manifest as { id: unknown }).id === "manual") {
@@ -37,12 +50,13 @@ export class AssetSourcePluginManager implements AssetSourceRefresher {
           (manifest.capabilities.includes("authorization.revalidate") && typeof plugin.revalidate !== "function")) {
         throw new Error("来源插件能力声明无效");
       }
-      if (this.registered.has(manifest.id)) throw new Error(`来源插件 ID 重复：${manifest.id}`);
+      if (registered.has(manifest.id)) throw new Error(`来源插件 ID 重复：${manifest.id}`);
       // Copy registration metadata so callers cannot change routing or capabilities after validation.
-      this.registered.set(manifest.id, { ...plugin, read: plugin.read.bind(plugin), authorize: plugin.authorize?.bind(plugin), revalidate: plugin.revalidate?.bind(plugin), available: plugin.available?.bind(plugin), manifest: Object.freeze({
+      registered.set(manifest.id, { ...plugin, read: plugin.read.bind(plugin), authorize: plugin.authorize?.bind(plugin), revalidate: plugin.revalidate?.bind(plugin), available: plugin.available?.bind(plugin), manifest: Object.freeze({
         ...structuredClone(manifest), capabilities: Object.freeze([...manifest.capabilities]),
       }) });
     }
+    return registered;
   }
 
   private requirePlugin(kind: string): AssetSourcePlugin {
