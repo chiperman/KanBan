@@ -64,9 +64,10 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
   retry?: () => void;
 }) {
   const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
-  const realtime = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: pathname === "/assets" });
+  const displaySources = useTzzbSources(sources, pathname === "/" || pathname === "/assets");
+  const realtime = useLongbridgeRealtime(displaySources, true, { immediateInitialQuotes: pathname === "/assets" });
   const common = { currentDay, profitColorScheme };
-  const liveSources = useTzzbSources(realtime.liveSources);
+  const { liveSources } = realtime;
   const { ledgers, state } = performance ?? {};
   const readIndexes = useMemo(
     () => ledgers && state && prepareBookIndexes({ ledgers, state }, { currentDay, sources, manualRecords }),

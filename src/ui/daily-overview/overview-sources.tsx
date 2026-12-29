@@ -1,6 +1,7 @@
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { useState } from "react";
 import { SourceSymbol } from "@/ui/source-symbol";
+import { isLocalTzzbSource } from "@/ui/tzzb-sources";
 import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
 import { VibeLiveCounter } from "@/ui/vibe/vibe-live-counter";
 
@@ -96,7 +97,8 @@ export function OverviewSources({
                     </strong>
                   </div>
                   {!history ? <span className="portfolio-method">
-                    {source.lifecycle === "disconnected" ? "已断开" : source.kind === "manual" ? "手动记录" : "自动同步"}
+                    {source.lifecycle === "disconnected" ? "已断开" : source.kind === "manual" ? "手动记录"
+                      : isLocalTzzbSource(source) && source.quoteSummary?.applied ? "长桥估值" : "自动同步"}
                   </span> : <div className="daily-overview__source-comparison">
                     <div
                       className="daily-overview__source-change"

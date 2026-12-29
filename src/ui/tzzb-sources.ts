@@ -1,27 +1,61 @@
-import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { sourceInvestmentBookId } from "@/domain/source-investment-book";
+import { decimalAdd, decimalCompare, decimalSubtract } from "@/domain/decimal";
+import { longbridgeQuotePrice, longbridgeQuoteTime, repriceSecurities, type ReceivedQuote } from "@/domain/longbridge-realtime";
+import { mainlandQuoteSymbol } from "@/domain/longbridge-symbols";
+import { tzzbQuoteSymbols } from "@/domain/tzzb-holdings";
 import { previewIssues, type TzzbSnapshot, type TzzbStatus } from "@/shared/tzzb-preview";
 
-export type LocalTzzbSource = WorkbenchSource & { kind: "plugin:tzzb"; displayName: "同花顺"; tzzb: TzzbSnapshot };
+export type LocalTzzbSource = WorkbenchSource & {
+  kind: "plugin:tzzb";
+  displayName: "同花顺";
+  tzzb: TzzbSnapshot;
+  quoteSummary?: { latest: number; applied: number; market: string };
+};
 
 export function isLocalTzzbSource(source: WorkbenchSource): source is LocalTzzbSource {
   return source.kind === "plugin:tzzb" && "tzzb" in source;
 }
 
+export function validTzzbQuoteTime({ quote, observedAt }: ReceivedQuote) {
+  const time = longbridgeQuoteTime(quote.timestamp);
+  const observed = Date.parse(observedAt);
+  const price = longbridgeQuotePrice(quote.last_done);
+  if (time === null || !Number.isFinite(observed) || time > observed + 120_000 ||
+      price === null || decimalCompare(price, "0") <= 0) return null;
+  return time;
+}
+
+export function applyTzzbQuotes<T extends LocalTzzbSource>(source: T, quotes: ReadonlyMap<string, ReceivedQuote>): T {
+  const { tzzb, snapshot } = source;
+  if (!tzzb.syncedAt || !quotes.size || source.lifecycle === "disconnected" || source.sync.error) return source;
+  const usable = new Map<string, ReceivedQuote>();
+  let latest = source.quoteSummary?.latest ?? 0;
+  for (const symbol of tzzbQuoteSymbols(tzzb)) {
+    const received = quotes.get(symbol);
+    if (!received || received.quote.symbol !== symbol) continue;
+    const time = validTzzbQuoteTime(received);
+    if (time === null) continue;
+    latest = Math.max(latest, time);
+    if (time >= tzzb.syncedAt) usable.set(symbol, received);
+  }
+  if (!latest) return source;
+  const priced = repriceSecurities(snapshot, usable, holding => mainlandQuoteSymbol(holding.symbol));
+  if (!priced && latest === source.quoteSummary?.latest) return source;
+  const holdings = priced?.holdings ?? snapshot.holdings;
+  const applied = holdings.filter(holding => holding.quoteEvidence?.provider.name === "longbridge").length;
+  const amount = priced?.amount ?? snapshot.total.amount;
+  const market = decimalAdd(tzzb.market, decimalSubtract(amount, tzzb.asset));
+  return {
+    ...source,
+    quoteSummary: { latest, applied, market },
+    snapshot: priced ? { ...snapshot, holdings, total: { ...snapshot.total, amount } } : snapshot,
+  };
+}
+
 // A fresh MCP response may still contain a prior day's broker balances.
 export function tzzbPriorDay(snapshot: TzzbSnapshot, readAt?: number | null) {
   return !!snapshot.syncedAt && !!readAt && shanghaiDay(new Date(snapshot.syncedAt)) < shanghaiDay(new Date(readAt));
-}
-
-// Only the designated manual A-share balance may be replaced. Never append
-// a second account, guess between accounts, or change any stored identity.
-export function tzzbTarget(sources: WorkbenchSource[]) {
-  const candidates = sources.filter(source => sourceInvestmentBookId(source) === "a-shares");
-  const [source] = candidates;
-  return candidates.length === 1 && source.kind === "manual" && source.lifecycle !== "disconnected" &&
-    assetSourceDisplayName(source).normalize("NFKC").replace(/\s/g, "").toUpperCase() === "A股" ? source : null;
 }
 
 /** Only for the current presentation. Keep the original source ID for

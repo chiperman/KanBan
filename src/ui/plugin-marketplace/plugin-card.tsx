@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import type { TzzbEntry } from "@/shared/tzzb-preview";
+import { SourceSymbol } from "@/ui/source-symbol";
+import { TzzbGuideButton } from "@/ui/tzzb-guide";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import type { AvailablePluginStatus, PluginManagementStatus } from "@/domain/plugin-management";
 import { comparePluginVersions } from "@/domain/plugin-version";
@@ -8,14 +10,9 @@ import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { pluginCapabilityLabel, pluginChannelLabel, pluginReviewLabel } from "./labels";
 import type { Confirmation } from "./requests";
 
-function LocalTzzbLink() {
-  const [local, setLocal] = useState(false);
-  useEffect(() => { setLocal(window.location.origin === "http://localhost:3000"); }, []);
-  return local ? <VibeLink href="/asset-sources/tzzb" prefetch={false} variant="text">持仓预览</VibeLink> : null;
-}
-
 export function PluginCard({
   p,
+  tzzbEntry,
   installed,
   published,
   demoMode,
@@ -24,6 +21,7 @@ export function PluginCard({
   perform,
 }: {
   p: AvailablePluginStatus;
+  tzzbEntry?: TzzbEntry;
   installed: PluginManagementStatus["installed"][number] | undefined;
   published: AvailablePluginStatus | undefined;
   demoMode: boolean;
@@ -34,6 +32,7 @@ export function PluginCard({
   const category = pluginChannelLabel(p.channel);
   const review = pluginReviewLabel(p.review);
   const bundled = p.channel === "bundled";
+  const tzzb = bundled && p.id === "plugin:tzzb";
   const version = installed?.version ?? p.version;
   const versionLabel = version && version !== "未构建" ? `v${version}` : version;
   const update =
@@ -45,7 +44,9 @@ export function PluginCard({
     <article className="plugin-marketplace__card" key={p.id} aria-labelledby={`plugin-${p.id}`}>
       <header className="plugin-marketplace__card-header">
         <div className="plugin-marketplace__card-heading">
-          <h3 id={`plugin-${p.id}`}>{p.label}</h3>
+          <h3 id={`plugin-${p.id}`} className={tzzb ? "portfolio-source-name" : undefined}>
+            {tzzb && <SourceSymbol source={{ kind: "plugin:tzzb" }} />}{p.label}
+          </h3>
           <div className="plugin-marketplace__card-context">
             <span>{category}</span>
             {versionLabel ? <span>{versionLabel}</span> : null}
@@ -88,8 +89,12 @@ export function PluginCard({
       </div>
       <div className="plugin-marketplace__card-actions">
         <div className="plugin-marketplace__actions">
-        {process.env.NODE_ENV === "development" && !demoMode && bundled && p.id === "plugin:tzzb" &&
-          installed?.healthy && installed.enabled ? <LocalTzzbLink /> : null}
+        {tzzb && !demoMode && tzzbEntry && installed?.healthy && installed.enabled && <>
+          <VibeLink href="/asset-sources/tzzb" prefetch={false} variant="text">
+            {tzzbEntry === "manage" ? "管理连接" : "添加账户"}
+          </VibeLink>
+          <TzzbGuideButton />
+        </>}
         {bundled ? (
           installed?.healthy && installed.enabled && installed.assetSource ? (
             demoMode ? <VibeButton disabled variant="text">添加账户</VibeButton> : <VibeLink href="/asset-sources/new" variant="text">添加账户</VibeLink>

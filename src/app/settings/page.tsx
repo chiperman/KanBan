@@ -3,6 +3,7 @@ import { createDemoOfficialIntegrationsData } from "@/domain/demo-official-integ
 import { AssetRefreshReset } from "@/ui/asset-refresh-provider";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
 import { PluginMarketplace } from "@/ui/plugin-marketplace";
+import { localTzzbEntry } from "../asset-sources/tzzb/access";
 import "../product-layout/plugin-marketplace.css";
 import { BackgroundCollectionSettings } from "@/ui/background-collection-settings";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
@@ -62,6 +63,8 @@ export default async function SettingsPage({
   const from = portfolioReturn(query.from, "/");
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
+  const plugins = view === "plugins" ? services.pluginManagement?.status() : undefined;
+  const tzzbEntry = plugins && query.mode === undefined ? await localTzzbEntry(plugins) : undefined;
   const [ownerCredential, recoveryCredential, initialProfitColorScheme] = await Promise.all([
     view === "security" ? services.ownerCredentials.get() : null,
     view === "security" ? services.ownerRecoveryCredentials.get() : null,
@@ -122,7 +125,7 @@ export default async function SettingsPage({
           recoveryConfigured={recoveryConfigured}
         />
       </section>
-      </> : view === "plugins" ? (services.pluginManagement ? <PluginMarketplace initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
+      </> : view === "plugins" ? (plugins ? <PluginMarketplace initialStatus={plugins} tzzbEntry={tzzbEntry} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
         <section className="data-maintenance-section" aria-labelledby="collection-settlement-title">
           <h2 id="collection-settlement-title">自动采集与日结</h2>
           <div className="data-maintenance-section__content">

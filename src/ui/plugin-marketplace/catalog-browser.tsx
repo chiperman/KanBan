@@ -9,12 +9,14 @@ import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useRef, useState, type ReactNode } from "react";
 
 import { PluginCard } from "./plugin-card";
+import type { TzzbEntry } from "@/shared/tzzb-preview";
 import type { Confirmation } from "./requests";
 
 type PluginFilter = "all" | "bundled" | "community" | "external" | "installed";
 
 export function PluginCatalogBrowser({
   status,
+  tzzbEntry,
   toolbarActions,
   catalog,
   catalogError,
@@ -27,6 +29,7 @@ export function PluginCatalogBrowser({
   perform,
 }: {
   status: PluginManagementStatus;
+  tzzbEntry?: TzzbEntry;
   toolbarActions: ReactNode;
   catalog: PluginCatalogStatus | null;
   catalogError: string;
@@ -132,6 +135,7 @@ export function PluginCatalogBrowser({
               <PluginCard
                 key={p.id}
                 p={p}
+                tzzbEntry={tzzbEntry}
                 installed={installedById.get(p.id)}
                 published={publishedById.get(p.id)}
                 demoMode={demoMode}
