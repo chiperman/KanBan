@@ -38,6 +38,7 @@ class TestSources implements AssetSources {
   constructor(private values: AssetSourceSummary[]) {}
 
   async list(): Promise<AssetSourceSummary[]> { return this.values; }
+  async get(sourceId: string) { return this.values.find(source => source.id === sourceId); }
   async replaceAll(values: AssetSourceSummary[]): Promise<void> { this.values = values; }
   async update(source: AssetSourceSummary): Promise<void> {
     this.values = this.values.map((value) => value.id === source.id ? source : value);

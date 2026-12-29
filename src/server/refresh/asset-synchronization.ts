@@ -1,4 +1,3 @@
-import { withQuoteRound } from "@/server/refresh/reference-quote-round";
 import { FULL_REFRESH_INTERVAL_MS } from "@/shared/asset-refresh-policy";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import type {
@@ -7,6 +6,7 @@ import type {
   AssetRefreshReport,
   AssetRefreshRequest,
   AssetRefreshScope,
+  AssetSourceDirectory,
   AssetSourceRefresher,
   AssetSourceSummary,
   AssetSources,
@@ -32,7 +32,7 @@ export class SourceIsolatedAssetSynchronization
   private readonly observationRecorder: RefreshObservationRecorder;
 
   constructor(
-    private readonly sources: AssetSources,
+    private readonly sources: AssetSources & Pick<AssetSourceDirectory, "get">,
     secrets: SecretStore,
     private readonly clock: Clock,
     refresher: AssetSourceRefresher,
@@ -59,24 +59,20 @@ export class SourceIsolatedAssetSynchronization
   }
 
   private async executeJob(job: RefreshPlan): Promise<AssetRefreshReport> {
-    const targets = (await this.sources.list()).filter(isRefreshableAssetSource);
     if (!job.full) {
-      const available = new Map(targets.map(source => [source.id, source]));
-      const ids = [...job.sourceIds];
-      const sources = ids.flatMap(id => available.get(id) ?? []);
-      const report: AssetRefreshReport = sources.length
-        ? await this.executeBatch({ mode: "all", scope: "all", sources, isFullBatch: false })
-        : { successCount: 0, failureCount: 0 };
-      if (sources.length === ids.length) return report;
-
-      const results = new Map(report.sourceResults?.map(result => [result.sourceId, result]));
-      return {
-        ...report,
-        supersededCount: (report.supersededCount ?? 0) + ids.length - sources.length,
-        sourceResults: ids.map(sourceId => results.get(sourceId) ?? { sourceId, outcome: "superseded" }),
-      };
+      // 调度器把多目标拆成单来源任务，读取该来源即可。
+      const [sourceId] = job.sourceIds;
+      const source = await this.sources.get(sourceId);
+      if (!source || !isRefreshableAssetSource(source)) {
+        return {
+          successCount: 0, failureCount: 0, supersededCount: 1,
+          sourceResults: [{ sourceId, outcome: "superseded" }],
+        };
+      }
+      return this.executeBatch({ mode: "all", scope: "all", sources: [source], isFullBatch: false });
     }
 
+    const targets = (await this.sources.list()).filter(isRefreshableAssetSource);
     if (targets.length === 0) {
       await this.fullRefreshState.clear();
       return { successCount: 0, failureCount: 0, skipped: "no-sources" };
@@ -122,9 +118,9 @@ export class SourceIsolatedAssetSynchronization
     ));
     const attemptedAt = input.attemptedAt ?? this.clock.now().toISOString();
 
-    const results = await withQuoteRound(() => Promise.allSettled(
+    const results = await Promise.allSettled(
       sources.map((source) => this.refreshSource(source, input.mode, attemptedAt)),
-    ));
+    );
     const outcomes = results.map(result => result.status === "fulfilled" ? result.value : "failure");
     if (!this.sources.refreshGuard && input.mode === "all" && sources.length > 0) {
       await this.observationRecorder.record(sources, outcomes, attemptedAt);
@@ -139,7 +135,11 @@ export class SourceIsolatedAssetSynchronization
       (outcome) => outcome === "superseded",
     ).length;
 
-    const latest = await this.sources.list();
+    // 单来源仍可刷新时就能确认周期有效。目标失效时再核实是否还有其他来源。
+    const single = !input.isFullBatch && sources.length === 1
+      ? await this.sources.get(sources[0].id)
+      : undefined;
+    const latest = single && isRefreshableAssetSource(single) ? [single] : await this.sources.list();
     if (!latest.some(isRefreshableAssetSource)) await this.fullRefreshState.clear();
     const currentSources = new Map(latest.map(source => [source.id, source]));
 
