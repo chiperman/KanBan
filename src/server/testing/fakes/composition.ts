@@ -77,7 +77,7 @@ export interface TestServices extends AppServices {
 export function createTestServices(): TestServices {
   const clock = new FakeClock();
   const assetCards = new InMemoryAssetCardStore();
-  const assetSources = new FakeAssetSources();
+  const assetSources = new FakeAssetSources((source): Promise<void> => investmentBooks.resolveScopeValues(source));
   const investmentCashflowStore = new InMemoryInvestmentCashflowStore();
   const investmentCashflows = new InvestmentCashflowLedger(
     investmentCashflowStore,
@@ -112,6 +112,7 @@ export function createTestServices(): TestServices {
     assetCards,
     dailyAssetSnapshots,
     clock,
+    (source): Promise<void> => investmentBooks.resolveScopeValues(source),
     (source, now, enrollment): Promise<void> => investmentBooks.registerSource(source, now, enrollment),
   );
   const assetSourceDetails = new InMemoryAssetSourceDetails(assetSources, manualAssetRecords, dailyAssetSnapshots);
@@ -126,6 +127,7 @@ export function createTestServices(): TestServices {
     investmentBooks,
   );
   const assetSourceLifecycle = new InMemoryAssetSourceLifecycle(
+    clock,
     assetSources,
     assetCards,
     secrets,

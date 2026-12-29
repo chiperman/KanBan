@@ -8,7 +8,7 @@ import type { ReportingCurrency } from "./valuation";
 
 type Ledger = ReturnType<typeof analyzeInvestmentBook>;
 type Conversion = (amount: string, from: string, day: string) => string | null;
-type PeriodIssue = "unassigned" | "funding-rate" | "opening" | "before-opening" | "scope" | "erased" | "valuation";
+type PeriodIssue = "unassigned" | "funding-rate" | "opening" | "before-opening" | "scope" | "join-funding" | "erased" | "valuation";
 export type Period = { start: string; end: string; includeStart: boolean; calendar?: boolean };
 
 export function calendarPeriod(first: string, last: string): Period {
@@ -85,10 +85,12 @@ export function indexInvestmentBook(ledger: Ledger, unresolved: boolean) {
       }, enters && effective === end);
     const erased = !adjustment && ledger.scopeChanges.some(row => row.reason === "removed" && row.erasedFrom &&
       ((row.erasedFrom <= end && end < row.day) || (!enters && row.erasedFrom <= start && start < row.day)));
+    const needsFundingReview = !adjustment && ledger.scopeChanges.some(row =>
+      row.reason === "join" && row.needsFundingReview && inPeriod(row.day, period));
     const issue: PeriodIssue | null = !active ? null : unresolved ? "unassigned" :
       pending && pending <= end ? "funding-rate" :
       !opening ? "opening" : !ready ? "before-opening" :
-      erased ? "erased" : !adjustment ? "scope" : openingBalance === null || total === null ? "valuation" : null;
+      erased ? "erased" : needsFundingReview ? "join-funding" : !adjustment ? "scope" : openingBalance === null || total === null ? "valuation" : null;
     return { book, active, issue, effective, openingBalance, total, netInvestment, profit, returnRatio, net: flows?.net ?? null,
       incoming: flows?.incoming ?? null, outgoing: flows?.outgoing ?? null, weighted: basis?.weightedSum ?? null, scope: adjustment?.net ?? null };
   }

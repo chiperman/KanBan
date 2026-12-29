@@ -16,7 +16,18 @@ export class SqliteInvestmentBookStore extends InvestmentBookLedger {
     }, readModel);
   }
 
+  // 直接改余额可能是打开旧库后的第一个操作，须在覆盖证据前核对退出日期。
+  prepareManualChange(sourceId: string) {
+    const missing = this.database.prepare(`SELECT 1 FROM investment_book_state,
+      json_each(payload_json, '$.scopeChanges') AS change
+      WHERE investment_book_state.id = 1 AND json_extract(change.value, '$.sourceId') = ?
+      AND json_extract(change.value, '$.reason') = 'exit'
+      AND json_type(change.value, '$.valuationDay') IS NULL LIMIT 1`).get(sourceId);
+    if (missing) this.read();
+  }
+
   override resolveScopeValues(source: BookSource) {
+    if (source.kind === "manual") return super.resolveScopeValues(source);
     // 常规同步不需要反序列化和校验整本账。
     const pending = this.database.prepare(`SELECT 1 FROM investment_book_state,
       json_each(payload_json, '$.scopeChanges') AS change

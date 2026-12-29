@@ -11,6 +11,7 @@ import type {
   LongbridgeAuthorizationResult,
   OkxAuthorizationResult,
 } from "@/server/ports";
+import { walletRefresh } from "@/server/valuation-scope";
 import type { InMemoryInvestmentBooks } from "./investments";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 
@@ -83,20 +84,22 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
         error: null,
       },
     };
+    const updated = walletRefresh(existing, connected);
     const updatedSources: AssetSourceSummary[] = existing
       ? currentSources.map((source) =>
-          source.id === sourceId ? connected : source,
+          source.id === sourceId ? updated : source,
         )
-      : [...currentSources, connected];
+      : [...currentSources, updated];
     if (!existing) {
       try {
-        await this.investmentBooks.registerSource(connected, this.clock.now().toISOString(), result.enrollment);
+        await this.investmentBooks.registerSource(updated, this.clock.now().toISOString(), result.enrollment);
       } catch (error) {
         await this.secrets.remove(credentialReference);
         throw error;
       }
     }
     await this.sources.replaceAll(updatedSources);
+    if (existing) await this.investmentBooks.resolveScopeValues(updated);
     if (!existing) {
       await this.cards.replaceAll([
         ...(await this.cards.list()),
@@ -216,14 +219,15 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
     );
   }
 }
-import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
+import { applyEvmPreferences, updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { buildDailyAssetSnapshot } from "@/domain/daily-asset-snapshots";
+import { buildDailyAssetSnapshot, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { FakeAssetSources, InMemoryAssetCardStore, InMemoryDailyAssetSnapshots } from "./stores";
 import { InMemorySecretStore } from "./credentials";
 
 export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
   constructor(
+    private readonly clock: Clock,
     private readonly sources: FakeAssetSources,
     private readonly cards: InMemoryAssetCardStore,
     private readonly secrets: InMemorySecretStore,
@@ -291,21 +295,13 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
       assetKeys,
       status,
     );
-    await this.investmentBooks.changeWalletScope(source, preferences, assetKeys);
-    const {
-      ignoredAssetKeys: _ignoredAssetKeys,
-      includedAssetKeys: _includedAssetKeys,
-      ...rest
-    } = source;
-    await this.sources.update({
-      ...rest,
-      ...(preferences.ignoredAssetKeys.length === 0
-        ? {}
-        : { ignoredAssetKeys: preferences.ignoredAssetKeys }),
-      ...(preferences.includedAssetKeys.length === 0
-        ? {}
-        : { includedAssetKeys: preferences.includedAssetKeys }),
-    });
+    const day = shanghaiDay(this.clock.now());
+    await this.investmentBooks.changeWalletScope(source, preferences, assetKeys, day);
+    const updated = applyEvmPreferences(source, preferences);
+    await this.sources.replaceAll(sources.map(row => row.id === sourceId ? updated : row));
+    if (source.lifecycle !== "disconnected" && shanghaiDay(source.snapshot.syncedAt) === day) {
+      this.dailySnapshots.revalueWallet(updated, day);
+    }
   }
 
   async disconnect(sourceId: string): Promise<void> {

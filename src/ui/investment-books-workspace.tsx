@@ -326,6 +326,7 @@ export function InvestmentBooksWorkspace({
           initialKind={dialog.initialKind ?? (dialog.day ? "valuation" : undefined)}
           onBookChange={(id,day,kind) => setDialog({kind:"record",target:id,entryDay:day,initialKind:kind})}
           records={state.records}
+          scopeChanges={state.scopeChanges}
           sources={sources}
           manualRecords={manualRecords}
           currentDay={currentDay}

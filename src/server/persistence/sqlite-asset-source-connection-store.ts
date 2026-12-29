@@ -1,3 +1,4 @@
+import { walletRefresh } from "@/server/valuation-scope";
 import { verifyNewAccount } from "../../../plugins/sdk/longbridge-binding";
 import { isIsoInstant, isRecord } from "@/shared/guards";
 import { randomUUID } from "node:crypto";
@@ -102,7 +103,7 @@ export class SqliteAssetSourceConnectionStore {
         error: null,
       },
     };
-    this.data.update(updated);
+    this.data.update(walletRefresh(source, updated));
     if (source.credentialReference !== credentialReference) {
       this.queueCredentialCleanup(sourceId, source.credentialReference);
     }

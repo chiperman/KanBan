@@ -1,4 +1,6 @@
-import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
+import { walletRefresh } from "@/server/valuation-scope";
+import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
+import { applyEvmPreferences, updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { verifyReconnect } from "../../../plugins/sdk/longbridge-binding";
 import { requireLongbridgeCli, sameAccount, type LongbridgeAccountIdentity, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
@@ -113,8 +115,8 @@ export class SqliteDashboardDatabase
     commit: (input) => Promise.resolve(this.transaction(() => {
       if (!this.stores.refreshState.ownsLease(sourceRefreshLeaseKey(input.sourceId), input.token, input.now)) return false;
       const current = this.stores.readModel.sourceById(input.sourceId);
-      const next = input.source;
-      if (!current || !matchesSourceConnection(current, next)) return false;
+      if (!current || !matchesSourceConnection(current, input.source)) return false;
+      const next = walletRefresh(current, input.source);
       const upToDate = compareObservationTimes(next.snapshot.syncedAt, current.snapshot.syncedAt) >= 0 &&
         compareObservationTimes(next.sync.lastAttemptAt, current.sync.lastAttemptAt) >= 0;
       if (!upToDate) return false;
@@ -126,9 +128,10 @@ export class SqliteDashboardDatabase
         this.stores.sourceConnections.verifyLongbridgeBinding(current);
       }
       this.stores.sourceData.writeSnapshotAndSync({ id: current.id, snapshot: next.snapshot, sync: next.sync });
-      if (input.result === "all") {
-        this.stores.observations.recordSource(next.id, next.snapshot.syncedAt);
-        if (next.sync.status === "current") this.stores.investmentBooks.resolveScopeValues(next);
+      if (input.result === "all") this.stores.observations.recordSource(next.id, next.snapshot.syncedAt);
+      // 仅刷新行情也能给待定关注提供首价，不据此创建完整观测。
+      if (next.sync.status === "current" && (input.result === "all" || isEvmWatchSourceKind(next.kind))) {
+        this.stores.investmentBooks.resolveScopeValues(next);
       }
       return true;
     })),
@@ -525,10 +528,12 @@ export class SqliteDashboardDatabase
       const preferences = updateEvmTokenPreferences(source, assetKeys, status);
       this.revokeSourceRequests(sourceId);
       this.stores.sourceData.setEvmTokenPreferences(sourceId, preferences.ignoredAssetKeys, preferences.includedAssetKeys);
+      const updated = applyEvmPreferences(source, preferences);
+      this.stores.sourceData.writeSnapshotAndSync(updated);
       const today = shanghaiDay(new Date());
       this.stores.investmentBooks.changeWalletScope(source, preferences, assetKeys, today);
       if (source.lifecycle !== "disconnected" && shanghaiDay(source.snapshot.syncedAt) === today) {
-        this.stores.observations.revalueWallet({ ...source, ...preferences }, today);
+        this.stores.observations.revalueWallet(updated, today);
       }
     });
   }
@@ -550,12 +555,19 @@ export class SqliteDashboardDatabase
     this.transaction(() => {
       const current = this.stores.readModel.manualRecord(sourceId, input.day);
       const change = manualAssetRecordChange(current, previous, input, shanghaiDay(capturedAt));
-      if (change) this.recordManualChange(sourceId, change, capturedAt);
+      if (change) {
+        this.stores.investmentBooks.prepareManualChange(sourceId);
+        this.recordManualChange(sourceId, change, capturedAt);
+      }
     });
   }
 
   private recordManualChange(sourceId: string, change: ManualAssetRecordInput, capturedAt: string) {
     this.stores.manualSources.recordManual(sourceId, change, capturedAt);
+    this.refreshManualScope(sourceId);
+  }
+
+  private refreshManualScope(sourceId: string) {
     const source = this.stores.readModel.sourceById(sourceId);
     if (source) this.stores.investmentBooks.resolveScopeValues(source);
   }
@@ -566,7 +578,11 @@ export class SqliteDashboardDatabase
     previous: unknown,
     capturedAt: string,
   ): Promise<void> {
-    this.transaction(() => this.stores.manualSources.deleteManualRecord(sourceId, day, previous, capturedAt));
+    this.transaction(() => {
+      this.stores.investmentBooks.prepareManualChange(sourceId);
+      this.stores.manualSources.deleteManualRecord(sourceId, day, previous, capturedAt);
+      this.refreshManualScope(sourceId);
+    });
   }
 
   private revokeSourceRequests(sourceId: string): void {
@@ -721,6 +737,7 @@ export class SqliteDashboardDatabase
   ): void {
     this.transaction(() => {
       const connected = buildConnectedSource(sourceKind, result, credentialReference);
+      connected.source = walletRefresh(undefined, connected.source);
       this.stores.investmentBooks.registerSource(connected.source, capturedAt, result.enrollment);
       this.stores.sourceConnections.connect(connected, capturedAt);
     });

@@ -25,8 +25,11 @@ import {
   manualDailySource,
   mergeDailyTrendObservation,
   shanghaiDay,
+  sourceSnapshot,
 } from "@/domain/daily-asset-snapshots";
 import { assertManualRecordCurrent, hasManualAssetRecord, InvalidManualAssetRecordError, manualAssetRecordChange } from "@/domain/manual-asset-records";
+import { walletRefresh } from "@/server/valuation-scope";
+import { withEffectiveEvmSnapshot } from "@/domain/evm-token-preferences";
 import { manualAssetUpdate, type ManualTrendChange } from "@/server/persistence/observations";
 
 export class InMemoryAssetCardStore implements AssetCardStore {
@@ -70,6 +73,8 @@ export class InMemoryInvestmentCashflowStore
 export class FakeAssetSources implements AssetSourceDirectory {
   private sources: AssetSourceSummary[] = [];
 
+  constructor(private readonly onRefresh: (source: AssetSourceSummary) => Promise<void>) {}
+
   async get(sourceId: string) {
     return this.sources.find(source => source.id === sourceId);
   }
@@ -84,15 +89,18 @@ export class FakeAssetSources implements AssetSourceDirectory {
   }
 
   async replaceAll(sources: AssetSourceSummary[]): Promise<void> {
-    this.sources = sources;
+    this.sources = sources.map(withEffectiveEvmSnapshot);
   }
 
   async update(source: AssetSourceSummary): Promise<void> {
     const index = this.sources.findIndex((item) => item.id === source.id);
     if (index === -1) return;
-    this.sources = this.sources.map((item) =>
-      item.id === source.id ? source : item,
-    );
+    const previous = this.sources[index];
+    const updated = walletRefresh(previous, source);
+    this.sources = this.sources.with(index, updated);
+    if (updated.sync.status === "current" && source.snapshot !== previous.snapshot) {
+      await this.onRefresh(updated);
+    }
   }
 }
 
@@ -106,8 +114,19 @@ export class InMemoryDailyAssetSnapshots implements DailyAssetSnapshots {
     return this.snapshots;
   }
 
+  listTrendObservationsSync() { return this.trendObservations; }
+
   async listTrendObservations(): Promise<DailyAssetSnapshot[]> {
-    return this.trendObservations;
+    return this.listTrendObservationsSync();
+  }
+
+  revalueWallet(source: AssetSourceSummary, day: string) {
+    const trend = this.trendObservations.find(row => row.day === day);
+    if (!trend?.sources.some(row => row.sourceId === source.id)) return;
+    const sources = trend.sources.map(row => row.sourceId === source.id
+      ? sourceSnapshot(source, day, trend.exchangeRates ?? []) : row);
+    this.trendObservations = this.trendObservations.map(row => row === trend
+      ? { ...row, sources, ...dailyTotals(sources) } : row);
   }
 
   async readBaseline(day: string): Promise<DailyAssetSnapshot | undefined> {
@@ -293,6 +312,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     private readonly cards: InMemoryAssetCardStore,
     private readonly dailySnapshots: InMemoryDailyAssetSnapshots,
     private readonly clock: Clock,
+    private readonly resolveScope: (source: AssetSourceSummary) => Promise<void>,
     private readonly register: (source: AssetSourceSummary, now: string, enrollment?: CreateManualAssetSourceInput["enrollment"]) => Promise<void>,
   ) {}
 
@@ -341,6 +361,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     sourceId: string,
     input: ManualAssetRecordInput,
     previous?: unknown,
+    resolveScope: (source: AssetSourceSummary) => void | Promise<void> = this.resolveScope,
   ): Promise<void> {
     const capturedAt = this.clock.now().toISOString();
     const sources = await this.sources.list();
@@ -361,7 +382,8 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
       ),
       record,
     ];
-    await this.applyChange(sources, source, { day: input.day, record }, capturedAt);
+    const updated = await this.applyChange(sources, source, { day: input.day, record }, capturedAt);
+    await resolveScope(updated);
   }
 
   private async applyChange(sources: AssetSourceSummary[], source: AssetSourceSummary, change: ManualTrendChange, capturedAt: string) {
@@ -373,9 +395,12 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     await this.sources.replaceAll(next);
     if (recordedToday) await this.dailySnapshots.record(buildDailyAssetSnapshot(next, capturedAt, new Set()), true);
     for (const edit of changes) this.dailySnapshots.updateManualTrend(updated, edit, next);
+    return updated;
   }
 
-  async list(): Promise<ManualAssetRecord[]> {
+  async list(): Promise<ManualAssetRecord[]> { return this.listSync(); }
+
+  listSync() {
     return this.records.toSorted((left, right) =>
       left.sourceId.localeCompare(right.sourceId) || right.day.localeCompare(left.day),
     );
@@ -391,6 +416,7 @@ export class InMemoryManualAssetRecords implements ManualAssetRecords {
     assertManualRecordCurrent(this.records[index], previous);
     if (index === -1) throw new InvalidManualAssetRecordError("指定日期没有手工资产记录");
     this.records.splice(index, 1);
-    await this.applyChange(sources, source, { day, record: null }, this.clock.now().toISOString());
+    const updated = await this.applyChange(sources, source, { day, record: null }, this.clock.now().toISOString());
+    await this.resolveScope(updated);
   }
 }

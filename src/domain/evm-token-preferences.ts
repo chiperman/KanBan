@@ -297,6 +297,24 @@ export function walletAssetChoices(source: SourceWithEvmTokenPreferences): EvmAs
   return [...choices].map(([sourceAsset, symbol]) => ({ sourceAsset, symbol, followed: followed(sourceAsset) }));
 }
 
+export function withoutEvmQuote(holding: AssetHolding): AssetHolding {
+  const { quoteEvidence, previousClose, ...position } = holding;
+  return { ...position, currentPrice: null, marketValue: null, sourceMarketValue: null,
+    changePercent: null, platformProfit: null, valuation: { status: "unvalued", reason: "等待刷新报价" } };
+}
+
+/** 重新关注只恢复持仓数量，取价前不使用上次关注时的市值。 */
+export function applyEvmPreferences(source: AssetSourceSummary, preferences: EvmPreferences): AssetSourceSummary {
+  const before = evmAssetFilter(source);
+  const after = evmAssetFilter(preferences);
+  const holdings = source.snapshot.holdings.map((holding): AssetHolding => {
+    const key = holding.sourceAsset;
+    if (!key || before(key) || !after(key)) return holding;
+    return withoutEvmQuote(holding);
+  });
+  return withEffectiveEvmSnapshot({ ...source, ...preferences, snapshot: { ...source.snapshot, holdings } });
+}
+
 export function updateEvmTokenPreferences(
   source: SourceWithEvmTokenPreferences,
   assetKeys: string[],
