@@ -102,6 +102,7 @@ export interface VibeSelectProps<Value extends string = string> {
   label: string;
   onValueChange(value: Value): void;
   options: readonly VibeSelectOption<Value>[];
+  placeholder?: string;
   status?: ReactNode;
   description?: string;
   value: Value | null;
@@ -115,6 +116,7 @@ export function VibeSelect<Value extends string>({
   label,
   onValueChange,
   options,
+  placeholder = "请选择",
   status,
   description,
   value,
@@ -124,6 +126,7 @@ export function VibeSelect<Value extends string>({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const items = useMemo(() => [...options], [options]);
   const selected = items.find((option) => option.value === value);
+  const displayLabel = selected?.label ?? placeholder;
   const rootClassName = variant === "field"
     ? "vibe-select vibe-field vibe-select--field"
     : `vibe-select vibe-select--compact${variant === "wide" ? " vibe-select--wide" : ""}`;
@@ -154,9 +157,9 @@ export function VibeSelect<Value extends string>({
         {hideLabel ? null : <SelectLabel className="vibe-field__label">{label}</SelectLabel>}
         <SelectTrigger ref={triggerRef} id={fieldId} aria-describedby={[
           status && fieldId + "-status", description && fieldId + "-description",
-        ].filter(Boolean).join(" ") || undefined} className="vibe-select__trigger" aria-label={hideLabel ? `${label}：${selected?.label ?? "请选择"}` : undefined}>
+        ].filter(Boolean).join(" ") || undefined} className="vibe-select__trigger" aria-label={hideLabel ? `${label}：${displayLabel}` : undefined}>
           {status && <span className="vibe-select__signal" id={fieldId + "-status"}>{status}</span>}
-          <span>{selected?.label ?? "请选择"}</span>
+          <span>{displayLabel}</span>
           <span className="vibe-select__chevron" aria-hidden="true" />
         </SelectTrigger>
         <SelectContent

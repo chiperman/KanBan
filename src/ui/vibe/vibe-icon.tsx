@@ -1,3 +1,18 @@
+import MessageCircle from "kubai-icons-react/line/icons/message-circle";
+import Bell from "kubai-icons-react/line/icons/bell";
+import BookOpen from "kubai-icons-react/line/icons/book-open";
+import ChartPie from "kubai-icons-react/line/icons/chart-pie";
+import History from "kubai-icons-react/line/icons/history";
+import MoreHorizontal from "kubai-icons-react/line/icons/more-horizontal";
+import ArrowUp from "kubai-icons-react/line/icons/arrow-up";
+import AtSign from "kubai-icons-react/line/icons/at-sign";
+import Copy from "kubai-icons-react/line/icons/copy";
+import Pencil from "kubai-icons-react/line/icons/pencil";
+import Reply from "kubai-icons-react/line/icons/reply";
+import Pin from "kubai-icons-react/line/icons/pin";
+import Archive from "kubai-icons-react/line/icons/archive";
+import Trash from "kubai-icons-react/line/icons/trash";
+import Minus from "kubai-icons-react/line/icons/minus";
 import Settings from "kubai-icons-react/line/icons/settings";
 import LogOut from "kubai-icons-react/line/icons/log-out";
 import ChevronDown from "kubai-icons-react/line/icons/chevron-down";
@@ -13,8 +28,10 @@ import Eye from "kubai-icons-react/line/icons/eye";
 import EyeOff from "kubai-icons-react/line/icons/eye-off";
 import Key from "kubai-icons-react/line/icons/key";
 import LayoutGrid from "kubai-icons-react/line/icons/layout-grid";
+import List from "kubai-icons-react/line/icons/list";
 import Lock from "kubai-icons-react/line/icons/lock";
 import Monitor from "kubai-icons-react/line/icons/monitor";
+import Server from "kubai-icons-react/line/icons/server";
 import Moon from "kubai-icons-react/line/icons/moon";
 import Plus from "kubai-icons-react/line/icons/plus";
 import Search from "kubai-icons-react/line/icons/search";
@@ -30,6 +47,21 @@ import Card from "kubai-icons-react/line/icons/credit-card";
 import Plugin from "kubai-icons-react/line/icons/puzzle";
 
 const icons = {
+  assistant: MessageCircle,
+  history: History,
+  bell: Bell,
+  book: BookOpen,
+  position: ChartPie,
+  more: MoreHorizontal,
+  "arrow-up": ArrowUp,
+  at: AtSign,
+  copy: Copy,
+  edit: Pencil,
+  reply: Reply,
+  pin: Pin,
+  archive: Archive,
+  trash: Trash,
+  minus: Minus,
   settings: Settings,
   logout: LogOut,
   chevron: ChevronDown,
@@ -52,6 +84,7 @@ const icons = {
   "arrow-right": ArrowRight,
   search: Search,
   calendar: Calendar,
+  list: List,
   eye: Eye,
   "eye-off": EyeOff,
   key: Key,
@@ -59,6 +92,7 @@ const icons = {
   sun: Sun,
   moon: Moon,
   computer: Monitor,
+  server: Server,
   upload: Upload,
 };
 

@@ -13,7 +13,7 @@ import Link from "next/link";
 
 type VibeButtonVariant = "primary" | "outline" | "text" | "tab";
 type VibeButtonSize = "regular" | "compact";
-type VibeButtonShape = "default" | "square";
+type VibeButtonShape = "default" | "square" | "circle";
 type VibeButtonTone = "default" | "danger";
 
 interface VibeButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -49,7 +49,7 @@ function actionClasses(
     "vibe-button",
     `vibe-button--${variant}`,
     `vibe-button--${size}`,
-    shape === "square" ? "vibe-button--square" : null,
+    shape === "default" ? null : `vibe-button--${shape}`,
     tone === "danger" ? "vibe-button--danger" : null,
     wrap ? "vibe-button--wrap" : null,
     className,

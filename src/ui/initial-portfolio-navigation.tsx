@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
 
 // 首屏 HTML 可以先于 React 到达。仅接管工作台的普通主导航，脚本未能加载时仍可打开原链接。
@@ -31,7 +31,12 @@ const PORTFOLIO_BOOTSTRAP = `(() => {
 
 type NavigationScript = HTMLScriptElement & { takeDestination?(): string | undefined };
 
+const subscribe = () => () => {};
+
 export function InitialPortfolioNavigation() {
+  // 只有直达页面的首屏需要预接管。站内返回时浏览器不会执行动态插入的 script。
+  const hydrating = useSyncExternalStore(subscribe, () => false, () => true);
+  const [initial] = useState(hydrating);
   const navigate = usePortfolioNavigation();
   const script = useRef<NavigationScript>(null);
   useEffect(() => {
@@ -42,5 +47,6 @@ export function InitialPortfolioNavigation() {
       if (href && element?.isConnected) navigate?.(href);
     });
   }, [navigate]);
+  if (!initial) return null;
   return <script ref={script} dangerouslySetInnerHTML={{ __html: PORTFOLIO_BOOTSTRAP }} />;
 }

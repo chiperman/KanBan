@@ -1,3 +1,6 @@
+import { ProfileSettings } from "@/ui/assistant/profile";
+import { ModelSettings } from "@/ui/assistant/settings";
+import { publicSettings } from "@/server/assistant/settings";
 import { portfolioReturn } from "@/ui/portfolio-navigation";
 import { createDemoOfficialIntegrationsData } from "@/domain/demo-official-integrations";
 import { AssetRefreshReset } from "@/ui/asset-refresh-provider";
@@ -38,7 +41,7 @@ export default async function SettingsPage({
   await redirectLoopbackIpToLocalhost("/settings", searchParams);
 
   const query = await searchParams;
-  const view = query?.view === "plugins" ? "plugins" : query?.view === "security" ? "security" : query?.view === "data" ? "data" : "preferences";
+  const view = query?.view === "assistant" ? "assistant" : query?.view === "plugins" ? "plugins" : query?.view === "security" ? "security" : query?.view === "data" ? "data" : "preferences";
   if (view === "plugins" && query.mode === "demo") {
     const demo = createDemoOfficialIntegrationsData();
     return (
@@ -100,11 +103,11 @@ export default async function SettingsPage({
         <VibeLink variant="text" shape="square" aria-label="关闭设置" href={from}><VibeIcon name="close" /></VibeLink>
       </header>
       <nav className="settings-sections" aria-label="设置分类">
-        {[{ href: "/settings", label: "偏好" }, ...SETTINGS_SECTIONS].map(({ href, label }, index) => {
+        {[{ href: "/settings", label: "偏好", icon: "sliders" as const }, ...SETTINGS_SECTIONS].map(({ href, label, icon }, index) => {
           const active = href === (view === "preferences" ? "/settings" : "/settings?view=" + view);
-          return <VibeLink key={href} variant="tab" aria-current={active ? "page" : undefined}
+          return <VibeLink key={href} className={icon === "assistant" ? "assistant-desktop-link" : undefined} variant="tab" aria-current={active ? "page" : undefined}
             href={from === "/" ? href : href + (index ? "&" : "?") + "from=" + encodeURIComponent(from)}>
-            <VibeIcon name={(["sliders", "security", "database", "plugin"] as const)[index]} />{label}
+            <VibeIcon name={icon} />{label}
           </VibeLink>;
         })}
       </nav>
@@ -122,7 +125,9 @@ export default async function SettingsPage({
           recoveryConfigured={recoveryConfigured}
         />
       </section>
-      </> : view === "plugins" ? (services.pluginManagement ? <PluginMarketplace initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
+      </> : view === "assistant" ? <><ModelSettings initial={publicSettings(services)} />
+        <ProfileSettings initial={services.assistant.profile()}/></>
+        : view === "plugins" ? (services.pluginManagement ? <PluginMarketplace initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
         <section className="data-maintenance-section" aria-labelledby="collection-settlement-title">
           <h2 id="collection-settlement-title">自动采集与日结</h2>
           <div className="data-maintenance-section__content">

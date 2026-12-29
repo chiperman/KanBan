@@ -11,9 +11,10 @@ import {
   useState,
 } from "react";
 
+import { AssistantOutlet } from "./assistant/root";
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
 import { WorkbenchActionSlot } from "./workbench-page-header";
-import { PRIMARY_DESTINATIONS, SETTINGS_DESTINATION } from "@/ui/workbench-navigation";
+import { CONVERSATIONS_DESTINATION as conversations, PRIMARY_DESTINATIONS, SETTINGS_DESTINATION } from "@/ui/workbench-navigation";
 import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
 import { CommandMenu } from "@/ui/command-menu";
 import { LogoutButton } from "@/ui/logout-button";
@@ -107,6 +108,11 @@ const WorkbenchDestinationLinks = memo(function WorkbenchDestinationLinks({
           <span className="workbench-navigation-link__label">{mobile ? shortLabel : label}</span>
         </VibeLink>;
       })}
+      {!mobile && <VibeLink className="workbench-navigation-link assistant-desktop-link"
+        variant="tab" href={conversations.href} aria-current={pathname === conversations.href ? "page" : undefined}
+        prefetch={false} onNavigate={() => onNavigate(conversations.href)}>
+        <span className="workbench-navigation-link__label">{conversations.label}</span>
+      </VibeLink>}
     </>
   );
 });
@@ -280,6 +286,7 @@ export function WorkbenchShell({
         <div ref={setActionSlot} className="portfolio-actions" />
         <WorkbenchUtilities sources={refreshRegistration?.sources} refreshEnabled={refreshEnabled} onNavigate={setPendingHref} />
       </aside>
+      {pathname !== "/conversations" && <AssistantOutlet />}
       <div className="workbench-shell-content">
         <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
           <WorkbenchActionSlot.Provider value={portfolioPage && desktop ? actionSlot : null}>

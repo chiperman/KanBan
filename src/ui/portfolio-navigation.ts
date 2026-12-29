@@ -3,7 +3,7 @@ import type { AssetTrendRangeSelection } from "./asset-trend-panel";
 
 export function portfolioReturn(value: unknown, fallback: string) {
   if (value === "/settings?view=data#source-checks-title") return value;
-  if (typeof value !== "string" || !/^\/(?:assets|performance|asset-sources(?:\/[a-zA-Z0-9_-]+)?)?(?:[?#]|$)/.test(value)) {
+  if (typeof value !== "string" || !/^\/(?:assets|performance|conversations|asset-sources(?:\/[a-zA-Z0-9_-]+)?)?(?:[?#]|$)/.test(value)) {
     return fallback;
   }
   return value;

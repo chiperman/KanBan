@@ -7,7 +7,7 @@ import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
-import { QUICK_COMMANDS, COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
+import { QUICK_COMMANDS, COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS, CONVERSATIONS_DESTINATION } from "@/ui/workbench-navigation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { type AssetRefreshRegistration, useAssetRefresh } from "@/ui/asset-refresh-provider";
@@ -97,6 +97,7 @@ export function CommandMenu({
     const quick = { label: "常用操作", items: QUICK_COMMANDS.map(link) };
     const search = query.trim().toLowerCase();
     if (!search || !open) return [quick];
+    const desktop = window.matchMedia("(min-width: 1024px)").matches;
     const accounts: WorkbenchCommand[] = [];
     const holdings = new Set<string>();
     if (showSensitiveInfo) {
@@ -149,9 +150,9 @@ export function CommandMenu({
         href: "/assets?query=" + encodeURIComponent(label.trim()),
         label, keywords: "持仓", icon: "performance",
       })) },
-      { label: "主导航", items: WORKBENCH_DESTINATIONS.map(link) },
+      { label: "主导航", items: [...WORKBENCH_DESTINATIONS, ...(desktop ? [CONVERSATIONS_DESTINATION] : [])].map(link) },
       { label: "显示与会话", items: actions },
-      { label: "页面快捷入口", items: COMMAND_SHORTCUTS.map(link) },
+      { label: "页面快捷入口", items: COMMAND_SHORTCUTS.filter(item => desktop || !("icon" in item && item.icon === "assistant")).map(link) },
     ];
   }, [open, query, sources, refresh, refreshEnabled, router, navigate, showSensitiveInfo, toggleSensitiveInfo]);
 
