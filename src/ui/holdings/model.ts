@@ -84,19 +84,47 @@ export function groupPositions(rows: Position[]) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(row);
   }
-  return Array.from(groups, ([key, parts]) => {
-    const { source, holding, price } = parts[0];
-    const quantity = sumKnown(parts.map(row => row.holding?.quantity ?? null));
-    const costTotal = sumKnown(parts.map(row => row.cost && row.holding ? decimalMultiply(row.cost, row.holding.quantity) : null));
-    const cost = costTotal && quantity && decimalCompare(quantity, "0") !== 0 ? decimalDivide(costTotal, quantity) : null;
-    return { key, parts, holding, quantity, cost,
-      label: holding?.symbol ?? assetSourceDisplayName(source),
-      value: sumKnown(parts.map(row => row.value)),
-      profit: sumKnown(parts.map(row => row.profit)),
-      price: parts.every(row => row.price === price) ? price : null,
-      sources: Array.from(new Map(parts.map(row => [row.source.id, row.source])).values()),
-    };
-  });
+  return Array.from(groups, ([key, parts]) => summarizePosition(key, parts));
+}
+
+function summarizePosition(key: string, parts: Position[]) {
+  const { source, holding, price } = parts[0];
+  const quantity = sumKnown(parts.map(row => row.holding?.quantity ?? null));
+  const costTotal = sumKnown(parts.map(row => row.cost && row.holding ? decimalMultiply(row.cost, row.holding.quantity) : null));
+  const cost = costTotal && quantity && decimalCompare(quantity, "0") !== 0 ? decimalDivide(costTotal, quantity) : null;
+  return { key, parts, holding, quantity, cost,
+    label: holding?.symbol ?? assetSourceDisplayName(source),
+    value: sumKnown(parts.map(row => row.value)),
+    profit: sumKnown(parts.map(row => row.profit)),
+    price: parts.every(row => row.price === price) ? price : null,
+    sources: Array.from(new Map(parts.map(row => [row.source.id, row.source])).values()),
+  };
 }
 
 export type HoldingGroup = ReturnType<typeof groupPositions>[number];
+
+// 复用同一分组规则，账户下的多个产品分区只占一行。
+export function holdingAccounts(group: HoldingGroup) {
+  const accounts = new Map<string, Position[]>();
+  for (const row of group.parts) {
+    const id = row.source.id;
+    if (!accounts.has(id)) accounts.set(id, []);
+    accounts.get(id)!.push(row);
+  }
+  return Array.from(accounts.values(), parts => summarizePosition(group.key, parts));
+}
+
+export type HoldingScope = { kind: "all" | "filtered" } | { kind: "account"; id: string };
+
+export function holdingFocus(all: HoldingGroup, entry: HoldingGroup, scope?: HoldingScope) {
+  const accounts = holdingAccounts(all);
+  const filtered = entry.parts.length < all.parts.length &&
+    (entry.sources.length > 1 || accounts.find(row => row.sources[0].id === entry.sources[0].id)?.parts.length !== entry.parts.length)
+    ? entry : undefined;
+  const initial: HoldingScope = filtered ? { kind: "filtered" } :
+    entry.sources.length === 1 ? { kind: "account", id: entry.sources[0].id } : { kind: "all" };
+  const selected = scope ?? initial;
+  const current = selected.kind === "account" ? accounts.find(row => row.sources[0].id === selected.id)
+    : selected.kind === "filtered" ? filtered : all;
+  return { accounts, filtered, current: current ?? entry, selected: current ? selected : initial };
+}

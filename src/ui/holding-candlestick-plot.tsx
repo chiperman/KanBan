@@ -15,7 +15,11 @@ const percentFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 
 const volumeFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-export function HoldingCandlestickPlot({ candles, currency, period, profitColorScheme, realtimeQuote, symbol, trend }: {
+export type CandleWindow = { count: number | null; endTime: string | null };
+
+export function HoldingCandlestickPlot({ initialWindow, onWindowChange, candles, currency, period, profitColorScheme, realtimeQuote, symbol, trend }: {
+  initialWindow?: CandleWindow;
+  onWindowChange?(range: CandleWindow): void;
   candles: LongbridgeHoldingCandlestick[];
   currency: string;
   period: LongbridgeHoldingCandlePeriod;
@@ -33,7 +37,7 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
     })), [candles, isTrend, trend]);
   const total = series.length;
   const defaultCount = isTrend ? total : Math.min(80, total);
-  const [windowRange, setWindowRange] = useState<{ count: number | null; endTime: string | null }>({ count: isTrend ? null : defaultCount, endTime: null });
+  const [windowRange, setWindowRange] = useState<CandleWindow>(initialWindow ?? { count: isTrend ? null : defaultCount, endTime: null });
   const count = windowRange.count === null ? total : clamp(windowRange.count, Math.min(10, total), total);
   const anchoredEnd = windowRange.endTime === null ? total : series.findIndex((entry) => Date.parse(entry.time) > Date.parse(windowRange.endTime!));
   const end = clamp(anchoredEnd < 0 ? total : anchoredEnd, count, total);
@@ -136,7 +140,9 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
   }, [isTrend, visible, timeFormat]);
 
   function setView(nextCount: number, nextEnd: number) {
-    setWindowRange({ count: nextCount === total ? null : nextCount, endTime: nextEnd === total ? null : series[nextEnd - 1].time });
+    const next = { count: nextCount === total ? null : nextCount, endTime: nextEnd === total ? null : series[nextEnd - 1].time };
+    setWindowRange(next);
+    onWindowChange?.(next);
   }
 
   function zoom(factor: number, anchor = 1) {
