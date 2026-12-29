@@ -30,6 +30,7 @@ export interface AssetSourcePluginReadRequest {
 }
 
 export interface AssetSourcePluginAuthorization {
+  evmPreferences?: import("@/domain/evm-token-preferences").EvmPreferences;
   credentials: string;
   account: { id: string; label: string };
   permissions: AssetPermission[];

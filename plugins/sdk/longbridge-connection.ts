@@ -63,6 +63,6 @@ export function parseConnectionInput(body: unknown) {
 
 export function sameAccount(expected: LongbridgeAccountIdentity, actual: LongbridgeAccountIdentity): void {
   if (!expected.memberId || !expected.accountChannel || expected.memberId !== actual.memberId || expected.accountChannel !== actual.accountChannel) {
-    throw new Error("长桥连接的账户不一致，请连接此来源的原账户");
+    throw new Error("长桥连接的账户不一致，请连接原账户");
   }
 }

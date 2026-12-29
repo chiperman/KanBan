@@ -72,7 +72,7 @@ export class ServeLongbridgeSourceRefresher implements AssetSourceRefresher {
 
   async refresh(input: RefreshInput): Promise<AssetSourceRefreshResult> {
     if (input.source.kind !== "longbridge" || input.credentials !== this.sdk.credentialReference()) {
-      throw new Error("长桥来源不是当前 macOS Keychain 凭证，请重新连接");
+      throw new Error("长桥账户不是当前 macOS Keychain 凭证，请重新连接");
     }
     input.signal.throwIfAborted();
     return this.readServe({ ...input, previousSnapshot: input.source.snapshot });

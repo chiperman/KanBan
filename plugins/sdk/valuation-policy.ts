@@ -1,4 +1,5 @@
 import { decimalCompare, decimalMultiply } from "@/domain/decimal";
+import { USDT_USD_FALLBACK_SOURCE } from "@/domain/assets";
 import type {
   AssetHolding,
   AssetSnapshot,
@@ -29,6 +30,18 @@ export function effectiveUsdtUsdQuote(quote: PriceQuote | null | undefined, obse
 
   // 保留引用身份，调用方据此区分真实报价与必须明确标注的固定兜底。
   return { symbol: "USDT", currency: "USD", price: "1", quotedAt: new Date(observedAt) };
+}
+
+export function resolveUsdtUsdPrice(input: {
+  usdtUsdQuote?: PriceQuote | null;
+  usdtUsdSource?: string | null;
+  observedAt: string;
+}) {
+  const usdtUsdQuote = effectiveUsdtUsdQuote(input.usdtUsdQuote, input.observedAt);
+  const usdtUsdSource = input.usdtUsdQuote === usdtUsdQuote
+    ? input.usdtUsdSource ?? "CoinGecko Tether/USD 参考价格"
+    : USDT_USD_FALLBACK_SOURCE;
+  return { usdtUsdQuote, usdtUsdSource };
 }
 
 export interface UsdtUsdValuation {

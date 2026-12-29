@@ -1,3 +1,6 @@
+import { CHAIN_RPC, type PluginService } from "@/domain/plugin-services";
+import { isIsoInstant, isRecord } from "@/shared/guards";
+import { normalizeServiceValue, type ExternalServiceVerifier } from "@/server/plugin-service-configuration";
 import type {
   EvmChain,
   ExternalServiceConfiguration,
@@ -10,15 +13,20 @@ import {
   readPrivateFile,
 } from "@/server/local-data-permissions";
 
-export interface ExternalServiceVerificationInput { coinGeckoDemoApiKey: string; ethereumRpcUrl: string; bscRpcUrl: string }
-export type ExternalServiceVerifier = (input: ExternalServiceVerificationInput) => Promise<void>;
+const referenceFields = {
+  coinGecko: "coinGeckoDemoApiKeyReference",
+  ethereumRpc: "ethereumRpcUrlReference",
+  bscRpc: "bscRpcUrlReference",
+} as const satisfies Record<PluginService, string>;
+
+type VerificationTimes = Record<PluginService, string | null>;
 
 interface StoredExternalServiceConfiguration {
   version: 1;
   coinGeckoDemoApiKeyReference: string | null;
   ethereumRpcUrlReference: string | null;
   bscRpcUrlReference: string | null;
-  verifiedAt: string | null;
+  verifiedAt: VerificationTimes;
   pendingSecretReferences: string[];
 }
 
@@ -29,7 +37,7 @@ function empty(): StoredExternalServiceConfiguration {
     coinGeckoDemoApiKeyReference: null,
     ethereumRpcUrlReference: null,
     bscRpcUrlReference: null,
-    verifiedAt: null,
+    verifiedAt: { coinGecko: null, ethereumRpc: null, bscRpc: null },
     pendingSecretReferences: [],
   };
 }
@@ -38,39 +46,28 @@ function uniqueReferences(references: string[]): string[] {
   return [...new Set(references)];
 }
 
-function activeReferences(
-  configuration: StoredExternalServiceConfiguration,
-): Set<string> {
-  return new Set(
-    [
-      configuration.coinGeckoDemoApiKeyReference,
-      configuration.ethereumRpcUrlReference,
-      configuration.bscRpcUrlReference,
-    ].filter((reference): reference is string => reference !== null),
-  );
+function activeReferences(configuration: StoredExternalServiceConfiguration) {
+  return new Set(Object.values(referenceFields).map(field => configuration[field]));
 }
 
-function status(
-  stored: StoredExternalServiceConfiguration,
-): ExternalServiceConfigurationStatus {
-  return {
-    coinGecko: {
-      configured: stored.coinGeckoDemoApiKeyReference !== null,
-      verifiedAt: stored.coinGeckoDemoApiKeyReference === null
-        ? null
-        : stored.verifiedAt,
-    },
-    ethereumRpc: {
-      configured: stored.ethereumRpcUrlReference !== null,
-      verifiedAt: stored.ethereumRpcUrlReference === null
-        ? null
-        : stored.verifiedAt,
-    },
-    bscRpc: {
-      configured: stored.bscRpcUrlReference !== null,
-      verifiedAt: stored.bscRpcUrlReference === null ? null : stored.verifiedAt,
-    },
-  };
+function verificationTimes(value: unknown): VerificationTimes {
+  // 同一次批量验证留下的时间适用于当时的每一项，后续只更新本次验证的项。
+  if (value === null || isIsoInstant(value)) {
+    return { coinGecko: value, ethereumRpc: value, bscRpc: value };
+  }
+  const valid = (time: unknown): time is string | null => time === null || isIsoInstant(time);
+  if (!isRecord(value) || !valid(value.coinGecko) || !valid(value.ethereumRpc) || !valid(value.bscRpc)) {
+    throw new Error("外部服务配置验证时间无效");
+  }
+  return { coinGecko: value.coinGecko, ethereumRpc: value.ethereumRpc, bscRpc: value.bscRpc };
+}
+
+function status(stored: StoredExternalServiceConfiguration): ExternalServiceConfigurationStatus {
+  function connection(service: PluginService) {
+    const configured = stored[referenceFields[service]] !== null;
+    return { configured, verifiedAt: configured ? stored.verifiedAt[service] : null };
+  }
+  return { coinGecko: connection("coinGecko"), ethereumRpc: connection("ethereumRpc"), bscRpc: connection("bscRpc") };
 }
 
 function isMissingFile(error: unknown): boolean {
@@ -78,26 +75,6 @@ function isMissingFile(error: unknown): boolean {
     error !== null &&
     "code" in error &&
     error.code === "ENOENT";
-}
-
-function text(value: string | undefined, label: string): string | undefined {
-  if (value === undefined) return undefined;
-  const normalized = value.trim();
-  if (!normalized) throw new Error(`${label} 不能为空`);
-  return normalized;
-}
-
-function rpcUrl(value: string, label: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error(`${label} 不是有效 URL`);
-  }
-  if (parsed.protocol !== "https:" && parsed.hostname !== "localhost") {
-    throw new Error(`${label} 必须使用 HTTPS`);
-  }
-  return parsed.toString();
 }
 
 /**
@@ -137,12 +114,6 @@ export class FileExternalServiceConfiguration
         throw new Error(`外部服务配置 ${label} 无效`);
       };
       if (
-        record.verifiedAt !== null &&
-        typeof record.verifiedAt !== "string"
-      ) {
-        throw new Error("外部服务配置验证时间无效");
-      }
-      if (
         record.pendingSecretReferences !== undefined &&
         (!Array.isArray(record.pendingSecretReferences) ||
           !record.pendingSecretReferences.every(
@@ -166,7 +137,7 @@ export class FileExternalServiceConfiguration
           record.bscRpcUrlReference,
           "BSC RPC",
         ),
-        verifiedAt: record.verifiedAt ?? null,
+        verifiedAt: verificationTimes(record.verifiedAt),
         pendingSecretReferences: record.pendingSecretReferences ?? [],
       };
     } catch (error) {
@@ -188,7 +159,7 @@ export class FileExternalServiceConfiguration
     if (reference === null) return null;
     const value = await this.secrets.get(reference);
     if (value === null) {
-      throw new Error(`${label} 配置已损坏，请在本机设置中重新保存`);
+      throw new Error(`${label} 配置已损坏，请在插件市场中重新配置`);
     }
     return value;
   }
@@ -218,127 +189,44 @@ export class FileExternalServiceConfiguration
   rpcUrl(chain: EvmChain): Promise<string | null> {
     return this.serialize(async () => {
       const value = await this.retryPending(await this.load());
-      return this.secret(
-        chain === "ethereum"
-          ? value.ethereumRpcUrlReference
-          : value.bscRpcUrlReference,
-        chain === "ethereum" ? "Ethereum RPC" : "BSC RPC",
-      );
+      return this.secret(value[referenceFields[CHAIN_RPC[chain]]], chain === "ethereum" ? "Ethereum RPC" : "BSC RPC");
     });
   }
 
-  async saveAndVerify(
-    input: ExternalServiceConfigurationInput,
-  ): Promise<ExternalServiceConfigurationStatus> {
+  async verifyAndSaveService(input: ExternalServiceConfigurationInput) {
+    const { service } = input;
+    const value = normalizeServiceValue(input);
+    // 网络验证不占用存储队列。提交时重新读取最新引用，避免不同插件相互覆盖。
+    await this.verifier({ service, value });
     return this.serialize(async () => {
       const current = await this.retryPending(await this.load());
-      const requested = {
-        coinGeckoDemoApiKey: text(
-          input.coinGeckoDemoApiKey,
-          "CoinGecko Demo API Key",
-        ),
-        ethereumRpcUrl: text(input.ethereumRpcUrl, "Ethereum RPC URL"),
-        bscRpcUrl: text(input.bscRpcUrl, "BSC RPC URL"),
+      const field = referenceFields[service];
+      const previous = current[field];
+      const reference = await this.secrets.put(value);
+      const next: StoredExternalServiceConfiguration = {
+        ...current,
+        [field]: reference,
+        verifiedAt: { ...current.verifiedAt, [service]: this.now().toISOString() },
+        pendingSecretReferences: previous
+          ? uniqueReferences([...current.pendingSecretReferences, previous])
+          : current.pendingSecretReferences,
       };
-      const values = {
-        coinGeckoDemoApiKey:
-          requested.coinGeckoDemoApiKey ??
-          await this.secret(
-            current.coinGeckoDemoApiKeyReference,
-            "CoinGecko",
-          ),
-        ethereumRpcUrl:
-          requested.ethereumRpcUrl ??
-          await this.secret(current.ethereumRpcUrlReference, "Ethereum RPC"),
-        bscRpcUrl:
-          requested.bscRpcUrl ??
-          await this.secret(current.bscRpcUrlReference, "BSC RPC"),
-      };
-      if (
-        values.coinGeckoDemoApiKey === null ||
-        values.ethereumRpcUrl === null ||
-        values.bscRpcUrl === null
-      ) {
-        throw new Error("请一次配置 CoinGecko、Ethereum RPC 与 BSC RPC");
-      }
-      const verifiedValues = {
-        coinGeckoDemoApiKey: values.coinGeckoDemoApiKey,
-        ethereumRpcUrl: rpcUrl(
-          values.ethereumRpcUrl,
-          "Ethereum RPC URL",
-        ),
-        bscRpcUrl: rpcUrl(values.bscRpcUrl, "BSC RPC URL"),
-      };
-      await this.verify(verifiedValues);
-      const normalizedEthereumRpcUrl = rpcUrl(
-        values.ethereumRpcUrl,
-        "Ethereum RPC URL",
-      );
-      const normalizedBscRpcUrl = rpcUrl(values.bscRpcUrl, "BSC RPC URL");
-
-      const createdReferences: string[] = [];
-      let persisted = false;
-      let next: StoredExternalServiceConfiguration;
       try {
-        const retiredReferences = [
-          requested.coinGeckoDemoApiKey === undefined
-            ? null
-            : current.coinGeckoDemoApiKeyReference,
-          requested.ethereumRpcUrl === undefined
-            ? null
-            : current.ethereumRpcUrlReference,
-          requested.bscRpcUrl === undefined
-            ? null
-            : current.bscRpcUrlReference,
-        ].filter((reference): reference is string => reference !== null);
-        next = {
-          version: 1,
-          coinGeckoDemoApiKeyReference:
-            requested.coinGeckoDemoApiKey === undefined
-              ? current.coinGeckoDemoApiKeyReference
-              : await this.put(
-                requested.coinGeckoDemoApiKey,
-                createdReferences,
-              ),
-          ethereumRpcUrlReference:
-            requested.ethereumRpcUrl === undefined
-              ? current.ethereumRpcUrlReference
-              : await this.put(normalizedEthereumRpcUrl, createdReferences),
-          bscRpcUrlReference:
-            requested.bscRpcUrl === undefined
-              ? current.bscRpcUrlReference
-              : await this.put(normalizedBscRpcUrl, createdReferences),
-          verifiedAt: this.now().toISOString(),
-          pendingSecretReferences: uniqueReferences([
-            ...current.pendingSecretReferences,
-            ...retiredReferences,
-          ]),
-        };
-        // 先持久化待清理引用，再删除旧凭证，避免删除失败后失去重试入口。
         await this.write(next);
-        persisted = true;
-        return status(await this.retryPending(next));
       } catch (error) {
-        if (persisted) throw error;
-        const failedCreatedReferences: string[] = [];
-        for (const reference of createdReferences) {
-          try {
-            await this.secrets.remove(reference);
-          } catch {
-            failedCreatedReferences.push(reference);
-          }
-        }
-        if (failedCreatedReferences.length > 0) {
+        try {
+          await this.secrets.remove(reference);
+        } catch {
           await this.write({
             ...current,
-            pendingSecretReferences: uniqueReferences([
-              ...current.pendingSecretReferences,
-              ...failedCreatedReferences,
-            ]),
+            pendingSecretReferences: uniqueReferences([...current.pendingSecretReferences, reference]),
           });
         }
         throw error;
       }
+      // 先持久化替换结果与待清理引用。删除失败不影响已验证的新凭证。
+      await this.retryPending(next);
+      return status(next)[service];
     });
   }
 
@@ -367,15 +255,5 @@ export class FileExternalServiceConfiguration
     const next = { ...configuration, pendingSecretReferences: failed };
     await this.write(next);
     return next;
-  }
-
-  private async put(value: string, created: string[]): Promise<string> {
-    const reference = await this.secrets.put(value);
-    created.push(reference);
-    return reference;
-  }
-
-  private async verify(input: ExternalServiceVerificationInput): Promise<void> {
-    await this.verifier(input);
   }
 }

@@ -1,68 +1,36 @@
-import type {
-  Clock,
-  EvmChain,
-  ExternalServiceConfiguration,
-  ExternalServiceConfigurationInput,
-  ExternalServiceConfigurationStatus,
-} from "@/server/ports";
+import { CHAIN_RPC, type PluginService } from "@/domain/plugin-services";
+import type { Clock, EvmChain, ExternalServiceConfiguration, ExternalServiceConfigurationInput } from "@/server/ports";
+import { normalizeServiceValue } from "@/server/plugin-service-configuration";
 
-export class InMemoryExternalServiceConfiguration
-  implements ExternalServiceConfiguration
-{
-  private coinGeckoDemoApiKeyValue: string | null = null;
-  private ethereumRpcUrl: string | null = null;
-  private bscRpcUrl: string | null = null;
-  private verifiedAt: string | null = null;
+export class InMemoryExternalServiceConfiguration implements ExternalServiceConfiguration {
+  private services = new Map<PluginService, { value: string; verifiedAt: string }>();
 
   constructor(private readonly clock: Clock) {}
 
-  async status(): Promise<ExternalServiceConfigurationStatus> {
+  private connection(service: PluginService) {
+    const entry = this.services.get(service);
+    return { configured: !!entry, verifiedAt: entry?.verifiedAt ?? null };
+  }
+
+  async status() {
     return {
-      coinGecko: {
-        configured: this.coinGeckoDemoApiKeyValue !== null,
-        verifiedAt: this.coinGeckoDemoApiKeyValue === null ? null : this.verifiedAt,
-      },
-      ethereumRpc: {
-        configured: this.ethereumRpcUrl !== null,
-        verifiedAt: this.ethereumRpcUrl === null ? null : this.verifiedAt,
-      },
-      bscRpc: {
-        configured: this.bscRpcUrl !== null,
-        verifiedAt: this.bscRpcUrl === null ? null : this.verifiedAt,
-      },
+      coinGecko: this.connection("coinGecko"),
+      ethereumRpc: this.connection("ethereumRpc"),
+      bscRpc: this.connection("bscRpc"),
     };
   }
 
-  async saveAndVerify(
-    input: ExternalServiceConfigurationInput,
-  ): Promise<ExternalServiceConfigurationStatus> {
-    const key = input.coinGeckoDemoApiKey?.trim() || this.coinGeckoDemoApiKeyValue;
-    const ethereum = input.ethereumRpcUrl?.trim() || this.ethereumRpcUrl;
-    const bsc = input.bscRpcUrl?.trim() || this.bscRpcUrl;
-    if (!key || !ethereum || !bsc) {
-      throw new Error("请一次配置 CoinGecko、Ethereum RPC 与 BSC RPC");
-    }
-    for (const [label, value] of [
-      ["Ethereum RPC URL", ethereum],
-      ["BSC RPC URL", bsc],
-    ] as const) {
-      const url = new URL(value);
-      if (url.protocol !== "https:" && url.hostname !== "localhost") {
-        throw new Error(`${label} 必须使用 HTTPS`);
-      }
-    }
-    this.coinGeckoDemoApiKeyValue = key;
-    this.ethereumRpcUrl = ethereum;
-    this.bscRpcUrl = bsc;
-    this.verifiedAt = this.clock.now().toISOString();
-    return this.status();
+  async verifyAndSaveService(input: ExternalServiceConfigurationInput) {
+    const value = normalizeServiceValue(input);
+    this.services.set(input.service, { value, verifiedAt: this.clock.now().toISOString() });
+    return this.connection(input.service);
   }
 
-  async coinGeckoDemoApiKey(): Promise<string | null> {
-    return this.coinGeckoDemoApiKeyValue;
+  async coinGeckoDemoApiKey() {
+    return this.services.get("coinGecko")?.value ?? null;
   }
 
-  async rpcUrl(chain: EvmChain): Promise<string | null> {
-    return chain === "ethereum" ? this.ethereumRpcUrl : this.bscRpcUrl;
+  async rpcUrl(chain: EvmChain) {
+    return this.services.get(CHAIN_RPC[chain])?.value ?? null;
   }
 }

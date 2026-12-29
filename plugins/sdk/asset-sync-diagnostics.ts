@@ -151,10 +151,10 @@ function isFetchNetworkTypeError(error: unknown): boolean {
 }
 
 const MESSAGES: Record<AssetSyncDiagnostic["category"], string> = {
-  network: "网络连接失败", timeout: "同步超时", "rate-limit": "来源请求被限流",
-  server: "来源服务暂时不可用", authentication: "只读凭证不可用或认证失败",
-  permission: "来源访问权限不足", restricted: "来源服务受地区或法律限制",
-  cancelled: "同步已取消", "invalid-response": "来源响应无效", "plugin-unavailable": "官方集成不可用，请升级或重新构建 KanBan", unknown: "资产来源同步失败",
+  network: "网络连接失败", timeout: "同步超时", "rate-limit": "平台请求过于频繁",
+  server: "平台服务暂时不可用", authentication: "只读凭证不可用或认证失败",
+  permission: "账户读取权限不足", restricted: "平台服务受地区或法律限制",
+  cancelled: "同步已取消", "invalid-response": "平台响应无效", "plugin-unavailable": "官方集成不可用，请升级或重新构建 KanBan", unknown: "账户同步失败",
 };
 export function assetSyncErrorMessage(diagnostic: AssetSyncDiagnostic): string {
   const detail = [diagnostic.httpStatus === null ? null : 'HTTP ' + diagnostic.httpStatus, diagnostic.code].filter(Boolean);

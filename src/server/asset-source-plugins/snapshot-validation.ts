@@ -44,7 +44,10 @@ export function assertPluginSnapshot(value: unknown): asserts value is AssetSnap
     oneOf(holding.valuation.status, ["valued", "unvalued", "quote-unavailable"]);
     if (holding.valuation.status === "valued") {
       text(holding.valuation.priceSource); timestamp(holding.valuation.pricedAt);
-    } else text(holding.valuation.reason);
+    } else {
+      text(holding.valuation.reason);
+      if (holding.valuation.missingPriceService !== undefined) oneOf(holding.valuation.missingPriceService, ["coinGecko"]);
+    }
     for (const field of ["sourceAsset", "sourceProduct", "providerPositionId", "providerPositionState", "economicAssetKey", "costPriceSource"]) {
       if (holding[field] !== undefined) text(holding[field]);
     }

@@ -8,7 +8,7 @@ import type { PriceQuote } from "../../sdk/host-capabilities";
 import { positiveDecimal } from "../../sdk/value-guards";
 import {
   compareSourceHoldingValue,
-  effectiveUsdtUsdQuote,
+  resolveUsdtUsdPrice,
 } from "../../sdk/valuation-policy";
 import { first } from "./okx-json";
 import type { OkxPosition } from "./okx-positions";
@@ -174,10 +174,7 @@ export function valuePositions(input: {
       pricedAt: pricedAt.toISOString(),
     });
   }
-  const usdtUsdQuote = effectiveUsdtUsdQuote(input.usdtUsdQuote, input.observedAt);
-  const usdtUsdSource = input.usdtUsdQuote === usdtUsdQuote
-    ? input.usdtUsdSource ?? "CoinGecko Tether/USD 参考价格"
-    : "USDT/USD 固定兜底（1:1）";
+  const { usdtUsdQuote, usdtUsdSource } = resolveUsdtUsdPrice(input);
   let total = "0";
   const holdings: AssetHolding[] = input.positions.map((position) => {
     if (position.asset === "USDT") {

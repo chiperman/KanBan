@@ -43,7 +43,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   constructor(private readonly store: ConnectionStore) {}
 
   private binding(source: LongbridgeConnectionSource): LongbridgeConnection {
-    if (source.kind !== "longbridge" || !source.credentialReference?.trim()) throw new Error("长桥来源不存在或未连接");
+    if (source.kind !== "longbridge" || !source.credentialReference?.trim()) throw new Error("长桥账户不存在或未连接");
     const current = parseConnection(source.credentialReference);
     if (current) {
       if (current.accountId !== source.accountId) throw new Error("长桥账户绑定已改变");
@@ -84,7 +84,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
     const sources = (await this.store.listSources()).filter(source => source.kind === "longbridge");
     if (sourceId) {
       const source = sources.find(source => source.id === sourceId);
-      if (!source) throw new Error("长桥来源不存在");
+      if (!source) throw new Error("长桥账户不存在");
       sameAccount(this.binding(source).account, account);
       return source.accountId;
     }
@@ -181,7 +181,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   }
 
   async refresh(input: Parameters<AssetSourceRefresher["refresh"]>[0]) {
-    if (input.credentials !== input.source.credentialReference) throw new Error("长桥来源绑定已改变");
+    if (input.credentials !== input.source.credentialReference) throw new Error("长桥账户绑定已改变");
     const bound = this.binding(input.source);
     return this.read(input.credentials, bound,
       () => new ServeLongbridgeSourceRefresher({ credentialReference: () => input.credentials, accountIdentity: () => bound.account }, undefined, async () => bound.account).refresh(input),
@@ -340,7 +340,7 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
 
   private async statusSource(sourceId?: string) {
     const source = sourceId ? (await this.store.listSources()).find(source => source.id === sourceId && source.kind === "longbridge") : undefined;
-    if (sourceId && !source) throw new Error("长桥来源不存在");
+    if (sourceId && !source) throw new Error("长桥账户不存在");
     return source;
   }
 

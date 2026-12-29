@@ -7,7 +7,7 @@ import { createJsonDecoder } from "../../sdk/json";
 import type { AssetHolding, AssetSnapshot, BitgetAccountMode } from "@/server/ports";
 import type { PriceQuote } from "../../sdk/host-capabilities";
 import { positiveDecimal } from "../../sdk/value-guards";
-import { compareSourceHoldingValue, effectiveUsdtUsdQuote } from "../../sdk/valuation-policy";
+import { compareSourceHoldingValue, resolveUsdtUsdPrice } from "../../sdk/valuation-policy";
 import type { BitgetPosition } from "./bitget-positions";
 
 const { list, text, nonNegativeDecimal: decimal } = createJsonDecoder("Bitget");
@@ -263,10 +263,7 @@ export function valuePositions(input: {
       pricedAt: pricedAt.toISOString(),
     });
   }
-  const usdtUsdQuote = effectiveUsdtUsdQuote(input.usdtUsdQuote, input.observedAt);
-  const usdtUsdSource = input.usdtUsdQuote === usdtUsdQuote
-    ? input.usdtUsdSource ?? "CoinGecko Tether/USD 参考价格"
-    : "USDT/USD 固定兜底（1:1）";
+  const { usdtUsdQuote, usdtUsdSource } = resolveUsdtUsdPrice(input);
   let total = "0";
   const holdings: AssetHolding[] = input.positions.map((position) => {
     const pair = livePairs.get(position.asset) ?? (() => {

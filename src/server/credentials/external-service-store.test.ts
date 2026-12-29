@@ -44,17 +44,13 @@ test("外部服务替换保留待清理凭证并在后续读取时重试", async
     () => new Date("2026-11-30T00:00:00.000Z"),
   );
   try {
-    await store.saveAndVerify({
-      coinGeckoDemoApiKey: "fixture-key-1",
-      ethereumRpcUrl: "https://ethereum.example/rpc",
-      bscRpcUrl: "https://bsc.example/rpc",
-    });
+    await store.verifyAndSaveService({ service: "coinGecko", value: "demo-a" });
     const original = JSON.parse(await readFile(filePath, "utf8")) as {
       coinGeckoDemoApiKeyReference: string;
     };
     secrets.failing.add(original.coinGeckoDemoApiKeyReference);
 
-    await store.saveAndVerify({ coinGeckoDemoApiKey: "fixture-key-2" });
+    await store.verifyAndSaveService({ service: "coinGecko", value: "demo-b" });
 
     const pending = JSON.parse(await readFile(filePath, "utf8")) as {
       pendingSecretReferences: string[];
@@ -85,16 +81,11 @@ test("外部服务读取兼容旧格式且不会删除仍在使用的凭证", as
     async () => undefined,
   );
   try {
-    await store.saveAndVerify({
-      coinGeckoDemoApiKey: "fixture-key-1",
-      ethereumRpcUrl: "https://ethereum.example/rpc",
-      bscRpcUrl: "https://bsc.example/rpc",
-    });
-    const configuration = JSON.parse(await readFile(filePath, "utf8")) as {
-      coinGeckoDemoApiKeyReference: string;
-      ethereumRpcUrlReference: string;
-      bscRpcUrlReference: string;
-      verifiedAt: string;
+    const configuration = {
+      coinGeckoDemoApiKeyReference: await secrets.put("demo-key"),
+      ethereumRpcUrlReference: await secrets.put("https://ethereum.example/rpc"),
+      bscRpcUrlReference: await secrets.put("https://bsc.example/rpc"),
+      verifiedAt: "2026-11-30T00:00:00.000Z",
     };
     await writeFile(
       filePath,
@@ -106,7 +97,8 @@ test("外部服务读取兼容旧格式且不会删除仍在使用的凭证", as
         verifiedAt: configuration.verifiedAt,
       }),
     );
-    await store.status();
+    const original = await store.status();
+    assert.equal(original.ethereumRpc.verifiedAt, configuration.verifiedAt);
 
     await writeFile(
       filePath,

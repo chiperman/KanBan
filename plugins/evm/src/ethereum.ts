@@ -1,3 +1,4 @@
+import { evmAssetFilter, withEffectiveEvmSnapshot, type EvmPreferences } from "@/domain/evm-token-preferences";
 import { createHash } from "node:crypto";
 
 import {
@@ -186,7 +187,7 @@ function unrecognizedToken(
 
 function buildSnapshot(
   balances: DiscoveredBalance[],
-  prices: Map<string, ReferencePrice>,
+  prices: Map<string, ReferencePrice> | null,
   observedAt: string,
 ): AssetSnapshot {
   const aggregated = new Map<string, DiscoveredBalance>();
@@ -201,7 +202,7 @@ function buildSnapshot(
     });
   }
   const holdings: AssetHolding[] = [...aggregated.values()].map((balance) => {
-    const price = prices.get(balance.priceAsset ?? balance.sourceAsset) ?? null;
+    const price = prices?.get(balance.priceAsset ?? balance.sourceAsset) ?? null;
     const marketValue = price
       ? decimalMultiply(balance.quantity, price.price)
       : null;
@@ -228,7 +229,9 @@ function buildSnapshot(
         : null,
       valuation: price
         ? { status: "valued" as const, priceSource: price.source, pricedAt: price.quotedAt }
-        : { status: "unvalued" as const, reason: "CoinGecko 未返回可靠 USD 参考价格" },
+        : prices
+          ? { status: "unvalued" as const, reason: "CoinGecko 未返回可靠 USD 参考价格" }
+          : { status: "unvalued" as const, missingPriceService: "coinGecko" as const, reason: "未配置 CoinGecko 行情" },
       costPrice: null,
       platformProfit: null,
       changePercent: null,
@@ -269,7 +272,7 @@ function snapshotTokenCandidates(
   for (const holding of snapshot.holdings) {
     if (
       !holding.sourceAsset?.startsWith(prefix) ||
-      holding.valuation.status !== "unvalued"
+      holding.valuation.status !== "unvalued" || holding.valuation.missingPriceService
     ) {
       continue;
     }
@@ -289,39 +292,6 @@ function snapshotTokenCandidates(
           left.sourceAsset.localeCompare(right.sourceAsset),
         ),
       };
-}
-
-function previousUnrecognizedToken(
-  snapshot: AssetSnapshot | undefined,
-  sourceAsset: string,
-): EvmUnrecognizedToken {
-  const existing = snapshot?.unrecognizedEvmTokens?.find(
-    (token) => token.sourceAsset === sourceAsset,
-  );
-  if (existing) return existing;
-  const holding = snapshot?.holdings.find(
-    (item) =>
-      item.sourceAsset === sourceAsset &&
-      item.valuation.status === "unvalued",
-  );
-  if (holding) {
-    return {
-      sourceAsset,
-      symbol: holding.symbol,
-      name: holding.name,
-      quantity: holding.quantity,
-      reason: holding.valuation.status === "unvalued"
-        ? holding.valuation.reason
-        : "已忽略代币缺少可靠 USD 参考价格",
-    };
-  }
-  return {
-    sourceAsset,
-    symbol: null,
-    name: null,
-    quantity: null,
-    reason: "已忽略代币缺少可读取的元数据",
-  };
 }
 
 class EvmRpcClient {
@@ -399,8 +369,8 @@ class EvmRpcClient {
     return this.call("eth_call", [{ to, data }, "latest"]);
   }
 
-  async tokenBalances(address: string): Promise<Array<{ contract: string; balance: string }>> {
-    const balances: Array<{ contract: string; balance: string }> = [];
+  async tokenBalances(address: string): Promise<Array<{ contract: string; balance: string | null }>> {
+    const balances: Array<{ contract: string; balance: string | null }> = [];
     const seenContracts = new Set<string>();
     let pageKey: string | null = null;
     const seenPageKeys = new Set<string>();
@@ -420,10 +390,9 @@ class EvmRpcClient {
         const item = record(raw, "Alchemy Token Balance");
         const contract = text(item.contractAddress, "contractAddress").toLowerCase();
         if (!ADDRESS_PATTERN.test(contract)) throw new Error("Alchemy 返回无效合约地址");
-        if (item.tokenBalance === null) throw new Error(`Alchemy 无法读取代币余额：${contract}`);
         if (seenContracts.has(contract)) throw new Error(`Alchemy Token Balances 重复返回合约：${contract}`);
         seenContracts.add(contract);
-        balances.push({ contract, balance: text(item.tokenBalance, "tokenBalance") });
+        balances.push({ contract, balance: typeof item.tokenBalance === "string" ? item.tokenBalance : null });
       }
       pageKey = typeof result.pageKey === "string" && result.pageKey.length > 0
         ? result.pageKey
@@ -980,17 +949,11 @@ class CoinGeckoEvmPrices {
     private readonly request: EvmFetch,
   ) {}
 
-  private async headers(): Promise<HeadersInit | undefined> {
-    const key = await this.services.coinGeckoDemoApiKey();
-    if (!key) throw new Error("未配置 CoinGecko Demo API Key");
-    return { "x-cg-demo-api-key": key };
-  }
-
-  private async get(url: URL, signal?: AbortSignal): Promise<Response | null> {
+  private async get(url: URL, key: string, signal?: AbortSignal): Promise<Response | null> {
     try {
       return await this.request(url, {
         method: "GET",
-        headers: await this.headers(),
+        headers: { "x-cg-demo-api-key": key },
         cache: "no-store",
         redirect: "error",
         signal,
@@ -1007,14 +970,17 @@ class CoinGeckoEvmPrices {
     observedAt: string,
     signal?: AbortSignal,
     includeNative = true,
-  ): Promise<Map<string, ReferencePrice>> {
+  ): Promise<Map<string, ReferencePrice> | null> {
     const prices = new Map<string, ReferencePrice>();
+    if (!includeNative && !contracts.length) return prices;
+    const key = await this.services.coinGeckoDemoApiKey();
+    if (!key) return null;
     if (includeNative) {
       const url = new URL("/api/v3/simple/price", COINGECKO_ORIGIN);
       url.searchParams.set("ids", config.coinGeckoCoinId);
       url.searchParams.set("vs_currencies", "usd");
       url.searchParams.set("include_last_updated_at", "true");
-      const response = await this.get(url, signal);
+      const response = await this.get(url, key, signal);
       if (response && !response.ok) {
         throw assetResponseError(`CoinGecko ${config.nativeSymbol} 价格读取失败（HTTP ${response.status}）`, response);
       }
@@ -1045,7 +1011,7 @@ class CoinGeckoEvmPrices {
         `/api/v3/onchain/simple/networks/${config.coinGeckoNetwork}/token_price/${batch.join(",")}`,
         COINGECKO_ORIGIN,
       );
-      const response = await this.get(url, signal);
+      const response = await this.get(url, key, signal);
       if (response && !response.ok) {
         throw assetResponseError(`CoinGecko ${config.tokenStandard} 价格读取失败（HTTP ${response.status}）`, response);
       }
@@ -1102,15 +1068,14 @@ async function readFullSnapshot(input: {
   services: ExternalServiceConfigurationReader;
   request: EvmFetch;
   signal?: AbortSignal;
-  ignoredAssetKeys?: string[];
-  previousSnapshot?: AssetSnapshot;
+  preferences: EvmPreferences;
 }): Promise<AssetSnapshot> {
   const client = new EvmRpcClient(input.rpcUrl, input.request, input.signal);
   const returnedChainId = text(await client.chainId(), "eth_chainId");
   if (!/^0x[0-9a-fA-F]+$/.test(returnedChainId) || BigInt(returnedChainId) !== BigInt(input.config.chainId)) {
     throw new Error(`${input.config.label} RPC chain ID 不匹配`);
   }
-  const rawTokens: Array<{ contract: string; balance: string }> = [];
+  const rawTokens: Array<{ contract: string; balance: string | null }> = [];
   const nativeBalances: DiscoveredBalance[] = [];
   for (const address of input.addresses) {
     nativeBalances.push({
@@ -1122,10 +1087,10 @@ async function readFullSnapshot(input: {
     });
     rawTokens.push(...await client.tokenBalances(address));
   }
-  const positiveTokens = rawTokens.filter(({ balance }) => {
-    if (!/^0x[0-9a-fA-F]+$/.test(balance)) throw new Error("Alchemy 返回无效代币余额");
-    return BigInt(balance) > 0n;
-  });
+  const unavailable = new Set(rawTokens.filter(({ balance }) =>
+    !balance || !/^0x[0-9a-fA-F]+$/.test(balance)).map(token => token.contract));
+  const positiveTokens = rawTokens.flatMap(({ contract, balance }) =>
+    !unavailable.has(contract) && balance && BigInt(balance) > 0n ? [{ contract, balance }] : []);
   const matchedProtocolAdapters = EVM_PROTOCOL_POSITION_ADAPTERS.filter((adapter) =>
     adapter.matches({
       config: input.config,
@@ -1157,22 +1122,35 @@ async function readFullSnapshot(input: {
       protocolCandidates.push(...failure.candidates);
     }
   }
-  const ignoredAssetKeys = new Set(input.ignoredAssetKeys ?? []);
-  const visibleTokens = positiveTokens.filter(
-    ({ contract }) =>
-      !protocolContracts.has(contract) &&
-      !ignoredAssetKeys.has(tokenAssetKey(input.config, contract)),
-  );
+  const followed = evmAssetFilter(input.preferences);
+  const isSelected = (contract: string) => followed(tokenAssetKey(input.config, contract));
+  const visibleTokens = positiveTokens.filter(({ contract }) => !protocolContracts.has(contract));
   const contracts = [...new Set(visibleTokens.map(({ contract }) => contract))];
-  if (contracts.length > 500) throw new Error("EVM 同质化代币数量超过安全上限");
+  // 优先处理已关注合约。其余代币只用于发现，不能挤掉真实持仓。
+  const selected = contracts.filter(isSelected);
+  if (selected.length > 500) throw new Error("关注代币数量超过安全上限");
+  const discovery = contracts.filter(contract => !isSelected(contract));
+  const toRead = [...selected, ...discovery.slice(0, 500 - selected.length)];
   const metadata = new Map<string, TokenMetadata>();
-  const unreadableTokens: EvmUnrecognizedToken[] = [];
-  for (let index = 0; index < contracts.length; index += 8) {
-    const batch = contracts.slice(index, index + 8);
+  const unreadableTokens = discovery.slice(500 - selected.length).map(contract =>
+    unrecognizedToken(input.config, contract, { symbol: null, name: null, reason: "关注后读取代币信息" }),
+  );
+  for (const contract of unavailable) {
+    if (!protocolContracts.has(contract)) unreadableTokens.push(unrecognizedToken(input.config, contract, {
+      symbol: null, name: null, reason: "节点未返回可靠的代币余额",
+    }));
+  }
+  for (let index = 0; index < toRead.length; index += 8) {
+    const batch = toRead.slice(index, index + 8);
     const values = await Promise.all(
       batch.map(async (contract) => [
         contract,
-        await client.tokenMetadata(contract, input.config),
+        await client.tokenMetadata(contract, input.config).catch(error => {
+          if (input.signal?.aborted || isSelected(contract)) throw error;
+          return { kind: "unrecognized" as const, token: unrecognizedToken(input.config, contract, {
+            symbol: null, name: null, reason: "暂时无法读取代币信息",
+          }) };
+        }),
       ] as const),
     );
     for (const [contract, result] of values) {
@@ -1194,26 +1172,15 @@ async function readFullSnapshot(input: {
       quantity: units(balance, token.decimals, `${contract} balance`),
     }];
   });
-  const ignoredTokens = [...new Set(
-    positiveTokens
-      .filter(
-        ({ contract }) =>
-          !protocolContracts.has(contract) &&
-          ignoredAssetKeys.has(tokenAssetKey(input.config, contract)),
-      )
-      .map(({ contract }) => tokenAssetKey(input.config, contract)),
-  )].map((sourceAsset) =>
-    previousUnrecognizedToken(input.previousSnapshot, sourceAsset)
-  );
   const prices = await new CoinGeckoEvmPrices(
     input.services,
     input.request,
   ).read(
     input.config,
-    [...metadata.keys()],
+    selected.filter(contract => metadata.has(contract)),
     input.observedAt,
     input.signal,
-    nativeBalances.some(({ quantity }) => decimalCompare(quantity, "0") > 0) ||
+    nativeBalances.some(({ sourceAsset, quantity }) => followed(sourceAsset) && decimalCompare(quantity, "0") > 0) ||
       protocolBalances.some(({ priceAsset }) => priceAsset === `evm:${input.config.chainId}:native`),
   );
   const snapshot = snapshotTokenCandidates(
@@ -1223,22 +1190,20 @@ async function readFullSnapshot(input: {
       input.observedAt,
     ),
     input.config,
-    [...unreadableTokens, ...ignoredTokens, ...protocolCandidates],
+    [...unreadableTokens, ...protocolCandidates],
   );
-  const hasUnvalued = snapshot.holdings.some(
-    ({ valuation }) => valuation.status === "unvalued",
-  ) || (snapshot.unrecognizedEvmTokens ?? []).some(
-    ({ sourceAsset }) => !ignoredAssetKeys.has(sourceAsset),
-  );
-  return {
-    ...snapshot,
-    coverage: {
-      status: protocolReadFailed || hasUnvalued ? "partial" : "complete",
-      products: protocolProducts,
-      unexplainedValue: null,
-      excludedPositiveAccounts: [],
+  return withEffectiveEvmSnapshot({
+    kind: input.config.sourceKind, ...input.preferences,
+    snapshot: {
+      ...snapshot,
+      coverage: {
+        status: protocolReadFailed ? "partial" : "complete",
+        products: protocolProducts,
+        unexplainedValue: null,
+        excludedPositiveAccounts: [],
+      },
     },
-  };
+  }).snapshot;
 }
 
 export class ProductionEvmWatchWallet implements EvmWatchWalletReadOnly {
@@ -1252,12 +1217,12 @@ export class ProductionEvmWatchWallet implements EvmWatchWalletReadOnly {
     return this.authorize(EVM_CHAINS[input.chain], addresses, input.observedAt);
   }
 
-  async revalidate(input: { credentials: string; observedAt: string }): Promise<EvmWatchAuthorizationResult> {
+  async revalidate(input: { credentials: string; observedAt: string; preferences?: EvmPreferences }): Promise<EvmWatchAuthorizationResult> {
     const stored = parseCredentials(input.credentials);
-    return this.authorize(stored.config, stored.addresses, input.observedAt);
+    return this.authorize(stored.config, stored.addresses, input.observedAt, input.preferences);
   }
 
-  private async authorize(config: EvmChainConfig, addresses: string[], observedAt: string): Promise<EvmWatchAuthorizationResult> {
+  private async authorize(config: EvmChainConfig, addresses: string[], observedAt: string, preferences: EvmPreferences = {}): Promise<EvmWatchAuthorizationResult> {
     return {
       credentials: JSON.stringify({ chain: config.chain, addresses }),
       chain: config.chain,
@@ -1270,6 +1235,7 @@ export class ProductionEvmWatchWallet implements EvmWatchWalletReadOnly {
         config,
         addresses,
         observedAt,
+        preferences,
         rpcUrl: await rpcUrl(this.services, config),
         services: this.services,
         request: this.request,
@@ -1293,8 +1259,9 @@ export class ProductionEvmWatchSourceRefresher implements AssetSourceRefresher {
     if (stored.config.chain !== expectedConfig.chain) throw new Error("EVM 来源链配置不匹配");
     const config = stored.config;
     if (mode === "prices") {
+      const followed = evmAssetFilter(source);
       const contracts = source.snapshot.holdings.flatMap((holding) =>
-        holding.sourceAsset?.startsWith(`evm:${config.chainId}:0x`)
+        holding.sourceAsset && followed(holding.sourceAsset) && holding.sourceAsset.startsWith(`evm:${config.chainId}:0x`)
           ? [holding.sourceAsset.slice(`evm:${config.chainId}:`.length)]
           : [],
       );
@@ -1308,7 +1275,7 @@ export class ProductionEvmWatchSourceRefresher implements AssetSourceRefresher {
         signal,
         source.snapshot.holdings.some(
           ({ sourceAsset, sourceProduct }) =>
-            sourceAsset === `evm:${config.chainId}:native` ||
+            (sourceAsset === `evm:${config.chainId}:native` && followed(sourceAsset)) ||
             sourceProduct === "lido-withdrawal-request" ||
             sourceProduct === "lista-slisbnb-withdrawal-request",
         ),
@@ -1343,9 +1310,10 @@ export class ProductionEvmWatchSourceRefresher implements AssetSourceRefresher {
         ),
       );
       return {
-        snapshot: source.snapshot.coverage === undefined
-          ? snapshot
-          : { ...snapshot, coverage: source.snapshot.coverage },
+        snapshot: withEffectiveEvmSnapshot({
+          ...source,
+          snapshot: { ...snapshot, coverage: source.snapshot.coverage },
+        }).snapshot,
       };
     }
     return {
@@ -1357,8 +1325,7 @@ export class ProductionEvmWatchSourceRefresher implements AssetSourceRefresher {
         services: this.services,
         request: this.request,
         signal,
-        ignoredAssetKeys: source.ignoredAssetKeys,
-        previousSnapshot: source.snapshot,
+        preferences: { includedAssetKeys: source.includedAssetKeys, ignoredAssetKeys: source.ignoredAssetKeys },
       }),
     };
   }

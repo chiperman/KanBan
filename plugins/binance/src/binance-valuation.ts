@@ -10,7 +10,7 @@ import {
 } from "./binance-market";
 import type { AssetHolding, AssetSnapshot } from "@/server/ports";
 import type { PriceQuote } from "../../sdk/host-capabilities";
-import { compareSourceHoldingValue, effectiveUsdtUsdQuote } from "../../sdk/valuation-policy";
+import { compareSourceHoldingValue, resolveUsdtUsdPrice } from "../../sdk/valuation-policy";
 import { positiveDecimal } from "../../sdk/value-guards";
 
 const { record, list, text, nonNegativeDecimal: decimal } = createJsonDecoder("Binance");
@@ -157,10 +157,7 @@ export function valuePositions(input: {
     }),
   );
   const prices = tickerPrices(input.tickers, neededSymbols);
-  const usdtUsdQuote = effectiveUsdtUsdQuote(input.usdtUsdQuote, input.observedAt);
-  const usdtUsdSource = input.usdtUsdQuote === usdtUsdQuote
-    ? input.usdtUsdSource ?? "CoinGecko Tether/USD 参考价格"
-    : "USDT/USD 固定兜底（1:1）";
+  const { usdtUsdQuote, usdtUsdSource } = resolveUsdtUsdPrice(input);
   let total = "0";
   const holdings: AssetHolding[] = input.positions.map((position) => {
     if (position.asset === "USDT") {
