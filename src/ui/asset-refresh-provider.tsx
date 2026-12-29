@@ -31,11 +31,12 @@ export interface AssetRefreshRegistration {
 
 // 自动核对只要求数据读取晚于指定时点。保存、采集和主动重试始终重新读取。
 type Reload = (options?: { since: number }) => void;
+type PortfolioReader = { reload: Reload; invalidate(): void };
 
 // 工作台只注册页面和重读函数，单个来源的刷新进度不应重新渲染整页。
 interface AssetRefreshLifecycle {
   register(registration: AssetRefreshRegistration): void;
-  bindReload(handler: Reload): () => void;
+  bindReload(handler: PortfolioReader): () => void;
   reload: Reload;
 }
 
@@ -95,16 +96,16 @@ export function AssetRefreshProvider({ children }: { children: ReactNode }) {
   const routerRef = useRef(router);
   routerRef.current = router;
   const mounted = useRef(false);
-  const pageReload = useRef<Reload | null>(null);
-  const bindReload = useCallback((handler: Reload) => {
-    pageReload.current = handler;
+  const pageReader = useRef<PortfolioReader | null>(null);
+  const bindReload = useCallback((handler: PortfolioReader) => {
+    pageReader.current = handler;
     return () => {
-      if (pageReload.current === handler) pageReload.current = null;
+      if (pageReader.current === handler) pageReader.current = null;
     };
   }, []);
   const reload = useCallback<Reload>(options => {
     if (!mounted.current) return;
-    if (pageReload.current) pageReload.current(options);
+    if (pageReader.current) pageReader.current.reload(options);
     else routerRef.current.refresh();
   }, []);
   // 其他标签页只收到失效通知，各自用自己的有效会话重新读取。
@@ -113,7 +114,9 @@ export function AssetRefreshProvider({ children }: { children: ReactNode }) {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel("pad:portfolio");
     updates.current = channel;
-    channel.onmessage = () => pageReload.current?.();
+    channel.onmessage = event => {
+      if (event.data === "changed") pageReader.current?.invalidate();
+    };
     return () => {
       updates.current = null;
       channel.close();
