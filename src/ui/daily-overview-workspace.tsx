@@ -18,7 +18,7 @@ import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 
 import {
   buildOverviewTotal,
-  buildOverviewTrend,
+  prepareOverviewRange,
   compareOverviewObservations,
   type OverviewTrend,
 } from "./daily-overview/model";
@@ -88,14 +88,10 @@ export function DailyOverviewWorkspace({
   const snapshots = details?.history ?? recent;
   const pending = needsHistory && !!snapshots.since;
   const trendRange = pending ? { ...requested, preset: "1m" as const, customRange: null } : requested;
-  const trend = useMemo(
-    () => buildOverviewTrend({
-      currency, current, currentDay, currentValuationComplete,
-      history, trendRange,
-    }),
-    [currency, current, currentDay, currentValuationComplete,
-      history, trendRange.preset, trendRange.customRange],
-  );
+  const hasCurrent = current !== null;
+  const range = useMemo(() => prepareOverviewRange({ currency, currentDay, history, trendRange, hasCurrent }),
+    [currency, currentDay, history, trendRange.preset, trendRange.customRange, hasCurrent]);
+  const trend = useMemo(() => range(current, currentValuationComplete), [range, current, currentValuationComplete]);
   const { sourceSummaries } = useMemo(
     () =>
       buildOverviewSources({

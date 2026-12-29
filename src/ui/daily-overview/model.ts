@@ -122,33 +122,18 @@ export function compareOverviewObservations({
   };
 }
 
-export function buildOverviewTrend({
-  currency,
-  current,
-  currentDay,
-  currentValuationComplete,
-  history,
-  trendRange,
+export function prepareOverviewRange({
+  currency, currentDay, history, trendRange, hasCurrent,
 }: {
   currency: ReportingCurrency;
-  current: PortfolioObservation | null;
   currentDay: string;
-  currentValuationComplete: boolean;
   history: OverviewTrend;
   trendRange: Pick<AssetTrendRangeSelection, "preset" | "customRange">;
+  hasCurrent: boolean;
 }) {
   const { prior, firstDay } = history[currency];
-  const tooltipReference: AssetTrendChartPoint["tooltipReference"] = current !== null
-    ? {
-        amount: current.amount,
-        status: currentValuationComplete
-          ? current.complete ? "complete" : "expired"
-          : "incomplete",
-      }
-    : prior !== null
-      ? { amount: prior.amount, status: "complete", day: prior.day }
-      : undefined;
-  const firstTrendDay = firstDay ?? (tooltipReference ? currentDay : undefined);
+  const hasReference = hasCurrent || prior !== null;
+  const firstTrendDay = firstDay ?? (hasReference ? currentDay : undefined);
   const days = rangeDays(trendRange.preset, currentDay, firstTrendDay, trendRange.customRange);
   const missingRateDays = new Set<string>();
   let index = -1;
@@ -162,7 +147,7 @@ export function buildOverviewTrend({
     if (actual === null && estimate != null) {
       return { day, amount: estimate, observed: false, status: "expired" };
     }
-    if (actual === null && observation && hasValuedTotal(observation) && !(day === currentDay && tooltipReference)) {
+    if (actual === null && observation && hasValuedTotal(observation) && !(day === currentDay && hasReference)) {
       missingRateDays.add(day);
       return { day, amount: null, observed: true, status: "incomplete", unavailableLabel: missingRateLabel(day) };
     }
@@ -171,12 +156,20 @@ export function buildOverviewTrend({
       amount: actual,
       observed: observation !== undefined,
       status: observation ? totalAssetTrendStatus(observation, currency) : "incomplete",
-      tooltipReference: day === currentDay && actual === null ? tooltipReference : undefined,
     };
   });
-  return {
-    firstDay: firstTrendDay,
-    points,
-    emptyMessage: trendRateMessages(missingRateDays, points, currency).emptyMessage,
+  const last = points.at(-1);
+  // 只在缺少当天观测时显示当前参考值，不把报价写成历史实点。
+  const reference = last?.day === currentDay && last.amount === null && hasReference;
+  const range = {
+    firstDay: firstTrendDay, points,
+    emptyMessage: reference ? undefined : trendRateMessages(missingRateDays, points, currency).emptyMessage,
+  };
+  return (current: PortfolioObservation | null, complete: boolean) => {
+    if (!reference) return range;
+    const tooltipReference: AssetTrendChartPoint["tooltipReference"] = current
+      ? { amount: current.amount, status: complete ? current.complete ? "complete" : "expired" : "incomplete" }
+      : prior ? { amount: prior.amount, status: "complete", day: prior.day } : undefined;
+    return { ...range, points: points.with(-1, { ...last, tooltipReference }) };
   };
 }

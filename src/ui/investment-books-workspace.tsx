@@ -55,7 +55,7 @@ const MemberDialog = dynamic(() => import("./investment-books/scope-dialogs").th
 const ResolveDialog = dynamic(() => import("./investment-books/scope-dialogs").then(module => module.ResolveDialog), { ssr: false });
 
 type WorkspaceProps = {
-  liveSources: InvestmentBookSource[];
+  currentSources: InvestmentBookSource[];
   ratesByDay: BookRates;
   state: BookViewState;
   profitColorScheme: ProfitColorScheme;
@@ -64,6 +64,7 @@ type WorkspaceProps = {
   checkSourceId?: string;
   sources: InvestmentBookSource[];
   allIndexes: InvestmentIndex[];
+  historicalIndexes: InvestmentIndex[];
   manualRecords: ManualAssetRecord[];
   unassignedCashflows: InvestmentCashflow[];
   linkedRecordIds: string[];
@@ -80,12 +81,12 @@ type BookDialog = {
 };
 
 export function InvestmentBooksWorkspace({
-  liveSources, ratesByDay, state, allIndexes, profitColorScheme, voidCheck, initialRecordDay, checkSourceId: requestedSourceId,
+  currentSources, ratesByDay, state, allIndexes, historicalIndexes, profitColorScheme, voidCheck, initialRecordDay, checkSourceId: requestedSourceId,
   sources, manualRecords, unassignedCashflows, linkedRecordIds, currentDay,
 }: WorkspaceProps) {
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const reporting = useMemo(() => bookReporting(currency, ratesByDay, currentDay, longbridgeReferenceRates(liveSources)),
-    [currency, ratesByDay, currentDay, liveSources]);
+  const reporting = useMemo(() => bookReporting(currency, ratesByDay, currentDay, longbridgeReferenceRates(currentSources)),
+    [currency, ratesByDay, currentDay, currentSources]);
   const params = useSearchParams();
   const requested = params.get("book");
   const bookId = isInvestmentBookId(requested) ? requested : undefined;
@@ -119,6 +120,8 @@ export function InvestmentBooksWorkspace({
   const target = dialog?.target;
   const indexes = useMemo(() => bookId ? allIndexes.filter(row => row.ledger.book.id === bookId) : allIndexes,
     [allIndexes, bookId]);
+  const historical = useMemo(() => bookId ? historicalIndexes.filter(row => row.ledger.book.id === bookId) : historicalIndexes,
+    [historicalIndexes, bookId]);
   const analysis = bookId ? indexes[0].ledger : undefined;
   const projections = useMemo(() => view === "manage" ? indexes.map(index => index.ledger) : null, [view,indexes]);
   const activeLedger = allIndexes.find(item => item.ledger.book.id === target)?.ledger;
@@ -261,7 +264,7 @@ export function InvestmentBooksWorkspace({
       <PortfolioRealtimeNotice />
       {view === "performance" && <BookPerformanceView years={years} year={year}
         onYear={year => setEarningsParams({year, range:undefined, start:undefined, end:undefined, ...clearIntervalFilter})}
-        indexes={indexes} scheme={profitColorScheme} history={state.records}
+        indexes={indexes} historical={historical} scheme={profitColorScheme} history={state.records}
         sources={sources} visible={showSensitiveInfo} currentDay={currentDay} trendRange={trendRange}
         onFunds={funds} onBook={chooseBook} actions={periodActions} />}
       {view === "records" && <EarningsCalendar indexes={indexes} sources={sources}

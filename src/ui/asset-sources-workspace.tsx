@@ -39,7 +39,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
   profitColorScheme: ProfitColorScheme;
 }) {
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const { liveSources, active, state, retry } = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: true });
+  const { liveSources, active, state, retry } = useLongbridgeRealtime(sources);
   const previous = prior[currency];
   const [filter, setFilter] = useState<SourceFilter>("all");
   const [query, setQuery] = useState("");

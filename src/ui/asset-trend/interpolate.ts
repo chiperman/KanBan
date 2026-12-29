@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useMotionDuration } from "../live-update-motion";
 import { TREND_CHART_ANIMATION_DURATION } from "./shared";
 
 type Vertex = { x: number; y: number };
@@ -15,6 +16,7 @@ function interpolateTrend(from: Vertex[], to: Vertex[], t: number) {
 }
 
 export function useTrendVertices(target: Vertex[]) {
+  const motionDuration = useMotionDuration(TREND_CHART_ANIMATION_DURATION);
   const [points, setPoints] = useState(target);
   // 中途切换区间时，从当前屏幕上的顶点继续。首次绘制直接显示真实曲线。
   const current = useRef(target);
@@ -31,16 +33,17 @@ export function useTrendVertices(target: Vertex[]) {
       render(target);
       return;
     }
+    const duration = motionDuration.current;
     const start = performance.now();
     let request: number;
     function draw(now: number) {
-      const t = Math.max(0, (now - start) / TREND_CHART_ANIMATION_DURATION);
+      const t = Math.max(0, (now - start) / duration);
       if (motion.matches || t >= 1) return render(target);
       render(interpolateTrend(from, target, 1 - (1 - t) ** 3));
       request = requestAnimationFrame(draw);
     }
     request = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(request);
-  }, [target]);
+  }, [target, motionDuration]);
   return points;
 }

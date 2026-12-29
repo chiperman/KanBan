@@ -27,6 +27,7 @@ type Props = {
   years: string[];
   onYear(year: string): void;
   indexes: InvestmentIndex[];
+  historical: InvestmentIndex[];
   scheme: ProfitColorScheme;
   sources: InvestmentBookSource[];
   history: BookRecord[];
@@ -110,7 +111,7 @@ function PerformanceChart({ label, scope, latestDay, startDay, comparisonInput, 
   />;
 }
 
-export function BookPerformanceView({ year, years, onYear, indexes, history, trendRange, currentDay, visible, sources, onFunds, onBook,
+export function BookPerformanceView({ year, years, onYear, indexes, historical, history, trendRange, currentDay, visible, sources, onFunds, onBook,
   scheme, actions }: Props) {
   const single = indexes.length === 1 ? indexes[0].ledger : undefined;
   const label = single?.book.name ?? "全部账本";
@@ -123,12 +124,17 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
   const end = days.at(-1) ?? currentDay;
   const basis = useMemo(() => year ? calendarPeriod(start,end) :
     { start, end, includeStart: preset === "all" }, [start, end, preset, year]);
-  const records = useMemo(() => indexes.flatMap(entry => entry.ledger.records), [indexes]);
+  const records = useMemo(() => historical.flatMap(entry => entry.ledger.records), [historical]);
   const funding = useMemo(() => buildBookChartFunding(records, history), [records, history]);
   const read = useCallback((period: Period) => readInvestmentPeriod(indexes, period, reporting.currency, reporting.convert),
     [indexes, reporting]);
-  const series = useMemo(() => days.map(day => read({ ...basis, end: day })), [read, days, basis]);
-  const byDay = useMemo(() => new Map(series.map(row => [row.period.end, row])), [series]);
+  const readHistory = useCallback((period: Period) =>
+    readInvestmentPeriod(historical, period, reporting.currency, reporting.convert), [historical, reporting]);
+  const past = useMemo(() => days.filter(day => day < currentDay).map(day => readHistory({ ...basis, end: day })),
+    [readHistory, days, currentDay, basis]);
+  const latest = useMemo(() => end === currentDay && days.length ? read(basis) : null, [read, end, currentDay, days, basis]);
+  const series = useMemo(() => latest ? [...past, latest] : past, [past, latest]);
+  const pastByDay = useMemo(() => new Map(past.map(row => [row.period.end, row])), [past]);
   const valid = useMemo(() => series.filter(row => row.total != null).map(row => row.period.end), [series]);
   const scope = label + preset + start + end + (year ?? "");
   const selection = useTrendSelection(valid, { ...trendRange, currentDay, firstDay, annual:{year,years,onYear}, scope });
@@ -137,8 +143,9 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
     const last = basis.includeStart && valid.length ? valid.at(-1)! : end;
     const through = selectedDay ?? last;
     if (from) return read({ start: from, end: through, includeStart: false });
-    return byDay.get(through) ?? read({ ...basis, end: through });
-  }, [read, valid, basis, end, selectedDay, from, byDay]);
+    if (latest && through === latest.period.end) return latest;
+    return pastByDay.get(through) ?? read({ ...basis, end: through });
+  }, [read, valid, basis, end, selectedDay, from, latest, pastByDay]);
   const today = useMemo(() => read({ start: offsetDay(currentDay, -1), end: currentDay, includeStart:false, calendar:true }),
     [read,currentDay]);
   const rate = curve === "return";
@@ -153,20 +160,28 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
     return { points, currency };
   }, [curve, series, reporting.currency, funding]);
   const benchmarkRows = useMemo(() => {
-    const rows = series.map(({ period, total, netInvestment }) => ({ day:period.end, total, netInvestment }));
+    const rows = past.map(({ period, total, netInvestment }) => ({ day:period.end, total, netInvestment }));
     // 年度比较也以上年末为基准，图表本身仍从元旦开始。
     if (year) {
-      const { total, netInvestment } = read({...basis, end:basis.start});
+      const { total, netInvestment } = readHistory({...basis, end:basis.start});
       rows.unshift({day:basis.start, total, netInvestment});
     }
     return rows;
-  }, [series, year, read, basis]);
+  }, [past, year, readHistory, basis]);
+  // 指数从共同基准日之后算起。起点和首日资金口径相同才可复用，缺值也保留。
+  const comparisonPeriod = useCallback((start: string, end: string) => ({
+    start, end, includeStart: false, calendar: !!year && start === basis.start,
+  }), [year, basis.start]);
   const compare = useCallback((start: string, end: string) => {
-    // 指数从共同基准日之后算起。起点和首日资金口径相同才可复用，缺值也保留。
-    const existing = start === basis.start && !basis.includeStart ? byDay.get(end) : undefined;
-    if (existing) return existing.returnRatio;
-    return read({ start, end, includeStart: false, calendar: !!year && start === basis.start }).returnRatio;
-  }, [read, year, basis, byDay]);
+    const existing = start === basis.start && !basis.includeStart ? pastByDay.get(end) : undefined;
+    return existing ? existing.returnRatio : readHistory(comparisonPeriod(start, end)).returnRatio;
+  }, [readHistory, comparisonPeriod, basis, pastByDay]);
+  const latestRatio = useCallback((start: string, end: string) =>
+    start === basis.start && !basis.includeStart && latest ? latest.returnRatio
+      : read(comparisonPeriod(start, end)).returnRatio, [latest, read, basis, comparisonPeriod]);
+  const latestPoint = useMemo(() => latest ? {
+    day: latest.period.end, total: latest.total, netInvestment: latest.netInvestment,
+  } : undefined, [latest]);
   const lastPoint = series.findLast(row => row.returnRatio != null);
   const benchmarkVisible = rate && visible && !!lastPoint;
   const comparable = useMemo(() => {
@@ -234,7 +249,8 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
     <section className="earnings-chart" aria-label="投资走势">
       <PerformanceChart hideRange chartHeight={260} label={label} scope={JSON.stringify([scope, selectedDay, from])}
         startDay={basis.start} latestDay={lastPoint?.period.end}
-        comparisonInput={{ points: benchmarkRows, records, sources, visible: benchmarkVisible, combinedRatio: compare }}
+        comparisonInput={{ points: benchmarkRows, records, sources, visible: benchmarkVisible, combinedRatio: compare,
+          latest: latestPoint, latestRatio }}
         ariaLabel={label + (rate ? "收益率走势" : "累计收益走势")} points={chart.points} currency={chart.currency}
         showLineGlow={false} animateCurrencyChange={!rate} variant="source"
         lineType={single && !single.book.automatic ? "stepAfter" : "monotone"}

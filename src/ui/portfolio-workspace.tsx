@@ -12,6 +12,7 @@ import { InitialPortfolioNavigation } from "./initial-portfolio-navigation";
 import { Assets, Trends as LazyTrends } from "./portfolio-views";
 import { PortfolioRealtimeContext } from "./longbridge-realtime-notice";
 import { SessionGuard } from "./session-guard";
+import { LiveUpdateBatch } from "./live-update-motion";
 import { useLongbridgeRealtime } from "./use-longbridge-realtime";
 import { usePortfolioData } from "./use-portfolio-data";
 import { VibeButton } from "./vibe/vibe-button";
@@ -65,7 +66,7 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
 }) {
   const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
   const currentSources = useMemo(() => sources.filter(hasPortfolioSnapshot), [sources]);
-  const realtime = useLongbridgeRealtime(currentSources, true, { immediateInitialQuotes: pathname === "/assets" });
+  const realtime = useLongbridgeRealtime(currentSources);
   const common = { currentDay, profitColorScheme };
   const { liveSources } = realtime;
   const { ledgers, state } = performance ?? {};
@@ -88,8 +89,8 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
     }
     if (pathname === "/performance" && performance && readIndexes) {
       const { snapshots: _calendar, ...analysis } = performance;
-      return <Trends view="performance" {...common} {...analysis} sources={sources} liveSources={liveSources}
-        manualRecords={manualRecords} allIndexes={readIndexes(liveSources)} />;
+      return <Trends view="performance" {...common} {...analysis} sources={sources} currentSources={currentSources}
+        manualRecords={manualRecords} {...readIndexes(liveSources)} />;
     }
     if (pathname === "/" && overview) {
       // 同一版本继续使用首屏窗口。完整历史由选择了早期日期的视图单独订阅。
@@ -101,7 +102,9 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
 
   return (
     <PortfolioRealtimeContext value={realtime}>
-      <PortfolioDetails value={details}>{view()}</PortfolioDetails>
+      <LiveUpdateBatch value={realtime.quotes.size ? realtime.quotes : null}>
+        <PortfolioDetails value={details}>{view()}</PortfolioDetails>
+      </LiveUpdateBatch>
     </PortfolioRealtimeContext>
   );
 }

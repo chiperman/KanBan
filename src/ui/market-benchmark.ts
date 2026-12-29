@@ -10,7 +10,7 @@ import {
   type MarketBenchmarkSymbol,
 } from "@/domain/market-benchmark";
 import { lockOnUnauthorizedResponse } from "@/ui/owner-request-lock";
-import { buildInvestmentBookBenchmarkComparison } from "@/domain/investment-book-benchmark";
+import { prepareInvestmentBookBenchmark } from "@/domain/investment-book-benchmark";
 import type { BookPoint, BookRecord } from "@/domain/investment-books";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
@@ -160,25 +160,31 @@ function useMarketBenchmarkCandles(visible: boolean, sources: readonly Benchmark
 export function useInvestmentBookBenchmarkComparison(input: {
   enabledSymbols: MarketBenchmarkSymbol[];
   points: Pick<BookPoint, "day" | "total" | "netInvestment">[];
-  combinedRatio?(start: string, end: string): string | null;
+  combinedRatio(start: string, end: string): string | null;
+  latest?: Pick<BookPoint, "day" | "total" | "netInvestment">;
+  latestRatio(start: string, end: string): string | null;
   records: BookRecord[];
   sources: readonly BenchmarkSource[];
   visible: boolean;
 }): MarketBenchmarkDataState {
   const visible = input.visible && input.enabledSymbols.length > 0;
   const candlesState = useMarketBenchmarkCandles(visible, input.sources);
-  return useMemo(() => {
+  const prepared = useMemo<Exclude<MarketBenchmarkDataState, { kind: "ready" }> |
+    { kind: "ready"; finish: ReturnType<typeof prepareInvestmentBookBenchmark> }>(() => {
     if (!visible) return { kind: "idle" };
     if (candlesState.kind !== "ready") return candlesState;
     const missing = input.enabledSymbols.filter(symbol => !hasMarketBenchmarkPrices(candlesState.candles[symbol]));
     if (missing.length) return { kind: "missing", symbols: missing };
-    const comparison = buildInvestmentBookBenchmarkComparison({
+    const finish = prepareInvestmentBookBenchmark({
       candles: candlesState.candles,
       enabledSymbols: input.enabledSymbols,
       points: input.points,
       records: input.records,
       combinedRatio: input.combinedRatio,
     });
-    return { kind: "ready", comparison };
+    return { kind: "ready", finish };
   }, [visible, candlesState, input.enabledSymbols, input.points, input.records, input.combinedRatio]);
+  return useMemo(() => prepared.kind === "ready"
+    ? { kind: "ready", comparison: prepared.finish(input.latest, input.latestRatio) }
+    : prepared, [prepared, input.latest, input.latestRatio]);
 }

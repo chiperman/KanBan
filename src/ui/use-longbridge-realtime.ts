@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   applyLongbridgeRealtimeQuotes,
@@ -23,38 +23,33 @@ export type LongbridgeRealtimeState =
 
 export type PortfolioRealtime = ReturnType<typeof useLongbridgeRealtime<WorkbenchSource>>;
 
-type RealtimeSource = Pick<AssetSourceSummary, "id" | "kind" | "lifecycle" | "snapshot">;
+type RealtimeSource = Pick<AssetSourceSummary, "id" | "accountId" | "kind" | "lifecycle" | "snapshot">;
 type QuoteBatch = { key: string; quotes: Map<string, ReceivedQuote> };
 const EMPTY_QUOTES: ReadonlyMap<string, ReceivedQuote> = new Map();
-// 给 1.2 秒金额动画留出播放与停顿时间。
-const QUOTE_BATCH_MS = 2_000;
+const QUOTE_BATCH_MS = 1_000;
 
-export function useLongbridgeRealtime<T extends RealtimeSource>(
-  sources: T[],
-  enabled = true,
-  { immediateInitialQuotes = false }: { immediateInitialQuotes?: boolean } = {},
-) {
-  const publishFirstQuote = useEffectEvent(() => immediateInitialQuotes);
+export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
   const [state, setState] = useState<LongbridgeRealtimeState>("idle");
   const [retryKey, setRetryKey] = useState(0);
   const [batch, setBatch] = useState<QuoteBatch>(() => ({ key: "", quotes: new Map() }));
-  const latest = useRef<QuoteBatch>({ key: "", quotes: new Map() });
+  const latest = useRef({ key: "", quotes: new Map<string, ReceivedQuote>(), dirty: false, publishedAt: -Infinity });
   const stateRef = useRef(state);
   stateRef.current = state;
   const { subscriptionKey, symbolsKey } = useMemo(() => {
     const connected = sources.filter((source) =>
-      enabled && source.kind === "longbridge" && source.lifecycle !== "disconnected",
+      source.kind === "longbridge" && source.lifecycle !== "disconnected",
     );
     const symbols = longbridgeQuoteSymbols(connected.flatMap(source => source.snapshot.holdings)).sort().join(",");
+    const accounts = connected.map(source => [source.id, source.accountId]).sort(([a], [b]) => a.localeCompare(b));
     return {
-      subscriptionKey: symbols ? JSON.stringify([connected.map((source) => source.id).sort(), symbols]) : "",
+      subscriptionKey: symbols ? JSON.stringify([accounts, symbols]) : "",
       symbolsKey: symbols,
     };
-  }, [sources, enabled]);
+  }, [sources]);
 
   useEffect(() => {
     if (latest.current.key !== subscriptionKey) {
-      latest.current = { key: subscriptionKey, quotes: new Map() };
+      latest.current = { key: subscriptionKey, quotes: new Map(), dirty: false, publishedAt: -Infinity };
       setBatch({ key: subscriptionKey, quotes: new Map() });
     }
     if (!subscriptionKey) {
@@ -63,6 +58,38 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
     }
     const symbols = new Set(symbolsKey.split(","));
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const pending = latest.current;
+    let frame: number | undefined;
+    function cancel() {
+      clearTimeout(timer);
+      timer = undefined;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    }
+    function publish() {
+      cancel();
+      if (!pending.dirty || document.hidden) return;
+      pending.dirty = false;
+      pending.publishedAt = performance.now();
+      setBatch({ key: subscriptionKey, quotes: new Map(pending.quotes) });
+    }
+    // 首次报价和补齐昨收合并到同一帧。后续按上次实际发布计时，空闲不轮询。
+    function schedule(immediate = false) {
+      if (!pending.dirty || document.hidden || frame !== undefined) return;
+      const delay = QUOTE_BATCH_MS - (performance.now() - pending.publishedAt);
+      if (immediate || delay <= 0) {
+        cancel();
+        frame = requestAnimationFrame(publish);
+      } else if (timer === undefined) {
+        timer = setTimeout(publish, Math.ceil(delay));
+      }
+    }
+    function visibilityChanged() {
+      if (document.hidden) cancel();
+      else schedule(true);
+    }
+    document.addEventListener("visibilitychange", visibilityChanged);
+    schedule();
     let lastMessageAt = Date.now();
     setState("connecting");
     const stream = new EventSource("/api/asset-sources/stream");
@@ -70,7 +97,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
       try {
         const incoming = parseLongbridgeRealtimeQuote(JSON.parse((event as MessageEvent<string>).data));
         if (!incoming || !symbols.has(incoming.symbol)) return;
-        const previous = latest.current.quotes.get(incoming.symbol)?.quote;
+        const previous = pending.quotes.get(incoming.symbol)?.quote;
         const quote = mergeLongbridgeQuote(previous, incoming, "push");
         if (!quote) return;
         lastMessageAt = Date.now();
@@ -81,20 +108,9 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
             previous.high === quote.high && previous.low === quote.low &&
             previous.volume === quote.volume && previous.turnover === quote.turnover) return;
         }
-        latest.current.quotes.set(quote.symbol, { quote, observedAt: new Date().toISOString() });
-        // 持仓表首条行情或首次补齐参考价时立即显示，后续仍按固定窗口合并。
-        if (publishFirstQuote() &&
-          (!previous || (previous.prev_close === undefined && quote.prev_close !== undefined))) {
-          setBatch({ key: subscriptionKey, quotes: new Map(latest.current.quotes) });
-          return;
-        }
-        // 固定窗口合并行情，持续推送时也按时显示最新值。重连保留已收到的行情。
-        if (timer === undefined) {
-          timer = setTimeout(() => {
-            timer = undefined;
-            setBatch({ key: subscriptionKey, quotes: new Map(latest.current.quotes) });
-          }, QUOTE_BATCH_MS);
-        }
+        pending.quotes.set(quote.symbol, { quote, observedAt: new Date().toISOString() });
+        pending.dirty = true;
+        schedule(!previous || (previous.prev_close === undefined && quote.prev_close !== undefined));
       } catch {
         // 单条异常消息不影响后续行情。
       }
@@ -132,7 +148,8 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
       setRetryKey((current) => current + 1);
     }, 15_000);
     return () => {
-      if (timer !== undefined) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      cancel();
       window.clearInterval(watchdog);
       stream.removeEventListener("quote", handleQuote);
       stream.removeEventListener("heartbeat", handleHeartbeat);
@@ -165,8 +182,9 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
 
   const liveSources = useMemo(() => {
     if (batch.key !== subscriptionKey || batch.quotes.size === 0) return sources;
-    return sources.map(source => source.lifecycle === "disconnected"
+    const live = sources.map(source => source.lifecycle === "disconnected"
       ? source : applyLongbridgeRealtimeQuotes(source, batch.quotes));
+    return live.some((source, index) => source !== sources[index]) ? live : sources;
   }, [batch, sources, subscriptionKey]);
 
   const retry = useCallback(() => {
