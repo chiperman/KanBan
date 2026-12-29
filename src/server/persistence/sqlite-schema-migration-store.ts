@@ -4,6 +4,7 @@ import type { SqliteRow } from "@/server/persistence/contracts";
 import { SQLITE_SCHEMA_VERSION } from "@/server/persistence/contracts";
 import type { DailyAssetSourceSnapshot, ManualAssetClass } from "@/server/ports";
 import type { DatabaseSync } from "node:sqlite";
+import { DEFAULT_TEMPERATURE } from "@/shared/assistant";
 
 type Transaction = <T>(operation: () => T) => T;
 
@@ -16,6 +17,18 @@ export class SqliteSchemaMigrationStore {
   ) {}
 
   migrate(): void {
+    // 原单连接转为第一个服务，保留密钥引用和历史消息使用的连接标识。
+    const table = this.database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?");
+    if (table.get("assistant_settings")) this.transaction(() => {
+      if (!table.get("assistant_settings")) return;
+      const sampling = table.get("assistant_sampling");
+      const temperature = sampling ? this.database.prepare("SELECT temperature FROM assistant_sampling WHERE id=1").get()?.temperature : null;
+      this.database.prepare(`INSERT INTO assistant_providers
+        (version, revision, name, base_url, model, key_reference, temperature, is_default)
+        SELECT version, version, '我的模型服务', base_url, model, key_reference, ?, 1 FROM assistant_settings`)
+        .run(temperature ?? DEFAULT_TEMPERATURE);
+      this.database.exec("DROP TABLE assistant_settings; DROP TABLE IF EXISTS assistant_sampling");
+    });
     let schemaVersion = this.metadata("schema_version");
     if (schemaVersion === null) {
       this.createInvestmentCashflowSchema();

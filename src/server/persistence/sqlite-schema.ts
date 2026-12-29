@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { assistantSchema } from "./sqlite-assistant-store";
 import { SqliteSchemaMigrationStore } from "./sqlite-schema-migration-store";
 
 /** Schema changes borrow the owner connection and transaction; they never open a database. */
@@ -7,6 +8,7 @@ export class DashboardSchema {
 
   createSchema(): void {
     this.database.exec(`
+      ${assistantSchema}
       CREATE TABLE IF NOT EXISTS investment_book_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         payload_json TEXT NOT NULL CHECK (json_valid(payload_json))
@@ -78,6 +80,12 @@ export class DashboardSchema {
         hidden INTEGER CHECK (hidden IS NULL OR hidden IN (0, 1)),
         span INTEGER NOT NULL CHECK (span IN (1, 2, 3)),
         starts_new_row INTEGER CHECK (starts_new_row IS NULL OR starts_new_row IN (0, 1))
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS holding_observations (
+        source_id TEXT NOT NULL REFERENCES asset_sources(id) ON DELETE CASCADE,
+        day TEXT NOT NULL, observed_at TEXT NOT NULL,
+        details_json TEXT NOT NULL CHECK(json_valid(details_json)),
+        PRIMARY KEY(day,source_id)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS daily_asset_snapshots (
         day TEXT PRIMARY KEY,

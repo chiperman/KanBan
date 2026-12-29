@@ -1,4 +1,5 @@
 import { parseConnection, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
+import { SqliteAssistantStore } from "./sqlite-assistant-store";
 import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
@@ -27,6 +28,7 @@ export class SqliteDashboardDatabase
   implements DashboardDatabase, InvestmentCashflowStore, InvestmentBookStore, BackgroundCollectionStore,
     AssetFullRefreshStateDatabase, FormalDailySettlementDatabase, FormalSettlementExecutionDatabase
 {
+  readonly assistant: SqliteAssistantStore;
   private readonly database: DatabaseSync;
   private readonly stores: SqliteDashboardComposition;
   private readonly longbridgeDailyAssets: SqliteLongbridgeDailyAssets;
@@ -36,6 +38,8 @@ export class SqliteDashboardDatabase
   ) {
     this.stores = openSqliteDashboard(databasePath);
     this.database = this.stores.database;
+    this.assistant = new SqliteAssistantStore(this.database, this.stores.transactions,
+      async operation => this.transaction(() => operation(this.stores.investmentBooks, this.stores.manualSources)));
     this.longbridgeDailyAssets = new SqliteLongbridgeDailyAssets(this.stores);
   }
 
