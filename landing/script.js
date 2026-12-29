@@ -1,5 +1,20 @@
 "use strict";
 
+// The renderer may fail to load. Only request the static image if needed.
+(function initObservatoryFallback() {
+  const root = document.querySelector(".observatory");
+  if (!root) return;
+  const showFallback = () => {
+    const image = new Image(800, 800);
+    image.className = "observatory-fallback";
+    image.alt = "";
+    image.src = "assets/observatory.svg";
+    root.querySelector(".observatory-sculpture").prepend(image);
+  };
+  if (!root.dataset.ready || root.dataset.ready === "false") showFallback();
+  else root.querySelector("canvas").addEventListener("contextlost", showFallback, { once: true });
+})();
+
 (function initCommandCopy() {
   const copyStatus = document.querySelector("#copy-status");
   const resetTimers = new WeakMap();
