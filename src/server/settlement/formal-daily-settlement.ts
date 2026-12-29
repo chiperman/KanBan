@@ -375,10 +375,8 @@ export class MarketCloseFormalDailySettlement
     } else {
       anchor = cryptoCutoffAnchor(now);
     }
-    const existing = (await this.settlements.list()).find(
-      (settlement) => settlement.anchor.key === anchor.key,
-    );
-    if (existing) return { outcome: "already-recorded", settlementStatus: existing.status };
+    const existing = await this.settlements.statusByAnchorKey(anchor.key);
+    if (existing) return { outcome: "already-recorded", settlementStatus: existing };
 
     const scheduledAt = Date.parse(anchor.scheduledCloseAt);
     if (now.getTime() < scheduledAt) return { outcome: "not-due", reason: "before-window" };
@@ -450,8 +448,8 @@ export class MarketCloseFormalDailySettlement
       if (now.getTime() < Date.parse(anchor.scheduledCloseAt)) {
         return { outcome: "not-due", reason: "before-window" };
       }
-      const recorded = (await this.settlements.list()).find(value => value.anchor.key === anchor.key);
-      if (recorded) return { outcome: "already-recorded", settlementStatus: recorded.status };
+      const recorded = await this.settlements.statusByAnchorKey(anchor.key);
+      if (recorded) return { outcome: "already-recorded", settlementStatus: recorded };
       if (now.getTime() > Date.parse(anchor.scheduledCloseAt) + this.captureWindowMs) {
         return this.recordMissed(anchor);
       }
@@ -594,14 +592,14 @@ export class MarketCloseFormalDailySettlement
     settlement: FormalDailySettlement,
   ): Promise<FormalSettlementRunResult> {
     const recorded = await this.settlements.recordIfAbsent(settlement);
-    const actual = recorded ? settlement : (await this.settlements.list()).find(
-      (value) => value.anchor.key === settlement.anchor.key,
-    );
+    const settlementStatus = recorded
+      ? settlement.status
+      : await this.settlements.statusByAnchorKey(settlement.anchor.key);
     return {
       outcome: recorded ? "recorded" : "already-recorded",
-      settlementStatus: actual?.status,
-      ...(actual?.status === "missed" ? { reason: "capture-window-missed" as const } :
-        actual?.status === "incomplete" ? { reason: "incomplete-evidence" as const } : {}),
+      settlementStatus,
+      ...(settlementStatus === "missed" ? { reason: "capture-window-missed" as const } :
+        settlementStatus === "incomplete" ? { reason: "incomplete-evidence" as const } : {}),
     };
   }
 

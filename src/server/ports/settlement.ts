@@ -4,6 +4,7 @@ import type { AssetSnapshot } from "./assets";
 import type { AssetSourceSummary } from "./sources";
 
 export interface FormalDailySettlements {
+  statusByAnchorKey(anchorKey: string): Promise<FormalSettlementStatus | undefined>;
   list(): Promise<FormalDailySettlement[]>;
   recordIfAbsent(settlement: FormalDailySettlement): Promise<boolean>;
 }

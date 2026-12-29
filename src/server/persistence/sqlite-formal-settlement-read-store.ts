@@ -1,10 +1,17 @@
 import type { SqliteRow } from "@/server/persistence/contracts";
-import type { FormalDailySettlement } from "@/server/ports";
+import type { FormalDailySettlement, FormalSettlementStatus } from "@/server/ports";
 import type { DatabaseSync } from "node:sqlite";
 
-/** 正式日结批量查询与证据行解码；不承担写入或事务。 */
+/** 正式日结状态查询与批量证据解码；不承担写入或事务。 */
 export class SqliteFormalSettlementReadStore {
   constructor(private readonly database: DatabaseSync) {}
+
+  statusByAnchorKey(anchorKey: string): FormalSettlementStatus | undefined {
+    const row = this.database.prepare(
+      "SELECT status FROM formal_daily_settlements WHERE anchor_key = ?",
+    ).get(anchorKey) as { status: FormalSettlementStatus } | undefined;
+    return row?.status;
+  }
 
   list(): FormalDailySettlement[] {
     const rows = this.database

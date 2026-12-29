@@ -357,6 +357,10 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.formalSettlementExecutions.record(execution));
   }
 
+  async formalDailySettlementStatus(anchorKey: string) {
+    return this.stores.readModel.formalDailySettlementStatus(anchorKey);
+  }
+
   async listFormalDailySettlements(): Promise<FormalDailySettlement[]> {
     return this.stores.transactions.read(() => this.stores.readModel.listFormalDailySettlementsSync());
   }
