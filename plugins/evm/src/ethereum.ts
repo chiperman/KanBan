@@ -18,6 +18,10 @@ import type {
 } from "@/server/ports";
 import type { ExternalServiceConfigurationReader } from "../../sdk/host-capabilities";
 import { assetResponseError, hasManagedAssetRetry } from "../../sdk/asset-sync-diagnostics";
+import {
+  guardEvmReferencePrices,
+  type ReferencePrice,
+} from "./price-sanity";
 
 type JsonRecord = Record<string, unknown>;
 type EvmFetch = (
@@ -146,12 +150,6 @@ interface DiscoveredBalance {
   providerPositionAvailableOn?: string;
   economicAssetKey?: string;
   positionState?: AssetHolding["positionState"];
-}
-
-interface ReferencePrice {
-  price: string;
-  quotedAt: string;
-  source: string;
 }
 
 interface TokenMetadata {
@@ -1001,13 +999,22 @@ class CoinGeckoEvmPrices {
     }
   }
 
-  async read(
-    config: EvmChainConfig,
-    contracts: string[],
-    observedAt: string,
-    signal?: AbortSignal,
-    includeNative = true,
-  ): Promise<Map<string, ReferencePrice>> {
+  async read(input: {
+    config: EvmChainConfig;
+    contracts: string[];
+    observedAt: string;
+    signal?: AbortSignal;
+    includeNative?: boolean;
+    symbols?: ReadonlyMap<string, string>;
+    previousSnapshot?: AssetSnapshot;
+  }): Promise<Map<string, ReferencePrice>> {
+    const {
+      config,
+      contracts,
+      observedAt,
+      signal,
+      includeNative = true,
+    } = input;
     const prices = new Map<string, ReferencePrice>();
     if (includeNative) {
       const url = new URL("/api/v3/simple/price", COINGECKO_ORIGIN);
@@ -1068,7 +1075,61 @@ class CoinGeckoEvmPrices {
         }
       }
     }
+    if (input.symbols) {
+      await guardEvmReferencePrices({
+        sourceKind: config.sourceKind,
+        chain: config.chain,
+        prices,
+        symbols: input.symbols,
+        previousSnapshot: input.previousSnapshot,
+        signal,
+        readReferences: (coinIds) => this.readReferencePrices(coinIds, signal),
+      });
+    }
     return prices;
+  }
+
+  private async readReferencePrices(
+    coinIds: string[],
+    signal?: AbortSignal,
+  ): Promise<Map<string, ReferencePrice>> {
+    const ids = [...new Set(coinIds)];
+    const quotes = new Map<string, ReferencePrice>();
+    if (ids.length === 0) return quotes;
+    const url = new URL("/api/v3/simple/price", COINGECKO_ORIGIN);
+    url.searchParams.set("ids", ids.join(","));
+    url.searchParams.set("vs_currencies", "usd");
+    url.searchParams.set("include_last_updated_at", "true");
+    const response = await this.get(url, signal);
+    if (!response) return quotes;
+    if (!response.ok) {
+      throw assetResponseError(`CoinGecko 参考价读取失败（HTTP ${response.status}）`, response);
+    }
+    const root = record(await response.json(), "CoinGecko 参考价响应");
+    for (const id of ids) {
+      const quote = parseReferencePrice(id, root[id]);
+      if (quote) quotes.set(id, quote);
+    }
+    return quotes;
+  }
+}
+
+function parseReferencePrice(id: string, value: unknown): ReferencePrice | null {
+  if (value === undefined) return null;
+  try {
+    const coin = record(value, `CoinGecko ${id} 参考价响应`);
+    const updatedAt = coin.last_updated_at;
+    const quotedAt = typeof updatedAt === "number" && Number.isSafeInteger(updatedAt)
+      ? new Date(updatedAt * 1000)
+      : null;
+    if (!quotedAt || Number.isNaN(quotedAt.getTime())) return null;
+    return {
+      price: decimal(coin.usd, `${id}.usd`),
+      quotedAt: quotedAt.toISOString(),
+      source: `CoinGecko ${id}/USD 参考价格`,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -1208,14 +1269,16 @@ async function readFullSnapshot(input: {
   const prices = await new CoinGeckoEvmPrices(
     input.services,
     input.request,
-  ).read(
-    input.config,
-    [...metadata.keys()],
-    input.observedAt,
-    input.signal,
-    nativeBalances.some(({ quantity }) => decimalCompare(quantity, "0") > 0) ||
+  ).read({
+    config: input.config,
+    contracts: [...metadata.keys()],
+    observedAt: input.observedAt,
+    signal: input.signal,
+    includeNative: nativeBalances.some(({ quantity }) => decimalCompare(quantity, "0") > 0) ||
       protocolBalances.some(({ priceAsset }) => priceAsset === `evm:${input.config.chainId}:native`),
-  );
+    symbols: new Map(tokenBalances.map((balance) => [balance.sourceAsset, balance.symbol])),
+    previousSnapshot: input.previousSnapshot,
+  });
   const snapshot = snapshotTokenCandidates(
     buildSnapshot(
       [...nativeBalances, ...tokenBalances, ...protocolBalances],
@@ -1301,18 +1364,26 @@ export class ProductionEvmWatchSourceRefresher implements AssetSourceRefresher {
       const prices = await new CoinGeckoEvmPrices(
         this.services,
         this.request,
-      ).read(
+      ).read({
         config,
-        [...new Set(contracts)],
-        attemptedAt,
+        contracts: [...new Set(contracts)],
+        observedAt: attemptedAt,
         signal,
-        source.snapshot.holdings.some(
+        includeNative: source.snapshot.holdings.some(
           ({ sourceAsset, sourceProduct }) =>
             sourceAsset === `evm:${config.chainId}:native` ||
             sourceProduct === "lido-withdrawal-request" ||
             sourceProduct === "lista-slisbnb-withdrawal-request",
         ),
-      );
+        symbols: new Map(
+          source.snapshot.holdings.flatMap((holding) =>
+            holding.sourceAsset
+              ? [[holding.sourceAsset, holding.symbol] as const]
+              : [],
+          ),
+        ),
+        previousSnapshot: source.snapshot,
+      });
       const balances: DiscoveredBalance[] = source.snapshot.holdings.map((holding) => ({
         sourceAsset: holding.sourceAsset ?? `evm:${config.chainId}:${holding.symbol}`,
         contractAddress: holding.sourceAsset?.startsWith(`evm:${config.chainId}:0x`)
