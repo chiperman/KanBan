@@ -1,7 +1,7 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
+import type { Vertex } from "./interpolate";
 import type { TrendBounds } from "./layout";
-
-import { type AssetTrendChartPoint, type AssetTrendEvent } from "./shared";
+import type { AssetTrendChartPoint, AssetTrendEvent } from "./shared";
 
 export function FundingEventMarker({
   cx,
@@ -33,53 +33,55 @@ export function FundingEventMarker({
   );
 }
 
-type CurveFundingMarker = {
-  day: string;
-  cx: number;
-  cy: number;
-  kinds: AssetTrendEvent["kind"][];
-};
-
-// 真实估值走共用坐标。估值空缺时只从已绘制的路径量取标记位置，提示和收益数据仍保留空值。
-export function FundingEventOverlay({ points, values, bounds, pathRef, type }: {
-  points: AssetTrendChartPoint[];
-  values: (number | null)[];
-  bounds: TrendBounds;
+type FundingPath = {
+  vertices: Vertex[];
   pathRef: RefObject<SVGPathElement | null>;
   type: string;
-}) {
-  const [markers, setMarkers] = useState<CurveFundingMarker[]>([]);
-  useLayoutEffect(() => {
-    const first = values.findIndex(value => value !== null);
-    const last = values.findLastIndex(value => value !== null);
-    const path = pathRef.current;
-    const nextMarkers: CurveFundingMarker[] = [];
-    for (let i = first; i >= 0 && i <= last; i++) {
-      const { day, events } = points[i];
-      if (!events?.length) continue;
-      const cx = bounds.x(i);
-      const value = values[i];
-      let cy: number;
-      if (value === null) {
-        const length = path?.getTotalLength();
-        if (!path || !length) continue;
-        let lower = 0;
-        let upper = length;
-        for (let iteration = 0; iteration < 28; iteration++) {
-          const middle = (lower + upper) / 2;
-          if (path.getPointAtLength(middle).x < cx) lower = middle;
-          else upper = middle;
-        }
-        cy = path.getPointAtLength((lower + upper) / 2).y;
-      } else cy = bounds.y(value);
-      nextMarkers.push({ day, cx, cy, kinds: events.map(event => event.kind) });
-    }
-    setMarkers(nextMarkers);
-  }, [points, values, bounds, pathRef, type]);
+};
 
-  return markers.map(marker => (
-    <g className="recharts-reference-dot" key={marker.day}><FundingEventMarker {...marker} /></g>
-  ));
+// 只在缺少估值的日期量取当帧路径。提示和收益数据仍保留空值。
+function CurveMarker({ cx, cy, kinds, pathRef, vertices, type }: FundingPath & {
+  cx: number;
+  cy?: number;
+  kinds: AssetTrendEvent["kind"][];
+}) {
+  const [pathY, setPathY] = useState(cy);
+  useLayoutEffect(() => {
+    if (cy !== undefined) return;
+    const path = pathRef.current;
+    const length = path?.getTotalLength();
+    if (!path || !length) return setPathY(undefined);
+    let lower = 0;
+    let upper = length;
+    for (let iteration = 0; iteration < 28; iteration++) {
+      const middle = (lower + upper) / 2;
+      if (path.getPointAtLength(middle).x < cx) lower = middle;
+      else upper = middle;
+    }
+    setPathY(path.getPointAtLength((lower + upper) / 2).y);
+  }, [cx, cy, pathRef, vertices, type]);
+  return <FundingEventMarker cx={cx} cy={cy ?? pathY} kinds={kinds} />;
+}
+
+export function FundingEventOverlay({ points, bounds, ...path }: FundingPath & {
+  points: AssetTrendChartPoint[];
+  bounds: TrendBounds;
+}) {
+  const events = useMemo(() => points.flatMap(({ day, events }, index) =>
+    events?.length ? [{ day, index, kinds: events.map(event => event.kind) }] : []), [points]);
+  const { vertices } = path;
+  if (!vertices.length) return null;
+  let cursor = 0;
+  return events.map(({ day, index, kinds }) => {
+    if (index < vertices[0].index || index > vertices[vertices.length - 1].index) return null;
+    while (vertices[cursor].index < index) cursor++;
+    const vertex = vertices[cursor].index === index ? vertices[cursor] : undefined;
+    return (
+      <g className="recharts-reference-dot" key={day}>
+        <CurveMarker cx={vertex?.x ?? bounds.x(index)} cy={vertex?.y} kinds={kinds} {...path} />
+      </g>
+    );
+  });
 }
 
 export function FundingEventLegend({ points }: { points: AssetTrendChartPoint[] }) {

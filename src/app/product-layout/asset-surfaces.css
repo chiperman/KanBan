@@ -261,6 +261,13 @@ body {
   touch-action: pan-y pinch-zoom;
 }
 
+/* 减弱动效时全局的极短过渡仍会让 SVG 路径测量读到上一帧。 */
+@media (prefers-reduced-motion: reduce) {
+  .total-trend-chart-wrap > svg * {
+    transition-property: none;
+  }
+}
+
 .total-trend-chart-wrap {
   position: relative;
   min-width: 0;
