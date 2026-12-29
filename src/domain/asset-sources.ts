@@ -31,15 +31,19 @@ export interface AssetSourceSummary {
 }
 
 export type WorkbenchSource = Omit<AssetSourceSummary, "credentialReference" | "permissions">;
-export type SourceConnection = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
+type SourceIdentity = Pick<AssetSourceSummary, "id" | "kind" | "accountId">;
+export type SourceConnection = SourceIdentity & Pick<AssetSourceSummary, "credentialReference" | "lifecycle">;
+
+export function matchesSourceIdentity(current: SourceIdentity, expected: SourceIdentity): boolean {
+  return current.id === expected.id && current.kind === expected.kind && current.accountId === expected.accountId;
+}
 
 export function matchesSourceConnection(
   current: SourceConnection,
   expected: SourceConnection,
 ): boolean {
-  return current.lifecycle !== "disconnected" &&
-    current.id === expected.id && current.kind === expected.kind &&
-    current.accountId === expected.accountId && current.credentialReference === expected.credentialReference;
+  return current.lifecycle !== "disconnected" && matchesSourceIdentity(current, expected) &&
+    current.credentialReference === expected.credentialReference;
 }
 
 export function hasPortfolioSnapshot(source: Pick<AssetSourceSummary, "lifecycle" | "snapshot">): boolean {

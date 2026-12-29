@@ -31,6 +31,37 @@ export interface SourceInvestmentPoint {
 
 export class InvalidSourceInvestmentHistoryError extends Error {}
 
+/** sourceId 指向本地来源或独立整账。外部账本的账户编号只在其平台内有意义，名称保留导入时的原值。 */
+export function assertHistoryAccountBindings(histories: readonly SourceInvestmentHistory[]): void {
+  const bySource = new Map<string, SourceInvestmentHistory>();
+  const byAccount = new Map<string, string>();
+  for (const history of histories) {
+    const { sourceId, provider, accountId, currency } = history;
+    const account = JSON.stringify([provider, accountId]);
+    const source = byAccount.get(account);
+    if (source !== undefined && source !== sourceId) {
+      throw new InvalidSourceInvestmentHistoryError("导入目标来源身份不匹配，同一外部账户的历史不能归属多个来源");
+    }
+    const previous = bySource.get(sourceId);
+    if (previous && (previous.provider !== provider || previous.accountId !== accountId || previous.currency !== currency)) {
+      throw new InvalidSourceInvestmentHistoryError("导入账户与已有历史不一致，请核对平台、账户和币种");
+    }
+    bySource.set(sourceId, history);
+    byAccount.set(account, sourceId);
+  }
+}
+
+/** 仅在同一绑定下比较原始事实，允许追加记录和等值金额的不同小数位数。 */
+export function preservesHistoryRecords(original: SourceInvestmentHistory, incoming: SourceInvestmentHistory): boolean {
+  if (original.openingInvestment.day !== incoming.openingInvestment.day ||
+      decimalCompare(original.openingInvestment.amount, incoming.openingInvestment.amount) !== 0) return false;
+  const records = new Map(incoming.records.map(row => [row.id, row]));
+  return original.records.every(row => {
+    const next = records.get(row.id);
+    return next && next.day === row.day && next.kind === row.kind && decimalCompare(next.amount, row.amount) === 0;
+  });
+}
+
 function assertDay(day: unknown): asserts day is string {
   if (!isCalendarDay(day)) throw new InvalidSourceInvestmentHistoryError("来源历史日期无效");
 }

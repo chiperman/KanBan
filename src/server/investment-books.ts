@@ -18,7 +18,7 @@ import type { DailyAssetTrendObservation, InvestmentCashflow } from "@/server/po
 import { cryptoHistoryMembers, needsCryptoHistoryStart, projectCryptoHistory } from "@/domain/crypto-history";
 import type { ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 import { scopeAssetObservations } from "@/domain/total-asset-trend";
-import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
+import { assertHistoryAccountBindings, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
 import { InvestmentBookCommandError, parseInvestmentBookCommandInput, requireValuationChoices } from "@/server/investment-book-errors";
 
@@ -362,6 +362,7 @@ export class InvestmentBookLedger {
     const { book, history, records } = parseInvestmentBookCommandInput(() => prepareBookHistoryImport(bookId, value));
     if (!isIsoInstant(capturedAt) || Date.parse(history.importedAt) > Date.parse(capturedAt)) throw new InvestmentBookCommandError("不能导入未来记录");
     const state = this.read();
+    parseInvestmentBookCommandInput(() => assertHistoryAccountBindings([...state.imports, history]));
     const prefix = bookHistoryPrefix(history);
     const incoming = new Map(records.map(row => [row.id, row]));
     const valuations = new Map<string, BookRecord>();
@@ -376,10 +377,8 @@ export class InvestmentBookLedger {
       }
       incoming.delete(row.id);
     }
-    if (!incoming.size && state.imports.some(old =>
-      old.provider === history.provider && old.accountId === history.accountId && old.sourceId === history.sourceId &&
-      old.records.length === history.records.length && old.openingBasis === history.openingBasis &&
-      old.accountName === history.accountName && old.sourceLabel === history.sourceLabel)) {
+    if (!incoming.size && state.imports.some(old => old.sourceId === history.sourceId &&
+      old.records.length === history.records.length && old.openingBasis === history.openingBasis)) {
       requireValuationChoices([], choices);
       return;
     }

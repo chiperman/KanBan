@@ -4,6 +4,12 @@ import type { SqliteRow } from "@/server/persistence/contracts";
 import type { InvestmentCashflow } from "@/server/ports";
 import type { DatabaseSync } from "node:sqlite";
 
+function storedHistory(row: SqliteRow): SourceInvestmentHistory {
+  const history = parseSourceInvestmentHistory(JSON.parse(row.payload_json as string));
+  if (history.sourceId !== row.source_id) throw new Error("来源投资历史原件与保存的来源身份不匹配");
+  return history;
+}
+
 /** SQLite 资金与来源投资历史查询；不承担写入或事务。 */
 export class SqliteInvestmentReadStore {
   constructor(private readonly database: DatabaseSync) {}
@@ -43,13 +49,13 @@ export class SqliteInvestmentReadStore {
 
   getSourceInvestmentHistory(sourceId: string): SourceInvestmentHistory | null {
     const row = this.database.prepare(
-      "SELECT payload_json FROM asset_source_investment_histories WHERE source_id = ?",
-    ).get(sourceId) as { payload_json: string } | undefined;
-    return row ? parseSourceInvestmentHistory(JSON.parse(row.payload_json)) : null;
+      "SELECT source_id, payload_json FROM asset_source_investment_histories WHERE source_id = ?",
+    ).get(sourceId) as SqliteRow | undefined;
+    return row ? storedHistory(row) : null;
   }
 
   listSourceInvestmentHistories(): SourceInvestmentHistory[] {
-    return (this.database.prepare("SELECT payload_json FROM asset_source_investment_histories ORDER BY source_id").all() as { payload_json: string }[])
-      .map(row => parseSourceInvestmentHistory(JSON.parse(row.payload_json)));
+    return (this.database.prepare("SELECT source_id, payload_json FROM asset_source_investment_histories ORDER BY source_id").all() as SqliteRow[])
+      .map(storedHistory);
   }
 }

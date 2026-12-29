@@ -139,10 +139,19 @@ test("备份往返保留全部受支持来源类型及手工与自动来源恢�
     "evm-watch-ethereum", "evm-watch-bsc", "manual"] as const;
   for (const kind of kinds) {
     const state = businessState();
-    state.assetSources[0] = source("automatic", kind);
+    state.assetSources[0] = { ...source("automatic", kind), label: "平台更新后的名称", displayName: "自定义名称" };
+    if (kind !== "longbridge") {
+      assert.throws(() => decodeBackupDocument(encodeBackupDocument(state, at).contents), /来源类型不匹配/);
+    }
+    state.dailyAssetSnapshots[0].sources[0].kind = kind;
+    state.dailyAssetTrendObservations[0].sources[0].kind = kind;
+    state.importedAssetSourceHistoryObservations[0].kind = kind;
+    state.assetSources[1].label = "改名后的手工账户";
     const before = structuredClone(state);
     const { state: restored } = decodeBackupDocument(encodeBackupDocument(state, at).contents);
     assert.equal(restored.assetSources[0].kind, kind);
+    assert.equal(restored.dailyAssetSnapshots[0].sources[0].label, "automatic");
+    assert.deepEqual(restored.sourceInvestmentHistories, state.sourceInvestmentHistories);
     assert.equal(restored.assetSources[0].credentialReference, null);
     assert.equal(restored.assetSources[0].lifecycle, kind === "manual" ? "connected" : "disconnected");
     assert.equal(restored.assetSources[0].sync.status, kind === "manual" ? "current" : "expired");

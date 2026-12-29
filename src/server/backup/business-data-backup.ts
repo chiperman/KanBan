@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
+import { matchesSourceIdentity } from "@/domain/asset-sources";
+import { assertHistoryAccountBindings } from "@/domain/source-investment-history";
 import type { Clock } from "@/server/ports";
 import {
   atomicWritePrivateFile,
@@ -30,7 +32,7 @@ export type {
   BusinessDataState,
 } from "./document-codec";
 
-/** 上传落盘的体积上限。实测本机全量业务数据约 1.5 MB，趋势观测仍会增长。 */
+/** 新导出的文件也应能重新上传。已有的本地文件仍可直接预演与恢复。 */
 export const MAX_BACKUP_CONTENTS_BYTES = 32 * 1024 * 1024;
 /** 上传文件名落盘前必须可安全使用；与本机导出产物同规则。 */
 const BACKUP_FILE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*\.json$/i;
@@ -53,9 +55,13 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
     return path.join(this.backupDirectory, fileName);
   }
 
-  /** 完整写入私有临时文件后，以硬链接原子创建目标；同名时重试，不覆盖备份。 */
-  private async saveBackup(fileName: string, contents: string): Promise<string> {
+  /** 导出和上传均先试恢复，再以硬链接原子创建目标；同名时重试，不覆盖备份。 */
+  private async saveBackup(fileName: string, contents: string) {
     this.backupPath(fileName);
+    if (Buffer.byteLength(contents, "utf8") > MAX_BACKUP_CONTENTS_BYTES) {
+      throw new Error(`备份文件超过 ${MAX_BACKUP_CONTENTS_BYTES / (1024 * 1024)} MB，无法保存为可上传的业务备份`);
+    }
+    const { checksum } = await this.validateContents(contents);
     const base = fileName;
     const stem = base.slice(0, -".json".length);
     const temporaryPath = path.join(this.backupDirectory, `.backup-${randomUUID()}.tmp`);
@@ -65,7 +71,7 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
         const candidate = attempt === 0 ? base : `${stem}-${attempt}.json`;
         try {
           await link(temporaryPath, this.backupPath(candidate));
-          return candidate;
+          return { fileName: candidate, checksum };
         } catch (error) {
           if (typeof error !== "object" || error === null || !("code" in error) || error.code !== "EEXIST") {
             throw error;
@@ -77,16 +83,32 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
     }
   }
 
-  private async decode(fileName: string) {
-    const decoded = decodeBackupDocument(await readPrivateFile(this.backupPath(fileName)));
+  private async validateContents(contents: string) {
+    const decoded = decodeBackupDocument(contents);
     await this.store.validateBusinessData(decoded.state);
     return decoded;
+  }
+
+  private async decode(fileName: string) {
+    return this.validateContents(await readPrivateFile(this.backupPath(fileName)));
   }
 
   private previewFor(
     { state, omitted, checksum }: ReturnType<typeof decodeBackupDocument>,
     current: BusinessDataState,
   ): BackupRestorePreview {
+    // 空库可以直接恢复。已有的身份在预演和替换事务内各核对一次，允许名称和授权状态变化。
+    const existing = new Map(current.assetSources.map(source => [source.id, source]));
+    for (const source of state.assetSources) {
+      const previous = existing.get(source.id);
+      if (previous && !matchesSourceIdentity(previous, source)) {
+        throw new Error("备份与本机同一来源的类型或账户不一致，请核对备份中的账户");
+      }
+    }
+    assertHistoryAccountBindings([
+      ...(current.sourceInvestmentHistories ?? []), ...(current.investmentBooks?.imports ?? []),
+      ...(state.sourceInvestmentHistories ?? []), ...(state.investmentBooks?.imports ?? []),
+    ]);
     const { investmentBooks } = current;
     const bookFacts = investmentBooks ? investmentBooks.records.length + investmentBooks.members.length : 0;
     const dropsBooks = !state.investmentBooks && bookFacts > 0;
@@ -132,13 +154,9 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
   async exportBackup(fileName?: string) {
     const createdAt = this.clock.now().toISOString();
     const requestedFileName = fileName ?? `asset-dashboard-${createdAt.replace(/[:.]/g, "-")}.json`;
-    const { contents, checksum } = encodeBackupDocument(await this.store.readBusinessData(), createdAt);
-    const resolvedFileName = await this.saveBackup(requestedFileName, contents);
-    return {
-      fileName: resolvedFileName,
-      checksum,
-      warning: SENSITIVE_ASSET_DATA_WARNING,
-    };
+    const { contents } = encodeBackupDocument(await this.store.readBusinessData(), createdAt);
+    const saved = await this.saveBackup(requestedFileName, contents);
+    return { ...saved, warning: SENSITIVE_ASSET_DATA_WARNING };
   }
 
   async previewRestore(fileName: string): Promise<BackupRestorePreview> {
@@ -173,15 +191,7 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
     contents: string;
     fileName: string;
   }): Promise<{ fileName: string; warning: string }> {
-    const size = Buffer.byteLength(input.contents, "utf8");
-    if (size > MAX_BACKUP_CONTENTS_BYTES) {
-      throw new Error(
-        `备份文件超过 ${MAX_BACKUP_CONTENTS_BYTES / (1024 * 1024)} MB，请确认选择的是业务数据备份`,
-      );
-    }
-    const { state } = decodeBackupDocument(input.contents);
-    await this.store.validateBusinessData(state);
-    const fileName = await this.saveBackup(input.fileName, input.contents);
+    const { fileName } = await this.saveBackup(input.fileName, input.contents);
     return { fileName, warning: SENSITIVE_ASSET_DATA_WARNING };
   }
 
