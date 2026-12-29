@@ -8,19 +8,32 @@ export function prepareBookIndexes(
   { ledgers, state }: Pick<NonNullable<PortfolioData["performance"]>, "ledgers" | "state">,
   { currentDay, sources, manualRecords }: Pick<PortfolioData, "currentDay" | "sources" | "manualRecords">,
 ) {
-  let prepared: ReturnType<typeof prepareInvestmentBook>[] | undefined;
+  function prepare(ledger: typeof ledgers[number]) {
+    const entry = prepareInvestmentBook({ ...ledger, state, currentDay, sources, manualRecords });
+    let previous: { amount: string | null; index: InvestmentIndex } | undefined;
+    return (liveSources: WorkbenchSource[]) => {
+      const { amount, historyComparison } = entry.resolve(liveSources);
+      if (previous?.amount === amount) return previous.index;
+      const index = indexInvestmentBook({ ...entry.analyze(amount), historyComparison }, state.unassignedLegacyIds.length > 0);
+      previous = { amount, index };
+      return index;
+    };
+  }
+  let prepared: ReturnType<typeof prepare>[] | undefined;
+  let history: InvestmentIndex[] | undefined;
+  let last: InvestmentIndex[] | undefined;
   const cache = new WeakMap<WorkbenchSource[], InvestmentIndex[]>();
   return (liveSources: WorkbenchSource[]) => {
-    const previous = cache.get(liveSources);
-    if (previous) return previous;
-    prepared ??= ledgers.map(ledger => prepareInvestmentBook({
-      ...ledger, state, currentDay, sources, manualRecords,
-    }));
-    const indexes = prepared.map(entry => {
-      const { amount, historyComparison } = entry.resolve(liveSources);
-      return indexInvestmentBook({ ...entry.analyze(amount), historyComparison }, state.unassignedLegacyIds.length > 0);
-    });
-    cache.set(liveSources, indexes);
-    return indexes;
+    let indexes = cache.get(liveSources);
+    if (!indexes) {
+      prepared ??= ledgers.map(prepare);
+      const next = prepared.map(read => read(liveSources));
+      indexes = last && next.every((index, i) => index === last?.[i]) ? last : next;
+      last = indexes;
+      cache.set(liveSources, indexes);
+    }
+    // 首次进入收益时可能已经有行情。这里只复用今天以前的区间。
+    history ??= indexes;
+    return { allIndexes: indexes, historicalIndexes: history };
   };
 }

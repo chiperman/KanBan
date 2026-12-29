@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import { useMotionDuration } from "../live-update-motion";
 
 const COUNTER_DURATION_MS = 1_200;
 const EASING_PRECISION = 1_000_000;
@@ -89,6 +90,7 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
 }: LiveCounterProps) {
   const transitionKey = transition?.key;
   const durationMs = transition?.durationMs ?? COUNTER_DURATION_MS;
+  const motionDuration = useMotionDuration(durationMs);
   const counterRef = useRef<ElementType>(null);
   const renderedValueRef = useRef<ParsedCounterValue | null>(null);
   const previousResetKeyRef = useRef(resetKey);
@@ -103,6 +105,7 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
     const counter = counterRef.current;
     if (!counter) return;
 
+    const duration = motionDuration.current;
     const target = parseCounterValue(value);
     latestValueRef.current = value;
     const shouldAnimate = animate && (
@@ -205,7 +208,7 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
 
       const step = (now: number) => {
         if (cancelled) return;
-        const progress = Math.min((now - startedAt) / durationMs, 1);
+        const progress = Math.min((now - startedAt) / duration, 1);
         const eased =
           progress < 0.5
             ? 4 * (progress ** 3)
@@ -260,7 +263,7 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
     } else {
       startAnimation();
     }
-  }, [animate, animationKey, durationMs, paused, resetKey, transitionKey, value]);
+  }, [animate, animationKey, durationMs, motionDuration, paused, resetKey, transitionKey, value]);
 
   useLayoutEffect(() => () => {
     cancelAnimationRef.current?.();

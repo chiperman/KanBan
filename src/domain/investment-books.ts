@@ -892,8 +892,16 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
 }
 
 export function prepareInvestmentBook(input: BookInput) {
-  const { project, resolve } = bookLedger(input, "ledger");
-  return { project, resolve, analyze: (amount: string | null) => analyzeBookLedger(project(amount), input.state) };
+  const { project, resolve, initial } = bookLedger(input, "ledger");
+  // 同一份工作台数据只有当日估值可随报价改变。缺价、手工覆盖和正式收盘仍由 project 判定。
+  const base = project(initial.amount);
+  const funding = bookFunding(base, input.state.unassignedLegacyIds.length > 0);
+  const history = analyzeBookLedger(base, input.state, funding);
+  function analyze(amount: string | null) {
+    if (amount === initial.amount) return history;
+    return analyzeBookLedger(project(amount), input.state, funding, history.points);
+  }
+  return { resolve, analyze };
 }
 
 export function projectInvestmentBook(input: BookInput) {
@@ -970,9 +978,13 @@ export function analyzeInvestmentBook(input: BookInput) {
   return analyzeBookLedger(projectInvestmentBook(input), input.state);
 }
 
-function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
+function analyzeBookLedger(
+  ledger: Ledger,
+  state: BookViewState,
+  funding = bookFunding(ledger, state.unassignedLegacyIds.length > 0),
+  history?: (Pick<BookPoint, "day" | "total" | "netInvestment" | "basis"> & { estimate?: string })[],
+) {
   const { book, members, opening, records, scopeChanges, valuations, historyComparison } = ledger;
-  const funding = bookFunding(ledger, state.unassignedLegacyIds.length > 0);
   const firstRecordDay = records.reduce<string | null>((day, row) =>
     day === null || row.day < day ? row.day : day, null);
   valuations.sort((a, b) => a.day.localeCompare(b.day));
@@ -981,10 +993,14 @@ function analyzeBookLedger(ledger: Ledger, state: BookViewState) {
     ? (firstRecordDay < firstAssetPointDay ? firstRecordDay : firstAssetPointDay)
     : firstRecordDay ?? firstAssetPointDay;
   // 历史点是区间计算的输入。仅为当前值和摘要计算自期初以来的累计盈亏与收益率。
-  const points = valuations.map(({ day, amount, basis, estimate }) => ({
-    day, total: amount, netInvestment: funding.point(day, null).netInvestment,
-    basis, ...(estimate !== undefined && { estimate }),
-  }));
+  const points = valuations.map(({ day, amount, basis, estimate }, index) => {
+    const prior = history?.[index];
+    if (prior?.day === day && prior.total === amount && prior.basis === basis && prior.estimate === estimate) return prior;
+    return {
+      day, total: amount, netInvestment: funding.point(day, null).netInvestment,
+      basis, ...(estimate !== undefined && { estimate }),
+    };
+  });
   function cumulative(point: typeof points[number] | undefined) {
     return point ? { ...point, ...funding.point(point.day, point.total) } : null;
   }
