@@ -37,7 +37,7 @@ pnpm dev
 | `pnpm exec next typegen` | 新检出或清理 `.next/` 后，单独运行类型检查前生成路由类型 |
 | `pnpm test` | 依次执行 `pnpm typecheck`、[`pnpm design:lint`](scripts/lint-design-tokens.mjs)、[`pnpm test:unit`](scripts/run-unit-tests.mjs)，不启动浏览器 |
 | `pnpm build` / [`pnpm start`](scripts/run-local-next.mjs) | 构建应用和官方集成，使用已有产物启动服务。开发启动也会先构建集成 |
-| `pnpm landing:build --check` | 核对独立介绍页的 UI SDK 控件和许可证。需要重新生成时运行 `pnpm landing:build` |
+| `pnpm landing:build --check` | 核对独立介绍页的 UI SDK 控件、许可证和 Radix 配色样式。需要重新生成时运行 `pnpm landing:build` |
 | `pnpm ci:verify` | 在临时数据目录中执行[完整应用验证](.github/CONTRIBUTING.md#检查与合并)，包括介绍页、生产构建和官方集成 |
 
 ## 文档

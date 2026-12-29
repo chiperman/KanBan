@@ -1,45 +1,26 @@
 @layer ui-sdk;
 
-@import "assets/radix/gray.css";
-@import "assets/radix/gray-dark.css";
-@import "assets/radix/teal.css";
-@import "assets/radix/teal-dark.css";
-@import "assets/radix/red.css";
-@import "assets/radix/red-dark.css";
-@import "assets/radix/green.css";
-@import "assets/radix/green-dark.css";
-@import "assets/radix/blue.css";
-@import "assets/radix/blue-dark.css";
-@import "assets/radix/iris.css";
-@import "assets/radix/iris-dark.css";
-@import "assets/radix/pink.css";
-@import "assets/radix/pink-dark.css";
-@import "assets/radix/amber.css";
-@import "assets/radix/amber-dark.css";
-@import "assets/radix/black-alpha.css";
-@import "assets/radix/white-alpha.css";
-
 @font-face {
   font-family: Doto;
-  src: url("assets/fonts/Doto-ROND-wght.ttf") format("truetype");
+  src: url("assets/fonts/Doto-ROND-wght.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
   font-family: Geist;
-  src: url("assets/fonts/Geist-Regular.ttf") format("truetype");
+  src: url("assets/fonts/Geist-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
   font-family: Geist;
-  src: url("assets/fonts/Geist-SemiBold.ttf") format("truetype");
+  src: url("assets/fonts/Geist-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-display: swap;
 }
 @font-face {
   font-family: "Geist Mono";
-  src: url("assets/fonts/GeistMono-Regular.ttf") format("truetype");
+  src: url("assets/fonts/GeistMono-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }

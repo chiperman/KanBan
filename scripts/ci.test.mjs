@@ -15,7 +15,10 @@ test("文档跳过应用，介绍页生成器单独或随官网资源变更仍�
     { app: false, landingOnly: false });
   assert.deepEqual(scopeForFiles(["landing/index.html"]), landing);
   assert.deepEqual(scopeForFiles([generator]), landing);
-  const files = [generator, "landing/assets/ui-sdk-controls.js", "landing/assets/radix/amber.css", "docs/ui.md"];
+  const files = [
+    generator, "landing/assets/ui-sdk-controls.js", "landing/assets/radix/colors.css",
+    "landing/assets/fonts/Doto-ROND-wght.woff2", "docs/ui.md",
+  ];
   assert.deepEqual(scopeForFiles(files), landing);
   assert.deepEqual(scopeForFiles([...files, ".github/workflows/pages.yml"]), full);
 });

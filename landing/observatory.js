@@ -107,6 +107,16 @@
   let frame = null;
   let visible = false;
   let contextAvailable = Boolean(context);
+  function showFallback() {
+    root.dataset.ready = "false";
+    if (root.querySelector(".observatory-fallback")) return;
+    const image = new Image(800, 800);
+    image.className = "observatory-fallback";
+    image.alt = "";
+    image.src = "assets/observatory.svg";
+    root.querySelector(".observatory-sculpture").prepend(image);
+  }
+  if (!contextAvailable) showFallback();
   let size = 0;
   let pixelRatio = 1;
   let spin = 0;
@@ -232,7 +242,7 @@
   reduce.addEventListener("change", reset);
   canvas?.addEventListener("contextlost", () => {
     contextAvailable = false;
-    root.dataset.ready = "false";
+    showFallback();
     syncMotion();
   });
   canvas?.addEventListener("contextrestored", () => {

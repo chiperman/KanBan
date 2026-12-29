@@ -16,14 +16,10 @@ const landingFiles = new Set([
   "landing/demo-settings.js", "landing/demo-settings.css",
   "landing/assets/icon.svg", "landing/assets/observatory.svg",
   "landing/assets/ui-sdk-controls.js", "landing/assets/ui-sdk-LICENSE.txt",
-  ...["Doto-ROND-wght.ttf", "Geist-Regular.ttf", "Geist-SemiBold.ttf", "GeistMono-Regular.ttf",
+  ...["Doto-ROND-wght.woff2", "Geist-Regular.woff2", "Geist-SemiBold.woff2", "GeistMono-Regular.woff2",
     "OFL-Doto.txt", "OFL-Geist.txt", "OFL-GeistMono.txt", "OFL-Newsreader.txt",
   ].map(name => `landing/assets/fonts/${name}`),
-  ...["LICENSE", "amber-dark.css", "amber.css", "black-alpha.css", "blue-dark.css", "blue.css",
-    "gray-dark.css", "gray.css", "green-dark.css", "green.css", "iris-dark.css", "iris.css",
-    "pink-dark.css", "pink.css", "red-dark.css", "red.css", "sand-dark.css", "teal-dark.css",
-    "teal.css", "violet-dark.css", "white-alpha.css",
-  ].map(name => `landing/assets/radix/${name}`),
+  "landing/assets/radix/LICENSE", "landing/assets/radix/colors.css",
 ]);
 
 export function scopeForFiles(files) {

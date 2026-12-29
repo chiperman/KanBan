@@ -21,14 +21,15 @@
     />
     <title>KanBan — 资产，一眼看全。</title>
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="assets/radix/colors.css" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="demo-settings.css" />
+    <script defer src="observatory.js"></script>
     <script defer src="assets/ui-sdk-controls.js"></script>
     <script defer src="demo-data.js"></script>
     <script defer src="demo-chart.js"></script>
     <script defer src="demo-settings.js"></script>
     <script defer src="demo.js"></script>
-    <script defer src="observatory.js"></script>
     <script defer src="script.js"></script>
   </head>
   <body>
@@ -302,14 +303,16 @@
           </div>
           <div class="observatory" aria-hidden="true">
             <div class="observatory-sculpture" aria-hidden="true">
-              <img
-                class="observatory-fallback"
-                src="assets/observatory.svg"
-                alt=""
-                width="800"
-                height="800"
-                fetchpriority="high"
-              />
+              <noscript>
+                <img
+                  class="observatory-fallback"
+                  src="assets/observatory.svg"
+                  alt=""
+                  width="800"
+                  height="800"
+                  fetchpriority="high"
+                />
+              </noscript>
               <canvas
                 class="observatory-canvas"
                 width="800"
