@@ -46,14 +46,23 @@ export function pluginReferencePrices(packages: Packages, services: ExternalServ
 
 export function pluginConfigurationVerifier(packages: Packages): ExternalServiceVerifier {
  return async input => {
-   for (const [id, params] of [
+   const installed = current(packages);
+   const [coinGecko, ethereum, bsc] = ([
      ["plugin:coingecko", { key: input.coinGeckoDemoApiKey }],
      ["evm-watch-ethereum", { url: input.ethereumRpcUrl }],
      ["evm-watch-bsc", { url: input.bscRpcUrl }],
-   ] as const) {
-     const pkg = current(packages).find(p => p.manifest.id === id);
+   ] as const).map(([id, params]) => {
+     const pkg = installed.find(p => p.manifest.id === id);
      if (!pkg?.available()) throw new AssetSourcePluginUnavailableError();
-     await invokePlugin(pkg, "extension.call", { method: "verify", input: params }, context());
-   }
+     return () => invokePlugin(pkg, "extension.call", { method: "verify", input: params }, context());
+   });
+   // 同一 RPC 服务可能共用配额。写队列等所有验证结束，再按原顺序报告错误。
+   const sharedOrigin = new URL(input.ethereumRpcUrl).origin === new URL(input.bscRpcUrl).origin;
+   const results = await Promise.allSettled(sharedOrigin
+     ? [coinGecko(), ethereum()]
+     : [coinGecko(), ethereum(), bsc()]);
+   const failed = results.find(result => result.status === "rejected");
+   if (failed) throw failed.reason;
+   if (sharedOrigin) await bsc();
  };
 }
