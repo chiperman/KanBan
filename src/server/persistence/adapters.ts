@@ -123,6 +123,10 @@ export class DatabaseFormalSettlementExecutions implements FormalSettlementExecu
 export class DatabaseFormalDailySettlements implements FormalDailySettlements {
   constructor(private readonly database: FormalDailySettlementDatabase) {}
 
+  statusByAnchorKey(anchorKey: string) {
+    return this.database.formalDailySettlementStatus(anchorKey);
+  }
+
   list() {
     return this.database.listFormalDailySettlements();
   }

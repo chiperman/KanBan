@@ -156,6 +156,7 @@ export interface AssetFullRefreshStateDatabase {
 
 /** 正式日结适配器所需的最小数据库接口。 */
 export interface FormalDailySettlementDatabase {
+  formalDailySettlementStatus: FormalDailySettlements["statusByAnchorKey"];
   listFormalDailySettlements: FormalDailySettlements["list"];
   recordFormalDailySettlementIfAbsent: FormalDailySettlements["recordIfAbsent"];
 }

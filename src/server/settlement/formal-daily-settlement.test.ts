@@ -94,6 +94,10 @@ class FixedClock implements Clock {
 class RecordedSettlements implements FormalDailySettlements {
   readonly values: FormalDailySettlement[] = [];
 
+  async statusByAnchorKey(anchorKey: string) {
+    return this.values.find((value) => value.anchor.key === anchorKey)?.status;
+  }
+
   async list(): Promise<FormalDailySettlement[]> {
     return this.values;
   }

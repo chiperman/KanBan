@@ -259,6 +259,10 @@ export class InMemoryAssetFullRefreshState implements AssetFullRefreshState {
 export class InMemoryFormalDailySettlements implements FormalDailySettlements {
   private settlements: FormalDailySettlement[] = [];
 
+  async statusByAnchorKey(anchorKey: string) {
+    return this.settlements.find((value) => value.anchor.key === anchorKey)?.status;
+  }
+
   async list(): Promise<FormalDailySettlement[]> {
     return structuredClone(this.settlements);
   }

@@ -113,6 +113,10 @@ export class SqliteDashboardReadModel {
     return this.investments.listSourceInvestmentHistories();
   }
 
+  formalDailySettlementStatus(anchorKey: string) {
+    return this.formalSettlements.statusByAnchorKey(anchorKey);
+  }
+
   listFormalDailySettlementsSync(): FormalDailySettlement[] {
     return this.formalSettlements.list();
   }
