@@ -11,7 +11,7 @@ import { VibeButton } from "../vibe/vibe-button";
 import { VibeSelect } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
 import { useTablePagination, VibeTablePagination } from "../vibe/vibe-table-pagination";
-import { share, type HoldingGroup, type Position } from "./model";
+import { holdingAccounts, share, type HoldingGroup, type Position } from "./model";
 import type { TableBookmark } from "./navigation";
 
 export function PositionAmount({ value, visible, scheme, unit }: {
@@ -52,21 +52,6 @@ function PositionCells({ row, visible, scheme }: { row: Position | HoldingGroup 
   </>;
 }
 
-export function PositionSources({ rows, ...context }: TableContext & { rows: Position[] }) {
-  return <section className="slim-section">
-    <h2>持仓来源</h2>
-    <div className="slim-table-wrap"><table className="slim-table"><thead>
-      <tr><th>来源</th><th>数量</th><th>成本价</th><th>浮盈亏</th><th>市值 · {context.currency}</th></tr>
-    </thead>
-    <tbody>{rows.map(row => <tr key={row.key} onClick={event => {
-      if (!(event.target as Element).closest("button")) context.onSource(row.source.id);
-    }}>
-      <td><SourceCell row={row} onSource={context.onSource} /></td>
-      <PositionCells row={row} {...context} />
-    </tr>)}</tbody></table></div>
-  </section>;
-}
-
 export function useHoldingsTable(groups: HoldingGroup[] | null, scope: string, saved?: TableBookmark) {
   const [expanded, setExpanded] = useState<string | null>(saved?.expanded ?? null);
   const [size, setSize] = useState(saved?.size ?? "25");
@@ -84,7 +69,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
   table: ReturnType<typeof useHoldingsTable>;
   ascending: boolean;
   onSort(): void;
-  onPosition(key: string): void;
+  onPosition(key: string, sourceId?: string): void;
 }) {
   const { currency, visible, onSource } = context;
   const { expanded, setExpanded, size, setSize, page } = table;
@@ -97,11 +82,12 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
     <div className="slim-table-wrap">
       <table className="slim-table" data-testid="asset-positions"><thead>
         <tr><th>资产</th>{account ? <><th>数量</th><th>成本价</th><th>浮盈亏</th>{valueSort}</> :
-          <><th className="slim-sources">分布来源</th><th>数量</th><th>单价</th>{valueSort}<th>占比</th></>}</tr>
+          <><th className="slim-sources">持有账户</th><th>数量</th><th>单价</th>{valueSort}<th>范围占比</th></>}</tr>
       </thead><tbody>
         {page.visibleItems.map(group => {
           const { key, label, holding, parts, sources } = group;
-          const many = parts.length > 1;
+          const children = sources.length > 1 ? holdingAccounts(group) : parts;
+          const many = children.length > 1;
           const open = key === expanded && many;
           const name = holding?.name && holding.name !== label ? holding.name : "";
           function visit() { if (holding) onPosition(key); else onSource(sources[0].id); }
@@ -123,20 +109,26 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
                   <VibeButton type="button" size="compact" variant="text" className="slim-stack"
                     aria-expanded={open} onClick={() => setExpanded(open ? null : key)}>
                     {sources.slice(0,3).map(source => <SourceSymbol key={source.id} source={source} />)}
-                    <small>{sources.length > 1 ? `${sources.length} 个来源` : `${parts.length} 项持仓`}</small>
+                    <small>{sources.length > 1 ? `${sources.length} 个账户` : `${parts.length} 项持仓`}</small>
                   </VibeButton>}</td>
                 <MarketCells row={group} total={total} visible={visible} />
               </>}
             </tr>
-            {open && parts.map(row => <tr className="slim-child" key={row.key} onClick={event => {
-              if (!(event.target as Element).closest("button")) onSource(row.source.id);
-            }}>
-              <td>{row.holding && assetHoldingDisplayName(row.holding)}</td>
-              {account ? <PositionCells row={row} {...context} /> : <>
-                <td className="slim-sources"><SourceCell row={row} onSource={onSource} /></td>
-                <MarketCells row={row} total={total} visible={visible} />
-              </>}
-            </tr>)}
+            {open && children.map(row => {
+              const part = "parts" in row ? row.parts[0] : row;
+              const visitPart = () => onPosition(key, part.source.id);
+              return <tr className="slim-child" key={part.key} onClick={event => {
+                if (!(event.target as Element).closest("button")) visitPart();
+              }}>
+                <td><VibeButton type="button" variant="text" size="compact" onClick={visitPart}>
+                  {sources.length > 1 ? label : part.holding && assetHoldingDisplayName(part.holding)}
+                </VibeButton></td>
+                {account ? <PositionCells row={row} {...context} /> : <>
+                  <td className="slim-sources"><SourceCell row={part} onSource={onSource} /></td>
+                  <MarketCells row={row} total={total} visible={visible} />
+                </>}
+              </tr>;
+            })}
           </Fragment>;
         })}
       </tbody></table>
@@ -158,7 +150,7 @@ function MarketCells({ row, total, visible }: { row: Position | HoldingGroup; to
     <td className="slim-quantity">{!visible ? "••••••" : quantity == null ? "—" : formatAssetQuantity(quantity)}</td>
     <td>{!visible ? "••••••" : price != null && holding ?
       <AssetFinancialValue>{formatAssetUnitPrice(price, holding.assetClass)}</AssetFinancialValue> : "—"}</td>
-    <td>{visible && value == null ? holding?.valuation.status === "unvalued" ? "未估值" : "无法折算" :
+    <td>{visible && value == null ? holding?.valuation.status === "quote-unavailable" ? "暂无报价" : holding?.valuation.status === "unvalued" ? "未估值" : "无法折算" :
       <PositionAmount value={value} visible={visible} />}</td>
     <td>{ratio ? <div className="slim-share"><i><span style={{ width: ratio.width + "%" }} /></i>{ratio.label}</div> : "—"}</td>
   </>;

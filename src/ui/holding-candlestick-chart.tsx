@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { longbridgeQuoteTime, type LongbridgeRealtimeQuote } from "@/domain/longbridge-realtime";
 import type { AssetHolding, LongbridgeHoldingCandlePeriod, LongbridgeHoldingCandlestick, LongbridgeHoldingTrendPoint } from "@/server/ports";
 import { applyHoldingChartQuote, chartDecimal, holdingChartQuote, holdingQuotePeriod, type HoldingChartData } from "@/ui/holding-candlestick-live";
-import { HoldingCandlestickPlot } from "@/ui/holding-candlestick-plot";
+import { HoldingCandlestickPlot, type CandleWindow } from "@/ui/holding-candlestick-plot";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
@@ -110,7 +110,11 @@ function createChartSession(sourceId: string, symbol: string) {
   return { cache, clear, invalidate, read, receiveQuote };
 }
 
-export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId }: {
+export type CandleViewport = { period: LongbridgeHoldingCandlePeriod; window?: CandleWindow };
+
+export function HoldingCandlestickChart({ viewport, onViewportChange, holding, name, inline, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId }: {
+  viewport?: CandleViewport;
+  onViewportChange?(value: CandleViewport): void;
   holding: AssetHolding;
   name: string;
   inline?: boolean;
@@ -123,7 +127,8 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
 }) {
   const { currency, symbol } = holding;
   const [expanded, setExpanded] = useState(false);
-  const [period, setPeriod] = useState<LongbridgeHoldingCandlePeriod>("day");
+  const [period, setPeriod] = useState<LongbridgeHoldingCandlePeriod>(viewport?.period ?? "day");
+  const range = useRef(viewport?.window);
   const session = useMemo(() => createChartSession(sourceId, symbol), [sourceId, symbol]);
   const [loaded, setLoaded] = useState<{ session: typeof session; period: LongbridgeHoldingCandlePeriod; data: LoadedData } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -238,7 +243,12 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
   const description = `${symbol}，${currency}，常规盘，未复权，${symbol.endsWith(".US") ? "纽约时间" : "交易所时间"}`;
   const periods = (
         <div className="holding-candlestick-chart__periods">
-          <VibeSegmentedControl<LongbridgeHoldingCandlePeriod> label="K线周期" options={PERIODS} value={period} onValueChange={setPeriod} />
+          <VibeSegmentedControl<LongbridgeHoldingCandlePeriod> label="K线周期" options={PERIODS} value={period} onValueChange={next => {
+            if (period === next) return;
+            range.current = undefined;
+            setPeriod(next);
+            onViewportChange?.({ period: next });
+          }} />
         </div>
   );
   const chart = (
@@ -255,7 +265,10 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
         </VibeNotice> : null}
         {current ? (
           <div aria-busy={loading}>
-            <HoldingCandlestickPlot candles={current.candles} currency={currency} key={`${sourceId}:${symbol}:${period}`} period={period} profitColorScheme={profitColorScheme} realtimeQuote={quote ?? undefined} symbol={symbol} trend={current.trend} />
+            <HoldingCandlestickPlot initialWindow={range.current} onWindowChange={window => {
+              range.current = window;
+              onViewportChange?.({ period, window });
+            }} candles={current.candles} currency={currency} key={`${sourceId}:${symbol}:${period}`} period={period} profitColorScheme={profitColorScheme} realtimeQuote={quote ?? undefined} symbol={symbol} trend={current.trend} />
           </div>
         ) : (
           <div className="holding-candlestick-chart__status" role="status">

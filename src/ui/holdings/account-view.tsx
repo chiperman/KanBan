@@ -1,3 +1,4 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { useState, type ReactNode } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { WorkbenchSource } from "@/domain/asset-sources";
@@ -7,7 +8,7 @@ import type { BookMember } from "@/domain/source-investment-book";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { formatAssetAmount } from "../asset-price-display";
 import type { AssetSourceView } from "../asset-source-card/types";
-import { AssetSourceTrend } from "../asset-source-card/source-trend";
+import { AssetSourceTrend, type AccountTrendState } from "../asset-source-card/source-trend";
 import { ManualAssetHistory } from "../asset-source-card/manual-asset-history";
 import { useAssetTrendRange } from "../asset-trend-panel";
 import { balanceReview, BalanceReview } from "../balance-review";
@@ -16,14 +17,17 @@ import { useManualRecordDeletion } from "../manual-record-delete-dialog";
 import type { ProfitColorScheme } from "../profit-color-scheme";
 import { formatShanghaiShortDateTime } from "../shanghai-date-time";
 import { SourceSymbol } from "../source-symbol";
-import { VibeButton } from "../vibe/vibe-button";
+import { VibeButton, VibeButtonSurface } from "../vibe/vibe-button";
 import { VibeSearchField } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
 import { categoryOf } from "./model";
 import { PositionAmount } from "./table";
 
 export function AccountView({ source, sources, members, currentDay, visible, scheme, currency, snapshot, manualRecords,
-  total, share, trendHistory, onSource, children }: {
+  total, share, trendHistory, trend, onTrendChange, count, onSource, children }: {
+  trend?: AccountTrendState;
+  onTrendChange(next: AccountTrendState): void;
+  count: number;
   trendHistory?: AssetSourceView["trendHistory"];
   source: WorkbenchSource;
   sources: WorkbenchSource[];
@@ -51,34 +55,39 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const history = data && "history" in data ? data.history : [];
   const name = assetSourceDisplayName(source);
   const review = visible && balanceReview(records);
-  const autoRange = useAssetTrendRange();
-  const manualRange = useAssetTrendRange({ preset: "all", customRange: null });
+  const range = useAssetTrendRange(trend ?? { preset: manual ? "all" : "1m", customRange: null });
   const heading = <>
-    <h1><SourceSymbol source={source} />{name}</h1>
+    <div className="slim-actions">
+      <h1><SourceSymbol source={source} />{name}</h1>
+      <Popover>
+        <PopoverTrigger render={<VibeButtonSurface size="compact" variant="text">切换账户<VibeIcon name="chevron" /></VibeButtonSurface>} />
+        <PopoverContent className="source-selector account-switcher" aria-label="切换账户" side="bottom" align="start" sideOffset={8} collisionPadding={12}>
+          <VibeSearchField fieldId="account-source-query" label="搜索来源" hideLabel placeholder="搜索来源" value={search} onValueChange={setSearch} />
+          <div className="source-options">{filtered.map(row => <VibeButton type="button" variant="text" key={row.id} title={assetSourceDisplayName(row)} aria-pressed={row.id === source.id}
+            onClick={() => { if (row.id !== source.id) { setEditing(null); onSource(row.id); } }}>
+            <SourceSymbol source={row} /><span>{assetSourceDisplayName(row)}<small>{categoryOf(row)}{row.lifecycle === "disconnected" && " · 已断开"}</small></span>
+            {row.id === source.id && <VibeIcon name="check" still />}
+          </VibeButton>)}
+          {!filtered.length && <p className="slim-empty">没有匹配的来源</p>}</div>
+        </PopoverContent>
+      </Popover>
+    </div>
     {manual && <VibeButton type="button" variant="outline" onClick={() => setEditing(undefined)}>
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
-  return <div className="slim-account">
-    <aside aria-label="切换来源">
-      <VibeSearchField fieldId="account-source-query" label="搜索来源" hideLabel placeholder="搜索来源" value={search} onValueChange={setSearch} />
-      <div>{filtered.map(row => <VibeButton type="button" variant="text" key={row.id} title={assetSourceDisplayName(row)} aria-pressed={row.id === source.id}
-        onClick={() => { if (row.id !== source.id) { setEditing(null); onSource(row.id); } }}>
-        <SourceSymbol source={row} /><span>{assetSourceDisplayName(row)}<small>{categoryOf(row)}{row.lifecycle === "disconnected" && " · 已断开"}</small></span>
-        {row.id === source.id && <VibeIcon name="check" still />}
-      </VibeButton>)}
-      {!filtered.length && <p className="slim-empty">没有匹配的来源</p>}</div>
-    </aside>
-    <div className="slim-section slim-enter" key={source.id}>
+  return <div className="slim-account slim-section slim-enter">
       <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}
-        range={{ ...(manual ? manualRange : autoRange), currentDay, firstDay: manual ? firstDay : history[0]?.day }}
+        range={{ ...range, currentDay, firstDay: manual ? firstDay : history[0]?.day }}
         reportingCurrency={manual && latest ? latest.currency : currency} showSensitiveInfo={visible} formatAmount={formatAssetAmount}
         historyStatus={!data ? <p className="trend-note" role="status">正在读取余额走势…</p> :
           "error" in data ? <p className="trend-note" role="alert">{data.error}
             <VibeButton variant="text" size="compact" type="button" onClick={retry}>重试</VibeButton></p> : null}
-        account={{ heading, latest: manual ? latest?.amount : total, share,
-          conversion: manual ? latest && <small>截至 {latest.day}{latest.currency !== currency && visible &&
-            <>　≈ <PositionAmount visible value={total ?? null} unit={currency} /></>}</small> :
-            <small>{source.lifecycle === "disconnected" ? "已断开" : source.sync.status === "expired" ? "上次成功同步" : "同步于"} {formatShanghaiShortDateTime(source.sync.lastSuccessfulAt)}</small>,
+        account={{ heading, trend, onTrendChange, count: manual ? records.length : count, latest: manual ? latest?.amount : total, share,
+          conversion: latest && latest.currency !== currency && visible &&
+            <small>≈ <PositionAmount visible value={total ?? null} unit={currency} /></small>,
+          updated: manual ? latest?.day : formatShanghaiShortDateTime(source.sync.lastSuccessfulAt),
+          updateLabel: manual ? "最近记录" : source.lifecycle === "disconnected" ? "已断开 · 最后同步" :
+            source.sync.status === "expired" ? "上次成功同步" : "同步于",
           holdings: !manual && children,
           records: manual ? interaction => <div className="assets-manual">
             {review && <BalanceReview record={review} name={name} />}
@@ -91,6 +100,5 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
         currentDay={currentDay} defaultCurrency={defaultManualAssetRecordCurrency(records)} records={records} record={editing}
         member={members.find(member => member.sourceId === source.id)} onClose={() => setEditing(null)} />}
       {visible && deletion.dialog}
-    </div>
   </div>;
 }

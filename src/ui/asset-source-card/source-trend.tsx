@@ -7,7 +7,7 @@ import { AssetFinancialValue } from "../asset-financial-value";
 import { VibeButton } from "../vibe/vibe-button";
 import { VibeSegmentedControl } from "@/ui/vibe/vibe-segmented-control";
 import { useTablePagination, VibeTablePagination } from "../vibe/vibe-table-pagination";
-import { useMemo, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ReportingCurrency } from "@/domain/valuation";
@@ -16,6 +16,11 @@ import { rangeDays } from "@/domain/investment-performance-trend";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { assetSourceTrendModel, indexSourceTrend } from "./source-trend-model";
 import type { AssetSourceView } from "./types";
+
+export type AccountTrendState = Pick<AssetTrendRange, "preset" | "customRange"> & {
+  selection?: { day: string; from?: string };
+  expanded: boolean;
+};
 
 export type RecordInteraction = {
   selectedDay?: string;
@@ -37,6 +42,11 @@ export function AssetSourceTrend({
   source: AssetSourceView;
   account?: {
     heading: ReactNode;
+    trend?: AccountTrendState;
+    onTrendChange(next: AccountTrendState): void;
+    count: number;
+    updated?: string;
+    updateLabel: string;
     latest?: string;
     conversion?: ReactNode;
     share?: string;
@@ -60,7 +70,7 @@ export function AssetSourceTrend({
     index, trendCurrency, rangeDays(preset, currentDay, firstDay, customRange),
   ), [index, trendCurrency, preset, currentDay, firstDay, customRange]);
   const records = points.filter(point => point.observed && point.status === "complete" && point.amount != null);
-  const selection = useTrendSelection(records.map(point => point.day), range, isManual || !account ? "all" : "1m");
+  const selection = useTrendSelection(records.map(point => point.day), range, isManual || !account ? "all" : "1m", account?.trend?.selection);
   const end = selection.selectedDay ?? customRange?.endDay ?? records.at(-1)?.day;
   const single = selection.from ? undefined : selection.selectedDay;
   const first = selection.from ?? (single ? records.findLast(row => row.day < single)?.day : customRange?.startDay ?? records[0]?.day);
@@ -68,7 +78,15 @@ export function AssetSourceTrend({
   const initial = records.find(point => point.day === first)?.amount;
   const { hoverDay, setHoverDay } = selection;
   const [view, setView] = useState<"holdings" | "records">("holdings");
-  const historical = !!(selection.selectedDay || customRange);
+  const [expanded, setExpanded] = useState(account?.trend?.expanded ?? isManual);
+  const showChart = !account || expanded || view === "records";
+  useLayoutEffect(() => {
+    if (!account) return;
+    account.onTrendChange({ preset, customRange, expanded,
+      selection: historyStatus ? account.trend?.selection :
+        selection.selectedDay ? { day: selection.selectedDay, from: selection.from } : undefined });
+  });
+  const historical = showChart && !!(selection.selectedDay || customRange);
   const primary = historical || !account ? balance : account.latest;
   const delta = balance != null && initial != null && first !== end ? decimalSubtract(balance, initial) : null;
   const interaction = {
@@ -90,21 +108,7 @@ export function AssetSourceTrend({
     {display(balance)}
     {delta != null && <span>变动 {display(delta, true)}</span>}
   </div>;
-  return <>
-    {account && <>
-      <div className="ledger-heading">{account.heading}{!historyStatus && selection.controls}</div>
-      <div className="account-metrics">
-        <article><span>{historical ? "历史余额" : "账户余额"}</span><div>{display(primary)}</div>
-          {!historical && account.conversion}
-          {historical && <small>{end}</small>}
-        </article>
-        {!historyStatus && <article><span>{single ? "较上次变化" : "区间变动"}</span><div>{display(delta, true)}</div>
-          <small>{first && end ? dateSpan(first, end) : "需两条完整记录"}</small>
-        </article>}
-        {!historical && account.share && <article><span>资产占比</span><div><AssetFinancialValue>{account.share}</AssetFinancialValue></div></article>}
-      </div>
-    </>}
-    <section
+  const chart = <section
       className="asset-trend source-trend"
       data-testid={`asset-source-trend-${source.id}`}
     >
@@ -129,8 +133,30 @@ export function AssetSourceTrend({
       {!historyStatus && showSensitiveInfo && notice ? (
         <p className="trend-note">{notice}</p>
       ) : null}
-    </section>
-    {account?.records?.(interaction)}
+    </section>;
+  return <>
+    {account && <>
+      <div className="ledger-heading">{account.heading}
+        {!isManual && view === "holdings" && <VibeButton type="button" variant="outline" aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}>{expanded ? "收起" : "查看"}余额走势</VibeButton>}
+      </div>
+      {showChart && !historyStatus && selection.controls}
+      <div className="account-metrics holding-metrics">
+        <article><span>{historical ? "历史余额" : "账户余额"}</span><div>{display(primary)}</div>
+          {!historical && account.conversion}
+          {historical && <small>{end}</small>}
+        </article>
+        {!historical && <article><span>占总资产</span><div><AssetFinancialValue>{showSensitiveInfo ? account.share ?? "—" : "••••••"}</AssetFinancialValue></div></article>}
+        <article><span>{isManual ? "记录数量" : "持仓数量"}</span><div><AssetFinancialValue unit={isManual ? "笔" : "项"}>{showSensitiveInfo ? account.count : "••••••"}</AssetFinancialValue></div></article>
+        {(!showChart || historyStatus || (isManual && !historical)) ?
+          <article><span>{account.updateLabel}</span><div className="slim-quantity">{account.updated ?? "—"}</div></article> :
+          <article><span>{single ? "较上次变化" : "区间变动"}</span><div>{display(delta, true)}</div>
+          <small>{first && end ? dateSpan(first, end) : "需两条完整记录"}</small>
+        </article>}
+      </div>
+    </>}
+    {showChart && (account?.records ?
+      <div className="manual-detail">{chart}{account.records(interaction)}</div> : chart)}
     {account?.holdings && <>
       <VibeSegmentedControl<typeof view>
         label="账户明细"

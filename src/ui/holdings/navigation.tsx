@@ -1,28 +1,33 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
-import type { SourceCategory } from "./model";
+import type { CandleViewport } from "../holding-candlestick-chart";
+import type { AccountTrendState } from "../asset-source-card/source-trend";
+import type { HoldingScope, SourceCategory } from "./model";
 
 export type TableBookmark = { expanded: string | null; size: string; page: number; scope: string };
 type Filters = {
+  mode: "assets" | "accounts";
+  directoryQuery: string;
   query: string;
   accountQuery: string;
   selected: string[];
   category: SourceCategory | null;
   small: boolean;
   ascending: boolean;
-  list: TableBookmark;
-  account: TableBookmark;
+  table?: TableBookmark;
 };
-type View = { source?: string; position?: string };
+type View = { source?: string; position?: string; focus?: HoldingScope };
 type Frame = {
-  view: View;
+  view?: View;
+  candle?: CandleViewport;
+  trend?: AccountTrendState;
   parent?: Frame;
   scroll: number;
   previousURL: string;
-  filters: Filters;
+  filters?: Filters;
 };
 
 // 仅在当前页面会话保留浏览路径。URL 不记录筛选文字、仓位标识或金额。
@@ -42,29 +47,50 @@ export function useHoldingsNavigation() {
   const params = useSearchParams();
   const frames = useContext(HistoryContext)!;
   const key = params.get("detail");
-  const frame = key ? frames.get(key) : undefined;
   const initialSource = params.get("source");
-  const root: View | undefined = initialSource ? { source: initialSource } : undefined;
-  const view = frame?.view ?? root;
-  const previous = useRef(frame);
+  const target = key ? frames.get(key) : undefined;
+  const [root] = useState<Frame>(() => {
+    // 从来源设置重挂工作台时，沿原路径找回列表状态。
+    let ancestor = target;
+    while (ancestor?.parent) ancestor = ancestor.parent;
+    return ancestor?.previousURL === "" ? ancestor : {
+      view: initialSource ? { source: initialSource } : undefined, scroll: 0, previousURL: "",
+    };
+  });
+  const frame = target ?? root;
   useLayoutEffect(() => {
-    const prior = previous.current;
-    previous.current = frame;
-    if (prior === frame) return;
-    const top = prior && prior.parent === frame ? prior.scroll : 0;
-    window.scrollTo({ top, behavior: "instant" });
+    const top = frame.scroll;
+    // 异步图表可能尚未占满原高度。恢复到目标后即停止，用户滚动优先。
+    const observer = new ResizeObserver(restore);
+    function restore() {
+      window.scrollTo({ top, behavior: "instant" });
+      if (Math.abs(window.scrollY - top) < 1) observer.disconnect();
+    }
+    function remember() {
+      observer.disconnect();
+      frame.scroll = window.scrollY;
+    }
+    observer.observe(document.body);
+    restore();
+    window.addEventListener("scroll", remember);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", remember);
+    };
   }, [frame]);
 
-  function navigate(view: View, filters: Filters, replace: boolean) {
+  function navigate(view: View, replace: boolean) {
     const url = new URL(window.location.href);
     const id = crypto.randomUUID();
     const previousURL = url.pathname + url.search;
+    frame.scroll = window.scrollY;
+    const filters = frame.filters;
     url.searchParams.set("detail", id);
     frames.set(id, {
-      view, filters,
-      parent: replace ? frame?.parent : frame,
-      previousURL: replace && frame ? frame.previousURL : previousURL,
-      scroll: replace && frame ? frame.scroll : window.scrollY,
+      view, filters: view.position || !filters ? filters : { ...filters, table: undefined, accountQuery: "", ascending: false },
+      parent: replace ? frame.parent : frame,
+      previousURL: replace && frame !== root ? frame.previousURL : previousURL,
+      scroll: 0,
     });
     if (replace) {
       if (key) frames.delete(key);
@@ -74,14 +100,14 @@ export function useHoldingsNavigation() {
     }
   }
   function back() {
-    if (!frame) return;
+    if (frame === root) return;
     if (window.history.state?.holdingsFrame === key) window.history.back();
     // 从来源设置回到详情后，前一个浏览器条目是设置页，此时按原来的父级路径返回。
     else window.history.replaceState(null, "", frame.previousURL);
   }
   return {
-    view, parent: frame?.parent?.view ?? root, navigate, back,
-    direct: !!root && !frame?.parent && !view?.position,
-    saved: frame?.filters,
+    frame, view: frame.view, parent: frame.parent?.view, navigate, back,
+    direct: !!initialSource && !frame.parent && !frame.view?.position,
+    saved: frame.filters,
   };
 }
