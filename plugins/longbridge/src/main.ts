@@ -67,6 +67,7 @@ serveAssetSourcePlugin((_prices, runtime) => {
         case "holdingTrend": result = await connection.holdingCandlesticks.readFiveDayTrend(p.args[0] as never); break;
         case "benchmarkCandlesticks": result = await connection.benchmarkCandlesticks.readDailyCandlesticks(p.args[0] as never); break;
         case "settlementCandles": result = await connection.settlementCandles.readDailyCandles(p.args[0] as never); break;
+        case "trades": result = await connection.trades.readTrades(p.args[0] as never); break;
         case "tradingCalendar": result = await connection.tradingCalendar.readTradingDays(p.args[0] as never); break;
         case "dailyAsset": result = await connection.readDailyAsset(p.args[0] as AssetSourceSummary, p.args[1] as LongbridgeAccountIdentity, p.args[2] as string, context.signal); break;
         case "subscribeQuotes": {

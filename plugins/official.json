@@ -52,7 +52,7 @@
     {
       "id": "longbridge",
       "label": "长桥 Longbridge",
-      "summary": "账户、持仓、行情（只读）",
+      "summary": "账户、持仓、行情、历史成交（只读）",
       "publisher": "KanBan",
       "homepage": "https://github.com/chiperman/KanBan",
       "assetSource": true

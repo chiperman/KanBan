@@ -13,8 +13,11 @@ import { openSqliteDashboard, type SqliteDashboardComposition } from "./sqlite-d
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { manualAssetRecordChange } from "@/domain/manual-asset-records";
 import { SqliteLongbridgeDailyAssets } from "./sqlite-longbridge-daily-assets";
+import { SqliteLongbridgeTrades } from "./sqlite-longbridge-trades";
 import { sourceRefreshLeaseKey } from "./sqlite-refresh-state-store";
 import type { LongbridgeDailyAsset, LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
+import type { LongbridgeTradeCacheStore } from "@/server/asset-sources/longbridge-trades";
+import type { LongbridgeTrade, LongbridgeTradeDayFilter, LongbridgeTradeListFilter } from "@/domain/longbridge-trades";
 
 import { type BusinessDataState } from "@/server/backup/business-data-backup";
 import type { InvestmentCashflowStore } from "@/server/investment-cashflows";
@@ -25,11 +28,13 @@ import type { AssetSourceSummary, BinanceAuthorizationResult, BitAuthorizationRe
 /** SQLite 业务适配器；装配与启动交由组合根，跨表事务仍在此编排。 */
 export class SqliteDashboardDatabase
   implements DashboardDatabase, InvestmentCashflowStore, InvestmentBookStore, BackgroundCollectionStore,
-    AssetFullRefreshStateDatabase, FormalDailySettlementDatabase, FormalSettlementExecutionDatabase
+    AssetFullRefreshStateDatabase, FormalDailySettlementDatabase, FormalSettlementExecutionDatabase,
+    LongbridgeTradeCacheStore
 {
   private readonly database: DatabaseSync;
   private readonly stores: SqliteDashboardComposition;
   private readonly longbridgeDailyAssets: SqliteLongbridgeDailyAssets;
+  private readonly longbridgeTrades: SqliteLongbridgeTrades;
 
   constructor(
     databasePath: string,
@@ -37,6 +42,28 @@ export class SqliteDashboardDatabase
     this.stores = openSqliteDashboard(databasePath);
     this.database = this.stores.database;
     this.longbridgeDailyAssets = new SqliteLongbridgeDailyAssets(this.stores);
+    this.longbridgeTrades = new SqliteLongbridgeTrades(this.stores);
+  }
+
+  async readState(sourceId: string) {
+    return this.stores.transactions.read(() => this.longbridgeTrades.readState(sourceId));
+  }
+  async queryDays(sourceId: string, filter: LongbridgeTradeDayFilter) {
+    return this.stores.transactions.read(() => this.longbridgeTrades.queryDays(sourceId, filter));
+  }
+  async queryTrades(sourceId: string, filter: LongbridgeTradeListFilter) {
+    return this.stores.transactions.read(() => this.longbridgeTrades.queryTrades(sourceId, filter));
+  }
+  async replace(
+    sourceId: string,
+    credentialReference: string,
+    trades: LongbridgeTrade[],
+    attemptedAt: string,
+  ) {
+    return this.transaction(() => this.longbridgeTrades.replace(sourceId, credentialReference, trades, attemptedAt));
+  }
+  async recordFailure(sourceId: string, credentialReference: string, attemptedAt: string) {
+    return this.transaction(() => this.longbridgeTrades.recordFailure(sourceId, credentialReference, attemptedAt));
   }
 
   async listLongbridgeDailyAssets(now: string) {

@@ -14,6 +14,7 @@ export * from "./ports/synchronization";
 export * from "./ports/history";
 export * from "./ports/settlement";
 export * from "./ports/market-data";
+export * from "./ports/trades";
 export * from "./ports/investment";
 export * from "./ports/auth";
 export * from "./ports/secrets";

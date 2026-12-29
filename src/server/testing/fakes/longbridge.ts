@@ -9,7 +9,11 @@ import type {
   LongbridgeHoldingCandlestickReader,
   LongbridgeHoldingTrendPoint,
   LongbridgeOAuth,
+  LongbridgeTradeDaysResult,
+  LongbridgeTradeHistory,
+  LongbridgeTradeListResult,
 } from "@/server/ports";
+import type { LongbridgeTradeDayFilter, LongbridgeTradeListFilter } from "@/domain/longbridge-trades";
 import { mapLongbridgeSnapshot } from "@/server/asset-sources/longbridge";
 
 export interface FakeLongbridgeConfig {
@@ -154,5 +158,22 @@ export class FakeLongbridgeBenchmarkCandlestickReader
       close: (base + index * step).toFixed(2),
       time: new Date(start + index * 86_400_000).toISOString(),
     })).slice(-input.count);
+  }
+}
+
+export class FakeLongbridgeTrades implements LongbridgeTradeHistory {
+  async days(_source: AssetSourceSummary, _filter: LongbridgeTradeDayFilter): Promise<LongbridgeTradeDaysResult> {
+    return {
+      days: [],
+      sync: { lastSuccessfulAt: "2026-01-01T00:00:00.000Z", lastAttemptAt: "2026-01-01T00:00:00.000Z", refreshFailed: false },
+    };
+  }
+
+  async list(_source: AssetSourceSummary, _filter: LongbridgeTradeListFilter): Promise<LongbridgeTradeListResult> {
+    return {
+      trades: [],
+      total: 0,
+      sync: { lastSuccessfulAt: "2026-01-01T00:00:00.000Z", lastAttemptAt: "2026-01-01T00:00:00.000Z", refreshFailed: false },
+    };
   }
 }

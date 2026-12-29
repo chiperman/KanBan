@@ -7,6 +7,7 @@ import { ObservedFormalSettlementRunner } from "@/server/settlement/formal-settl
 import { LocalFormalSettlementScheduler } from "@/server/settlement/formal-settlement-scheduler";
 import path from "node:path";
 import { LongbridgeDailyAssets } from "@/server/asset-sources/longbridge-daily-assets";
+import { LongbridgeTrades } from "@/server/asset-sources/longbridge-trades";
 import { existsSync } from "node:fs";
 
 import { AssetSourceOnboarding } from "@/server/asset-source-onboarding";
@@ -88,6 +89,7 @@ export function createProductionServices(
   const longbridgeRuntime = longbridgePluginClient(() => packages().find(p => p.manifest.id === "longbridge"), database);
   const longbridge = longbridgeRuntime.client;
   const longbridgeDailyAssets = new LongbridgeDailyAssets(database, dataDir, clock, longbridge.readDailyAsset.bind(longbridge));
+  const longbridgeTrades = new LongbridgeTrades(database, longbridge.trades, clock);
   const assetSourceConnections = new DatabaseAssetSourceConnections(
     database,
     secrets,
@@ -163,6 +165,7 @@ export function createProductionServices(
     longbridgeConnections: longbridge,
     longbridgeBenchmarkCandlesticks: longbridge.benchmarkCandlesticks,
     longbridgeHoldingCandlesticks: longbridge.holdingCandlesticks,
+    longbridgeTrades,
     longbridgeOAuthState: new LongbridgeOAuthState(() => clock.now().getTime()),
     assetSourceConnections,
     assetSourceOnboarding,

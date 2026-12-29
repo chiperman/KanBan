@@ -32,6 +32,7 @@ import {
   FakeLongbridgeBenchmarkCandlestickReader,
   FakeLongbridgeHoldingCandlestickReader,
   FakeLongbridgeOAuth,
+  FakeLongbridgeTrades,
 } from "./longbridge";
 import { FakePrices } from "./prices";
 import {
@@ -63,6 +64,7 @@ export interface TestServices extends AppServices {
   longbridge: FakeLongbridgeOAuth;
   longbridgeBenchmarkCandlesticks: FakeLongbridgeBenchmarkCandlestickReader;
   longbridgeHoldingCandlesticks: FakeLongbridgeHoldingCandlestickReader;
+  longbridgeTrades: FakeLongbridgeTrades;
   longbridgeOAuthState: LongbridgeOAuthState;
   binance: FakeBinanceReadOnly;
   okx: FakeOkxReadOnly;
@@ -104,6 +106,7 @@ export function createTestServices(): TestServices {
   const longbridge = new FakeLongbridgeOAuth();
   const longbridgeBenchmarkCandlesticks = new FakeLongbridgeBenchmarkCandlestickReader();
   const longbridgeHoldingCandlesticks = new FakeLongbridgeHoldingCandlestickReader();
+  const longbridgeTrades = new FakeLongbridgeTrades();
   const binance = new FakeBinanceReadOnly(prices);
   const okx = new FakeOkxReadOnly();
   const bitget = new FakeBitgetReadOnly();
@@ -195,6 +198,7 @@ export function createTestServices(): TestServices {
     longbridge,
     longbridgeBenchmarkCandlesticks,
     longbridgeHoldingCandlesticks,
+    longbridgeTrades,
     longbridgeOAuthState: new LongbridgeOAuthState(() => clock.now().getTime()),
     binance,
     okx,

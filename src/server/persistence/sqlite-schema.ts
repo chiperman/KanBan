@@ -50,6 +50,34 @@ export class DashboardSchema {
         longbridge_valuation_json TEXT CHECK (longbridge_valuation_json IS NULL OR json_valid(longbridge_valuation_json)),
         synced_at TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS longbridge_trade_sync_states (
+        source_id TEXT PRIMARY KEY REFERENCES asset_sources(id) ON DELETE CASCADE,
+        credential_reference TEXT NOT NULL,
+        last_successful_at TEXT,
+        last_attempt_at TEXT NOT NULL,
+        refresh_failed INTEGER NOT NULL CHECK (refresh_failed IN (0, 1))
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS longbridge_trades (
+        source_id TEXT NOT NULL REFERENCES asset_sources(id) ON DELETE CASCADE,
+        trade_id TEXT NOT NULL,
+        order_id TEXT,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('buy', 'sell', 'unknown')),
+        price TEXT NOT NULL,
+        quantity TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        trade_done_at TEXT NOT NULL,
+        account_day TEXT NOT NULL,
+        market_day TEXT NOT NULL,
+        PRIMARY KEY (source_id, trade_id)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS longbridge_trades_source_time
+        ON longbridge_trades(source_id, trade_done_at DESC);
+      CREATE INDEX IF NOT EXISTS longbridge_trades_source_account_day
+        ON longbridge_trades(source_id, account_day);
+      CREATE INDEX IF NOT EXISTS longbridge_trades_source_symbol_market_day
+        ON longbridge_trades(source_id, symbol, market_day);
       CREATE TABLE IF NOT EXISTS asset_source_sync_states (
         source_id TEXT PRIMARY KEY REFERENCES asset_sources(id) ON DELETE CASCADE,
         status TEXT NOT NULL CHECK (status IN ('current', 'expired')),

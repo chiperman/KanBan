@@ -156,6 +156,12 @@ export class SqliteSchemaMigrationStore {
       });
       schemaVersion = "26";
     }
+    if (schemaVersion === "26") {
+      this.transaction(() => {
+        this.database.prepare("UPDATE schema_metadata SET value = '27' WHERE key = 'schema_version'").run();
+      });
+      schemaVersion = "27";
+    }
     if (schemaVersion !== String(SQLITE_SCHEMA_VERSION)) {
       throw new Error(`不支持的 SQLite schema 版本: ${schemaVersion}`);
     }

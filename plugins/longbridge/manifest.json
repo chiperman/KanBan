@@ -1,6 +1,6 @@
 {
   "id": "longbridge",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "protocolVersion": 1,
   "capabilities": [
     "assets.read",
@@ -12,10 +12,10 @@
   "description": {
     "label": "长桥 Longbridge",
     "fields": [],
-    "previewScope": "账户、持仓、行情（只读）"
+    "previewScope": "账户、持仓、行情、历史成交（只读）"
   },
   "metadata": {
-    "summary": "账户、持仓、行情（只读）",
+    "summary": "账户、持仓、行情、历史成交（只读）",
     "publisher": "KanBan",
     "homepage": "https://github.com/chiperman/KanBan"
   }

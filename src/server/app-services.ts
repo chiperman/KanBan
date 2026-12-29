@@ -23,6 +23,7 @@ import type {
   LongbridgeBenchmarkCandlestickReader,
   LongbridgeHoldingCandlestickReader,
   LongbridgeOAuth,
+  LongbridgeTradeHistory,
   ManualAssetRecords,
   OkxReadOnly,
   OwnerAuth,
@@ -68,6 +69,7 @@ export interface MarketServices {
   longbridge: LongbridgeOAuth;
   longbridgeBenchmarkCandlesticks: LongbridgeBenchmarkCandlestickReader;
   longbridgeHoldingCandlesticks: LongbridgeHoldingCandlestickReader;
+  longbridgeTrades: LongbridgeTradeHistory;
   longbridgeOAuthState: LongbridgeOAuthState;
   binance?: BinanceReadOnly;
   okx?: OkxReadOnly;

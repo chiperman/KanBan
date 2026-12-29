@@ -55,7 +55,7 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
    revalidate: async (authorization, observedAt, ctx) => await invokeBound("authorization.revalidate", { authorization, observedAt }, ctx.signal) as AssetSourcePluginAuthorization,
  };
  };
- const client: Pick<LongbridgeConnections, "status" | "checkCli" | "sdkAuthorizationExpiry" | "renewSdkAuthorization" | "loginCli" | "subscribeQuotes" | "readDailyAsset" | "holdingCandlesticks" | "benchmarkCandlesticks" | "settlementCandles" | "tradingCalendar" | "finishConnection" | "previewConnection"> & LongbridgeOAuth = {
+ const client: Pick<LongbridgeConnections, "status" | "checkCli" | "sdkAuthorizationExpiry" | "renewSdkAuthorization" | "loginCli" | "subscribeQuotes" | "readDailyAsset" | "holdingCandlesticks" | "benchmarkCandlesticks" | "settlementCandles" | "trades" | "tradingCalendar" | "finishConnection" | "previewConnection"> & LongbridgeOAuth = {
    start: redirectUri => call("start", [redirectUri]),
    finish: input => call("finish", [input]),
    revalidate: async input => await invoke("authorization.revalidate", { authorization: { credentials: input.credentials }, observedAt: input.observedAt }) as Awaited<ReturnType<LongbridgeOAuth["revalidate"]>>,
@@ -69,6 +69,7 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
    holdingCandlesticks: { readCandlesticks: input => call("holdingCandlesticks", [input]), readFiveDayTrend: input => call("holdingTrend", [input]) },
    benchmarkCandlesticks: { readDailyCandlesticks: input => call("benchmarkCandlesticks", [input]) },
    settlementCandles: { readDailyCandles: input => call("settlementCandles", [input]) },
+   trades: { readTrades: input => call("trades", [input]) },
    tradingCalendar: { readTradingDays: input => call("tradingCalendar", [input]) },
    subscribeQuotes(source, symbols, listener, status) {
      const controller = new AbortController();

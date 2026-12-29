@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { hasSourceCredential, isRefreshableAssetSource } from "@/domain/asset-sources";
 import { longbridgeQuotePrice } from "@/domain/longbridge-realtime";
 import { AssetReadError } from "../../sdk/asset-sync-diagnostics";
-import type { AssetSourceRefresher, AssetSourceSummary, LongbridgeAuthorizationResult, LongbridgeOAuth, LongbridgeHoldingCandlestickReader, LongbridgeBenchmarkCandlestickReader, FormalSettlementCandleReader, FormalSettlementTradingCalendar } from "@/server/ports";
+import type { AssetSourceRefresher, AssetSourceSummary, LongbridgeAuthorizationResult, LongbridgeOAuth, LongbridgeHoldingCandlestickReader, LongbridgeBenchmarkCandlestickReader, LongbridgeTradeReader, FormalSettlementCandleReader, FormalSettlementTradingCalendar } from "@/server/ports";
 import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
 import { cliIdentity, sameAccount } from "./longbridge-cli-identity";
 import { connectionReference, parseConnection, type LongbridgeConnection, type LongbridgeConnectionMode, type LongbridgeConnectionSource, type LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
@@ -13,6 +13,7 @@ import { ServeLongbridgeSourceRefresher } from "./longbridge-serve-assets";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
 import { LongbridgeServeQuoteHub, type LongbridgeServeQuote, type LongbridgeServeStatus, LongbridgeServeClient } from "./longbridge-serve-client";
 import { LongbridgeTradingCalendar } from "./longbridge-trading-calendar";
+import { readLongbridgeTrades } from "./longbridge-trades";
 import { dailyAssetQuery, LONG_BRIDGE_DAILY_PATH } from "../../sdk/longbridge-daily-query";
 
 const runFile = promisify(execFile);
@@ -230,6 +231,15 @@ export class LongbridgeConnections implements LongbridgeOAuth, AssetSourceRefres
   };
   readonly benchmarkCandlesticks: LongbridgeBenchmarkCandlestickReader = {
     readDailyCandlesticks: async input => this.market(await this.firstSource(), reader => new ServeLongbridgeBenchmarkCandlestickReader(reader).readDailyCandlesticks(input)),
+  };
+  readonly trades: LongbridgeTradeReader = {
+    readTrades: async input => {
+      const bound = this.binding(input.source);
+      return this.read(input.source.credentialReference!, bound,
+        signal => readLongbridgeTrades(signal),
+        async () => { throw new Error("当前长桥连接未启用 CLI，无法读取历史成交"); },
+        AbortSignal.timeout(55_000));
+    },
   };
   readonly tradingCalendar: FormalSettlementTradingCalendar = {
     readTradingDays: async input => {

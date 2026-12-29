@@ -44,6 +44,9 @@ function hasCurrentServices(
     services.longbridgeBenchmarkCandlesticks !== undefined &&
     services.longbridgeHoldingCandlesticks !== undefined &&
     typeof services.longbridgeHoldingCandlesticks.readFiveDayTrend === "function" &&
+    services.longbridgeTrades !== undefined &&
+    typeof services.longbridgeTrades.days === "function" &&
+    typeof services.longbridgeTrades.list === "function" &&
     (isTestEnv() || (
       typeof services.longbridgeConnections?.status === "function" &&
       typeof services.longbridgeConnections.subscribeQuotes === "function"
