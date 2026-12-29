@@ -8,22 +8,25 @@ on:
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  package:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
+    # Only a new upload gets a new name. A deploy-only rerun keeps these outputs.
+    env:
+      ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      artifact_name: ${{ env.ARTIFACT_NAME }}
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,9 +35,58 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Upload landing page
+        id: upload
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          name: ${{ env.ARTIFACT_NAME }}
           path: landing
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for the uploaded Pages artifact
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: ${{ needs.package.outputs.artifact_name }}
+          ARTIFACT_ID: ${{ needs.package.outputs.artifact_id }}
+        run: |
+          : "${ARTIFACT_NAME:?Missing Pages artifact name}" "${ARTIFACT_ID:?Missing Pages artifact ID}"
+          url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts"
+
+          # The Pages action looks up the upload by name. Retry visibility, never the deployment.
+          for delay in 0 1 2 4 8 16; do
+            sleep "$delay"
+            result=$(curl --fail --silent --show-error --max-time 10 --retry 2 \
+              -H "Authorization: Bearer $GH_TOKEN" --get --data-urlencode "name=$ARTIFACT_NAME" "$url")
+            if jq -e '.total_count == 0 and .artifacts == []' <<< "$result" >/dev/null; then
+              echo "Waiting for $ARTIFACT_NAME ($ARTIFACT_ID) to appear..."
+              continue
+            fi
+            jq -e --arg name "$ARTIFACT_NAME" --arg id "$ARTIFACT_ID" '
+              .total_count == 1 and (.artifacts | length) == 1 and
+              (.artifacts[0] | .name == $name and (.id | tostring) == $id and .expired == false)
+            ' <<< "$result" >/dev/null || {
+              echo "::error::Expected one unexpired artifact named $ARTIFACT_NAME with ID $ARTIFACT_ID. Re-run all jobs to upload a fresh copy."
+              exit 1
+            }
+            exit 0
+          done
+          echo "::error::Pages artifact $ARTIFACT_NAME ($ARTIFACT_ID) did not appear. Re-run the deploy job."
+          exit 1
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.package.outputs.artifact_name }}
