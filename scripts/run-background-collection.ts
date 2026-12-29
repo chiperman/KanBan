@@ -1,4 +1,7 @@
-export {};
+import { enableCompileCache } from "node:module";
+
+// 每分钟启动独立进程，只复用模块编译结果，服务和数据仍按本轮重新加载。
+enableCompileCache();
 try {
   const { createProductionServices } = await import("../src/server/production");
   await createProductionServices().backgroundCollection.run();
