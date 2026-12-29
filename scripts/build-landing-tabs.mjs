@@ -34,7 +34,22 @@ const { outputFiles: [output] } = await build({
 });
 const licenseText = await readFile(new URL("node_modules/@ui-sdk/web/LICENSE", root), "utf8");
 
-for (const [path, contents] of [[bundle, output.text], [license, licenseText]]) {
+// Preserve Radix's cascade order and display-p3 overrides in one stylesheet.
+const colors = new URL("landing/assets/radix/colors.css", root);
+const scales = [
+  ...["gray", "teal", "red", "green", "blue", "iris", "pink", "amber"]
+    .flatMap(name => [name, name + "-dark"]),
+  "black-alpha", "white-alpha",
+];
+const styles = await Promise.all(scales.map(name =>
+  readFile(new URL(`node_modules/@radix-ui/colors/${name}.css`, root), "utf8")
+));
+
+for (const [path, contents] of [
+  [bundle, output.text],
+  [license, licenseText],
+  [colors, styles.join("\n") + "\n"],
+]) {
   if (process.argv.includes("--check")) {
     if (await readFile(path, "utf8") !== contents) {
       throw new Error(`${fileURLToPath(path)} 已过期，请运行 pnpm landing:build`);

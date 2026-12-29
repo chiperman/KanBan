@@ -102,7 +102,14 @@
   }
 
   const canvas = root.querySelector("canvas");
-  let context = canvas?.getContext("2d");
+  function getContext() {
+    try {
+      return canvas?.getContext("2d");
+    } catch {
+      return null;
+    }
+  }
+  let context = getContext();
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   let frame = null;
   let visible = false;
@@ -166,6 +173,12 @@
     lastFrameTime = running ? time : null;
     lastPaintTime = time;
     const scene = sculptureGeometry(0, 0, spin);
+    // Resizing clears the bitmap. Keep the last frame until we can replace it.
+    const pixels = Math.round(size * pixelRatio);
+    if (canvas.width !== pixels || canvas.height !== pixels) {
+      canvas.width = pixels;
+      canvas.height = pixels;
+    }
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     context.globalAlpha = 1;
     context.fillStyle = background;
@@ -209,10 +222,6 @@
       parseFloat(style.getPropertyValue("--sculpture-duration")) * 1000;
     size = entry.contentRect.width;
     pixelRatio = Math.min(devicePixelRatio || 1, 2);
-    if (canvas) {
-      canvas.width = Math.round(size * pixelRatio);
-      canvas.height = Math.round(size * pixelRatio);
-    }
     syncMotion();
     schedule();
   }).observe(root);
@@ -236,10 +245,11 @@
     syncMotion();
   });
   canvas?.addEventListener("contextrestored", () => {
-    context = canvas.getContext("2d");
+    context = getContext();
     contextAvailable = Boolean(context);
     syncMotion();
     schedule();
   });
+  if (contextAvailable) root.dataset.ready = "pending";
   syncMotion();
 })();
