@@ -9,7 +9,7 @@ import { AssetsHeader } from "@/ui/assets-header";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { formatAssetAmount } from "@/ui/asset-price-display";
 import { sourceSummaryStatus } from "@/ui/asset-source-status";
-import type { OverviewPrior } from "@/ui/daily-overview/model";
+import type { OverviewPrior } from "@/domain/overview-history";
 import { buildOverviewSources } from "@/ui/daily-overview/sources-model";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";

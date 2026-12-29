@@ -8,7 +8,7 @@ import {
   type ReportingCurrency,
 } from "@/domain/valuation";
 import { sourceSyncStatus } from "@/ui/asset-source-status";
-import type { OverviewPrior } from "./model";
+import type { OverviewPrior } from "@/domain/overview-history";
 
 export type OverviewSource = WorkbenchSource;
 
