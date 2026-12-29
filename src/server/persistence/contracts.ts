@@ -53,10 +53,10 @@ export interface AssetSourceDatabase {
     sourceId: string,
     assetClass: ManualAssetClass | null,
   ): Promise<void>;
-  setAssetSourceEvmTokenPreferences(
+  changeEvmTokenPreference(
     sourceId: string,
-    ignoredAssetKeys: string[],
-    includedAssetKeys: string[],
+    assetKeys: string[],
+    status: "included" | "ignored",
   ): Promise<void>;
   disconnectAssetSource(sourceId: string): Promise<string | null>;
   restoreAssetSource(sourceId: string, credentialReference: string): Promise<void>;

@@ -10,19 +10,19 @@ import { sourceWrite } from "./source-write";
 export const dynamic = "force-dynamic";
 
 export const PATCH = sourceWrite(async (services, request, source) => {
-  if (!source) return Response.json({ error: "资产来源不存在" }, { status: 404 });
+  if (!source) return Response.json({ error: "账户不存在" }, { status: 404 });
   const body = parseAssetSourceCommandBody(await request.json().catch(() => null));
 
   try {
     if (!await executeAssetSourcePatch({ id: source.id, services, source }, body)) {
-      return Response.json({ error: "来源操作无效" }, { status: 400 });
+      return Response.json({ error: "账户操作无效" }, { status: 400 });
     }
   } catch (error) {
     if (isInvestmentBookValuationConflict(error)) {
       return Response.json({ error: error.message, valuationConflicts: error.conflicts }, { status: 409 });
     }
     return Response.json(
-      { error: error instanceof Error ? error.message : "来源操作失败" },
+      { error: error instanceof Error ? error.message : "账户操作失败" },
       {
         status:
           isAssetSourceCommandInputError(error)
@@ -35,7 +35,7 @@ export const PATCH = sourceWrite(async (services, request, source) => {
 });
 
 export const DELETE = sourceWrite(async (services, request, source) => {
-  if (!source) return Response.json({ error: "资产来源不存在" }, { status: 404 });
+  if (!source) return Response.json({ error: "账户不存在" }, { status: 404 });
   const body = parseAssetSourceCommandBody(await request.json().catch(() => null));
   try {
     const result = await executeAssetSourceDelete({ id: source.id, services, source }, body);

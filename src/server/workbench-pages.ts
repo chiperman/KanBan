@@ -1,4 +1,4 @@
-import { activeSourceHoldings } from "@/domain/evm-token-preferences";
+import { activeSourceHoldings, evmAssetFilter, withEffectiveEvmSnapshot } from "@/domain/evm-token-preferences";
 import { cookies } from "next/headers";
 
 import type { AssetSourceSummary } from "@/server/ports";
@@ -21,7 +21,17 @@ export async function readProfitColorScheme() {
 }
 
 export function workbenchSource({ credentialReference, permissions, ...source }: AssetSourceSummary) {
-  return source;
+  if (!source.kind.startsWith("evm-watch-")) return source;
+  const { snapshot } = withEffectiveEvmSnapshot(source);
+  const followed = evmAssetFilter(source);
+  return {
+    ...source,
+    snapshot: {
+      ...snapshot,
+      holdings: activeSourceHoldings(source),
+      unrecognizedEvmTokens: snapshot.unrecognizedEvmTokens?.filter(token => followed(token.sourceAsset)),
+    },
+  };
 }
 
 export function assetRefreshSource(source: Omit<AssetSourceSummary, "credentialReference">) {

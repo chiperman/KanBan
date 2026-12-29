@@ -154,7 +154,7 @@ test("有效校验和不能绕过来源类型校验，未知来源不被静默�
   for (const kind of ["fixture", "__proto__", "constructor", "manual ", null, 1, ["manual"]]) {
     const data = payload();
     data.assetSources[1].kind = kind;
-    assert.throws(() => decodeBackupDocument(signedDocument(7, data)), /资产来源类型|assetSources.kind/);
+    assert.throws(() => decodeBackupDocument(signedDocument(7, data)), /账户类型|assetSources.kind/);
   }
 });
 
@@ -213,7 +213,7 @@ test("备份解码拒绝损坏 JSON、未知版本、错误校验和和当前版
 test("备份解码拒绝重复身份和悬空引用，不返回部分恢复结果", () => {
   const duplicate = payload();
   duplicate.assetSources.push(duplicate.assetSources[0]);
-  assert.throws(() => decodeBackupDocument(signedDocument(7, duplicate)), /资产来源 ID 重复/);
+  assert.throws(() => decodeBackupDocument(signedDocument(7, duplicate)), /账户 ID 重复/);
   const dangling = payload();
   dangling.assetCards[0].sourceId = "missing";
   assert.throws(() => decodeBackupDocument(signedDocument(7, dangling)), /引用完整性失败/);

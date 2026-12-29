@@ -49,7 +49,7 @@ export class SqliteManualAssetSourceStore {
       {
         id: randomUUID(),
         kind: "asset",
-        title: "手工资产记录",
+        title: "手工账户",
         body: "每日记录资产总额",
         sourceId,
         span: 1,
@@ -67,9 +67,9 @@ export class SqliteManualAssetSourceStore {
 
   recordManual(sourceId: string, input: ManualAssetRecordInput, capturedAt: string): void {
     const source = this.readModel.sourceById(sourceId);
-    if (!source) throw new Error("资产来源不存在");
+    if (!source) throw new Error("账户不存在");
     if (source.kind !== "manual") {
-      throw new Error("只有手工资产记录可以编辑今日总额");
+      throw new Error("只有手工账户可以编辑今日总额");
     }
     const record = { ...input, sourceId, recordedAt: capturedAt };
     this.manualRecords.upsert(record);
@@ -78,13 +78,13 @@ export class SqliteManualAssetSourceStore {
 
   deleteManualRecord(sourceId: string, day: string, previous: unknown, capturedAt: string): void {
     const source = this.readModel.sourceById(sourceId);
-    if (!source) throw new Error("资产来源不存在");
+    if (!source) throw new Error("账户不存在");
     if (source.kind !== "manual") {
-      throw new Error("只有手工资产记录可以删除");
+      throw new Error("只有手工账户可以删除");
     }
     assertManualRecordCurrent(this.readModel.manualRecord(sourceId, day), previous);
     if (!this.manualRecords.delete(sourceId, day)) {
-      throw new InvalidManualAssetRecordError("指定日期没有手工资产记录");
+      throw new InvalidManualAssetRecordError("指定日期没有手工账户");
     }
     this.applyChange(source, { day, record: null }, capturedAt);
   }

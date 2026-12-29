@@ -66,6 +66,7 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
       existing?.id ??
       `test-${config.kind}-source-${currentSources.length + 1}`;
     const connected: AssetSourceSummary = {
+      ...(!existing && "evmPreferences" in result && result.evmPreferences),
       ...(existing ?? {}),
       id: sourceId,
       kind: config.kind,
@@ -280,7 +281,7 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
   async setEvmTokenPreference(
     sourceId: string,
     assetKeys: string[],
-    status: "included" | "ignored" | "unrecognized",
+    status: "included" | "ignored",
   ): Promise<void> {
     const sources = await this.sources.list();
     const source = sources.find((item) => item.id === sourceId);
@@ -290,6 +291,7 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
       assetKeys,
       status,
     );
+    await this.investmentBooks.changeWalletScope(source, preferences, assetKeys);
     const {
       ignoredAssetKeys: _ignoredAssetKeys,
       includedAssetKeys: _includedAssetKeys,
@@ -348,7 +350,7 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
       ),
     );
     this.dailySnapshots.removeSource(sourceId);
-    await this.investmentBooks.removeSourceData(sourceId);
+    await this.investmentBooks.removeSourceData(sourceId, undefined, source);
     if (source.credentialReference !== null) {
       await this.secrets.remove(source.credentialReference);
     }

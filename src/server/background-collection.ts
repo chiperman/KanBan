@@ -219,7 +219,7 @@ export class BackgroundAssetCollection {
     } catch {
       state = { ...state, checkedAt: this.clock.now().toISOString(), error: "collection-failed" };
       if (!await save()) return;
-      throw new Error("后台采集执行失败，请查看设置中的来源状态");
+      throw new Error("后台采集执行失败，请查看设置中的账户状态");
     } finally {
       await this.store.releaseCollection(token);
     }

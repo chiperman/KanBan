@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ pluginId: string }> };
 async function handle(method: "POST" | "GET" | "DELETE", request: Request, { params }: Context) {
   const provider = externalPluginProvider((await params).pluginId);
-  if (!provider) return Response.json({ error: "官方集成来源无效" }, { status: 400 });
+  if (!provider) return Response.json({ error: "账户插件无效" }, { status: 400 });
   const route = createPreviewRoute({
     provider,
     parse: (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null,

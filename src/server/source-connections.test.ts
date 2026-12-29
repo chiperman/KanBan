@@ -62,47 +62,35 @@ function source(): AssetSourceSummary {
 }
 
 test("设置 EVM 偏好不会用旧来源覆盖并发刷新的最新快照", async () => {
-  let current = source();
-  let updateSourceCalls = 0;
-  const database = {
-    readAssetSource: async (sourceId: string) => sourceId === current.id ? current : undefined,
-    setAssetSourceEvmTokenPreferences: async (
-      sourceId: string,
-      ignoredAssetKeys: string[],
-      includedAssetKeys: string[],
-    ) => {
-      assert.equal(sourceId, "ethereum");
-      current = {
-        ...current,
-        ignoredAssetKeys,
-        includedAssetKeys,
-        snapshot: {
-          ...current.snapshot,
-          total: { amount: "125", currency: "USD" },
-          syncedAt: "2026-09-21T00:00:00.000Z",
-        },
-      };
-    },
-    updateSource: async () => {
-      updateSourceCalls += 1;
-    },
-  } as unknown as DashboardDatabase;
-  const secrets = {} as SecretStore as TransactionalSecretStore;
-
-  const lifecycle = new DatabaseAssetSourceLifecycle(
-    database,
-    secrets,
-  );
-  await lifecycle.setEvmTokenPreference(
-    "ethereum",
-    ["evm:1:native"],
-    "ignored",
-  );
-
-  assert.equal(updateSourceCalls, 0);
-  assert.equal(current.snapshot.total.amount, "125");
-  assert.equal(current.snapshot.syncedAt, "2026-09-21T00:00:00.000Z");
-  assert.deepEqual(current.ignoredAssetKeys, ["evm:1:native"]);
+  const root = await mkdtemp(path.join(tmpdir(), "kanban-evm-scope-"));
+  const database = new SqliteDashboardDatabase(path.join(root, "data.sqlite"));
+  try {
+    const at = new Date().toISOString();
+    const original = evmAuthorization("test-only");
+    original.snapshot.syncedAt = at;
+    await database.connectEvm(original, "secret-reference", at);
+    const [current] = await database.listSources();
+    const latest = current.snapshot.holdings[0];
+    latest.marketValue = "125";
+    latest.sourceMarketValue = { amount: "125", currency: "USD" };
+    current.snapshot.total.amount = "125";
+    await database.updateSource(current);
+    const lifecycle = new DatabaseAssetSourceLifecycle(database, {} as TransactionalSecretStore);
+    await lifecycle.setEvmTokenPreference(current.id, ["evm:1:native"], "ignored");
+    const [hidden] = await database.listSources();
+    assert.equal(hidden.snapshot.total.amount, "0");
+    assert.deepEqual(hidden.ignoredAssetKeys, ["evm:1:native"]);
+    assert.equal(hidden.snapshot.holdings[0].marketValue, "125");
+    assert.equal((await database.listDailyAssetTrendObservations())[0].total.USD, "0");
+    await lifecycle.setEvmTokenPreference(current.id, ["evm:1:native"], "included");
+    const [restored] = await database.listSources();
+    assert.equal(restored.snapshot.total.amount, "125");
+    assert.equal(restored.snapshot.syncedAt, at);
+    assert.equal((await database.listDailyAssetTrendObservations())[0].total.USD, "125");
+  } finally {
+    database.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("断开保留凭证、卡片和历史，直接恢复沿用身份，永久删除才清理凭证", async () => {
@@ -401,7 +389,7 @@ test("来源重连失败且新凭证补偿删除失败时登记待清理", async
 
     await assert.rejects(
       connections.reconnectEvm(connected.id, evmAuthorization("new-read-only-credentials")),
-      /来源重连失败|凭证删除失败/,
+      /账户重连失败|凭证删除失败/,
     );
 
     assert.equal((await database.listSources())[0].credentialReference, "old-secret-reference");

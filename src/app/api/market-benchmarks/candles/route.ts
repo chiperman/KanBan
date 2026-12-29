@@ -19,7 +19,7 @@ export const GET = withOwner(async (services) => {
   );
   if (connectedLongbridge.length === 0) {
     dailyCandles.delete(services);
-    return Response.json({ error: "未连接可用的长桥证券来源" }, { status: 409 });
+    return Response.json({ error: "未连接可用的长桥证券账户" }, { status: 409 });
   }
 
   try {

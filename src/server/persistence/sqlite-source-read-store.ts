@@ -1,5 +1,5 @@
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
-import { normalizeIgnoredAssetKeys, withEffectiveEvmSnapshotCoverage } from "@/domain/evm-token-preferences";
+import { normalizeIgnoredAssetKeys, withEffectiveEvmSnapshot } from "@/domain/evm-token-preferences";
 import type { BookMemberSource } from "@/domain/investment-books";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
@@ -9,7 +9,7 @@ import type { AssetSourceSummary, ManualAssetClass, ManualAssetRecord, SourceCon
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 function decodeConnection(row: Record<string, SQLOutputValue>): SourceConnection {
-  if (!isPersistedAssetSourceKind(row.kind)) throw new Error("资产来源类型无效或不受支持");
+  if (!isPersistedAssetSourceKind(row.kind)) throw new Error("账户类型无效或不受支持");
   return {
     id: row.id as string,
     kind: row.kind,
@@ -23,7 +23,7 @@ function decodeSource(row: SqliteRow, snapshot: SqliteRow, sync: SqliteRow): Ass
   const unrecognizedEvmTokens = JSON.parse(
     (snapshot.unrecognized_evm_tokens_json as string | null) ?? "[]",
   );
-  return withEffectiveEvmSnapshotCoverage(migrateAssetSource({
+  return withEffectiveEvmSnapshot(migrateAssetSource({
     ...decodeConnection(row),
     investmentBookId: row.investment_book_id ?? null,
     label: row.label as string,
@@ -90,7 +90,7 @@ export class SqliteSourceReadStore {
     if (!row) return undefined;
     const snapshot = this.database.prepare("SELECT * FROM asset_source_snapshots WHERE source_id = ?").get(id) as SqliteRow | undefined;
     const sync = this.database.prepare("SELECT * FROM asset_source_sync_states WHERE source_id = ?").get(id) as SqliteRow | undefined;
-    if (!snapshot || !sync) throw new Error("资产来源缺少快照或同步状态");
+    if (!snapshot || !sync) throw new Error("账户缺少快照或同步状态");
     return decodeSource(row, snapshot, sync);
   }
 
@@ -104,8 +104,8 @@ export class SqliteSourceReadStore {
       ORDER BY source.position
     `).all();
     return rows.map(row => {
-      if (typeof row.synced_at !== "string" || row.sync_id === null) throw new Error("资产来源缺少快照或同步状态");
-      if (!isPersistedAssetSourceKind(row.kind)) throw new Error("资产来源类型无效或不受支持");
+      if (typeof row.synced_at !== "string" || row.sync_id === null) throw new Error("账户缺少快照或同步状态");
+      if (!isPersistedAssetSourceKind(row.kind)) throw new Error("账户类型无效或不受支持");
       const source = {
         id: row.id as string,
         kind: row.kind,

@@ -11,7 +11,7 @@ function manualRecordFlag(source: AssetSourceSummary) {
 }
 
 function sourceValues(source: AssetSourceSummary) {
-  if (!isPersistedAssetSourceKind(source.kind)) throw new Error("资产来源类型无效");
+  if (!isPersistedAssetSourceKind(source.kind)) throw new Error("账户类型无效");
   if (source.kind.startsWith("plugin:")) assertPluginSnapshot(source.snapshot);
   return [
     source.kind,
@@ -113,7 +113,7 @@ export class SqliteAssetSourceDataStore {
     const result = this.database
       .prepare("UPDATE asset_sources SET display_name = ? WHERE id = ?")
       .run(displayName, sourceId);
-    if (result.changes === 0) throw new Error("资产来源不存在");
+    if (result.changes === 0) throw new Error("账户不存在");
   }
 
   setManualClass(sourceId: string, assetClass: ManualAssetClass | null, bookId: InvestmentBookId | null): void {
@@ -138,7 +138,7 @@ export class SqliteAssetSourceDataStore {
         JSON.stringify(includedAssetKeys),
         sourceId,
       );
-    if (result.changes === 0) throw new Error("资产来源不存在");
+    if (result.changes === 0) throw new Error("账户不存在");
   }
 
   count(): number {

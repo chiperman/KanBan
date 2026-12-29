@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { isRefreshableAssetSource } from "@/domain/asset-sources";
+import { findAssetAccount, isRefreshableAssetSource } from "@/domain/asset-sources";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
 import { SystemClock } from "@/server/clock";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
@@ -45,20 +44,9 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
   async setEvmTokenPreference(
     sourceId: string,
     assetKeys: string[],
-    status: "included" | "ignored" | "unrecognized",
+    status: "included" | "ignored",
   ): Promise<void> {
-    const source = await this.database.readAssetSource(sourceId);
-    if (!source) throw new Error("资产来源不存在");
-    const preferences = updateEvmTokenPreferences(
-      source,
-      assetKeys,
-      status,
-    );
-    await this.database.setAssetSourceEvmTokenPreferences(
-      sourceId,
-      preferences.ignoredAssetKeys,
-      preferences.includedAssetKeys,
-    );
+    await this.database.changeEvmTokenPreference(sourceId, assetKeys, status);
   }
 
   async disconnect(sourceId: string): Promise<void> {
@@ -69,12 +57,12 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
     const source = (await this.database.listSourceConnections()).find(
       (item) => item.id === sourceId,
     );
-    if (!source) throw new Error("资产来源不存在");
+    if (!source) throw new Error("账户不存在");
     if (source.kind === "manual") {
-      throw new Error("手工资产记录不支持恢复连接");
+      throw new Error("手工账户不支持恢复连接");
     }
     if (source.lifecycle !== "disconnected") {
-      throw new Error("资产来源仍处于连接状态，无需恢复");
+      throw new Error("账户仍处于连接状态，无需恢复");
     }
     if (
       source.credentialReference === null ||
@@ -181,7 +169,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
       } catch (cleanupError) {
         throw new AggregateError(
           [error, cleanupError],
-          "资产来源写入失败，待回收凭证将在启动恢复时清理",
+          "账户写入失败，待回收凭证将在启动恢复时清理",
         );
       }
       throw error;
@@ -197,7 +185,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
         } catch (cleanupError) {
           throw new AggregateError(
             [error, cleanupError],
-            "凭证提交失败，资产来源补偿回滚也未能完成",
+            "凭证提交失败，账户补偿回滚也未能完成",
           );
         }
         throw error;
@@ -252,7 +240,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
         } catch (cleanupError) {
           throw new AggregateError(
             [error, cleanupError],
-            "来源重连失败，新的凭证已登记待清理",
+            "账户重连失败，新的凭证已登记待清理",
           );
         }
       }
@@ -305,10 +293,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
   ): Promise<void> {
     await this.ready;
     const kind = connectedSourceKind(sourceKind, result);
-    const existing = (await this.database.listSourceConnections()).find(
-      (source) =>
-        source.kind === kind && source.accountId === result.account.id,
-    );
+    const existing = findAssetAccount(await this.database.listSourceConnections(), kind, result.account.id);
     if (existing) {
       await this.replaceExisting(existing.id, sourceKind, result);
       return;

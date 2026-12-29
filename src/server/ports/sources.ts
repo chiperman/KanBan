@@ -1,3 +1,4 @@
+import type { PluginService } from "@/domain/plugin-services";
 import type { EvmChain, BitgetAccountMode, OkxRegion } from "@/domain/asset-source-providers";
 import type { ExternalServiceConfigurationReader } from "../../../plugins/sdk/host-capabilities";
 export type { EvmChain, BitgetAccountMode, OkxRegion } from "@/domain/asset-source-providers";
@@ -57,31 +58,20 @@ export interface ExternalServiceConnectionStatus {
   verifiedAt: string | null;
 }
 
-/** 仅返回配置状态；密钥与 RPC URL 本文永不返回浏览器。 */
-export interface ExternalServiceConfigurationStatus {
-  coinGecko: ExternalServiceConnectionStatus;
-  ethereumRpc: ExternalServiceConnectionStatus;
-  bscRpc: ExternalServiceConnectionStatus;
-}
+export type ExternalServiceConfigurationStatus = Record<PluginService, ExternalServiceConnectionStatus>;
 
 export interface ExternalServiceConfigurationInput {
-  coinGeckoDemoApiKey?: string;
-  ethereumRpcUrl?: string;
-  bscRpcUrl?: string;
+  service: PluginService;
+  value: string;
 }
 
-/**
- * 全局行情与链节点配置。
- * 外部服务凭证只进入 SecretStore，资产来源仅关联使用结果。
- */
 export interface ExternalServiceConfiguration extends ExternalServiceConfigurationReader {
   status(): Promise<ExternalServiceConfigurationStatus>;
-  saveAndVerify(
-    input: ExternalServiceConfigurationInput,
-  ): Promise<ExternalServiceConfigurationStatus>;
+  verifyAndSaveService(input: ExternalServiceConfigurationInput): Promise<ExternalServiceConnectionStatus>;
 }
 
 export interface EvmWatchAuthorizationResult {
+  evmPreferences?: import("@/domain/evm-token-preferences").EvmPreferences;
   credentials: string;
   chain: EvmChain;
   permissions: AssetPermission[];
@@ -242,7 +232,7 @@ export interface AssetSourceLifecycle {
   setEvmTokenPreference(
     sourceId: string,
     assetKeys: string[],
-    status: "included" | "ignored" | "unrecognized",
+    status: "included" | "ignored",
   ): Promise<void>;
   disconnect(sourceId: string): Promise<void>;
   restore(sourceId: string): Promise<void>;

@@ -57,7 +57,7 @@ export class SqliteLongbridgeDailyAssets {
     if (token && !this.owns(token, now)) throw new Error("长桥历史补取租约已失效");
     const source = readModel.sourceById(config.sourceId);
     if (!source || source.kind !== "longbridge" || source.lifecycle === "disconnected" ||
-        source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) throw new Error("长桥历史目标来源已改变");
+        source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) throw new Error("长桥历史目标账户已改变");
     dailyAssetQuery(config.fromDay);
     const previous = metadata.get(key(config.sourceId));
     if (previous) {
@@ -72,7 +72,7 @@ export class SqliteLongbridgeDailyAssets {
       sameAccount(config.account, row.account);
       amounts.set(row.day, dailyAssetAmount(row, now));
       if (row.sourceId !== source.id || row.day < config.fromDay ||
-          dailyAssetSourceId(state.members, row.day) !== source.id) throw new Error("长桥每日资产与账本来源范围不匹配");
+          dailyAssetSourceId(state.members, row.day) !== source.id) throw new Error("长桥每日资产与账本纳入范围不匹配");
     }
     const previousCount = state.records.length;
     const voided = new Set<string>();

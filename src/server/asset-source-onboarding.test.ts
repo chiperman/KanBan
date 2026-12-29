@@ -102,7 +102,7 @@ test("预览失败、平台返回错误或重新授权账户不匹配时不保�
   const mismatch = harness();
   await assert.rejects(mismatch.onboarding.preview("binance", {}, PREVIEW_AT, {
     sourceId: "source-one", expectedAccountId: "another-account",
-  }), /与此来源不一致/);
+  }), /与原账户不一致/);
   assert.equal(mismatch.connections.length, 0);
   await assert.rejects(mismatch.onboarding.preview("okx", {}, PREVIEW_AT),
     (error: unknown) => error instanceof AssetSourceOnboardingError && error.code === "unsupported-provider");
@@ -244,7 +244,7 @@ test("重新授权预览只能确认到指定来源，失败后仍可正确确�
 
 test("直接重新授权复用稳定范围校验，不创建公开预览", async () => {
   const { onboarding, connections, revalidations } = harness();
-  await assert.rejects(onboarding.reauthorize("binance", {}, "source-one", CONFIRM_AT, "other-account"), /与此来源不一致/);
+  await assert.rejects(onboarding.reauthorize("binance", {}, "source-one", CONFIRM_AT, "other-account"), /与原账户不一致/);
   assert.equal(revalidations.length, 0);
   await onboarding.reauthorize("binance", {}, "source-one", CONFIRM_AT, "account-one");
   assert.equal(connections[0][1], "source-one");

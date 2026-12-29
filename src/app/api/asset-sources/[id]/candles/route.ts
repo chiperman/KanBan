@@ -27,12 +27,12 @@ export const GET = withOwner(async (
 ) => {
   const { id } = await params;
   const source = await services.assetSources.get(id);
-  if (!source) return Response.json({ error: "资产来源不存在" }, { status: 404 });
+  if (!source) return Response.json({ error: "账户不存在" }, { status: 404 });
   if (source.kind !== "longbridge") {
-    return Response.json({ error: "只有长桥证券来源支持查看 K 线" }, { status: 400 });
+    return Response.json({ error: "只有长桥证券账户支持查看 K 线" }, { status: 400 });
   }
   if (!isRefreshableAssetSource(source)) {
-    return Response.json({ error: "长桥来源已断开或凭据不可用，无法读取 K 线" }, { status: 409 });
+    return Response.json({ error: "长桥账户已断开或凭据不可用，无法读取 K 线" }, { status: 409 });
   }
 
   const url = new URL(request.url);

@@ -1,3 +1,4 @@
+import { longbridgeSubscription } from "./longbridge-subscription";
 import { createHash } from "node:crypto";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
@@ -34,12 +35,12 @@ async function readInputs(services: AppServices, entry: Entry | "both", completi
   ]);
   const sources = stored.map(workbenchSource);
   const { members, records, historyThroughDay, unassignedLegacyIds } = books;
-  const state = { members, records, historyThroughDay, unassignedLegacyIds };
+  const state = { members, records, historyThroughDay, unassignedLegacyIds, scopeChanges: books.scopeChanges };
   // 预取按首屏读过的输入核对版本，跨请求补齐的快照还依赖导入校准记录。
   const sharedHistory = entry === "overview" ? [observations, imported] : entry === "performance" ? observations : undefined;
   const revision = createHash("sha256")
     .update(JSON.stringify([currentDay, sources, manualRecords, state, sharedHistory])).digest("base64url");
-  const scoped = scopeAssetObservations({ observations, sources, members, manualRecords });
+  const scoped = scopeAssetObservations({ observations, currentDay, sources, members, manualRecords });
   return { now, currentDay, stored, sources, manualRecords, books, state, revision, scoped, imported };
 }
 
@@ -53,12 +54,12 @@ function overviewData({ now, currentDay, sources, state, manualRecords, scoped, 
   const days = new Set([currentDay, ...projected.map(row => row.day)]);
   // 总览只比较实际观测端点。收益图还需要缺口、沿用值和当日同步时间。
   const ledgers = INVESTMENT_BOOKS.map(({ id }) => {
-    const { book, members: roster, points } = analyzeInvestmentBook({
+    const { book, members: roster, points, scopeChanges } = analyzeInvestmentBook({
       state, bookId: id, sources, manualRecords, currentDay,
       automaticValues: automaticBookValues(id, members, scoped, undefined, records),
     });
     return {
-      book, members: roster,
+      book, members: roster, scopeChanges: scopeChanges.map(({ day, amount }) => ({ day, amount })),
       points: points.filter(point => days.has(point.day)).map(({ day, total, netInvestment }) => ({ day, total, netInvestment })),
     };
   });
@@ -124,6 +125,7 @@ export async function readPortfolio(services: AppServices, entry: Entry | "both"
   const calendar = entry === "both" || query?.view === "records";
   return {
     currentDay, sources, manualRecords, profitColorScheme, revision,
+    realtimeVersion: longbridgeSubscription(stored).version,
     registration: assetRefreshRegistration(refresh, stored),
     members: state.members,
     bookHistory: Object.fromEntries(sources.filter(source => source.kind === "manual").map(source =>

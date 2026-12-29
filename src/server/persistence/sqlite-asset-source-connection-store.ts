@@ -19,7 +19,7 @@ const EXTERNAL_CLEANUP_PREFIX = "asset_source_external_cleanup:";
 function parseExternalCleanup(value: string, key: string): AssetSourceExternalCleanup {
   const parsed: unknown = JSON.parse(value);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`来源外部清理记录无效: ${key}`);
+    throw new Error(`账户外部清理记录无效: ${key}`);
   }
   const candidate = parsed as Partial<AssetSourceExternalCleanup>;
   const account = candidate.longbridgeAccount;
@@ -33,7 +33,7 @@ function parseExternalCleanup(value: string, key: string): AssetSourceExternalCl
         typeof account.memberId !== "string" ||
         typeof account.accountChannel !== "string"))
   ) {
-    throw new Error(`来源外部清理记录无效: ${key}`);
+    throw new Error(`账户外部清理记录无效: ${key}`);
   }
   return {
     id: candidate.id,
@@ -72,10 +72,10 @@ export class SqliteAssetSourceConnectionStore {
     const source = this.readModel.sourceById(sourceId);
     const kind = connectedSourceKind(sourceKind, result);
     if (!source || source.kind !== kind) {
-      throw new Error("资产来源不存在或类型不匹配");
+      throw new Error("账户不存在或类型不匹配");
     }
     if (source.accountId !== result.account.id) {
-      throw new Error("新授权对应的账户与原来源不一致");
+      throw new Error("新授权与原账户不一致");
     }
     const updated: AssetSourceSummary = {
       ...source,
@@ -121,9 +121,9 @@ export class SqliteAssetSourceConnectionStore {
         "SELECT kind, credential_reference FROM asset_sources WHERE id = ?",
       )
       .get(sourceId) as SqliteRow | undefined;
-    if (source === undefined) throw new Error("资产来源不存在");
+    if (source === undefined) throw new Error("账户不存在");
     if (source.kind === "manual") {
-      throw new Error("手工资产记录不支持断开");
+      throw new Error("手工账户不支持断开");
     }
     this.database
       .prepare("UPDATE asset_sources SET lifecycle = 'disconnected' WHERE id = ?")
@@ -139,7 +139,7 @@ export class SqliteAssetSourceConnectionStore {
       WHERE id = ? AND kind <> 'manual' AND lifecycle = 'disconnected'
         AND credential_reference = ?
     `).run(sourceId, credentialReference);
-    if (result.changes === 0) throw new Error("资产来源连接已改变，请刷新后重试");
+    if (result.changes === 0) throw new Error("账户连接已改变，请刷新后重试");
   }
 
   private longbridgeReference(sourceId: string) {
@@ -195,7 +195,7 @@ export class SqliteAssetSourceConnectionStore {
 
   pinLongbridgeAccount(sourceId: string, account: LongbridgeAccountIdentity): void {
     const reference = this.longbridgeReference(sourceId);
-    if (!reference) throw new Error("长桥来源不存在或未授权");
+    if (!reference) throw new Error("长桥账户不存在或未授权");
     if (!isLongbridgeAccountIdentity(account)) throw new Error("长桥账户身份无效");
     const existing = this.boundAccount(sourceId, reference);
     if (existing) sameAccount(existing, account);
@@ -215,7 +215,7 @@ export class SqliteAssetSourceConnectionStore {
   delete(sourceId: string) {
     const source = this.database.prepare("SELECT kind, credential_reference FROM asset_sources WHERE id = ?")
       .get(sourceId) as { kind: string; credential_reference: string | null } | undefined;
-    if (source === undefined) throw new Error("资产来源不存在");
+    if (source === undefined) throw new Error("账户不存在");
     const reference = source.credential_reference;
     const credentialReference = reference !== null && !isLongbridgeExternalReference(reference) ? reference : null;
     const longbridgeAccount = source.kind === "longbridge" ? this.boundAccount(sourceId, reference) : null;

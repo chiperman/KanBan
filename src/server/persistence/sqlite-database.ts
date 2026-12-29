@@ -1,3 +1,4 @@
+import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { parseConnection, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import { sameAccount } from "@/server/asset-sources/longbridge-connection";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
@@ -102,6 +103,9 @@ export class SqliteDashboardDatabase
       if (!upToDate) return false;
       this.stores.sourceData.writeSnapshotAndSync({ id: current.id, snapshot: next.snapshot, sync: next.sync });
       if (input.recordObservation) this.stores.observations.recordSource(next.id, next.snapshot.syncedAt);
+      if (next.sync.status === "current" && input.recordObservation) {
+        this.stores.investmentBooks.resolveScopeValues({ ...current, snapshot: next.snapshot });
+      }
       return true;
     })),
     release: (input) => Promise.resolve(this.transaction(() => this.stores.refreshState.releaseLease(
@@ -146,7 +150,7 @@ export class SqliteDashboardDatabase
   async saveManualAsset(command: ManualAssetWrite): Promise<void> {
     this.transaction(() => {
       const input = this.stores.investmentBooks.saveAsset(command);
-      if (input) this.stores.manualSources.recordManual(command.sourceId, input, command.capturedAt);
+      if (input) this.recordManualChange(command.sourceId, input, command.capturedAt);
     });
   }
   async voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): Promise<void> {
@@ -438,12 +442,23 @@ export class SqliteDashboardDatabase
     });
   }
 
-  async setAssetSourceEvmTokenPreferences(
+  async changeEvmTokenPreference(
     sourceId: string,
-    ignoredAssetKeys: string[],
-    includedAssetKeys: string[],
+    assetKeys: string[],
+    status: "included" | "ignored",
   ): Promise<void> {
-    this.transaction(() => this.stores.sourceData.setEvmTokenPreferences(sourceId, ignoredAssetKeys, includedAssetKeys));
+    this.transaction(() => {
+      const source = this.stores.readModel.sourceById(sourceId);
+      if (!source) throw new Error("账户不存在");
+      const preferences = updateEvmTokenPreferences(source, assetKeys, status);
+      this.revokeSourceRequests(sourceId);
+      this.stores.sourceData.setEvmTokenPreferences(sourceId, preferences.ignoredAssetKeys, preferences.includedAssetKeys);
+      const today = shanghaiDay(new Date());
+      this.stores.investmentBooks.changeWalletScope(source, preferences, assetKeys, today);
+      if (source.lifecycle !== "disconnected" && shanghaiDay(source.snapshot.syncedAt) === today) {
+        this.stores.observations.revalueWallet({ ...source, ...preferences }, today);
+      }
+    });
   }
 
   async createManualAssetSource(
@@ -452,6 +467,11 @@ export class SqliteDashboardDatabase
   ): Promise<void> {
     this.transaction(() => this.stores.manualSources.createManual(input, capturedAt, source =>
       this.stores.investmentBooks.registerSource(source, capturedAt, input.enrollment)));
+  }
+
+  private recordManualChange(sourceId: string, change: ManualAssetRecordInput, capturedAt: string) {
+    this.stores.manualSources.recordManual(sourceId, change, capturedAt);
+    this.stores.investmentBooks.resolveScopeValues(this.stores.readModel.sourceById(sourceId)!);
   }
 
   async recordManualAssetSource(
@@ -463,7 +483,7 @@ export class SqliteDashboardDatabase
     this.transaction(() => {
       const current = this.stores.readModel.manualRecord(sourceId, input.day);
       const change = manualAssetRecordChange(current, previous, input, shanghaiDay(capturedAt));
-      if (change) this.stores.manualSources.recordManual(sourceId, change, capturedAt);
+      if (change) this.recordManualChange(sourceId, change, capturedAt);
     });
   }
 
@@ -509,9 +529,10 @@ export class SqliteDashboardDatabase
   private deleteSourceData(sourceId: string) {
     const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
     this.longbridgeDailyAssets.revoke(sourceId);
+    const source = this.stores.readModel.sourceById(sourceId);
+    this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds, source);
     const result = this.stores.sourceConnections.delete(sourceId);
     this.stores.metadata.delete(sourceRefreshLeaseKey(sourceId));
-    this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds);
     this.clearRefreshCycleWhenNoAutomaticSources();
     return result;
   }
@@ -579,6 +600,7 @@ export class SqliteDashboardDatabase
         }
       }
       this.stores.sourceConnections.reconnect(sourceId, sourceKind, result, credentialReference);
+      this.stores.investmentBooks.resolveScopeValues(this.stores.readModel.sourceById(sourceId)!);
       this.revokeSourceRequests(sourceId);
     });
   }

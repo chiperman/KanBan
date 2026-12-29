@@ -36,7 +36,7 @@ function hasCurrentServices(
     typeof services.investmentBooks?.readInvestmentBooks === "function" &&
     typeof services.investmentBooks.readStoredInvestmentBooks === "function" &&
     hasDetails &&
-    services.externalServices !== undefined &&
+    typeof services.externalServices?.verifyAndSaveService === "function" &&
     typeof services.formalSettlementExecutions?.latest === "function" &&
     typeof services.formalSettlementScheduler?.read === "function" &&
     typeof services.dailyAssetSnapshots

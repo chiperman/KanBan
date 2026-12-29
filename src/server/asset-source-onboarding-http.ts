@@ -1,3 +1,5 @@
+import { accountKind } from "@/domain/asset-source-kinds";
+import { findAssetAccount } from "@/domain/asset-sources";
 import { isSourceEnrollment } from "@/domain/source-investment-book";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
@@ -7,6 +9,7 @@ import {
 } from "@/server/asset-source-authorization-inputs";
 import {
   AssetSourceOnboardingError,
+  type AssetSourceOnboardingPreview,
   type AssetSourceProvider,
 } from "@/server/asset-source-onboarding";
 import { getServices } from "@/server/composition";
@@ -27,23 +30,23 @@ const CONFIRM_MESSAGES: Partial<Record<
 >> = {
   longbridge: {
     invalid: "授权预览无效",
-    failed: "保存长桥来源失败",
+    failed: "保存长桥账户失败",
   },
   binance: {
     invalid: "Binance 预览无效",
-    failed: "保存 Binance 来源失败",
+    failed: "保存 Binance 账户失败",
   },
   okx: {
     invalid: "OKX 预览无效",
-    failed: "保存 OKX 来源失败",
+    failed: "保存 OKX 账户失败",
   },
   bitget: {
     invalid: "Bitget 预览无效",
-    failed: "保存 Bitget 来源失败",
+    failed: "保存 Bitget 账户失败",
   },
   bit: {
     invalid: "BIT / Matrixport 预览无效",
-    failed: "保存 BIT / Matrixport 来源失败",
+    failed: "保存 BIT / Matrixport 账户失败",
   },
   ethereum: {
     invalid: "EVM 观察钱包预览无效",
@@ -102,6 +105,25 @@ async function ownerRequired(): Promise<Response | null> {
     : null;
 }
 
+async function matchingAccount(preview: AssetSourceOnboardingPreview) {
+  try {
+    const connections = await getServices().assetSources.listConnections();
+    return findAssetAccount(connections, accountKind(preview.provider), preview.account.id);
+  } catch {
+    throw new Error("暂时无法核对已有账户，请稍后重试。");
+  }
+}
+
+async function accountPreviewResponse(preview: AssetSourceOnboardingPreview) {
+  try {
+    if (!await matchingAccount(preview)) return Response.json(preview);
+    return Response.json({ ...preview, existingAccount: true, walletAssets: undefined });
+  } catch {
+    getServices().assetSourceOnboarding.cancel(preview.provider, preview.id);
+    return Response.json({ error: "暂时无法核对已有账户，请稍后重新验证。" }, { status: 503 });
+  }
+}
+
 export function createPreviewRoute<Input>(
   config: PreviewRoute<Input>,
 ) {
@@ -117,7 +139,7 @@ export function createPreviewRoute<Input>(
       }
       const services = getServices();
       try {
-        return Response.json(
+        return await accountPreviewResponse(
           await services.assetSourceOnboarding.preview(
             config.provider,
             input,
@@ -143,7 +165,7 @@ export function createPreviewRoute<Input>(
             new URL(request.url).searchParams.get("id") ?? "",
           );
           return preview
-            ? Response.json(preview)
+            ? accountPreviewResponse(preview)
             : Response.json(
                 { error: config.previewExpired },
                 { status: 404 },
@@ -184,11 +206,11 @@ async function reauthorizeSource(id: string) {
   }
   const source = (await services.assetSources.listConnections()).find((item) => item.id === id);
   if (source === undefined) {
-    return { response: Response.json({ error: "资产来源不存在" }, { status: 404 }) };
+    return { response: Response.json({ error: "账户不存在" }, { status: 404 }) };
   }
   const provider = assetSourceProviderForKind(source.kind);
   if (provider === null) {
-    return { response: Response.json({ error: "该来源不支持重新授权" }, { status: 400 }) };
+    return { response: Response.json({ error: "该账户不支持重新授权" }, { status: 400 }) };
   }
   return { services, source, provider };
 }
@@ -289,7 +311,7 @@ export function createConfirmRoute(
         { status: 400 },
       );
     }
-    const messages = CONFIRM_MESSAGES[provider] ?? { invalid: "授权预览无效", unavailable: "授权预览已失效，请重新验证", failed: "保存插件来源失败" };
+    const messages = CONFIRM_MESSAGES[provider] ?? { invalid: "授权预览无效", unavailable: "授权预览已失效，请重新验证", failed: "保存账户失败" };
     if (typeof body?.id !== "string") {
       return Response.json({ error: messages.invalid }, { status: 400 });
     }
@@ -299,8 +321,22 @@ export function createConfirmRoute(
     if (enrollment !== undefined && !isSourceEnrollment(enrollment, shanghaiDay(now))) {
       return Response.json({ error: "请核对收益归属和纳入日期，日期不能晚于今天" }, { status: 400 });
     }
+    const selection = body.walletSelection;
+    if (selection !== undefined && ((provider !== "ethereum" && provider !== "bsc") ||
+      !Array.isArray(selection) || !selection.every(key => typeof key === "string"))) {
+      return Response.json({ error: "钱包关注范围无效" }, { status: 400 });
+    }
     try {
-      await services.assetSourceOnboarding.confirm(provider, body.id, now.toISOString(), undefined, enrollment);
+      const preview = services.assetSourceOnboarding.publicPreview(provider, body.id);
+      const existing = preview && await matchingAccount(preview);
+      if (preview && !!existing !== (body.existingAccount === true)) {
+        throw new AssetSourceOnboardingError("scope-changed", "账户列表已变化，请重新验证后确认。");
+      }
+      const wallet = existing && (provider === "ethereum" || provider === "bsc")
+        ? await services.assetSources.get(existing.id) : null;
+      await services.assetSourceOnboarding.confirm(provider, body.id, now.toISOString(), undefined, existing ? undefined : enrollment,
+        wallet ? { existing: { includedAssetKeys: wallet.includedAssetKeys, ignoredAssetKeys: wallet.ignoredAssetKeys } }
+          : selection && { selection });
       return Response.json({ ok: true }, { status: 201 });
     } catch (error) {
       return assetSourceOnboardingErrorResponse(error, messages.failed);
@@ -313,7 +349,7 @@ export function assetSourceOnboardingErrorResponse(
   fallback: string,
   failureStatus = 500,
 ): Response {
-  const code = error instanceof AssetSourceOnboardingError ? error.code : undefined;
+  const code = AssetSourceOnboardingError.is(error) ? error.code : undefined;
   return Response.json(
     { error: error instanceof Error ? error.message : fallback, ...(code ? { code } : {}) },
     { status: code === "preview-unavailable" || code === "preview-busy" || code === "scope-changed" ? 409 : failureStatus },

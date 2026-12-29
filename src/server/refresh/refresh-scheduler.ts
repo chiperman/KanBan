@@ -35,7 +35,7 @@ export class RefreshScheduler implements AssetSynchronization {
         sourceIds.length === 0 ||
         sourceIds.some((sourceId) => sourceId.trim() === "")
       ) {
-        return Promise.reject(new Error("资产来源无效"));
+        return Promise.reject(new Error("账户无效"));
       }
       return this.scheduleSources(sourceIds);
     }

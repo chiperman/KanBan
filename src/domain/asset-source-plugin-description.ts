@@ -10,15 +10,14 @@ export interface AssetSourcePluginDescription {
 }
 
 export function pluginProviderDescription(id: AssetSourceProviderId, description: AssetSourcePluginDescription): AssetSourceProviderDescription {
-  const legacy = assetSourceProvider(id);
-  if (legacy) return { ...legacy, fields: description.fields, label: description.label,
+  const builtin = assetSourceProvider(id);
+  if (builtin) return { ...builtin, fields: description.fields, label: description.label,
     ...(description.fieldHelp ? { fieldHelp: description.fieldHelp } : {}),
   };
   return {
     ...description, id, route: `plugins/${encodeURIComponent(id)}`,
     authorization: "credentials", startLabel: "验证只读凭证",
-    validationError: "插件凭证验证失败", dialogLabel: `确认 ${description.label} 资产来源`,
-    previewTitle: `${description.label} 授权预览`, previewScope: () => description.previewScope,
-    savedMaterial: "只读凭证",
+    validationError: "插件凭证验证失败",
+    previewScope: () => description.previewScope,
   };
 }

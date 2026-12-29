@@ -55,7 +55,7 @@ type SourceCommandContext = {
 
 function requireDetails(services: Partial<Pick<AssetServices, "assetSourceDetails">>) {
   if (!services.assetSourceDetails) {
-    throw new Error("来源详情服务不可用");
+    throw new Error("账户详情服务不可用");
   }
   return services.assetSourceDetails;
 }
@@ -79,7 +79,7 @@ export async function executeAssetSourcePatch(
     body?.action === "evm-token-preference" &&
     Array.isArray(body.assetKeys) &&
     body.assetKeys.every((assetKey) => typeof assetKey === "string") &&
-    (body.status === "included" || body.status === "ignored" || body.status === "unrecognized")
+    (body.status === "included" || body.status === "ignored")
   ) {
     await context.services.assetSourceLifecycle.setEvmTokenPreference(
       context.id,
@@ -90,7 +90,7 @@ export async function executeAssetSourcePatch(
   }
   if (body?.action === "manual-record") {
     if (context.source.kind !== "manual") {
-      throw new AssetSourceCommandError("只有手工资产记录可以编辑今日总额");
+      throw new AssetSourceCommandError("只有手工账户可以编辑今日总额");
     }
     if (context.services.investmentBooks) {
       await context.services.investmentBooks.saveManualAsset({
@@ -106,7 +106,7 @@ export async function executeAssetSourcePatch(
   if (body?.action === "investment-record") {
     if (context.services.investmentBooks) throw new AssetSourceCommandError("资金记账已统一到三本账，请到收益分析中选择账本操作");
     if (context.source.kind !== "manual") {
-      throw new AssetSourceCommandError("只有手工资产来源可以维护手动记账记录");
+      throw new AssetSourceCommandError("只有手工账户可以维护手动记账记录");
     }
     const capturedAt = context.services.clock.now().toISOString();
     await requireDetails(context.services).saveSourceInvestmentRecord(
@@ -118,7 +118,7 @@ export async function executeAssetSourcePatch(
   }
   if (body?.action === "manual-asset-class") {
     if (context.source.kind !== "manual") {
-      throw new AssetSourceCommandError("只有手工资产来源可以设置资产类别");
+      throw new AssetSourceCommandError("只有手工账户可以设置资产类别");
     }
     await context.services.assetSourceLifecycle.setManualAssetClass(
       context.id,
@@ -128,14 +128,14 @@ export async function executeAssetSourcePatch(
   }
   if (body?.action === "disconnect") {
     if (context.source.kind === "manual") {
-      throw new AssetSourceCommandError("手工资产记录不支持断开");
+      throw new AssetSourceCommandError("手工账户不支持断开");
     }
     await context.services.assetSourceLifecycle.disconnect(context.id);
     return true;
   }
   if (body?.action === "restore") {
     if (context.source.kind === "manual") {
-      throw new AssetSourceCommandError("手工资产记录不支持恢复连接");
+      throw new AssetSourceCommandError("手工账户不支持恢复连接");
     }
     await context.services.assetSourceLifecycle.restore(context.id);
     return true;
@@ -173,7 +173,7 @@ export async function executeAssetSourceDelete(
 ): Promise<"handled" | { kind: "source-data"; cleanupPending: boolean }> {
   if (body?.action === "manual-record") {
     if (context.source.kind !== "manual") {
-      throw new AssetSourceCommandError("只有手工资产记录可以删除");
+      throw new AssetSourceCommandError("只有手工账户可以删除");
     }
     await context.services.manualAssetRecords.delete(
       context.id,
@@ -185,7 +185,7 @@ export async function executeAssetSourceDelete(
   if (body?.action === "investment-record") {
     if (context.services.investmentBooks) throw new AssetSourceCommandError("资金记账已统一到三本账，旧原件保留只读");
     if (context.source.kind !== "manual") {
-      throw new AssetSourceCommandError("只有手工资产来源可以维护手动记账记录");
+      throw new AssetSourceCommandError("只有手工账户可以维护手动记账记录");
     }
     if (typeof body.recordId !== "string") {
       throw new InvalidSourceInvestmentRecordError("记录 ID 无效");
@@ -207,7 +207,7 @@ export function isAssetSourceCommandInputError(error: unknown): boolean {
   return error instanceof AssetSourceCommandError ||
     InvestmentBookCommandError.is(error) ||
     error instanceof InvalidAssetSourceDisplayNameError ||
-    error instanceof InvalidEvmTokenPreferenceError ||
+    InvalidEvmTokenPreferenceError.is(error) ||
     error instanceof InvalidManualAssetRecordError ||
     error instanceof InvalidSourceInvestmentRecordError;
 }

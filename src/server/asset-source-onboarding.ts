@@ -1,3 +1,4 @@
+import { evmNativeKey, walletAssetChoices, type EvmPreferences } from "@/domain/evm-token-preferences";
 import { previewBookId, type SourceEnrollment } from "@/domain/source-investment-book";
 import { AssetSourcePreviewStore } from "@/server/asset-source-onboarding/preview-store";
 import {
@@ -21,7 +22,7 @@ export type {
  * 资产来源接入的完整事务边界。
  *
  * 授权材料只在服务端 adapter、进程临时密文和最终 SecretStore 之间流转；
- * 路由与公共预览永远拿不到凭证正文或持仓明细。
+ * 钱包选择只公开资产标识、符号和关注状态，不公开数量或凭证。
  */
 export class AssetSourceOnboarding {
   private readonly adapters = new Map<
@@ -54,7 +55,7 @@ export class AssetSourceOnboarding {
       reauthorization !== undefined &&
       authorization.account.id !== reauthorization.expectedAccountId
     ) {
-      throw new Error("输入的公开地址或账户与此来源不一致；请新建资产来源。");
+      throw new Error("授权信息与原账户不一致。若要连接其他账户，请选择「添加账户」。");
     }
     const id = this.previews.remember(authorization, reauthorization);
     return this.publicPreview(provider, id)!;
@@ -77,6 +78,7 @@ export class AssetSourceOnboarding {
     observedAt: string,
     expectedReauthorizationSourceId?: string,
     enrollment?: SourceEnrollment,
+    wallet?: { selection: string[] } | { existing: EvmPreferences },
   ): Promise<void> {
     await this.previews.consume(provider, id, async (original, reauthorization) => {
       const adapter = this.adapter(original.provider);
@@ -86,16 +88,35 @@ export class AssetSourceOnboarding {
       ) {
         throw new AssetSourceOnboardingError(
           "preview-unavailable",
-          "授权预览已失效或不属于当前来源",
+          "授权预览已失效或不属于当前账户",
         );
       }
       if (
         reauthorization !== undefined &&
         original.account.id !== reauthorization.expectedAccountId
       ) {
-        throw new Error("输入的公开地址或账户与此来源不一致；请新建资产来源。");
+        throw new Error("授权信息与原账户不一致。若要连接其他账户，请选择「添加账户」。");
       }
-      const revalidated = await adapter.revalidate(original, observedAt);
+      let evmPreferences: EvmPreferences | undefined;
+      if (provider === "ethereum" || provider === "bsc") {
+        const kind = provider === "ethereum" ? "evm-watch-ethereum" : "evm-watch-bsc";
+        if (wallet && "existing" in wallet) {
+          evmPreferences = wallet.existing;
+        } else if (!reauthorization && wallet) {
+          const walletSelection = wallet.selection;
+          const available = new Set(walletAssetChoices({ kind, snapshot: original.snapshot }).map(item => item.sourceAsset));
+          if (walletSelection.some(key => !available.has(key))) {
+            throw new AssetSourceOnboardingError("scope-changed", "关注的资产不在本次预览中，请重新验证");
+          }
+          const native = evmNativeKey(kind);
+          const selected = new Set(walletSelection);
+          evmPreferences = {
+            ignoredAssetKeys: selected.delete(native) ? [] : [native],
+            includedAssetKeys: [...selected].sort(),
+          };
+        }
+      }
+      const revalidated = await adapter.revalidate(evmPreferences ? { ...original, evmPreferences } : original, observedAt);
       this.assertStable(
         original,
         revalidated,
@@ -105,13 +126,15 @@ export class AssetSourceOnboarding {
         reauthorization !== undefined &&
         revalidated.account.id !== reauthorization.expectedAccountId
       ) {
-        throw new Error("输入的公开地址或账户与此来源不一致；请新建资产来源。");
+        throw new Error("授权信息与原账户不一致。若要连接其他账户，请选择「添加账户」。");
       }
       if (enrollment && (reauthorization || enrollment.bookId !== previewBookId(provider, revalidated.investmentBookId))) {
-        throw new AssetSourceOnboardingError("scope-changed", "收益归属已变化，请重新验证来源");
+        throw new AssetSourceOnboardingError("scope-changed", "收益归属已变化，请重新验证账户");
       }
       const confirmed = { ...revalidated };
       delete confirmed.enrollment;
+      delete confirmed.evmPreferences;
+      if (evmPreferences) confirmed.evmPreferences = evmPreferences;
       if (enrollment) confirmed.enrollment = enrollment;
       await adapter.connect(confirmed, reauthorization?.sourceId);
     });
@@ -134,7 +157,7 @@ export class AssetSourceOnboarding {
       original.account.id !== expectedAccountId
     ) {
       throw new Error(
-        "输入的公开地址与此来源不一致；请新建资产来源。",
+        "公开地址与原账户不一致。若要观察其他地址，请选择「添加账户」。",
       );
     }
     const revalidated = await adapter.revalidate(original, observedAt);
@@ -152,7 +175,7 @@ export class AssetSourceOnboarding {
     if (!adapter) {
       throw new AssetSourceOnboardingError(
         "unsupported-provider",
-        `暂不支持资产来源：${provider}`,
+        `暂不支持账户：${provider}`,
       );
     }
     return adapter;
@@ -161,7 +184,7 @@ export class AssetSourceOnboarding {
   private assertStable(
     original: AssetSourceAuthorization,
     revalidated: AssetSourceAuthorization,
-    scopeChangedMessage = "资产来源账户范围已变化，请重新预览",
+    scopeChangedMessage = "账户范围已变化，请重新预览",
   ): void {
     const originalScope =
       original.scopeFingerprint ?? [...original.permissions].sort().join(",");

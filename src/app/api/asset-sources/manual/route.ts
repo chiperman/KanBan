@@ -16,7 +16,7 @@ export const POST = ownerWrite(async (services, request) => {
   } catch (error) {
     return Response.json(
       {
-        error: error instanceof Error ? error.message : "手工资产记录保存失败",
+        error: error instanceof Error ? error.message : "手工账户保存失败",
       },
       {
         status: error instanceof InvalidManualAssetRecordError ? 400 : 500,

@@ -1,3 +1,5 @@
+import type { AssetSourceProviderId } from "./asset-source-providers";
+
 /** 保留既有来源身份；新来源使用稳定的 plugin: 命名空间。 */
 export type BuiltinAssetSourceKind =
   | "longbridge"
@@ -11,9 +13,13 @@ export type BuiltinAssetSourceKind =
 
 export type AssetSourceKind = BuiltinAssetSourceKind | `plugin:${string}`;
 
+export function accountKind(provider: AssetSourceProviderId): AssetSourceKind {
+  return provider === "ethereum" || provider === "bsc" ? `evm-watch-${provider}` : provider;
+}
+
 export function unavailableSourceMessage(kind: string): string {
   return kind.startsWith("plugin:")
-    ? "来源插件不可用，请在插件市场检查安装和启用状态"
+    ? "账户插件不可用，请在插件市场检查安装和启用状态"
     : "官方集成不可用，请升级或重新构建 KanBan";
 }
 
@@ -89,7 +95,7 @@ const SOURCE_KIND_METADATA: Record<BuiltinAssetSourceKind, AssetSourceKindMetada
     supportsEvmTokenPreferences: false,
     supportsProductCoverage: false,
     supportsSmallHoldingFilter: false,
-    title: "手工资产记录",
+    title: "手工账户",
   },
 };
 

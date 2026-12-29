@@ -23,14 +23,14 @@ export const POST = ownerWrite(async (services, request) => {
 
   const normalizedSourceIds = normalizeSourceIds(body?.sourceIds);
   if (body?.sourceIds !== undefined && normalizedSourceIds === null) {
-    return Response.json({ error: "资产来源列表无效" }, { status: 400 });
+    return Response.json({ error: "账户列表无效" }, { status: 400 });
   }
   if (
     normalizedSourceIds !== undefined &&
     parsedIntent.reason !== "manual-source"
   ) {
     return Response.json(
-      { error: "仅单来源意图可以指定批量目标" },
+      { error: "仅单账户意图可以指定批量目标" },
       { status: 400 },
     );
   }
@@ -40,7 +40,7 @@ export const POST = ownerWrite(async (services, request) => {
     !normalizedSourceIds.includes(parsedIntent.sourceId)
   ) {
     return Response.json(
-      { error: "批量来源必须包含意图目标" },
+      { error: "批量账户必须包含意图目标" },
       { status: 400 },
     );
   }
@@ -54,7 +54,7 @@ export const POST = ownerWrite(async (services, request) => {
     .map(source => [source.id, source.kind]));
   if (targetIds.some(id => !sources.has(id))) {
     return Response.json(
-      { error: "资产来源未连接或只读凭证不可用" },
+      { error: "账户未连接或只读凭证不可用" },
       { status: 409 },
     );
   }

@@ -16,7 +16,7 @@ test("八种受支持来源保留名称、标识和能力，不改变既有展�
     ["bit", "BIT", "BIT / Matrixport 资产", false, false, true],
     ["evm-watch-ethereum", "ETH", "Ethereum 观察钱包", false, true, true],
     ["evm-watch-bsc", "BSC", "BNB Smart Chain 观察钱包", false, true, true],
-    ["manual", "MANUAL", "手工资产记录", true, false, false],
+    ["manual", "MANUAL", "手工账户", true, false, false],
   ] as const;
   for (const [kind, code, title, isManual, evm, products] of cases) {
     assert.equal(isAssetSourceKind(kind), true, kind);

@@ -36,10 +36,7 @@ export interface AssetSourceProviderDescription {
   fields: AssetSourceFieldDescription[];
   startLabel: string;
   validationError: string;
-  dialogLabel: string;
-  previewTitle: string;
   previewScope(accountMode?: BitgetAccountMode): string;
-  savedMaterial: string;
   fieldHelp?: string;
 }
 
@@ -73,10 +70,7 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     fields: [],
     startLabel: "开始 OAuth 授权",
     validationError: "无法开始长桥授权",
-    dialogLabel: "确认长桥资产来源",
-    previewTitle: "长桥授权预览",
     previewScope: () => "账户、持仓（只读）",
-    savedMaterial: " OAuth 凭证",
   },
   {
     id: "binance",
@@ -86,10 +80,7 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     fields: [API_KEY("Binance"), API_SECRET("Binance")],
     startLabel: "验证只读凭证",
     validationError: "Binance 凭证验证失败",
-    dialogLabel: "确认 Binance 资产来源",
-    previewTitle: "Binance 凭证预览",
     previewScope: () => "现货、资金、Simple Earn（只读）",
-    savedMaterial: "只读 API 凭证",
   },
   {
     id: "okx",
@@ -115,10 +106,7 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     ],
     startLabel: "验证只读凭证",
     validationError: "OKX 凭证验证失败",
-    dialogLabel: "确认 OKX 资产来源",
-    previewTitle: "OKX 凭证预览",
     previewScope: () => "现货、资金、Simple Earn、On-chain Earn（只读）",
-    savedMaterial: "只读 API 凭证",
   },
   {
     id: "bitget",
@@ -143,13 +131,10 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     ],
     startLabel: "验证只读凭证",
     validationError: "Bitget 凭证验证失败",
-    dialogLabel: "确认 Bitget 资产来源",
-    previewTitle: "Bitget 凭证预览",
     previewScope: (accountMode) =>
       accountMode === "uta"
         ? "UTA 纯现金，现货、资金、Savings、Cash+、SharkFin、On-chain Elite（只读）"
         : "Classic Account，现货、资金、Savings、Cash+、SharkFin、On-chain Elite、普通 Futures（平台总额已含，不展开仓位）、合约交易机器人（只读）",
-    savedMaterial: "只读 API 凭证",
   },
   {
     id: "bit",
@@ -178,10 +163,7 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     ],
     startLabel: "验证只读凭证",
     validationError: "BIT / Matrixport 凭证验证失败",
-    dialogLabel: "确认 BIT / Matrixport 资产来源",
-    previewTitle: "BIT / Matrixport 凭证预览",
     previewScope: () => "Wallet 余额、Balance+、DCP（只读）",
-    savedMaterial: "只读 API 凭证",
     fieldHelp: "对应 Matrixport 创建成功页的 Access Key、Secret Key 和个人中心 UID。权限勾选“读取、理财”，取消“钱包、交易”；理财权限由 Matrixport 强制绑定公网出口 IP。应用不会调用交易、转账、提现或赎回接口。",
   },
   {
@@ -199,10 +181,7 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     ],
     startLabel: "验证公开地址",
     validationError: "Ethereum 公开地址验证失败",
-    dialogLabel: "确认 Ethereum 观察钱包",
-    previewTitle: "Ethereum 观察钱包公开地址预览",
     previewScope: () => "ETH、ERC-20（公开地址只读）",
-    savedMaterial: "公开地址配置",
     fieldHelp: "仅查询公开地址余额。",
   },
   {
@@ -220,10 +199,7 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     ],
     startLabel: "验证公开地址",
     validationError: "BNB Smart Chain 公开地址验证失败",
-    dialogLabel: "确认 BNB Smart Chain 观察钱包",
-    previewTitle: "BNB Smart Chain 观察钱包公开地址预览",
     previewScope: () => "BNB、BEP-20（公开地址只读）",
-    savedMaterial: "公开地址配置",
     fieldHelp: "仅查询公开地址余额。",
   },
 ];

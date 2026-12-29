@@ -88,7 +88,7 @@ export class CredentialFreeBusinessDataBackup implements BusinessDataBackup {
     current: BusinessDataState,
   ): BackupRestorePreview {
     const { investmentBooks } = current;
-    const bookFacts = investmentBooks ? investmentBooks.records.length + investmentBooks.members.length : 0;
+    const bookFacts = investmentBooks ? investmentBooks.records.length + investmentBooks.members.length + (investmentBooks.scopeChanges?.length ?? 0) : 0;
     const dropsBooks = !state.investmentBooks && bookFacts > 0;
     const omittedHistory: NonNullable<BackupRestorePreview["omittedHistory"]> = {
       manualAssetRecords: 0, formalDailySettlements: 0,

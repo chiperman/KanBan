@@ -40,8 +40,8 @@ test("SQLite 读取拒绝未知来源而不改写原始数据", async () => {
     const [source] = await database.listSources();
     for (const kind of ["unknown-provider", "__proto__", "constructor"]) {
       sql.prepare("UPDATE asset_sources SET kind = ? WHERE id = ?").run(kind, source.id);
-      await assert.rejects(database.listSources(), /资产来源类型无效或不受支持/);
-      await assert.rejects(database.readSourceDetail({ sourceId: source.id }), /资产来源类型无效或不受支持/);
+      await assert.rejects(database.listSources(), /账户类型无效或不受支持/);
+      await assert.rejects(database.readSourceDetail({ sourceId: source.id }), /账户类型无效或不受支持/);
       assert.equal(sql.prepare("SELECT kind FROM asset_sources WHERE id = ?").get(source.id)?.kind, kind);
     }
     sql.prepare("UPDATE asset_sources SET kind = ? WHERE id = ?").run("manual", source.id);

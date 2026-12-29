@@ -18,9 +18,9 @@ export interface AssetSourceSummary {
   credentialReference: string | null;
   snapshot: AssetSnapshot;
   sync: AssetSourceSyncState;
-  /** 所有者按 EVM chain ID + 原生币或合约资产标识明确忽略的来源资产。 */
+  /** 原生币默认关注，取消后记录其链标识。 */
   ignoredAssetKeys?: string[];
-  /** 所有者确认属于投资资产、即使暂时缺价也应正常展示的 EVM 资产标识。 */
+  /** 用户明确关注的合约资产，按链和合约地址区分。 */
   includedAssetKeys?: string[];
   /** 手工来源创建后尚未添加首条数据时为 false；不得将占位快照计入资产。 */
   hasManualRecord?: boolean;
@@ -32,6 +32,19 @@ export interface AssetSourceSummary {
 
 export type WorkbenchSource = Omit<AssetSourceSummary, "credentialReference" | "permissions">;
 export type SourceConnection = Pick<AssetSourceSummary, "id" | "kind" | "accountId" | "credentialReference" | "lifecycle">;
+
+export function findAssetAccount(connections: readonly SourceConnection[], kind: AssetSourceKind, accountId: string) {
+  return connections.find(connection => connection.kind === kind && connection.accountId === accountId);
+}
+
+export function connectedAccountCounts(connections: readonly SourceConnection[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const connection of connections) {
+    if (!isRefreshableAssetSource(connection)) continue;
+    counts[connection.kind] = (counts[connection.kind] ?? 0) + 1;
+  }
+  return counts;
+}
 
 export function matchesSourceConnection(
   current: SourceConnection,

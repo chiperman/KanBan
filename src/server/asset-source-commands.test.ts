@@ -51,10 +51,10 @@ test("缺少可选详情能力时拒绝来源记账，其他来源状态不变",
     action: "investment-record", id: "flow", day: "2026-01-01",
     kind: "deposit", amount: "100", currency: "USD",
   };
-  await assert.rejects(executeAssetSourcePatch(context, input), /来源详情服务不可用/);
+  await assert.rejects(executeAssetSourcePatch(context, input), /账户详情服务不可用/);
   await assert.rejects(executeAssetSourceDelete(context, {
     action: "investment-record", recordId: "flow",
-  }), /来源详情服务不可用/);
+  }), /账户详情服务不可用/);
   assert.deepEqual(await all.assetSources.list(), before);
   assert.deepEqual(await all.manualAssetRecords.list(), []);
 });
@@ -67,10 +67,10 @@ test("自动来源拒绝手动余额与投资记录的保存和删除，不调�
     for (const action of ["manual-record", "investment-record"]) {
       await assert.rejects(executeAssetSourcePatch(automatic, {
         action, amount: "100", currency: "USD", day: "2026-01-01",
-      }), /只有手工资产/);
+      }), /只有手工账户/);
       await assert.rejects(executeAssetSourceDelete(automatic, {
         action, recordId: "existing", day: "2026-01-01",
-      }), /只有手工资产/);
+      }), /只有手工账户/);
     }
   }
   assert.deepEqual(await all.assetSources.list(), before);

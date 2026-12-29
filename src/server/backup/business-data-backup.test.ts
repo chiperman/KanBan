@@ -271,8 +271,8 @@ test("备份包含未知来源时预演与恢复均失败且不覆盖 SQLite 的
     document.checksum.value = createHash("sha256")
       .update(JSON.stringify({ format, formatVersion, createdAt, payload })).digest("hex");
     await writeFile(file, JSON.stringify(document));
-    await assert.rejects(f.backup.previewRestore("unknown-kind.json"), /资产来源类型无效或不受支持/);
-    await assert.rejects(f.backup.restore("unknown-kind.json", { checksum: document.checksum.value }), /资产来源类型无效或不受支持/);
+    await assert.rejects(f.backup.previewRestore("unknown-kind.json"), /账户类型无效或不受支持/);
+    await assert.rejects(f.backup.restore("unknown-kind.json", { checksum: document.checksum.value }), /账户类型无效或不受支持/);
     assert.deepEqual(await readBusinessState(f.database), before);
   } finally { await f.close(); }
 });

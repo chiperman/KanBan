@@ -1,5 +1,4 @@
-import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
-import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
+import { readLongbridgeSubscription } from "@/server/longbridge-subscription";
 import { getServices } from "@/server/composition";
 import { readCookie } from "@/server/auth/cookies";
 import { lookupSession, onSessionInvalidated, SESSION_COOKIE } from "@/server/auth/session";
@@ -21,15 +20,7 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ error: "需要所有者身份" }, { status: 401 });
   }
 
-  const connections = (await services.assetSources.listConnections()).filter(source =>
-    source.kind === "longbridge" && isRefreshableAssetSource(source),
-  );
-  const sources = (await Promise.all(connections.map(async connection => {
-    const source = await services.assetSources.get(connection.id);
-    return source && matchesSourceConnection(source, connection) ? source : undefined;
-  }))).filter(source => source !== undefined);
-  const targets = sources.map(source => ({ source, symbols: longbridgeQuoteSymbols(source.snapshot.holdings) }))
-    .filter(target => target.symbols.length > 0);
+  const { targets, version } = await readLongbridgeSubscription(services.assetSources);
   const symbols = [...new Set(targets.flatMap(target => target.symbols))];
 
   const encoder = new TextEncoder();
@@ -63,7 +54,7 @@ export async function GET(request: Request): Promise<Response> {
       if (!sessionValid()) return;
       controller.enqueue(event(encoder, "ready", {
         provider: "longbridge",
-        symbols,
+        symbols, version,
         mode: "configured",
       }));
       if (symbols.length > 0) {
@@ -91,12 +82,24 @@ export async function GET(request: Request): Promise<Response> {
         if (closed) created.close(); else subscription = created;
       }
       if (closed) return;
-      keepAlive = setInterval(() => {
+      let checking = false;
+      keepAlive = setInterval(async () => {
         if (!sessionValid()) return;
         try {
+          if (checking) return;
+          checking = true;
+          const current = await readLongbridgeSubscription(services.assetSources);
+          if (!sessionValid()) return;
+          if (current.version !== version) {
+            controller.enqueue(event(encoder, "subscription-changed", {}));
+            close();
+            return;
+          }
           controller.enqueue(event(encoder, "heartbeat", {}));
         } catch {
           close();
+        } finally {
+          checking = false;
         }
       }, 20_000);
     },
