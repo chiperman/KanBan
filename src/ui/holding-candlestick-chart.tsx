@@ -110,7 +110,7 @@ function createChartSession(sourceId: string, symbol: string) {
   return { cache, clear, invalidate, read, receiveQuote };
 }
 
-export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId }: {
+export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId, realtimeSourceId = sourceId }: {
   holding: AssetHolding;
   name: string;
   inline?: boolean;
@@ -120,6 +120,7 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
   realtimeQuote?: LongbridgeRealtimeQuote;
   realtimeState?: LongbridgeRealtimeState;
   sourceId: string;
+  realtimeSourceId?: string;
 }) {
   const { currency, symbol } = holding;
   const [expanded, setExpanded] = useState(false);
@@ -213,12 +214,13 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
     }
   }, [realtimeState, session]);
 
-  // 首屏成功后最多两个后台读取；先预取五日，避免反复切换时串行等待网络。
+  // 跨来源借用长桥连接时只预取五日，切换证券不抢占当前图表的请求。
   const hasData = loaded?.session === session;
+  const external = realtimeSourceId !== sourceId;
   useEffect(() => {
     if (!hasData || (realtimeState && realtimeState !== "ready")) return;
     let active = true;
-    const queue = PERIODS.map((item) => item.value);
+    const queue = PERIODS.map(item => item.value).filter(value => !external || value === "five-day");
     async function worker() {
       while (active && queue.length > 0) {
         const next = queue.shift()!;
@@ -226,10 +228,10 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
         catch { /* 预取失败留待用户切换时重试，不打断当前图表。 */ }
       }
     }
-    void worker();
+    if (!external) void worker();
     void worker();
     return () => { active = false; };
-  }, [hasData, realtimeState, session]);
+  }, [hasData, realtimeState, session, external]);
 
   function reload() {
     void requestCurrent.current();
@@ -243,7 +245,7 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
   );
   const chart = (
       <div className="holding-candlestick-chart" data-testid="holding-candlestick-chart">
-        {realtimeState && onRetryRealtime ? <LongbridgeRealtimeNotice state={realtimeState} retry={onRetryRealtime} sourceId={sourceId} /> : null}
+        {realtimeState && onRetryRealtime ? <LongbridgeRealtimeNotice state={realtimeState} retry={onRetryRealtime} sourceId={realtimeSourceId} /> : null}
         {error ? <VibeNotice
           actions={current ? (
             <VibeButton disabled={loading} onClick={reload} size="compact" type="button" variant="text">重试</VibeButton>

@@ -28,8 +28,17 @@ export async function GET(request: Request): Promise<Response> {
     const source = await services.assetSources.get(connection.id);
     return source && matchesSourceConnection(source, connection) ? source : undefined;
   }))).filter(source => source !== undefined);
-  const targets = sources.map(source => ({ source, symbols: longbridgeQuoteSymbols(source.snapshot.holdings) }))
-    .filter(target => target.symbols.length > 0);
+  const targets = sources.map(source => ({ source, symbols: longbridgeQuoteSymbols(source.snapshot.holdings) }));
+  if (new URL(request.url).searchParams.get("tzzb") === "1") {
+    const { localTzzbMarketRequest, tzzbMarketData } = await import("@/server/asset-sources/tzzb-market-data");
+    if (!localTzzbMarketRequest(request)) return new Response(null, { status: 404 });
+    const data = await tzzbMarketData(services.assetSources);
+    const provider = data?.provider;
+    if (provider) {
+      const target = targets.find(({ source }) => matchesSourceConnection(source, provider));
+      if (target) target.symbols = [...new Set([...target.symbols, ...data.symbols])];
+    }
+  }
   const symbols = [...new Set(targets.flatMap(target => target.symbols))];
 
   const encoder = new TextEncoder();
@@ -78,6 +87,7 @@ export async function GET(request: Request): Promise<Response> {
         const subscriptions: { close(): void }[] = [];
         for (const target of targets) {
           if (closed) break;
+          if (!target.symbols.length) continue;
           try {
             const item = services.longbridgeConnections?.subscribeQuotes(target.source, target.symbols,
               quote => send("quote", quote), status => send("stream-status", status));

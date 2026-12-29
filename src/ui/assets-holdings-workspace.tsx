@@ -165,7 +165,7 @@ function CurrentAssets({ sources, manualRecords, members, bookHistory, liveSourc
         </VibeButton>}
       </div>
     </header>
-    <HoldingsTable {...common} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
+    <HoldingsTable {...common} total={basis} account={source} ascending={ascending} onSort={() => setAscending(!ascending)}
       table={source ? accountTable : mainTable} />
   </div>;
   const heading = <div className="slim-row">

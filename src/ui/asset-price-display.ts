@@ -27,8 +27,12 @@ function significantPlaces(value: string, digits: number): number {
 export function formatAssetUnitPrice(
   value: string,
   assetClass: AssetHolding["assetClass"],
+  maxDecimals = 2,
 ): string {
-  if (assetClass !== "crypto") return grouped(decimalToFixed(value, 2));
+  if (assetClass !== "crypto") {
+    const fraction = value.split(".")[1]?.replace(/0+$/, "") ?? "";
+    return grouped(decimalToFixed(value, Math.max(2, Math.min(maxDecimals, fraction.length))));
+  }
   // 价格以 USD 计价：达到 1 就按 2 位小数呈现；不足 1 时保留有效数字，
   // 否则 PEPE 一类的微小单价会被舍成 0.00。
   const absolute = value.startsWith("-") ? value.slice(1) : value;

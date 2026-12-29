@@ -10,7 +10,8 @@ import {
 } from "@/domain/longbridge-realtime";
 import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
 import type { WorkbenchSource } from "@/domain/asset-sources";
-import type { AssetSourceSummary } from "@/server/ports";
+import { tzzbQuoteSymbols } from "@/domain/tzzb-holdings";
+import { applyTzzbQuotes, isLocalTzzbSource, validTzzbQuoteTime, type LocalTzzbSource } from "./tzzb-sources";
 
 export type LongbridgeRealtimeState =
   | "idle"
@@ -23,13 +24,12 @@ export type LongbridgeRealtimeState =
 
 export type PortfolioRealtime = ReturnType<typeof useLongbridgeRealtime<WorkbenchSource>>;
 
-type RealtimeSource = Pick<AssetSourceSummary, "id" | "kind" | "lifecycle" | "snapshot">;
 type QuoteBatch = { key: string; quotes: Map<string, ReceivedQuote> };
 const EMPTY_QUOTES: ReadonlyMap<string, ReceivedQuote> = new Map();
 // 给 1.2 秒金额动画留出播放与停顿时间。
 const QUOTE_BATCH_MS = 2_000;
 
-export function useLongbridgeRealtime<T extends RealtimeSource>(
+export function useLongbridgeRealtime<T extends WorkbenchSource>(
   sources: T[],
   enabled = true,
   { immediateInitialQuotes = false }: { immediateInitialQuotes?: boolean } = {},
@@ -41,15 +41,19 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
   const latest = useRef<QuoteBatch>({ key: "", quotes: new Map() });
   const stateRef = useRef(state);
   stateRef.current = state;
-  const { subscriptionKey, symbolsKey } = useMemo(() => {
+  const { subscriptionKey, symbolsKey, tzzbKey } = useMemo(() => {
     const connected = sources.filter((source) =>
       enabled && source.kind === "longbridge" && source.lifecycle !== "disconnected",
     );
-    const symbols = longbridgeQuoteSymbols(connected.flatMap(source => source.snapshot.holdings)).sort().join(",");
-    return {
-      subscriptionKey: symbols ? JSON.stringify([connected.map((source) => source.id).sort(), symbols]) : "",
-      symbolsKey: symbols,
-    };
+    const symbols = new Set(longbridgeQuoteSymbols(connected.flatMap(source => source.snapshot.holdings)));
+    const local = connected.length ? sources.find((source): source is T & LocalTzzbSource =>
+      isLocalTzzbSource(source) && !source.sync.error && source.lifecycle !== "disconnected") : undefined;
+    const extra = local ? tzzbQuoteSymbols(local.tzzb) : [];
+    for (const symbol of extra) symbols.add(symbol);
+    const symbolsKey = [...symbols].sort().join(",");
+    const tzzbKey = extra.sort().join(",");
+    const subscriptionKey = symbolsKey ? JSON.stringify([connected.map(source => source.id).sort(), symbolsKey, tzzbKey]) : "";
+    return { subscriptionKey, symbolsKey, tzzbKey };
   }, [sources, enabled]);
 
   useEffect(() => {
@@ -62,14 +66,17 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
       return;
     }
     const symbols = new Set(symbolsKey.split(","));
+    const tzzbSymbols = new Set(tzzbKey.split(","));
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastMessageAt = Date.now();
     setState("connecting");
-    const stream = new EventSource("/api/asset-sources/stream");
+    const stream = new EventSource("/api/asset-sources/stream" + (tzzbKey ? "?tzzb=1" : ""));
     const handleQuote = (event: Event) => {
       try {
         const incoming = parseLongbridgeRealtimeQuote(JSON.parse((event as MessageEvent<string>).data));
         if (!incoming || !symbols.has(incoming.symbol)) return;
+        const observedAt = new Date().toISOString();
+        if (tzzbSymbols.has(incoming.symbol) && validTzzbQuoteTime({ quote: incoming, observedAt }) === null) return;
         const previous = latest.current.quotes.get(incoming.symbol)?.quote;
         const quote = mergeLongbridgeQuote(previous, incoming, "push");
         if (!quote) return;
@@ -81,7 +88,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
             previous.high === quote.high && previous.low === quote.low &&
             previous.volume === quote.volume && previous.turnover === quote.turnover) return;
         }
-        latest.current.quotes.set(quote.symbol, { quote, observedAt: new Date().toISOString() });
+        latest.current.quotes.set(quote.symbol, { quote, observedAt });
         // 持仓表首条行情或首次补齐参考价时立即显示，后续仍按固定窗口合并。
         if (publishFirstQuote() &&
           (!previous || (previous.prev_close === undefined && quote.prev_close !== undefined))) {
@@ -140,7 +147,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
       stream.removeEventListener("error", handleError);
       stream.close();
     };
-  }, [subscriptionKey, symbolsKey, retryKey]);
+  }, [subscriptionKey, symbolsKey, tzzbKey, retryKey]);
 
   useEffect(() => {
     if (!subscriptionKey) return;
@@ -165,9 +172,12 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(
 
   const liveSources = useMemo(() => {
     if (batch.key !== subscriptionKey || batch.quotes.size === 0) return sources;
-    return sources.map(source => source.lifecycle === "disconnected"
-      ? source : applyLongbridgeRealtimeQuotes(source, batch.quotes));
-  }, [batch, sources, subscriptionKey]);
+    return sources.map(source => {
+      if (source.lifecycle === "disconnected") return source;
+      if (tzzbKey && isLocalTzzbSource(source)) return applyTzzbQuotes(source, batch.quotes);
+      return applyLongbridgeRealtimeQuotes(source, batch.quotes);
+    });
+  }, [batch, sources, subscriptionKey, tzzbKey]);
 
   const retry = useCallback(() => {
     setState("connecting");

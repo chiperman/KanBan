@@ -2,9 +2,10 @@
 
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { WorkbenchSource } from "@/domain/asset-sources";
+import { tzzbTarget } from "@/domain/tzzb-holdings";
 import type { TzzbStatus } from "@/shared/tzzb-preview";
 import { useTzzbConnection } from "./tzzb-connection";
-import { tzzbDisplaySource, tzzbTarget, type LocalTzzbSource } from "./tzzb-sources";
+import { tzzbDisplaySource, type LocalTzzbSource } from "./tzzb-sources";
 
 const CurrentTzzb = createContext<LocalTzzbSource | null>(null);
 
@@ -24,10 +25,10 @@ export function useTzzbSource() {
 }
 
 /** Do not add a new source, touch refresh registration or alter the inputs to the ledger. */
-export function useTzzbSources(sources: WorkbenchSource[]) {
+export function useTzzbSources(sources: WorkbenchSource[], enabled = true) {
   const replacement = useTzzbSource();
   return useMemo(() => {
-    if (!replacement || tzzbTarget(sources)?.id !== replacement.id) return sources;
+    if (!enabled || !replacement || tzzbTarget(sources)?.id !== replacement.id) return sources;
     return sources.map(source => source.id === replacement.id ? replacement : source);
-  }, [sources, replacement]);
+  }, [sources, replacement, enabled]);
 }

@@ -35,6 +35,20 @@ export function longbridgeQuoteSymbols(holdings: readonly AssetHolding[]): strin
   return [...symbols];
 }
 
+// Ordinary mainland shares and listed funds. Keep leading zeroes
+// and refuse unknown segments or conflicting exchange labels.
+export function mainlandQuoteSymbol(code: string): string | null {
+  const parts = /^(?:(SH|SZ)\.?)?(\d{6})(?:\.(SH|SZ))?$/.exec(code.trim().toUpperCase());
+  if (!parts) return null;
+  const [, prefix, number, suffix] = parts;
+  // 深交所 LOF 的证券代码区间是 160001 至 169999，保留六位代码比较。
+  const shenzhenLof = number >= "160001" && number <= "169999";
+  const exchange = /^(60[0135]|68[89]|5[1268])/.test(number) ? "SH"
+    : shenzhenLof || /^(00[0-3]|30[01]|15[89])/.test(number) ? "SZ" : null;
+  if (!exchange || (prefix && prefix !== exchange) || (suffix && suffix !== exchange)) return null;
+  return number + "." + exchange;
+}
+
 export function longbridgePriceRefreshSymbols(holdings: readonly AssetHolding[]): string[] {
   return longbridgeQuoteSymbols(holdings).filter(symbol => !isLongbridgeUsOptionSymbol(symbol));
 }
@@ -57,8 +71,7 @@ export function isLongbridgeUsOptionSymbol(symbol: string): boolean {
 }
 
 /**
- * 当前产品只为长桥账户内已持有的普通证券提供 K 线。
- * 基金代码、现金、期权及不带受支持市场后缀的标的不会显示入口。
+ * 只检查图表支持的证券代码。实际持仓和行情连接由服务端核对。
  */
 export function supportsLongbridgeCandlesticks(symbol: string): boolean {
   return (
