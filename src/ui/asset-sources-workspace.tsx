@@ -42,8 +42,8 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
   profitColorScheme: ProfitColorScheme;
 }) {
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const { liveSources: quotes, active, state, retry } = useLongbridgeRealtime(sources);
-  const liveSources = useTzzbSources(quotes);
+  const displaySources = useTzzbSources(sources);
+  const { liveSources, active, state, retry } = useLongbridgeRealtime(displaySources);
   const previous = prior[currency];
   const [filter, setFilter] = useState<SourceFilter>("all");
   const [query, setQuery] = useState("");
@@ -142,6 +142,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
                           <AssetFinancialValue>{showSensitiveInfo ? formatAssetAmount(amount) : "••••••"}</AssetFinancialValue>
                         )}
                         {incomplete && amount !== null ? <small>估值不完整</small> : null}
+                        {local && source.quoteSummary?.applied && amount !== null ? <small>含长桥行情估值</small> : null}
                       </td>
                       <td data-label="变动金额">
                         {change === null ? "—" : (

@@ -8,6 +8,7 @@ import {
 import { getServices } from "@/server/composition";
 import { AssetSourceFlow } from "@/ui/asset-source-flow";
 import { WorkbenchPage } from "@/ui/workbench-page";
+import { localTzzbEntry } from "../tzzb/access";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +20,12 @@ export default async function NewAssetSourcePage({
   await redirectLoopbackIpToLocalhost("/asset-sources/new", searchParams);
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
+  const tzzb = process.env.NODE_ENV === "development" && (await searchParams).mode === undefined &&
+    await localTzzbEntry(services.pluginManagement?.status());
 
   return (
     <WorkbenchPage className="page-workbench-destination page-asset-source-flow">
-      <AssetSourceFlow currentDay={shanghaiDay(services.clock.now())} />
+      <AssetSourceFlow currentDay={shanghaiDay(services.clock.now())} includeTzzb={!!tzzb} />
     </WorkbenchPage>
   );
 }

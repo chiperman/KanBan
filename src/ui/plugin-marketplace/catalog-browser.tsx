@@ -1,3 +1,4 @@
+import type { TzzbEntry } from "@/shared/tzzb-preview";
 import type {
   PluginCatalogStatus,
   PluginManagementStatus,
@@ -21,6 +22,7 @@ export function PluginCatalogBrowser({
   pending,
   blocked,
   demoMode,
+  tzzbEntry,
   retry,
   setConfirmation,
   perform,
@@ -32,6 +34,7 @@ export function PluginCatalogBrowser({
   pending: boolean;
   blocked: boolean;
   demoMode: boolean;
+  tzzbEntry?: TzzbEntry;
   retry(): void;
   setConfirmation(confirmation: Confirmation): void;
   perform(confirmation: Confirmation): Promise<void>;
@@ -167,6 +170,7 @@ export function PluginCatalogBrowser({
             <PluginDetail
               key={detail.plugin.id}
               entry={detail}
+              tzzbEntry={tzzbEntry}
               demoMode={demoMode}
               blocked={blocked}
               setConfirmation={setConfirmation}

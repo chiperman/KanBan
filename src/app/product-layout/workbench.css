@@ -602,8 +602,12 @@
   margin-block-end: var(--vibe-space-6);
 }
 
-.workbench-shell .page-asset-source-flow > main {
+.workbench-shell .page-asset-source-flow > main,
+.workbench-shell .asset-source-flow.tzzb-setup {
   max-width: 50rem;
+}
+.workbench-shell .asset-source-flow.tzzb-setup {
+  margin-inline: auto;
 }
 .asset-source-flow .source-enrollment {
   margin-block-start: var(--vibe-space-5);
