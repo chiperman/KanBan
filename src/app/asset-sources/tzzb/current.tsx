@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { localPreviewEnabled } from "@/server/asset-source-plugins/tzzb-client";
-import { tzzbTarget } from "@/ui/tzzb-sources";
+import { tzzbTarget } from "@/domain/tzzb-holdings";
 import { TzzbDisplay } from "@/ui/tzzb-display";
 
 /** Called only after owner authentication. The first render uses the same

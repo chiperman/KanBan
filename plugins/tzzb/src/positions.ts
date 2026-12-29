@@ -11,7 +11,7 @@ export function requirePreview(condition: unknown, message: string): asserts con
 export function selectBroker(data: RecordValue) {
   const accounts = data.fund_key;
   if (!Array.isArray(accounts) || !accounts.length) {
-    throw new AccountError("电脑端未返回普通股票账户。请在手机投资账本中选择「电脑查看 → 上传数据」，再重新预览。");
+    throw new AccountError("电脑端未返回普通股票账户。请在手机投资账本中选择「电脑查看 → 上传数据」，再重新读取。");
   }
   const ordinary = accounts.map((row: unknown) => {
     requirePreview(isRecord(row) && (row.param === undefined || row.param === "fundKey") &&

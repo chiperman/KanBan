@@ -3,10 +3,10 @@ import { existsSync } from "node:fs";
 import { decimalCompare } from "@/domain/decimal";
 import { isRecord } from "@/shared/guards";
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
-import type { TzzbEvent, TzzbIssue, TzzbSnapshot, TzzbStatus } from "@/shared/tzzb-preview";
+import type { TzzbAuthorization, TzzbEvent, TzzbIssue, TzzbSnapshot, TzzbStatus } from "@/shared/tzzb-preview";
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
-import { disconnectTzzb, localSyncEnabled, runTzzbPreview, syncTzzb } from "./tzzb-client";
+import { connectTzzb, disconnectTzzb, localSyncEnabled, syncTzzb } from "./tzzb-client";
 
 type Grant = {
   credentials: TzzbCredentials;
@@ -51,19 +51,29 @@ function changes(prev: TzzbSnapshot, next: TzzbSnapshot) {
   };
 }
 
-/** This service has no access to the source repository or investment ledger.
- * Its only durable state is a separately encrypted local grant. */
-class LocalTzzbSync {
-  private readonly store: FileEncryptedSecretStore;
-  private state = empty();
-  private timer?: ReturnType<typeof setTimeout>;
-  private pending?: Promise<void>;
-  readonly ready: Promise<void>;
+// Next loads instrumentation and route handlers separately. Keep only the
+// shared schedule, store and last verified data across development reloads.
+class LocalRuntime {
+  readonly store: FileEncryptedSecretStore;
+  state = empty();
+  timer?: ReturnType<typeof setTimeout>;
+  pending?: Promise<void>;
+  ready?: Promise<void>;
 
   constructor(directory: string) {
     if (existsSync(directory)) hardenLocalDataPermissions(directory);
     this.store = new FileEncryptedSecretStore(path.join(directory, "authorization.json"));
-    this.ready = this.load().then(saved => {
+  }
+}
+
+/** This service has no access to the source repository or investment ledger.
+ * Its only durable state is a separately encrypted local grant. */
+class LocalTzzbSync {
+  readonly ready: Promise<void>;
+  private get state() { return this.runtime.state; }
+
+  constructor(private readonly runtime: LocalRuntime) {
+    this.ready = runtime.ready ??= this.load().then(saved => {
       if (!saved) return;
       this.track(saved);
       if (saved.phase === "active") void this.sync("resume");
@@ -73,7 +83,7 @@ class LocalTzzbSync {
   }
 
   private async load() {
-    const raw = await this.store.get(reference);
+    const raw = await this.runtime.store.get(reference);
     return raw === null ? null : decode(raw);
   }
 
@@ -83,7 +93,7 @@ class LocalTzzbSync {
     const encode = (grant: Grant | null) => grant && JSON.stringify({
       credentials: grant.credentials, phase: grant.phase, renewedAt: grant.renewedAt,
     });
-    if (!(await this.store.compareAndSet(reference, encode(previous), encode(next)))) throw new Error("同花顺连接已变更");
+    if (!(await this.runtime.store.compareAndSet(reference, encode(previous), encode(next)))) throw new Error("同花顺连接已变更");
     if (next) this.track(next);
   }
 
@@ -96,8 +106,8 @@ class LocalTzzbSync {
   status(): TzzbStatus { return { ...this.state }; }
 
   private stopTimer() {
-    clearTimeout(this.timer);
-    this.timer = undefined;
+    clearTimeout(this.runtime.timer);
+    this.runtime.timer = undefined;
     this.state.nextReadAt = null;
   }
 
@@ -111,13 +121,18 @@ class LocalTzzbSync {
     }
     const at = nextCheck(now, grant, !!this.state.issue);
     this.state.nextReadAt = at;
-    this.timer = setTimeout(() => { void this.sync("automatic"); }, Math.max(0, at - now));
-    this.timer.unref();
+    this.runtime.timer = setTimeout(() => { void this.sync("automatic"); }, Math.max(0, at - now));
+    this.runtime.timer.unref();
+  }
+
+  private isOlder(snapshot: TzzbSnapshot) {
+    const at = this.state.snapshot?.syncedAt;
+    return !!at && (!snapshot.syncedAt || snapshot.syncedAt < at);
   }
 
   private accept(snapshot: TzzbSnapshot, reason: string) {
     const prior = this.state.snapshot;
-    if (prior?.syncedAt && (!snapshot.syncedAt || snapshot.syncedAt < prior.syncedAt)) {
+    if (this.isOlder(snapshot)) {
       this.state.issue = "older";
       return;
     }
@@ -131,50 +146,63 @@ class LocalTzzbSync {
     }));
   }
 
-  async connect(signal: AbortSignal, send: (event: TzzbEvent) => void): Promise<TzzbEvent> {
+  async connect(signal: AbortSignal, send: (event: TzzbEvent) => void, action: TzzbAuthorization): Promise<TzzbEvent> {
     await this.ready;
-    if (this.state.connected || this.state.running) return { phase: "error", issue: "busy" };
-    this.state.running = "connect";
+    const replacing = action === "reauthorize";
+    if (this.state.connected !== replacing || this.state.running) return { phase: "error", issue: "busy" };
+    this.state.running = action;
     let saved: Grant | undefined;
+    let previousRevocationUnconfirmed = false;
     try {
-      if (await this.load()) return { phase: "error", issue: "busy" };
-      const result = await runTzzbPreview(signal, send, async credentials => {
+      const previous = await this.load();
+      if (!!previous !== replacing || previous?.phase === "disconnecting") return { phase: "error", issue: "busy" };
+      let rejected: TzzbIssue | undefined;
+      // Keep the current grant and snapshot until the plugin has verified the
+      // same account and the host has validated the whole replacement.
+      const issue = await connectTzzb(signal, send, previous?.credentials.accountId, async (credentials, snapshot) => {
         signal.throwIfAborted();
         if (saved) throw new Error();
+        if (this.isOlder(snapshot)) {
+          rejected = "older";
+          throw new Error();
+        }
         const grant: Grant = { credentials, phase: "active", renewedAt: null };
-        await this.commit(null, grant);
+        await this.commit(previous, grant);
         saved = grant;
+        this.stopTimer();
+        this.accept(snapshot, action);
       });
-      if (!saved) return result.phase === "error" ? result : { phase: "error", issue: "storage" };
-      if (result.phase === "result") this.accept(result.snapshot, "connect");
-      else this.state.issue = result.issue;
+      if (!saved) return { phase: "error", issue: issue === "revokeLocal" ? issue : rejected ?? issue ?? "storage" };
+      if (previous) {
+        previousRevocationUnconfirmed = !await disconnectTzzb(previous.credentials).catch(() => false);
+      }
     } catch {
-      this.state.issue = "storage";
       return { phase: "error", issue: "storage" };
     } finally {
       this.state.running = null;
       if (saved) this.schedule(saved);
+      else if (this.state.nextReadAt && this.state.nextReadAt <= Date.now()) void this.sync("automatic");
     }
-    return { phase: "connected", status: this.status() };
+    return { phase: "connected", status: this.status(), previousRevocationUnconfirmed };
   }
 
   sync(reason: "resume" | "automatic" | "manual") {
-    if (this.pending) return this.pending;
+    if (this.runtime.pending) return this.runtime.pending;
     if (!this.state.connected || this.state.running) return Promise.resolve();
     this.stopTimer();
     this.state.running = "sync";
-    this.pending = this.read(reason).catch(() => {
+    this.runtime.pending = this.read(reason).catch(() => {
       this.state.issue = "storage";
     }).finally(() => {
       this.state.running = null;
-      this.pending = undefined;
+      this.runtime.pending = undefined;
     });
-    return this.pending;
+    return this.runtime.pending;
   }
 
   private async read(reason: string) {
     const saved = await this.load();
-    if (!saved) { this.state = empty(); return; }
+    if (!saved) { this.runtime.state = empty(); return; }
     if (saved.phase !== "active") return;
     let current = saved;
     const replace = async (next: Grant) => {
@@ -211,14 +239,14 @@ class LocalTzzbSync {
     this.state.running = "disconnect";
     try {
       const saved = await this.load();
-      if (!saved) { this.state = empty(); return null; }
+      if (!saved) { this.runtime.state = empty(); return null; }
       const disabled: Grant = { ...saved, phase: "disconnecting" };
       await this.commit(saved, disabled);
       this.state.snapshot = null;
       this.state.readAt = null;
       const revoked = await disconnectTzzb(saved.credentials).catch(() => false);
       await this.commit(disabled, null);
-      this.state = empty();
+      this.runtime.state = empty();
       return revoked ? null : "revokeLocal";
     } catch {
       this.state.issue = "storage";
@@ -229,7 +257,7 @@ class LocalTzzbSync {
 
 export function localTzzbSync() {
   if (!localSyncEnabled()) throw new Error("仅供本机开发使用");
-  const scope = globalThis as typeof globalThis & { __kanbanLocalTzzb?: LocalTzzbSync };
+  const scope = globalThis as typeof globalThis & { __kanbanLocalTzzb?: LocalRuntime };
   const data = process.env.KANBAN_DATA_DIR?.trim() || path.join(process.cwd(), "data");
-  return scope.__kanbanLocalTzzb ??= new LocalTzzbSync(path.join(data, "tzzb-local"));
+  return new LocalTzzbSync(scope.__kanbanLocalTzzb ??= new LocalRuntime(path.join(data, "tzzb-local")));
 }

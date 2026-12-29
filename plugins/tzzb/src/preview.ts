@@ -48,9 +48,8 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
   mode?: PreviewMode): Promise<Outcome> {
   signal.throwIfAborted();
   const retain = typeof mode === "function";
-  const persistent = typeof mode === "object";
-  const web = mode === "web" || persistent;
-  const name = persistent ? localName : retain ? observationName : clientName;
+  const web = typeof mode === "object";
+  const name = web ? localName : retain ? observationName : clientName;
   const server = createServer({ requestTimeout: 8000, headersTimeout: 5000 });
   server.listen({ port: retain ? 3000 : 0, host: "127.0.0.1", signal });
   try { await once(server, "listening", { signal }); }
@@ -69,7 +68,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
   const stop = (reason: string, issue: Outcome["issue"] = "connection") => {
     if (!pending) completed.resolve({ ok: false, lines: [reason], issue });
   };
-  const cancelled = () => stop("预览已取消。", "cancelled");
+  const cancelled = () => stop("已取消授权。", "cancelled");
   const deadline = setTimeout(() => stop("未收到本人确认，临时入口已过期。", "expired"), web ? 5 * 60_000 : waitMs);
   signal.addEventListener("abort", cancelled, { once: true });
 
@@ -83,7 +82,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     const reject = (status: number) => { response.writeHead(status); response.end(); };
     if (request.headers.host !== host) return reject(403);
     if (!web && request.method === "GET" && route === "/" && !started) {
-      return page(response, retain ? "华林证券跨日只读核对" : "华林证券持仓预览", [
+      return page(response, retain ? "华林证券跨日只读核对" : "华林证券持仓核对", [
         "只查询账户列表和华林证券的普通持仓。若只返回一个未注明券商的普通账户，继续即确认它是你的华林账户。",
         "只同意 tools.read。若出现交易或转账权限，请取消。",
         "官方连接名称　" + name,
@@ -97,11 +96,11 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     if (route === begin && !started && (web ? request.method === "GET" :
       request.method === "POST" && request.headers.origin === origin)) {
       started = true;
-      void startGrant(origin + "/callback", signal, persistent ? "persistent" : retain).then(value => {
+      void startGrant(origin + "/callback", signal, web ? "persistent" : retain).then(value => {
         grant = value;
         redirect(response, value.authorizationUrl.href);
       }).catch(error => {
-        const line = error instanceof PreviewError ? error.message : "未能建立同花顺临时连接，请稍后重新预览。";
+        const line = error instanceof PreviewError ? error.message : "未能建立同花顺连接，请稍后重试。";
         if (web) returnToKanBan(response);
         else page(response, "未开始授权", [line]);
         stop(line);
@@ -115,7 +114,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
         return returnToKanBan(response);
       }
       void pending.then(outcome => {
-        page(response, outcome.ok ? "持仓核对完成" : "预览需要核对", outcome.lines);
+        page(response, outcome.ok ? "持仓核对完成" : "持仓核对未完成", outcome.lines);
         completed.resolve(outcome);
       });
       return;
@@ -126,7 +125,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     clearTimeout(deadline);
     if (code) notify({ phase: "finishing" });
     pending = code ? finishGrant(grant, code, signal, mode).catch((): Outcome => ({
-      ok: false, issue: persistent ? "revokeLocal" : "revoke", lines: ["预览未完成，请在同花顺「已授权应用」检查并撤回 " + name + "。"],
+      ok: false, issue: web ? "revokeLocal" : "revoke", lines: ["连接未完成，请在同花顺「已授权应用」检查并撤回 " + name + "。"],
     })) : Promise.resolve<Outcome>({ ok: false, issue: "cancelled", lines: ["已取消授权，未查询账户。"] });
     grant = undefined;
     redirect(response, done);
