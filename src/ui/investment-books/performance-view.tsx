@@ -107,7 +107,7 @@ function PerformanceChart({ label, scope, latestDay, startDay, comparisonInput, 
     </>}
     hoverDay={panel.isSensitiveHidden ? undefined : hoverDay}
     onHoverDay={panel.isSensitiveHidden ? undefined : setHoverDay}
-    onSelectDay={day => { setHoverDay(undefined); panel.onSelectDay?.(day); }}
+    onSelectDay={(day, touch) => { setHoverDay(undefined); panel.onSelectDay?.(day, touch); }}
     onSelectRange={(from, to) => { setHoverDay(undefined); panel.onSelectRange?.(from, to); }}
   />;
 }
@@ -199,6 +199,7 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
     return { startDay: from, endDay: to };
   }, [visible, result, series, indexes, start, read]);
   const historyComparison = single?.historyComparison;
+  const canViewFunds = (day: string) => visible && funding.byDay.get(day)?.some(event => event.kind !== "opening");
   const activeSourceIds = new Set(indexes.flatMap(({ ledger }) => ledger.members
     .filter(member => member.confirmed && isBookMemberOnDay(member, currentDay))
     .map(member => member.sourceId)));
@@ -253,8 +254,9 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
         comparisonInput={{ points: benchmarkRows, records, sources, visible: benchmarkVisible, combinedRatio: compare,
           latest: latestPoint, latestRatio }}
         ariaLabel={label + (rate ? "收益率走势" : "累计收益走势")} points={chart.points} currency={chart.currency}
-        tooltipDetail={rate && single ? day => <ReturnBalances
-          index={day === currentDay ? indexes[0] : historical[0]} day={day} visible={visible} /> : undefined}
+        tooltipDetail={rate && single ? (day, touch) => <ReturnBalances
+          index={day === currentDay ? indexes[0] : historical[0]} day={day} visible={visible}
+          onFunds={touch && canViewFunds(day) ? () => onFunds(basis, "all", day) : undefined} /> : undefined}
         showLineGlow={false} animateCurrencyChange={!rate} variant="source"
         lineType={single && !single.book.automatic ? "stepAfter" : "monotone"}
         formatAmount={bookMoney} isSensitiveHidden={!visible}
@@ -262,8 +264,8 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
         metricControls={<VibeSegmentedControl<typeof curve> label="趋势指标" value={curve} onValueChange={setCurve}
           options={[{value:"return",label:"收益率"},{value:"profit",label:"累计收益"}]} />}
         {...selection.chart}
-        onSelectDay={day => {
-          if (visible && funding.byDay.get(day)?.some(event => event.kind !== "opening")) onFunds(basis, "all",day);
+        onSelectDay={(day, touch) => {
+          if (canViewFunds(day) && !(touch && rate && single)) onFunds(basis, "all", day);
           else selection.select(day);
         }}
         expandedDetails={<div className="slim-actions">{selection.controls}

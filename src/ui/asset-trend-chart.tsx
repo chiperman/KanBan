@@ -118,7 +118,7 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
         </Surface>
         {hit && <TrendTooltip x={bounds.x(hit.index)} y={hit.y} bounds={bounds}
           detailKey={options.tooltipDetail && options.ariaLabel + days[hit.index]}>
-          {plot.tooltip(hit.index, options.tooltipDetail?.(days[hit.index]))}
+          {plot.tooltip(hit.index, options.tooltipDetail?.(days[hit.index], !!hit.touch))}
         </TrendTooltip>}
       </>}
     </div>

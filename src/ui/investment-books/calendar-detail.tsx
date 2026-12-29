@@ -18,10 +18,10 @@ import { PeriodValue, withdrawalMagnitude } from "./period-values";
 import { PeriodNotice, type PeriodActions } from "./period-notice";
 import { clearIntervalFilter, setEarningsParams } from "./navigation";
 
-function balanceParts(indexes: InvestmentIndex[], read: ReadBookBalances, day: string) {
+function balanceParts(indexes: InvestmentIndex[], read: ReadBookBalances, day: string, visible: boolean) {
   return indexes.flatMap(index => {
     const { book } = index.ledger;
-    const { total, reconciled } = read(index, day);
+    const { total, reconciled } = read(index, day, visible);
     if (total === null) return [];
     // 整账更正、缺项或合计不符时，明细只采用生效账本金额。
     return reconciled ?? [{ id: book.id, label: book.name + " · 账本估值", amount: total,
@@ -63,7 +63,7 @@ export function CalendarDetail({ indexes, result, currentDay, scheme, visible, o
   // 月历、流水和期末总额都来自账本。只有余额构成和它的条数需要补充快照。
   const details = showFunds ? null : use(PortfolioDetails);
   const snapshots = details?.balances;
-  const holdings = !snapshots ? [] : balanceParts(indexes, snapshots, period.end)
+  const holdings = !snapshots ? [] : balanceParts(indexes, snapshots, period.end, visible)
     .map(row => ({...row, shown: reporting.money(row.amount,row.currency,period.end)}));
   if (visible) holdings.sort((a,b) => a.shown.currency === b.shown.currency ?
     decimalCompare(b.shown.amount,a.shown.amount) : a.shown.currency.localeCompare(b.shown.currency));
@@ -118,7 +118,7 @@ export function CalendarDetail({ indexes, result, currentDay, scheme, visible, o
     <div className="calendar-detail-list" key={title + balances + filter} tabIndex={0}>
       {balances ? details?.balanceStatus || <>
         {matches.map(row => {
-          const content = <>{row.source && <SourceSymbol source={row.source} />}<span>{row.label}</span>
+          const content = <>{row.source && <SourceSymbol source={row.source} />}<span>{row.label}{row.carried && " · 沿用 " + row.carried}</span>
             <PeriodValue currency={row.shown.currency} value={row.shown.amount} visible={visible} /></>;
           return row.source ? <VibeLink key={row.id} variant="text"
             href={accountHref(row.id, "/performance?" + back, period.end)}>{content}</VibeLink> :

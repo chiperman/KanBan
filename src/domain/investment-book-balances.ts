@@ -1,3 +1,4 @@
+import { assetSourceKindMetadata } from "./asset-source-kinds";
 import { assetSourceDisplayName } from "./asset-source-display-name";
 import { decimalAdd, decimalCompare } from "./decimal";
 import type { bookBalanceSnapshots } from "./investment-books";
@@ -11,7 +12,7 @@ export function prepareBookBalances(
 ) {
   const bySource = new Map(sources.map(source => [source.id, source]));
   const manual = indexManualRecords(records);
-  return ({ ledger, points }: InvestmentIndex, day: string) => {
+  return ({ ledger, points }: InvestmentIndex, day: string, visible: boolean) => {
     const { book } = ledger;
     const total = points.get(day)?.total ?? null;
     const active = snapshots.members.filter(member => member.bookId === book.id && isBookMemberOnDay(member, day));
@@ -19,17 +20,28 @@ export function prepareBookBalances(
     const rows = active.filter(member => member.confirmed).map(({ sourceId }) => {
       const source = bySource.get(sourceId);
       const row = snapshot.get(sourceId);
-      const record = !book.automatic ? manual.get(sourceId)?.(day) : undefined;
+      const record = manual.get(sourceId)?.(day);
       // 手工账本在有估值的日期可包含前一笔有效余额。没有估值时只列当天记录。
       const balance = record?.currency === book.currency && (total !== null || record.day === day) ? record : undefined;
+      const amount = book.automatic ? row?.amount ?? null : balance?.amount ?? null;
+      // 平台原始名称可能包含 UID、钱包地址或账户尾号。隐藏时只用内置平台名称。
+      const label = visible
+        ? source ? assetSourceDisplayName({ ...source, label: row?.label || source.label }) : row?.label || "历史账户"
+        : assetSourceKindMetadata(source?.kind ?? "")?.title ?? "账户";
       return {
-        id: sourceId, source, currency: book.currency,
-        label: source?.displayName || row?.label || (source ? assetSourceDisplayName(source) : "历史账户"),
-        amount: book.automatic ? row?.amount ?? null : balance?.amount ?? null,
+        id: sourceId, source, currency: book.currency, label, amount,
         incomplete: book.automatic ? row?.amount === null : !!record && record.currency !== book.currency,
-        carried: balance && balance.day !== day ? balance.day : undefined,
+        carried: amount !== null && record && record.day !== day ? record.day : undefined,
       };
     });
+    if (!visible) {
+      const counts = new Map<string, number>();
+      for (const row of rows) {
+        const ordinal = (counts.get(row.label) ?? 0) + 1;
+        counts.set(row.label, ordinal);
+        if (ordinal > 1) row.label += " " + ordinal;
+      }
+    }
     const available = rows.filter((row): row is typeof row & { amount: string } => row.amount !== null);
     const incomplete = available.length !== active.length;
     const mismatch = !incomplete && total !== null && available.length > 0 &&
