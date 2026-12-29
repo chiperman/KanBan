@@ -8,7 +8,7 @@ serveAssetSourcePlugin((_prices, runtime) => {
  return { manifest: manifest as AssetSourcePluginManifest,
   read: async () => { throw new Error("参考行情不是资产来源"); },
   async call(method, input) {
-   if (method === "quote") return prices.quote(String((input as { symbol: unknown }).symbol));
+   if (method === "quotes") return Object.fromEntries(await prices.quotes());
    if (method === "verify") { await verifyCoinGecko(String((input as { key: unknown }).key)); return null; }
    throw new Error("不支持的行情能力");
   },
