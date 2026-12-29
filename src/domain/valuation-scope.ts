@@ -12,7 +12,8 @@ export type ScopeChange = {
   pendingPrices?: { valued: string; positions: { assetKey: string; quantity: string }[] };
 } & (
   | { reason: "join"; sourceId: string; needsFundingReview?: true }
-  | { reason: "exit"; sourceId: string; valuationDay?: string }
+  /** 未留存估值日的旧退出经核对仍不能确定日期时为 null。 */
+  | { reason: "exit"; sourceId: string; valuationDay?: string | null }
   | { reason: "follow" | "unfollow"; sourceId: string; assetKey: string }
   | { reason: "removed"; erasedFrom?: string }
 );
@@ -31,7 +32,7 @@ export function resolveJoinFunding(join: Join, records: readonly BookRecord[]): 
   const deposits = records.filter(row => row.kind === "deposit" && !row.voidedAt &&
     row.bookId === join.bookId && row.day === join.day);
   const linked = deposits.find(row => row.joinSourceId === join.sourceId);
-  if (linked && decimalCompare(linked.amount, amount) === 0) return { ...join, amount: "0" };
+  if (linked && !linked.joinNeedsReview && decimalCompare(linked.amount, amount) === 0) return { ...join, amount: "0" };
   if (linked || deposits.some(row => row.joinSourceId === undefined && row.origin === "manual" &&
       decimalCompare(row.amount, amount) === 0)) {
     return { ...join, amount: null, needsFundingReview: true };

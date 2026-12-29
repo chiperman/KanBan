@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import type { DatabaseSync } from "node:sqlite";
+import type { InvestmentBookLedger } from "../investment-books";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -183,7 +185,124 @@ for (const adapter of ["SQLite", "fake"]) {
       assert.equal(period.net, String(Number(capital) - Number(result.opening!.amount)));
       return result.current;
     }
-    return { books, manual, sources, snapshots, add, check };
+    async function reopen() {
+      if (!root) return books.readStoredInvestmentBooks();
+      const reopened = new SqliteDashboardDatabase(path.join(root, "test.sqlite"));
+      try { return await reopened.readStoredInvestmentBooks(); }
+      finally { reopened.close(); }
+    }
+    return { db, books, manual, sources, snapshots, add, check, reopen };
+  }
+
+  for (const linked of [true, false]) {
+    test(`${adapter} 纳入改额、删除重录后${linked ? "旧关联不能复活" : "独立入金保持独立"}`, async t => {
+      const { books, manual, add, check, reopen, snapshots } = await fixture(t);
+      const day = "2026-10-11";
+      await books.saveBookRecord(bookId, opening("2026-10-10", "0"), at);
+      const id = await add(day);
+      const entry = { day, amount: "137", currency } as const;
+      const current = async () => (await manual.list()).find(row => row.day === day)!;
+      await manual.record(id, entry);
+      const deposit = { ...entry, kind: "deposit", id: "in", joinSourceId: linked ? id : null };
+      await books.saveBookRecord(bookId, deposit, at);
+      await manual.record(id, { ...entry, day: today, amount: "183" });
+      await check("183", "137", linked ? "46" : "-91", [linked ? "0" : "137"]);
+      const prior = (await books.readInvestmentBooks()).records.find(row => row.id === "in")!;
+      await manual.record(id, { ...entry, amount: "148" }, await current());
+      await check("183", "137", linked ? null : "-102", [linked ? null : "148"]);
+      await manual.delete(id, day, await current());
+      await check("183", "137", null, [null]);
+      await manual.record(id, entry);
+      assert.equal((await snapshots.readTrendObservation(day))?.total.CNY, "137");
+      assert.equal((await snapshots.readTrendObservation(today))?.total.CNY, "183");
+      await check("183", "137", linked ? null : "-91", [linked ? null : "137"]);
+      const previous = (await reopen())!.records.find(row => row.id === "in")!;
+      if (!linked) return assert.deepEqual(previous, prior);
+      const confirm = { ...deposit, replacesId: "in", id: "confirmed", previous };
+      await assert.rejects(books.saveBookRecord(bookId, { ...confirm, previous: prior }, at), /变化/);
+      await books.saveBookRecord(bookId, confirm, at);
+      await books.saveBookRecord(bookId, confirm, at);
+      await check("183", "137", "46", ["0"]);
+      assert.equal((await reopen())!.records.find(row => row.id === "confirmed")?.joinSourceId, id);
+      await manual.delete(id, day, await current());
+      await manual.record(id, entry);
+      await check("183", "137", null, [null]);
+    });
+  }
+
+  if (adapter === "SQLite") {
+    for (const evidence of ["前日", "当日", "两日同额", "无匹配"]) {
+      test(`SQLite 旧账先更正余额再读账本，原退出金额匹配${evidence}`, async t => {
+        const { db, books, manual, add, check, reopen } = await fixture(t);
+        const fromDay = "2026-10-10", last = "2026-10-14", toDay = "2026-10-15";
+        await books.saveBookRecord(bookId, opening(fromDay, "137"), at);
+        const id = await add(fromDay);
+        for (const [day, amount] of [[fromDay, "137"], [last, "158"], [toDay, evidence === "两日同额" ? "158" : "199"]]) {
+          await manual.record(id, { day, amount, currency });
+        }
+        const [previous] = (await books.readInvestmentBooks()).members;
+        await books.confirmBookMember({ ...previous, previous, toDay }, at);
+        const old = await books.readInvestmentBooks();
+        const exit = old.scopeChanges!.find(row => row.reason === "exit")!;
+        delete exit.valuationDay;
+        if (evidence === "当日") exit.amount = "-199";
+        if (evidence === "无匹配") exit.amount = "-189";
+        const { database } = db as unknown as { database: DatabaseSync };
+        database.prepare("UPDATE investment_book_state SET payload_json = ? WHERE id = 1").run(JSON.stringify(old));
+        await manual.record(id, { day: last, amount: "161", currency }, (await manual.list()).find(row => row.day === last));
+        const saved = (await reopen())!.scopeChanges!.find(row => row.reason === "exit")!;
+        assert.equal(saved.valuationDay, evidence === "前日" ? last : evidence === "当日" ? toDay : null);
+        if (evidence === "前日") await check("0", "137", "24", ["-161"]);
+        else if (evidence === "当日") await check("0", "137", "62", ["-199"]);
+        else await check("0", "137", null, [null]);
+      });
+    }
+
+    for (const historicalExit of [true, false]) {
+      test(`SQLite 旧账${historicalExit ? "缺退出估值日" : "先纳入再补期初缺加入调整"}，预览只读，重开后按原边界重算`, async t => {
+        const { db, books, manual, add, check, reopen } = await fixture(t);
+        const start = "2026-10-10", day = historicalExit ? start : "2026-10-11";
+        const capital = historicalExit ? "137" : "0";
+        const id = await add(day);
+        const change = async (day: string, amount: string) => manual.record(id, { day, amount, currency },
+          (await manual.list()).find(row => row.day === day));
+        await change(day, "137");
+        await books.saveBookRecord(bookId, opening(start, capital), at);
+        if (historicalExit) {
+          await change("2026-10-14", "158");
+          await change("2026-10-15", "199");
+          const [previous] = (await books.readInvestmentBooks()).members;
+          await books.confirmBookMember({ ...previous, previous, toDay: "2026-10-15" }, at);
+        } else await change(today, "183");
+        // b1c901a2 的真实旧库中，退出只存金额，先纳入后设期初时范围记录为空。
+        const old = await books.readInvestmentBooks();
+        if (!historicalExit) old.scopeChanges = [];
+        for (const row of old.scopeChanges ?? []) if (row.reason === "exit") delete row.valuationDay;
+        const { database, stores } = db as unknown as { database: DatabaseSync; stores: { investmentBooks: InvestmentBookLedger } };
+        database.prepare("UPDATE investment_book_state SET payload_json = ? WHERE id = 1").run(JSON.stringify(old));
+        const writes = () => database.prepare("SELECT total_changes() AS n").get()!.n;
+        const before = writes();
+        const preview = stores.investmentBooks.preview();
+        assert.equal(writes(), before);
+        assert.deepEqual(await books.readStoredInvestmentBooks(), old);
+        const total = historicalExit ? "0" : "183";
+        await check(total, capital, historicalExit ? "21" : "46", [historicalExit ? "-158" : "137"]);
+        assert.deepEqual(await reopen(), preview);
+        const stable = writes();
+        assert.deepEqual(await books.readInvestmentBooks(), preview);
+        assert.equal(writes(), stable);
+        if (historicalExit) {
+          assert.equal(preview.scopeChanges?.find(row => row.reason === "exit")?.valuationDay, "2026-10-14");
+          await change(today, "240");
+          await check("0", "137", "21", ["-158"]);
+        }
+        await change(historicalExit ? "2026-10-14" : day, historicalExit ? "161" : "148");
+        await check(total, capital, historicalExit ? "24" : "35", [historicalExit ? "-161" : "148"]);
+        const saved = await reopen();
+        assert.deepEqual(saved, await books.readInvestmentBooks());
+        assert.equal(saved?.scopeChanges?.length, historicalExit ? 2 : 1);
+      });
+    }
   }
 
   for (const relation of ["同笔", "不同笔", "未核对"] as const) {

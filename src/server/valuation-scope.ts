@@ -1,8 +1,8 @@
-import { activeBookRecords, investmentBook, type BookSource, type InvestmentBookState } from "@/domain/investment-books";
+import { activeBookRecords, investmentBook, type BookMemberSource, type BookSource, type InvestmentBookState } from "@/domain/investment-books";
 import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
-import { holdingMakesTotalIncomplete, sourceValuationInputs } from "@/domain/valuation";
-import { decimalAdd, decimalMultiply, decimalSubtract } from "@/domain/decimal";
-import { hasCurrentAssetBalance, manualDailySource, shanghaiDay, sourceSnapshot } from "@/domain/daily-asset-snapshots";
+import { historicalRecordTotals, holdingMakesTotalIncomplete, sourceValuationInputs } from "@/domain/valuation";
+import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
+import { hasCurrentAssetBalance, shanghaiDay, sourceSnapshot } from "@/domain/daily-asset-snapshots";
 import { evmAssetAmount, evmAssetFilter, isEvmManagedAssetKey, withEffectiveEvmSnapshot, withoutEvmQuote, type EvmPreferences } from "@/domain/evm-token-preferences";
 import { indexManualRecords } from "@/domain/manual-asset-records";
 import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
@@ -89,19 +89,63 @@ export function changeWalletScope(state: InvestmentBookState, source: BookSource
   }
 }
 
+function manualValue(facts: InvestmentBookFacts, member: BookMember, day: string) {
+  const record = indexManualRecords(facts.listManualAssetRecordsSync()).get(member.sourceId)?.(day);
+  if (!record) return null;
+  const { currency } = investmentBook(member.bookId);
+  if (record.currency === currency) return record.amount;
+  const observation = facts.listDailyAssetTrendObservationsSync(day)[0];
+  const row = observation?.sources.find(item => item.sourceId === member.sourceId);
+  return historicalRecordTotals(record, observation?.exchangeRates, row?.total)[currency];
+}
+
 function boundaryValue(facts: InvestmentBookFacts, member: BookMember, day: string, source?: BookSource) {
+  if (source?.kind === "manual") return manualValue(facts, member, day);
   const { currency } = investmentBook(member.bookId);
   const observation = facts.listDailyAssetTrendObservationsSync(day)[0];
   const row = observation?.sources.find(item => item.sourceId === member.sourceId);
-  if (source?.kind === "manual") {
-    const record = indexManualRecords(facts.listManualAssetRecordsSync()).get(member.sourceId)?.(day);
-    return record ? manualDailySource(source, record, observation?.exchangeRates, row).total[currency] : null;
-  } else if (source && shanghaiDay(source.snapshot.syncedAt) === day) {
+  if (source && shanghaiDay(source.snapshot.syncedAt) === day) {
     if (isEvmWatchSourceKind(source.kind) && !hasCurrentAssetBalance(source, day)) return null;
     const snapshot = sourceSnapshot(source, day, observation?.exchangeRates ?? source.snapshot.exchangeRates ?? []);
     return snapshot.complete ? snapshot.total[currency] : null;
   }
   return row?.complete && (!row.status || row.status === "complete") ? row.total[currency] : null;
+}
+
+function matchingExitDays(facts: InvestmentBookFacts, member: BookMember, day: string, amount: string | null) {
+  if (amount === null) return [];
+  return [offsetDay(day, -1), day].filter(candidate => {
+    const value = manualValue(facts, member, candidate);
+    return value !== null && decimalCompare(decimalSubtract("0", value), amount) === 0;
+  });
+}
+
+// 手工余额可按日期复算。旧账未保存的自动来源盘中市值不能从收盘快照反推。
+export function recoverManualScope(state: InvestmentBookState, facts: InvestmentBookFacts, sources: BookMemberSource[]) {
+  const changes = state.scopeChanges ?? [];
+  const manual = new Set(sources.filter(source => source.kind === "manual").map(source => source.id));
+  let changed = false;
+  for (const member of state.members) {
+    const { sourceId, bookId, fromDay, toDay } = member;
+    if (!member.confirmed || !manual.has(sourceId) || (fromDay && fromDay === toDay)) continue;
+    if (fromDay && !changes.some(row => row.reason === "join" && row.sourceId === sourceId)) {
+      const opening = openingDay(state, member);
+      if (opening && fromDay > opening) {
+        changes.push({ reason: "join", sourceId, bookId, day: fromDay, amount: manualValue(facts, member, fromDay) });
+        changed = true;
+      }
+    }
+    if (!toDay) continue;
+    const exit = changes.find(row => row.reason === "exit" && row.sourceId === sourceId && row.day === toDay);
+    if (exit?.reason !== "exit" || exit.valuationDay !== undefined) continue;
+    const candidates = matchingExitDays(facts, member, exit.day, exit.amount);
+    // null 表示旧金额不能唯一确定取证日，不能在下一次余额变化后改认另一天。
+    exit.valuationDay = candidates.length === 1 ? candidates[0] : null;
+    if (!candidates.length) exit.amount = null;
+    changed = true;
+  }
+  if (changed) state.scopeChanges = changes;
+  return changed;
 }
 
 function joinChange(facts: InvestmentBookFacts, member: BookMember, day: string, source?: BookSource): ScopeChange {
@@ -167,6 +211,14 @@ export function resolveScopeValues(state: InvestmentBookState, facts: Investment
   for (const row of changes) {
     if (row.reason === "removed" || row.sourceId !== source.id ||
         (row.amount !== null && source.kind !== "manual")) continue;
+    if (row.reason === "exit" && source.kind === "manual" && !row.valuationDay) {
+      // 两个候选日曾同额，只要有一端不再支持原金额，区间就缺少可靠依据。
+      if (row.amount !== null && matchingExitDays(facts, member, row.day, row.amount).length !== 2) {
+        row.amount = null;
+        changed = true;
+      }
+      continue;
+    }
     const boundaryDay = row.reason === "exit" ? row.valuationDay ?? row.day : row.day;
     if (source.kind !== "manual" && row.reason !== "follow" && day !== boundaryDay) continue;
     const previous = row.amount;
@@ -183,6 +235,15 @@ export function resolveScopeValues(state: InvestmentBookState, facts: Investment
       if (row.reason === "exit" && isEvmWatchSourceKind(source.kind) && !pending) continue;
       const value = pending ? filled : boundaryValue(facts, member, boundaryDay, source);
       row.amount = row.reason === "join" ? value : exitAmount(changes, member, row.day, boundaryDay, value);
+    }
+    if (row.reason === "join" && source.kind === "manual" && (previous === null || row.amount === null ||
+        decimalCompare(previous, row.amount) !== 0)) {
+      for (const record of state.records) {
+        if (!record.voidedAt && record.joinSourceId === source.id && !record.joinNeedsReview) {
+          record.joinNeedsReview = true;
+          changed = true;
+        }
+      }
     }
     if (row.amount !== null) delete row.pendingPrices;
     if (previous !== row.amount) changed = true;

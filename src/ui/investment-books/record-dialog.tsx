@@ -61,7 +61,7 @@ export function RecordDialog({
     const source: NonNullable<BookRecord["valuationSource"]> =
       manual?.valuationSource ?? (valuation?.automatic && !manual ? "automatic" : "manual");
     return {
-      id: crypto.randomUUID(), kind, day, sourceId, manual, amount, note, source, joinSourceId: record?.joinSourceId,
+      id: crypto.randomUUID(), kind, day, sourceId, manual, amount, note, source, joinSourceId: record?.joinNeedsReview ? undefined : record?.joinSourceId,
       original: { amount, note, previous, previousCurrency, source, record: valuation?.record },
     };
   }

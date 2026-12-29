@@ -39,6 +39,8 @@ export type BookRecord = {
   originKey: string;
   /** 入金与来源纳入为同笔时记录来源 ID，null 为确认独立，未提供表示未核对。 */
   joinSourceId?: string | null;
+  /** 已确认的纳入依据发生变化，保留原关联供核对，不能随金额恢复自动生效。 */
+  joinNeedsReview?: true;
   voidedAt?: string;
   replacesId?: string;
   valuationSource?: "manual" | "automatic";
@@ -139,6 +141,7 @@ export function changesBookRecord(
 ) {
   return previous.day !== next.day || previous.currency !== next.currency ||
     previous.note.trim() !== next.note.trim() || previous.joinSourceId !== next.joinSourceId ||
+    (previous.joinNeedsReview === true && next.joinSourceId !== undefined) ||
     (previous.valuationSource ?? "manual") !== (next.valuationSource ?? "manual") ||
     !sameBookAmount(previous, next.amount);
 }
@@ -388,7 +391,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
       if (!isRecord(change)) throw new InvalidInvestmentBookError("估值范围记录无效");
       investmentBook(change.bookId);
       assertDay(change.day);
-      if (change.reason === "exit" && change.valuationDay !== undefined) {
+      if (change.reason === "exit" && change.valuationDay != null) {
         assertDay(change.valuationDay);
         if (change.valuationDay !== change.day && change.valuationDay !== offsetDay(change.day, -1)) {
           throw new InvalidInvestmentBookError("退出估值日期无效");
@@ -417,6 +420,9 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   }
   const fundedJoins = new Set<string>();
   for (const row of state.records) {
+    if (row.joinNeedsReview !== undefined && (row.joinNeedsReview !== true || typeof row.joinSourceId !== "string")) {
+      throw new InvalidInvestmentBookError("待核对的纳入来源无效");
+    }
     if (row.joinSourceId === undefined) continue;
     if (row.kind !== "deposit" || row.origin !== "manual") throw new InvalidInvestmentBookError("只有手工入金可核对来源纳入");
     if (row.joinSourceId === null) continue;

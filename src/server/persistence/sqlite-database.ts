@@ -555,7 +555,10 @@ export class SqliteDashboardDatabase
     this.transaction(() => {
       const current = this.stores.readModel.manualRecord(sourceId, input.day);
       const change = manualAssetRecordChange(current, previous, input, shanghaiDay(capturedAt));
-      if (change) this.recordManualChange(sourceId, change, capturedAt);
+      if (change) {
+        this.stores.investmentBooks.prepareManualChange(sourceId);
+        this.recordManualChange(sourceId, change, capturedAt);
+      }
     });
   }
 
@@ -576,6 +579,7 @@ export class SqliteDashboardDatabase
     capturedAt: string,
   ): Promise<void> {
     this.transaction(() => {
+      this.stores.investmentBooks.prepareManualChange(sourceId);
       this.stores.manualSources.deleteManualRecord(sourceId, day, previous, capturedAt);
       this.refreshManualScope(sourceId);
     });
