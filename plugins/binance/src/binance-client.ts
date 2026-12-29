@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 
 import { createJsonDecoder } from "../../sdk/json";
-import { assetResponseError } from "../../sdk/asset-sync-diagnostics";
+import { AssetRequestError, assetResponseError, diagnoseAssetSyncError } from "../../sdk/asset-sync-diagnostics";
 import { integer } from "./binance-json";
 
 const { record, credentialRecord, text } = createJsonDecoder("Binance");
@@ -24,6 +24,11 @@ export function parseCredentials(credentials: string): StoredBinanceCredentials 
     apiKey: text(value.apiKey, "apiKey"),
     apiSecret: text(value.apiSecret, "apiSecret"),
   };
+}
+
+function isClockSkew(error: unknown) {
+  return error instanceof AssetRequestError && error.code === "-1021" &&
+    (error.httpStatus === 400 || (error.httpStatus >= 200 && error.httpStatus < 300));
 }
 
 export class BinanceClient {
@@ -108,20 +113,21 @@ export class BinanceClient {
     const code = typeof body === "object" && body !== null
       ? (body as { code?: unknown }).code
       : null;
-    if (code === -1021 && retryTimestamp) {
-      await this.syncTime();
-      return this.signed(method, path, parameters, false);
-    }
     if (!response.ok || (typeof code === "number" && code < 0)) {
       const message = typeof body === "object" && body !== null &&
         typeof (body as { msg?: unknown }).msg === "string"
         ? `：${(body as { msg: string }).msg}`
         : "";
-      throw assetResponseError(
+      const error = assetResponseError(
         `Binance 读取失败${typeof code === "number" ? `（${code}${message}）` : `（HTTP ${response.status}${message}）`}`,
         response,
         code,
       );
+      if (retryTimestamp && isClockSkew(error)) {
+        await this.syncTime();
+        return this.signed(method, path, parameters, false);
+      }
+      throw error;
     }
     return body;
   }
@@ -148,30 +154,60 @@ export class BinanceClient {
     return this.signed("GET", "/sapi/v1/account/apiRestrictions");
   }
 
-  spotAccount() {
-    return this.signed("GET", "/api/v3/account", {
-      omitZeroBalances: "true",
-    });
+  // 同组全部响应后才决定是否校时，限流或权限失败时不追加任何请求。
+  private async signedPair(first: () => Promise<unknown>, second: () => Promise<unknown>) {
+    const reads = [first, second];
+    let results = await Promise.allSettled(reads.map(read => read()));
+    const errors = results.filter(result => result.status === "rejected");
+    if (errors.length && errors.every(({ reason }) => isClockSkew(reason))) {
+      await this.syncTime();
+      results = await Promise.allSettled(results.map((result, i) =>
+        result.status === "rejected" ? reads[i]() : result.value,
+      ));
+    }
+    const failures = results.filter(result => result.status === "rejected");
+    if (failures.length) {
+      // 优先终止不可重试错误，其次保留限流及最长等待时间，最后才是普通瞬时错误。
+      const ordered = failures.map(({ reason }) => {
+        const diagnostic = diagnoseAssetSyncError(reason, "refresh", 0);
+        const priority = isClockSkew(reason) ? 0 : !diagnostic.retryable ? 3
+          : diagnostic.category === "rate-limit" ? 2 : 1;
+        const delay = reason instanceof AssetRequestError ? reason.retryAfterMs ?? 0 : 0;
+        return { reason, priority, delay };
+      }).sort((a, b) => b.priority - a.priority || b.delay - a.delay);
+      const { reason, delay } = ordered[0];
+      const longest = Math.max(...ordered.map(item => item.delay));
+      if (reason instanceof AssetRequestError && longest > delay) {
+        throw new AssetRequestError(reason.message, reason.httpStatus, reason.code, longest, reason.stage);
+      }
+      throw reason;
+    }
+    return results.filter(result => result.status === "fulfilled").map(result => result.value);
   }
 
-  fundingAssets() {
-    return this.signed("POST", "/sapi/v1/asset/get-funding-asset", {
-      needBtcValuation: "true",
-    });
+  accountBalances() {
+    return this.signedPair(
+      () => this.signed("GET", "/api/v3/account", { omitZeroBalances: "true" }, false),
+      () => this.signed("POST", "/sapi/v1/asset/get-funding-asset", { needBtcValuation: "true" }, false),
+    );
   }
 
-  flexiblePage(current: number) {
+  earnFirstPages() {
+    return this.signedPair(() => this.flexiblePage(1, false), () => this.lockedPage(1, false));
+  }
+
+  flexiblePage(current: number, retryTimestamp = true) {
     return this.signed("GET", "/sapi/v1/simple-earn/flexible/position", {
       current: String(current),
       size: "100",
-    });
+    }, retryTimestamp);
   }
 
-  lockedPage(current: number) {
+  lockedPage(current: number, retryTimestamp = true) {
     return this.signed("GET", "/sapi/v1/simple-earn/locked/position", {
       current: String(current),
       size: "100",
-    });
+    }, retryTimestamp);
   }
 
   walletBalances() {

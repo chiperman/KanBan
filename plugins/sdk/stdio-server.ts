@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { assetSyncErrorMessage, diagnoseAssetSyncError, withManagedAssetRetry } from "./asset-sync-diagnostics";
+import { AssetRequestError, assetSyncErrorMessage, diagnoseAssetSyncError, withManagedAssetRetry } from "./asset-sync-diagnostics";
 import type { ExternalServiceConfigurationReader, Prices, PriceQuote } from "./host-capabilities";
 import type { AssetSourcePlugin, AssetSourcePluginContext } from "./protocol";
 
@@ -67,7 +67,9 @@ export function serveAssetSourcePlugin(create: (prices: Prices, runtime: PluginR
         throw new Error("不支持的插件方法");
       })).then(result => send({ jsonrpc: "2.0", id: request.id, result }), error => {
         const diagnostic = diagnoseAssetSyncError(error, "refresh", 0);
-        send({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message: assetSyncErrorMessage(diagnostic), data: diagnostic } });
+        const data = error instanceof AssetRequestError && error.retryAfterMs !== null
+          ? { ...diagnostic, retryAfterMs: error.retryAfterMs } : diagnostic;
+        send({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message: assetSyncErrorMessage(diagnostic), data } });
       }).finally(() => { active.delete(request.id); });
     }
   });
