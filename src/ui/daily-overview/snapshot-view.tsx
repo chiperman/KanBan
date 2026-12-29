@@ -7,7 +7,7 @@ import { VibeIcon } from "../vibe/vibe-icon";
 import { formatShanghaiShortDateTime } from "../shanghai-date-time";
 import { amount, changePercent } from "./presentation";
 import { signedAmount } from "../signed-amount";
-import type { ChangeExplanation, Snapshot } from "./snapshots";
+import type { ChangeExplanation, Snapshot } from "@/domain/portfolio-snapshots";
 
 type SnapshotProps = {
   start?: Snapshot;

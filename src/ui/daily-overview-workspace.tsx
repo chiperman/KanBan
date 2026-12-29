@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { readRange, rangeParams } from "./portfolio-navigation";
 import { use, useMemo } from "react";
 import { PortfolioDetails } from "./portfolio-details";
-import { availableSnapshots, changeBreakdown, explainChange, type SnapshotHistory } from "./daily-overview/snapshots";
+import { availableSnapshots, changeBreakdown, explainChange, type SnapshotHistory } from "@/domain/portfolio-snapshots";
 import { SnapshotBreakdown, ChangeInsight } from "./daily-overview/snapshot-view";
 
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";

@@ -11,16 +11,15 @@ import {
   manualSourceBookAssetHistory,
 } from "@/domain/investment-books";
 import { trendRangeBounds } from "@/domain/investment-performance-trend";
-import { parseManualAssetRecordDay } from "@/domain/manual-asset-records";
+import { latestBalanceReview, parseManualAssetRecordDay } from "@/domain/manual-asset-records";
 import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend";
 import { latestReportingRates } from "@/domain/valuation";
 import type { AppServices } from "@/server/app-services";
 import type { PageSearchParams } from "@/server/auth/canonical-origin";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import { assetRefreshRegistration, readProfitColorScheme, workbenchSource } from "@/server/workbench-pages";
-import { balanceReview } from "@/ui/balance-review";
 import { prepareOverviewTrend } from "@/domain/overview-history";
-import { snapshotHistory, snapshotWindowStart } from "@/ui/daily-overview/snapshots";
+import { snapshotHistory, snapshotWindowStart } from "@/domain/portfolio-snapshots";
 
 type Entry = "overview" | "assets" | "performance";
 
@@ -71,11 +70,7 @@ function overviewData({ now, currentDay, sources, state, manualRecords, scoped, 
     currentObservedAt: now.toISOString(),
     history: prepareOverviewTrend(projected, currentDay, members),
     snapshots: snapshotHistory(projected, ledgers, since),
-    review: sources.flatMap(source => {
-      if (source.kind !== "manual") return [];
-      const row = balanceReview(manualRecords.filter(record => record.sourceId === source.id));
-      return row ? [row] : [];
-    }).sort((a, b) => b.day.localeCompare(a.day))[0],
+    review: latestBalanceReview(sources, manualRecords),
   };
 }
 
