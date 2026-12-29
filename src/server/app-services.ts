@@ -51,6 +51,7 @@ export interface AssetServices {
 }
 
 export interface AssetObservationServices {
+  cryptoHistory?: import("@/server/crypto-history").CryptoHistoryStore;
   backgroundCollection?: BackgroundAssetCollection;
   longbridgeDailyAssets?: { run(): Promise<void> };
   assetSynchronization: AssetSynchronization;

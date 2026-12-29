@@ -2,6 +2,7 @@ import { isCalendarDay, isIsoInstant, isRecord } from "@/shared/guards";
 import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { compareObservationTimes } from "@/domain/asset-history";
+import { cryptoBasisLabel, cryptoPriority, usableCryptoObservation, verifiedCryptoBasis, type CryptoBasis, type CryptoHistoryByDay } from "@/domain/crypto-history";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
 import { isSourceInvestmentRecordAmount, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
@@ -523,14 +524,16 @@ export type BookValuation = {
   day: string;
   amount: string | null;
   basis: string;
+  usesBookTotal?: true;
   estimate?: string;
-  automatic?: { amount: string; at?: string };
+  automatic?: { amount: string; at?: string; historyBasis?: CryptoBasis };
   record?: BookRecord;
   assetAction?: "补录" | "更新资产" | "修改";
 };
 
 type AutomaticValue = Pick<BookValuation, "day" | "amount" | "estimate"> & {
   syncedAt?: string;
+  historyBasis?: CryptoBasis;
   unobserved?: boolean;
   missingAll?: boolean;
 };
@@ -578,6 +581,7 @@ export function automaticBookValues(
   observations: ScopedObservations,
   throughDay?: string,
   records: readonly BookRecord[] = [],
+  cryptoDays?: CryptoHistoryByDay,
 ): AutomaticValue[] {
   const book = investmentBook(bookId);
   if (!book.automatic) return [];
@@ -596,7 +600,11 @@ export function automaticBookValues(
     }
     if (throughDay && (!firstValuation || row.day < firstValuation)) firstValuation = row.day;
   }
-  if (!firstValuation && !daily.size && (!roster.length || !observations.length)) return [];
+  const observed = new Map(observations.map(row => [row.observation.day, row.byId]));
+  if (bookId === "crypto" && cryptoDays) {
+    for (const [day, sources] of cryptoDays) observed.set(day, sources);
+  }
+  if (!firstValuation && !daily.size && (!roster.length || !observed.size)) return [];
   const values: AutomaticValue[] = [];
   const previous = new Map<string, string>();
   function collect(day: string, byId?: ScopedObservations[number]["byId"]) {
@@ -604,6 +612,8 @@ export function automaticBookValues(
     let missing = 0;
     let fresh = 0;
     let bookObserved = false;
+    let historyBasis: CryptoBasis | undefined;
+    let hasEstimated = false;
     let syncedAt: string | undefined;
     const settlements = daily.get(day);
     for (const member of roster) {
@@ -611,8 +621,13 @@ export function automaticBookValues(
       const row = byId?.get(member.sourceId);
       const settlement = settlements?.get(member.sourceId);
       if (row || settlement) bookObserved = true;
-      const amount = settlement?.amount ?? (row?.complete && (row.status ?? "complete") === "complete"
-        ? row.total[book.currency] : null);
+      if (row?.historyBasis && (!historyBasis || cryptoPriority[row.historyBasis] < cryptoPriority[historyBasis])) {
+        historyBasis = row.historyBasis;
+      }
+      const usable = bookId === "crypto" && row?.kind !== "manual"
+        ? usableCryptoObservation(day, row)
+        : row?.complete && (row.status ?? "complete") === "complete";
+      const amount = settlement?.amount ?? (row && usable ? row.total[book.currency] : null);
       if (member.confirmed && amount != null) {
         amounts.push(amount);
         if (throughDay) {
@@ -624,7 +639,9 @@ export function automaticBookValues(
       } else {
         missing++;
         if (throughDay) {
-          const last = previous.get(member.sourceId);
+          const estimate = member.confirmed && row?.historyBasis === "estimated" ? row.total.USD : null;
+          if (estimate != null) hasEstimated = true;
+          const last = estimate ?? previous.get(member.sourceId);
           if (last !== undefined) amounts.push(last);
         }
       }
@@ -634,23 +651,28 @@ export function automaticBookValues(
       if (firstValuation && day >= firstValuation) values.push({ day, amount: null, missingAll: true, unobserved: true });
       return;
     }
-    if (!missing) values.push({ day, amount: decimalAdd(...amounts), ...(syncedAt && { syncedAt }) });
+    if (verifiedCryptoBasis(historyBasis) &&
+        roster.some(member => isBookMemberOnDay(member, day) && !byId?.get(member.sourceId)?.historyBasis)) {
+      historyBasis = "observed";
+    }
+    if (!missing) values.push({ day, amount: decimalAdd(...amounts), ...(syncedAt && { syncedAt }),
+      ...(historyBasis && { historyBasis }) });
     else values.push({
       day, amount: null,
-      ...(throughDay && amounts.length === fresh + missing && { estimate: decimalAdd(...amounts) }),
+      ...(throughDay && amounts.length === fresh + missing && { estimate: decimalAdd(...amounts),
+        ...(hasEstimated && { historyBasis: "estimated" as const }) }),
       ...(!bookObserved && { unobserved: true }),
       ...(throughDay && !fresh && { missingAll: true }),
     });
   }
   if (throughDay) {
-    const observed = new Map(observations.map(row => [row.observation.day, row.byId]));
-    const firstDay = observations.reduce((first, row) => row.observation.day < first ? row.observation.day : first,
-      firstValuation ?? observations[0].observation.day);
+    let firstDay = firstValuation;
+    for (const day of observed.keys()) if (!firstDay || day < firstDay) firstDay = day;
     for (const day of rangeDays("all", throughDay, firstDay)) collect(day, observed.get(day));
   } else {
-    for (const { observation, byId } of observations) {
-      collect(observation.day, byId);
-      daily.delete(observation.day);
+    for (const [day, byId] of observed) {
+      collect(day, byId);
+      daily.delete(day);
     }
     for (const day of daily.keys()) collect(day);
   }
@@ -732,18 +754,21 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   const opening = records.find(row => row.kind === "opening");
   function project(amount: string | null) {
     const totals = new Map<string, BookValuation>();
-    function setAutomatic(day: string, amount: string, at?: string, record?: BookRecord) {
-      totals.set(day, { day, amount, automatic: { amount, at }, record,
-        basis: record ? "长桥每日资产" : "自动同步", assetAction: "修改" });
+    function setAutomatic(day: string, amount: string, at?: string, record?: BookRecord, historyBasis?: CryptoBasis) {
+      const basis = historyBasis === "observed" ? "来源历史与已有记录" : historyBasis ? cryptoBasisLabel[historyBasis]
+        : record ? "长桥每日资产" : "自动同步";
+      totals.set(day, { day, amount, automatic: { amount, at, ...(historyBasis && { historyBasis }) }, record,
+        basis, assetAction: "修改" });
     }
-    for (const { day, amount, estimate, missingAll, syncedAt } of input.automaticValues) {
+    for (const { day, amount, estimate, missingAll, syncedAt, historyBasis } of input.automaticValues) {
       if (day > currentDay) continue;
       const historyGap = !acceptsAutomatic(day) && !explicit.has(day);
       if (historyGap && (mode === "summary" || !firstStoredValuation || day < firstStoredValuation)) continue;
-      if (amount !== null && !historyGap) setAutomatic(day, amount, syncedAt);
+      if (amount !== null && !historyGap) setAutomatic(day, amount, syncedAt, undefined, historyBasis);
       else {
         const reference = amount ?? estimate;
         const basis = amount !== null ? "导入历史缺失，参考自动同步金额"
+          : historyBasis === "estimated" ? "含来源估算，仅供参考"
           : estimate === undefined ? "数据不完整"
           : missingAll ? "数据不完整，沿用上次金额" : "数据不完整，部分沿用上次金额";
         totals.set(day, { day, amount: null, basis, assetAction: "补录", ...(reference !== undefined && { estimate: reference }) });
@@ -768,11 +793,13 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     for (const record of explicit.values()) {
       const { day } = record;
       const synced = totals.get(day);
-      if (record.valuationSource === "automatic" && synced?.automatic) {
+      const basis = synced?.automatic?.historyBasis;
+      const verified = book.id === "crypto" && verifiedCryptoBasis(basis);
+      if ((verified || record.valuationSource === "automatic") && synced?.automatic) {
         synced.record = record;
       } else {
         const basis = record.origin === "import" ? "导入历史总额" : "手动记录";
-        totals.set(day, { day, amount: record.amount, record, basis,
+        totals.set(day, { day, amount: record.amount, record, basis, usesBookTotal: true,
           ...(book.automatic && { automatic: synced?.automatic, assetAction: "修改" }) });
       }
     }

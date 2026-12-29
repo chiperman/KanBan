@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { type ComponentType, useMemo } from "react";
+import { hasPortfolioSnapshot } from "@/domain/asset-sources";
 import type { PortfolioData } from "@/server/portfolio";
 import { prepareBookIndexes } from "./investment-books/portfolio-indexes";
 import type { TrendWorkspaceProps } from "./portfolio-trends";
@@ -63,7 +64,8 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
   retry?: () => void;
 }) {
   const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
-  const realtime = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: pathname === "/assets" });
+  const currentSources = useMemo(() => sources.filter(hasPortfolioSnapshot), [sources]);
+  const realtime = useLongbridgeRealtime(currentSources, true, { immediateInitialQuotes: pathname === "/assets" });
   const common = { currentDay, profitColorScheme };
   const { liveSources } = realtime;
   const { ledgers, state } = performance ?? {};

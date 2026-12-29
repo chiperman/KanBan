@@ -141,23 +141,30 @@ export class SqliteObservationStore {
     this.writeSources("trend", snapshot.day, snapshot.sources);
   }
 
-  insertImportedHistory(
-    observation: ImportedAssetSourceHistoryObservation,
+  writeImportedHistory(
+    rows: readonly ImportedAssetSourceHistoryObservation[], mode: "restore" | "import",
   ): void {
-    this.database
-      .prepare(`
-        INSERT INTO imported_asset_source_history_observations (
-          source_id, day, label, kind, captured_at, complete, status,
-          total_usd, total_cny, total_hkd
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        observation.sourceId,
-        observation.day,
-        observation.label,
-        observation.kind,
-        ...observationValues(observation),
+    if (!rows.length) return;
+    const insert = this.database.prepare(`
+      INSERT INTO imported_asset_source_history_observations (
+        label, kind, captured_at, complete, status, total_usd, total_cny, total_hkd,
+        crypto_history_json, source_id, day
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const upgrade = this.database.prepare(`
+      UPDATE imported_asset_source_history_observations
+      SET label = ?, kind = ?, captured_at = ?, complete = ?, status = ?,
+          total_usd = ?, total_cny = ?, total_hkd = ?, crypto_history_json = ?
+      WHERE source_id = ? AND day = ? AND crypto_history_json IS NOT NULL
+    `);
+    for (const row of rows) {
+      const statement = mode === "import" && row.cryptoHistory?.prior ? upgrade : insert;
+      const { changes } = statement.run(
+        row.label, row.kind, ...observationValues(row),
+        row.cryptoHistory ? JSON.stringify(row.cryptoHistory) : null, row.sourceId, row.day,
       );
+      if (changes !== 1) throw new Error("来源历史写入数量不一致");
+    }
   }
 
   private trendRates(day: string): DailyAssetSnapshot["exchangeRates"] {

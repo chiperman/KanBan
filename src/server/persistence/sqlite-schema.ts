@@ -147,6 +147,7 @@ export class DashboardSchema {
         total_usd TEXT,
         total_cny TEXT,
         total_hkd TEXT,
+        crypto_history_json TEXT CHECK (crypto_history_json IS NULL OR json_valid(crypto_history_json)),
         PRIMARY KEY (source_id, day)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS asset_source_investment_histories (

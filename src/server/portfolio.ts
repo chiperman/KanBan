@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cryptoHistoryMembers, projectCryptoHistory } from "@/domain/crypto-history";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
   analyzeInvestmentBook,
@@ -30,22 +31,24 @@ async function readInputs(services: AppServices, entry: Entry | "both", completi
     services.manualAssetRecords.list(),
     services.investmentBooks.readInvestmentBooks(),
     entry === "assets" && !completing ? [] : services.dailyAssetSnapshots.listTrendObservations(),
-    entry === "overview" || entry === "both" || completing ? services.dailyAssetSnapshots.listImportedSourceHistoryObservations() : [],
+    entry === "assets" && !completing ? [] : services.dailyAssetSnapshots.listImportedSourceHistoryObservations(),
   ]);
   const sources = stored.map(workbenchSource);
   const { members, records, historyThroughDay, unassignedLegacyIds } = books;
   const state = { members, records, historyThroughDay, unassignedLegacyIds };
   // 预取按首屏读过的输入核对版本，跨请求补齐的快照还依赖导入校准记录。
-  const sharedHistory = entry === "overview" ? [observations, imported] : entry === "performance" ? observations : undefined;
+  const sharedHistory = entry === "overview" || entry === "performance" ? [observations, imported] : undefined;
   const revision = createHash("sha256")
     .update(JSON.stringify([currentDay, sources, manualRecords, state, sharedHistory])).digest("base64url");
   const scoped = scopeAssetObservations({ observations, sources, members, manualRecords });
-  return { now, currentDay, stored, sources, manualRecords, books, state, revision, scoped, imported };
+  const cryptoDays = projectCryptoHistory(scoped, imported, "book");
+  const valuationMembers = cryptoHistoryMembers(members, imported, observations);
+  return { now, currentDay, stored, sources, manualRecords, books, state, revision, scoped, imported, cryptoDays, valuationMembers };
 }
 
 type Inputs = Awaited<ReturnType<typeof readInputs>>;
 
-function overviewData({ now, currentDay, sources, state, manualRecords, scoped, imported }: Inputs, recent = false) {
+function overviewData({ now, currentDay, sources, state, manualRecords, scoped, imported, cryptoDays, valuationMembers }: Inputs, recent = false) {
   const { members, records } = state;
   const projected = projectTotalAssetTrendObservations(scoped, imported);
   const month = recent && trendRangeBounds("1m", currentDay);
@@ -55,7 +58,7 @@ function overviewData({ now, currentDay, sources, state, manualRecords, scoped, 
   const ledgers = INVESTMENT_BOOKS.map(({ id }) => {
     const { book, members: roster, points } = analyzeInvestmentBook({
       state, bookId: id, sources, manualRecords, currentDay,
-      automaticValues: automaticBookValues(id, members, scoped, undefined, records),
+      automaticValues: automaticBookValues(id, valuationMembers, scoped, undefined, records, cryptoDays),
     });
     return {
       book, members: roster,
@@ -74,9 +77,11 @@ function overviewData({ now, currentDay, sources, state, manualRecords, scoped, 
   };
 }
 
-function calendarBalances({ scoped }: Inputs) {
-  return Object.fromEntries(scoped.map(({ observation, byId }) => [
-    observation.day,
+function calendarBalances({ scoped, cryptoDays }: Inputs) {
+  const days = new Map(scoped.map(({ observation, byId }) => [observation.day, byId]));
+  for (const [day, sources] of cryptoDays) days.set(day, sources);
+  return Object.fromEntries(Array.from(days, ([day, byId]) => [
+    day,
     Array.from(byId.values(), ({ sourceId, label, total, complete, status }) => ({ sourceId, label, total, complete, status })),
   ]));
 }
@@ -85,7 +90,7 @@ async function performanceData(
   services: AppServices, inputs: Inputs, query: Awaited<PageSearchParams> = {}, withCalendar = true,
 ) {
   const { books, state, scoped, currentDay } = inputs;
-  const { members, records, unassignedLegacyIds } = state;
+  const { records, unassignedLegacyIds } = state;
   const unassigned = new Set(unassignedLegacyIds);
   const linked = unassigned.size ? linkedFundingRecordIds(books) : null;
   const book = INVESTMENT_BOOKS.find(row => row.id === query.book);
@@ -99,7 +104,7 @@ async function performanceData(
   return {
     state,
     ledgers: INVESTMENT_BOOKS.map(({ id }) => ({
-      bookId: id, automaticValues: automaticBookValues(id, members, scoped, currentDay, records),
+      bookId: id, automaticValues: automaticBookValues(id, inputs.valuationMembers, scoped, currentDay, records, inputs.cryptoDays),
     })),
     ratesByDay: Object.fromEntries(scoped.map(({ observation }) => [
       observation.day, latestReportingRates(observation.exchangeRates),

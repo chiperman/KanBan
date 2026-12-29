@@ -15,6 +15,8 @@ import { parseSourceInvestmentRecordInput } from "@/domain/source-investment-rec
 import { decimalCompare } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { DailyAssetTrendObservation, InvestmentCashflow } from "@/server/ports";
+import { cryptoHistoryMembers, needsCryptoHistoryStart, projectCryptoHistory } from "@/domain/crypto-history";
+import type { ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 import { scopeAssetObservations } from "@/domain/total-asset-trend";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { SourceInvestmentRecord } from "@/domain/source-investment-records";
@@ -33,7 +35,8 @@ export interface InvestmentBookFacts {
   listInvestmentCashflowsSync(): InvestmentCashflow[];
   listManualAssetRecordsSync(): ManualAssetRecord[];
   manualRecord(sourceId: string, day: string): ManualAssetRecord | undefined;
-  listDailyAssetTrendObservationsSync(day: string | readonly string[]): DailyAssetTrendObservation[];
+  listImportedSourceHistoryObservationsSync(): ImportedAssetSourceHistoryObservation[];
+  listDailyAssetTrendObservationsSync(day?: string | readonly string[]): DailyAssetTrendObservation[];
 }
 
 function valuationConflict(
@@ -72,6 +75,10 @@ export class InvestmentBookLedger {
 
   read(): InvestmentBookState {
     return this.readWithSources().state;
+  }
+
+  preview(): InvestmentBookState {
+    return this.readWithSources(false).state;
   }
 
   private legacyFacts() {
@@ -122,12 +129,12 @@ export class InvestmentBookLedger {
     if (reconcileMember(state, member, source.id, bookId, capturedAt)) this.write(state);
   }
 
-  private readWithSources() {
+  private readWithSources(persist = true) {
     const state = this.stored();
     const sources = this.readModel.listBookMemberSourcesSync();
     if (!state) {
       const migrated = migrateInvestmentBooks({ sources, ...this.legacyFacts() });
-      this.write(migrated);
+      if (persist) this.write(migrated);
       return { state: migrated, sources };
     }
     const members = new Map(state.members.map(member => [member.sourceId, member]));
@@ -135,7 +142,7 @@ export class InvestmentBookLedger {
     for (const source of sources) {
       if (reconcileMember(state, members.get(source.id), source.id, sourceBookId(source), source.snapshot.syncedAt)) changed = true;
     }
-    if (changed) this.write(state);
+    if (changed && persist) this.write(state);
     return { state, sources };
   }
 
@@ -215,14 +222,19 @@ export class InvestmentBookLedger {
   private automaticAmounts(state: InvestmentBookState, bookId: InvestmentBookId, days: string[], capturedAt: string) {
     const sources = this.readModel.listSourcesSync();
     const manualRecords = this.readModel.listManualAssetRecordsSync();
-    const observations = this.readModel.listDailyAssetTrendObservationsSync(days.length === 1 ? days[0] : days);
-    const scoped = scopeAssetObservations({ observations, members: state.members, sources, manualRecords });
     const requested = new Set(days);
+    const history = bookId === "crypto" ? this.readModel.listImportedSourceHistoryObservationsSync() : [];
+    const needsStart = history.length && state.members.some(needsCryptoHistoryStart);
+    const observations = this.readModel.listDailyAssetTrendObservationsSync(needsStart ? undefined : days);
+    const members = cryptoHistoryMembers(state.members, history, observations);
+    const scoped = scopeAssetObservations({ observations: observations.filter(row => requested.has(row.day)),
+      members, sources, manualRecords });
     const settlements = bookId === "us-stocks"
       ? state.records.filter(row => row.origin === "provider" && requested.has(row.day)) : [];
     const ledger = projectInvestmentBook({
       state, bookId, sources, manualRecords, currentDay: shanghaiDay(capturedAt),
-      automaticValues: automaticBookValues(bookId, state.members, scoped, undefined, settlements),
+      automaticValues: automaticBookValues(bookId, members, scoped, undefined, settlements, bookId === "crypto"
+        ? projectCryptoHistory(scoped, history.filter(row => requested.has(row.day)), "book") : undefined),
     });
     const amounts = new Map<string, string>();
     for (const row of ledger.valuations) if (row.automatic) amounts.set(row.day, row.automatic.amount);

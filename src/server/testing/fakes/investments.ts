@@ -1,4 +1,5 @@
 import type { BookMemberChange, BookMemberSource, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
+import { preferSourceHistory } from "@/domain/crypto-history";
 import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
 import type { AssetExchangeRate, ManualAssetClass } from "@/domain/assets";
 import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
@@ -36,7 +37,9 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
       if (observation.exchangeRates) rates.set(observation.day, observation.exchangeRates);
     }
     for (const row of imported) {
-      if (row.sourceId === query.sourceId && row.kind === "longbridge") byDay.set(row.day, row);
+      if (row.sourceId !== query.sourceId) continue;
+      const selected = preferSourceHistory(row, byDay.get(row.day));
+      if (selected) byDay.set(row.day, selected);
     }
     const entries = records.length
       ? manualSourceTrendEntries(records, history.map(({ day, exchangeRates }) => ({
@@ -80,10 +83,10 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
 
   private run<T>(operation: (ledger: InvestmentBookLedger) => T | Promise<T>): Promise<T> {
     const result = this.pending.then(async () => {
-      const [sources, cashflows, histories, sourceRecords, manualRecords, observations] = await Promise.all([
+      const [sources, cashflows, histories, sourceRecords, manualRecords, observations, imported] = await Promise.all([
         this.sources.list(), this.cashflows.list(),
         this.details.listSourceInvestmentHistories(), this.details.listSourceInvestmentRecords(),
-        this.manualRecords.list(), this.snapshots.listTrendObservations(),
+        this.manualRecords.list(), this.snapshots.listTrendObservations(), this.snapshots.listImportedSourceHistoryObservations(),
       ]);
       let state = structuredClone(this.state);
       const ledger = new InvestmentBookLedger({
@@ -97,7 +100,9 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
         listSourceInvestmentRecordsSync: () => sourceRecords,
         listManualAssetRecordsSync: () => manualRecords,
         manualRecord: (id, day) => manualRecords.find(record => record.sourceId === id && record.day === day),
+        listImportedSourceHistoryObservationsSync: () => imported,
         listDailyAssetTrendObservationsSync: day => {
+          if (day === undefined) return observations;
           const days = new Set(typeof day === "string" ? [day] : day);
           return observations.filter(row => days.has(row.day));
         },
