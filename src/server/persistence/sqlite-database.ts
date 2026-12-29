@@ -118,13 +118,17 @@ export class SqliteDashboardDatabase
       const upToDate = compareObservationTimes(next.snapshot.syncedAt, current.snapshot.syncedAt) >= 0 &&
         compareObservationTimes(next.sync.lastAttemptAt, current.sync.lastAttemptAt) >= 0;
       if (!upToDate) return false;
+      if (input.result === "failure") {
+        this.stores.sourceData.updateFailedSync(current.id, next.sync);
+        return true;
+      }
       if (current.kind === "longbridge" && next.sync.status === "current") {
         this.stores.sourceConnections.verifyLongbridgeBinding(current);
       }
       this.stores.sourceData.writeSnapshotAndSync({ id: current.id, snapshot: next.snapshot, sync: next.sync });
-      if (input.recordObservation) this.stores.observations.recordSource(next.id, next.snapshot.syncedAt);
-      if (next.sync.status === "current" && input.recordObservation) {
-        this.stores.investmentBooks.resolveScopeValues(next);
+      if (input.result === "all") {
+        this.stores.observations.recordSource(next.id, next.snapshot.syncedAt);
+        if (next.sync.status === "current") this.stores.investmentBooks.resolveScopeValues(next);
       }
       return true;
     })),

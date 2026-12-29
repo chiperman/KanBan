@@ -189,7 +189,7 @@ test("EVM 关注范围变化不制造盈亏，重新关注等刷新后的有效�
         snapshot: { ...current.snapshot, total: { amount: "1030", currency: "USD" }, holdings, syncedAt: refreshedAt },
         sync: { status: "current", lastSuccessfulAt: refreshedAt, lastAttemptAt: refreshedAt, error: null },
       },
-      recordObservation: true,
+      result: "all",
     }), true);
     await database.refreshGuard!.release(lease);
 

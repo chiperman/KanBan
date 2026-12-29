@@ -1,3 +1,4 @@
+import type { AssetRefreshMode } from "@/domain/asset-sync";
 import type { EvmChain, BitgetAccountMode, OkxRegion } from "@/domain/asset-source-providers";
 import type { ExternalServiceConfigurationReader } from "../../../plugins/sdk/host-capabilities";
 export type { EvmChain, BitgetAccountMode, OkxRegion } from "@/domain/asset-source-providers";
@@ -220,7 +221,8 @@ export interface AssetSourceRefreshGuard {
   readOwned(input: SourceRefreshLease): Promise<AssetSourceSummary | "lease-lost" | undefined>;
   commit(input: SourceRefreshLease & {
     source: AssetSourceSummary;
-    recordObservation: boolean;
+    /** 本次实际刷新结果；价格成功时持仓仍可能处于过期状态。 */
+    result: AssetRefreshMode | "failure";
   }): Promise<boolean>;
   release(input: SourceRefreshLease): Promise<void>;
 }
