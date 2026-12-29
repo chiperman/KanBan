@@ -1,5 +1,5 @@
 import { longbridgeQuoteTime } from "@/domain/longbridge-realtime";
-import { LongbridgeKeychainSdk, type LongbridgeSdkCandlestick, type LongbridgeSdkDailyCandle, type LongbridgeSdkTrendPoint } from "./longbridge-keychain-sdk";
+import type { LongbridgeServeCandlestick, LongbridgeServeDailyCandle, LongbridgeServeTrendPoint } from "./longbridge-market-types";
 import { LongbridgeServeClient } from "./longbridge-serve-client";
 import type { LongbridgeHoldingCandlestickPeriod } from "@/server/ports";
 
@@ -12,7 +12,7 @@ function decimal(value: unknown, field: string): string {
   return value;
 }
 
-function candlestick(value: unknown): LongbridgeSdkCandlestick {
+function candlestick(value: unknown): LongbridgeServeCandlestick {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("长桥 serve K 线响应格式无效");
   }
@@ -31,7 +31,7 @@ function candlestick(value: unknown): LongbridgeSdkCandlestick {
   };
 }
 
-/** 所有 K 线通过 CLI serve 读取；Keychain 仅保留已绑定来源的本地引用。 */
+/** 所有 K 线通过 CLI serve 读取。 */
 export class LongbridgeServeMarketData {
   private shared: { client: Serve; readers: number; timer?: ReturnType<typeof setTimeout> } | null = null;
 
@@ -69,32 +69,28 @@ export class LongbridgeServeMarketData {
     }
   }
 
-  credentialReference(): string {
-    return new LongbridgeKeychainSdk().credentialReference();
-  }
-
-  private async candles(client: Serve, symbol: string, period: string, count: number): Promise<LongbridgeSdkCandlestick[]> {
+  private async candles(client: Serve, symbol: string, period: string, count: number): Promise<LongbridgeServeCandlestick[]> {
     const result = await client.call("quote.candlesticks", { symbol, period, count, adjust: "none" });
     if (!Array.isArray(result)) throw new Error("长桥 serve K 线列表缺失");
     return result.map(candlestick);
   }
 
-  async readCandlesticks(symbol: string, period: LongbridgeHoldingCandlestickPeriod, count: number): Promise<LongbridgeSdkCandlestick[]> {
+  async readCandlesticks(symbol: string, period: LongbridgeHoldingCandlestickPeriod, count: number): Promise<LongbridgeServeCandlestick[]> {
     return this.withClient(client => this.candles(client, symbol, period === "min-1" ? "1m" : period, count));
   }
 
-  async readFiveDayTrend(symbol: string, count: number): Promise<LongbridgeSdkTrendPoint[]> {
+  async readFiveDayTrend(symbol: string, count: number): Promise<LongbridgeServeTrendPoint[]> {
     return this.withClient(async client =>
       (await this.candles(client, symbol, "5m", count)).map(({ timestamp, close }) => ({ timestamp, close })));
   }
 
-  async readDailyCandles(symbols: string[]): Promise<LongbridgeSdkDailyCandle[]> {
+  async readDailyCandles(symbols: string[]): Promise<LongbridgeServeDailyCandle[]> {
     if (!symbols.length) return [];
     return this.withClient(async client => {
-      const result: LongbridgeSdkDailyCandle[] = [];
+      const result: LongbridgeServeDailyCandle[] = [];
       for (const symbol of symbols) {
         const candles = await this.candles(client, symbol, "day", 3);
-        const latest = candles.reduce<LongbridgeSdkCandlestick | undefined>((latest, candle) =>
+        const latest = candles.reduce<LongbridgeServeCandlestick | undefined>((latest, candle) =>
           !latest || candle.timestamp > latest.timestamp ? candle : latest, undefined);
         if (!latest) throw new Error("长桥日 K 缺少数据：" + symbol);
         result.push({ symbol, close: latest.close, timestamp: latest.timestamp, tradeSession: "intraday" });

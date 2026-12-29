@@ -12,7 +12,6 @@ import { existsSync } from "node:fs";
 import { AssetSourceOnboarding } from "@/server/asset-source-onboarding";
 import { combinedPluginPackageLoader, pluginRoot } from "@/server/asset-source-plugins/registry";
 import { stdioAssetSourcePlugin } from "@/server/asset-source-plugins/stdio-host";
-import { LongbridgeOAuthState } from "@/server/asset-source-plugins/oauth-state";
 import { AssetSourcePluginManager } from "@/server/asset-source-plugins/manager";
 import { SourceIsolatedAssetSynchronization } from "@/server/refresh/asset-synchronization";
 import { SessionOwnerAuth } from "@/server/auth/session-auth";
@@ -132,7 +131,7 @@ export function createProductionServices(
     undefined, longbridge.tradingCalendar, database.formalSettlementMarkets,
   ), formalSettlementExecutions, clock);
   return {
-    backgroundCollection: new BackgroundAssetCollection(database, assetSources, dailyAssetSnapshots, fullRefreshState, assetSynchronization, formalDailySettlementRunner, clock, longbridgeDailyAssets, longbridge),
+    backgroundCollection: new BackgroundAssetCollection(database, assetSources, dailyAssetSnapshots, fullRefreshState, assetSynchronization, formalDailySettlementRunner, clock, longbridgeDailyAssets),
     clock,
     assetCards: new DatabaseAssetCardStore(database),
     assetSources,
@@ -160,11 +159,9 @@ export function createProductionServices(
       path.join(dataDir, "owner-recovery.json"),
     ),
     secrets: readySecrets,
-    longbridge,
     longbridgeConnections: longbridge,
     longbridgeBenchmarkCandlesticks: longbridge.benchmarkCandlesticks,
     longbridgeHoldingCandlesticks: longbridge.holdingCandlesticks,
-    longbridgeOAuthState: new LongbridgeOAuthState(() => clock.now().getTime()),
     assetSourceConnections,
     assetSourceOnboarding,
     assetSourcePlugins: sourceRefresher,

@@ -2,17 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ServeLongbridgeSourceRefresher } from "@/server/asset-sources/longbridge-serve-assets";
 import type { AssetSourceRefresher, AssetSourceSummary } from "@/server/ports";
+import { connectionReference } from "./longbridge-connection";
 
 const identity = { memberId: "123", accountChannel: "channel" };
+const reference = connectionReference({ version: 1, mode: "cli", accountId: "client-fingerprint", account: identity });
 const at = "2026-09-26T13:00:00.000Z";
 const source: AssetSourceSummary = {
   id: "longbridge-test", kind: "longbridge", label: "长桥", accountId: "client-fingerprint",
-  permissions: ["account", "positions", "market-data"], credentialReference: "macos-keychain:test", lifecycle: "connected",
+  permissions: ["account", "positions", "market-data"], credentialReference: reference, lifecycle: "connected",
   snapshot: { total: { amount: "100", currency: "USD" }, holdings: [], exchangeRates: [], syncedAt: at },
   sync: { status: "current", lastSuccessfulAt: at, lastAttemptAt: at, error: null },
 };
 const input: Parameters<AssetSourceRefresher["refresh"]>[0] = {
-  source, credentials: "macos-keychain:test", mode: "all", attemptedAt: at,
+  source, credentials: reference, mode: "all", attemptedAt: at,
   signal: new AbortController().signal, persistCredentials: async () => { throw new Error("禁止写凭证"); },
 };
 function fixture(options: { fail?: string; malformed?: string; mismatch?: boolean; switchAccount?: boolean; regular?: boolean; abort?: AbortController } = {}) {
@@ -27,7 +29,7 @@ function fixture(options: { fail?: string; malformed?: string; mismatch?: boolea
     "quote.quote": [{ symbol: "700.HK", last_done: "500", prev_close: "490", timestamp: "2026-09-26T12:00:00Z", trade_status: "Normal", post_market_quote: { last_done: "510", timestamp: "2026-09-26T12:30:00Z" } }],
   };
   const refresher = new ServeLongbridgeSourceRefresher(
-    { credentialReference: () => "macos-keychain:test", accountIdentity: () => identity },
+    { credentialReference: () => reference, accountIdentity: () => identity },
     () => ({ call: async (method: string) => {
       calls.push(method);
       if (options.abort) options.abort.abort();
@@ -106,7 +108,7 @@ test("serve 失败原快照不变", async () => {
   assert.equal(f.closes(), 1);
 });
 
-test("取消关闭本次 serve，不启动 SDK 回退", async () => {
+test("取消刷新时关闭本次 serve", async () => {
   const controller = new AbortController();
   const f = fixture({ abort: controller });
   await assert.rejects(f.refresher.refresh({ ...input, signal: controller.signal }), { name: "AbortError" });

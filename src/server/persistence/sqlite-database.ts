@@ -1,7 +1,6 @@
 import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
-import { parseConnection, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
-import { sameAccount } from "@/server/asset-sources/longbridge-connection";
-import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
+import { verifyReconnect } from "../../../plugins/sdk/longbridge-binding";
+import { requireLongbridgeCli, sameAccount, type LongbridgeAccountIdentity, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
@@ -119,6 +118,9 @@ export class SqliteDashboardDatabase
       const upToDate = compareObservationTimes(next.snapshot.syncedAt, current.snapshot.syncedAt) >= 0 &&
         compareObservationTimes(next.sync.lastAttemptAt, current.sync.lastAttemptAt) >= 0;
       if (!upToDate) return false;
+      if (current.kind === "longbridge" && next.sync.status === "current") {
+        this.stores.sourceConnections.verifyLongbridgeBinding(current);
+      }
       this.stores.sourceData.writeSnapshotAndSync({ id: current.id, snapshot: next.snapshot, sync: next.sync });
       if (input.recordObservation) this.stores.observations.recordSource(next.id, next.snapshot.syncedAt);
       if (next.sync.status === "current" && input.recordObservation) {
@@ -136,7 +138,12 @@ export class SqliteDashboardDatabase
   }
   private collectionState(): CollectionState | null {
     const value = this.stores.metadata.get("background_collection_state");
-    return value ? JSON.parse(value) as CollectionState : null;
+    if (!value) return null;
+    const saved = JSON.parse(value) as CollectionState;
+    const state = initialCollectionState(saved.checkedAt);
+    // 只恢复当前调度器使用的字段，避免将已停用的任务带入下一轮。
+    const entries = Object.entries(saved).filter(([key]) => Object.hasOwn(state, key));
+    return { ...state, ...Object.fromEntries(entries) };
   }
   async saveCollectionState(state: CollectionState, token: string, now: string): Promise<boolean> {
     return this.transaction(() => {
@@ -605,10 +612,12 @@ export class SqliteDashboardDatabase
     credentialReference: string,
   ): Promise<void> {
     return this.transaction(() => {
-      const connection = sourceKind === "longbridge" ? parseConnection(credentialReference) : null;
-      if (connection) {
-        const previous = this.longbridgeAccount(sourceId);
-        if (previous) sameAccount(previous, connection.account);
+      if (sourceKind === "longbridge") {
+        const connection = requireLongbridgeCli(credentialReference, result.account.id);
+        const state = this.stores.sourceConnections.longbridgeConnectionState();
+        const source = state.sources.find(item => item.id === sourceId);
+        if (!source || source.accountId !== connection.accountId) throw new Error("长桥来源账户编号已改变");
+        verifyReconnect(source, state.accounts[sourceId] ?? null, connection.account);
         this.stores.metadata.set(`longbridge_account:${sourceId}`, JSON.stringify(connection.account));
         const key = `longbridge_daily_assets:${sourceId}`;
         const daily = this.stores.metadata.get(key);

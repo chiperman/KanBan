@@ -4,31 +4,36 @@ import { LongbridgeConnections } from "./longbridge-connections";
 import { serveAssetSourcePlugin } from "../../sdk/stdio-server";
 import type { AssetSourcePluginManifest } from "../../sdk/protocol";
 import type { AssetSourceSummary } from "@/server/ports";
-import type { LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
-import type { LongbridgeConnectionState, LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
+import type { LongbridgeAccountIdentity, LongbridgeConnectionState, LongbridgeTransportStatus } from "../../sdk/longbridge-connection";
 
 serveAssetSourcePlugin((_prices, runtime) => {
-  let accounts: Record<string, LongbridgeAccountIdentity> = {}, transports: Record<string, LongbridgeTransportStatus> = {};
-  const operation = new AsyncLocalStorage<Promise<unknown>[]>();
+  const operation = new AsyncLocalStorage<{ pending: Promise<unknown>[]; state?: LongbridgeConnectionState }>();
   const effect = (method: string, input: unknown) => {
-    const pending = operation.getStore();
+    const pending = operation.getStore()?.pending;
     if (!pending) throw new Error("长桥操作上下文已结束");
     const result = runtime.host(method, input); pending.push(result); void result.catch(() => undefined);
   };
-  const flush = async () => { const pending = operation.getStore()!; await Promise.all(pending.splice(0)); };
+  const flush = async () => { await Promise.all(operation.getStore()!.pending.splice(0)); };
   const scoped = <A extends unknown[], R>(run: (...args: A) => Promise<R>) =>
-    (...args: A): Promise<R> => operation.run([], () => run(...args));
+    (...args: A): Promise<R> => operation.run({ pending: [] }, () => run(...args));
   const store = {
     async listSources() {
       const state = await runtime.host("connection.state", {}) as LongbridgeConnectionState;
-      accounts = state.accounts; transports = state.transports;
+      operation.getStore()!.state = state;
       return state.sources;
     },
-    longbridgeAccount: (id: string) => accounts[id] ?? null,
-    longbridgeTransport: (id: string) => transports[id] ?? null,
-    pinLongbridgeAccount(id: string, account: LongbridgeAccountIdentity) {
-      accounts[id] = account; effect("connection.pin", { id, account });
+    longbridgeAccount(id: string, expected: LongbridgeConnectionState["sources"][number]) {
+      const state = operation.getStore()?.state;
+      const source = state?.sources.find(item => item.id === id);
+      if (source?.bindingInvalid) throw new Error("长桥来源身份记录冲突，请先核对原来源");
+      if (!source || source.kind !== "longbridge" || source.accountId !== expected.accountId ||
+          source.credentialReference !== expected.credentialReference ||
+          (source.lifecycle === "disconnected" && expected.lifecycle !== "disconnected")) {
+        throw new Error("长桥来源绑定已改变，请重新连接原账户");
+      }
+      return state && Object.hasOwn(state.accounts, id) ? state.accounts[id] : null;
     },
+    longbridgeTransport: (id: string) => operation.getStore()?.state?.transports[id] ?? null,
     recordLongbridgeTransport(reference: string, status: LongbridgeTransportStatus) {
       effect("connection.transport", { reference, status });
     },
@@ -36,9 +41,11 @@ serveAssetSourcePlugin((_prices, runtime) => {
   const connection = new LongbridgeConnections(store);
   const authorization = async (input: Record<string, unknown>, at: string) => {
     await store.listSources();
-    const value = "code" in input
-      ? await connection.finishConnection(input as unknown as Parameters<typeof connection.finishConnection>[0], at)
-      : await connection.previewConnection(input.connectionMode as "cli" | "sdk" | "both", at, input.sourceId as string | undefined);
+    if (input.connectionMode !== "cli" || "code" in input ||
+        (input.sourceId !== undefined && (typeof input.sourceId !== "string" || !input.sourceId.trim()))) {
+      throw new Error("请使用长桥 CLI 连接原账户");
+    }
+    const value = await connection.previewConnection(input.connectionMode, at, input.sourceId);
     await flush(); return { ...value, investmentBookId: "us-stocks" as const };
   };
   return {
@@ -54,14 +61,8 @@ serveAssetSourcePlugin((_prices, runtime) => {
       await store.listSources();
       let result: unknown;
       switch (method) {
-        case "start":
-          await connection.prepareSdkAuthorization(); await flush();
-          result = await connection.start(p.args[0] as string); break;
-        case "finish": result = await connection.finish(p.args[0] as Parameters<typeof connection.finish>[0]); break;
         case "status": result = await connection.status(p.args[0] as string | undefined); break;
         case "checkCli": result = await connection.checkCli(p.args[0] as string | undefined); break;
-        case "sdkAuthorizationExpiry": result = await connection.sdkAuthorizationExpiry(); break;
-        case "renewSdkAuthorization": result = await connection.renewSdkAuthorization(); break;
         case "loginCli": result = await connection.loginCli(p.args[0] as string); break;
         case "holdingCandlesticks": result = await connection.holdingCandlesticks.readCandlesticks(p.args[0] as never); break;
         case "holdingTrend": result = await connection.holdingCandlesticks.readFiveDayTrend(p.args[0] as never); break;

@@ -1,7 +1,9 @@
+import { verifyNewAccount } from "../../../plugins/sdk/longbridge-binding";
+import { isIsoInstant, isRecord } from "@/shared/guards";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { compareObservationTimes } from "@/domain/asset-history";
-import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnection, sameAccount, type LongbridgeAccountIdentity, type LongbridgeConnectionState, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
+import { isLongbridgeAccountIdentity, isLongbridgeExternalReference, parseConnection, parseStoredConnection, sameAccount, type LongbridgeAccountIdentity, type LongbridgeConnectionState, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import type { SqliteRow } from "./contracts";
 import { compactPositions } from "./sqlite-position-compaction";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "./source-record";
@@ -55,6 +57,14 @@ export class SqliteAssetSourceConnectionStore {
   ) {}
 
   connect(connected: { source: AssetSourceSummary; card: Card }, capturedAt: string): void {
+    if (connected.source.kind === "longbridge") {
+      const connection = parseConnection(connected.source.credentialReference);
+      if (connection) {
+        if (connection.accountId !== connected.source.accountId) throw new Error("长桥来源账户编号不一致");
+        const state = this.longbridgeConnectionState();
+        verifyNewAccount(state.sources, connection.account, source => state.accounts[source.id] ?? null);
+      }
+    }
     const sourcePosition = (
       this.database.prepare("SELECT COUNT(*) AS count FROM asset_sources").get() as SqliteRow
     ).count as number;
@@ -134,6 +144,14 @@ export class SqliteAssetSourceConnectionStore {
   }
 
   restore(sourceId: string, credentialReference: string): void {
+    const reference = this.longbridgeReference(sourceId);
+    if (reference !== undefined) {
+      this.boundAccount(sourceId, reference);
+      this.longbridgeTransport(sourceId, reference);
+      if (reference && isLongbridgeExternalReference(reference) && !parseConnection(reference)) {
+        throw new Error("请使用原账户重新连接长桥 CLI");
+      }
+    }
     const result = this.database.prepare(`
       UPDATE asset_sources SET lifecycle = 'connected'
       WHERE id = ? AND kind <> 'manual' AND lifecycle = 'disconnected'
@@ -150,25 +168,36 @@ export class SqliteAssetSourceConnectionStore {
 
   longbridgeConnectionState(): LongbridgeConnectionState {
     const rows = this.database.prepare(`
-      SELECT id, account_id, credential_reference, lifecycle
-      FROM asset_sources WHERE kind = 'longbridge' ORDER BY position
-    `).all() as { id: string; account_id: string; credential_reference: string | null; lifecycle: "connected" | "disconnected" | null }[];
+      SELECT s.id, s.account_id, s.credential_reference, s.lifecycle,
+        CASE WHEN s.lifecycle = 'disconnected' AND json_valid(p.coverage_json)
+          THEN json_type(p.coverage_json, '$.historyOnly') = 'true' END AS history_only
+      FROM asset_sources s LEFT JOIN asset_source_snapshots p ON p.source_id = s.id
+      WHERE s.kind = 'longbridge' ORDER BY s.position
+    `).all() as { id: string; account_id: string; credential_reference: string | null; lifecycle: "connected" | "disconnected" | null; history_only: number | null }[];
     const state: LongbridgeConnectionState = { sources: [], accounts: Object.create(null), transports: Object.create(null) };
-    for (const { id, account_id: accountId, credential_reference: credentialReference, lifecycle } of rows) {
-      state.sources.push({ id, kind: "longbridge", accountId, credentialReference, ...(lifecycle && { lifecycle }) });
-      const account = this.boundAccount(id, credentialReference);
-      if (account) state.accounts[id] = account;
-      const transport = this.longbridgeTransport(id, credentialReference);
-      if (transport) state.transports[id] = transport;
+    for (const { id, account_id: accountId, credential_reference: credentialReference, lifecycle, history_only } of rows) {
+      const source = { id, kind: "longbridge" as const, accountId, credentialReference,
+        ...(lifecycle && { lifecycle }), ...(history_only === 1 && { historyOnly: true }) };
+      try {
+        const account = this.boundAccount(id, credentialReference, accountId);
+        const transport = this.longbridgeTransport(id, credentialReference);
+        if (account) state.accounts[id] = account;
+        if (transport) state.transports[id] = transport;
+        state.sources.push(source);
+      } catch {
+        state.sources.push({ ...source, bindingInvalid: true });
+      }
     }
     return state;
   }
 
   longbridgeTransport(sourceId: string, reference = this.longbridgeReference(sourceId)): LongbridgeTransportStatus | null {
     const value = this.metadata.get(`longbridge_transport:${sourceId}`);
-    if (!value) return null;
-    const saved = JSON.parse(value);
-    return saved.reference === reference ? saved.status : null;
+    if (value === null) return null;
+    const saved: unknown = JSON.parse(value);
+    if (!isRecord(saved) || !isRecord(saved.status) || !isIsoInstant(saved.status.at)) throw new Error("长桥读取记录无效");
+    return saved.reference === reference && saved.status.transport === "cli"
+      ? { transport: "cli", at: saved.status.at } : null;
   }
 
   recordLongbridgeTransport(reference: string, status: LongbridgeTransportStatus): void {
@@ -179,13 +208,22 @@ export class SqliteAssetSourceConnectionStore {
     `).get(reference);
     if (!source) return;
     const id = source.id as string;
+    this.boundAccount(id, reference);
     const previous = this.longbridgeTransport(id, reference);
     if (previous) {
       const elapsed = compareObservationTimes(status.at, previous.at);
-      const unchanged = previous.transport === status.transport && previous.fallback === status.fallback;
-      if (elapsed < 0 || (unchanged && elapsed < 60_000)) return;
+      if (elapsed < 60_000) return;
     }
     this.metadata.set(`longbridge_transport:${id}`, JSON.stringify({ reference, status }));
+  }
+
+  verifyLongbridgeBinding(source: AssetSourceSummary): void {
+    const connection = parseConnection(source.credentialReference);
+    if (!connection || connection.accountId !== source.accountId) throw new Error("长桥来源绑定已改变");
+    const account = this.boundAccount(source.id, source.credentialReference, source.accountId);
+    if (!account) throw new Error("无法核对长桥账户身份");
+    sameAccount(account, connection.account);
+    this.longbridgeTransport(source.id, source.credentialReference);
   }
 
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
@@ -203,13 +241,28 @@ export class SqliteAssetSourceConnectionStore {
     this.metadata.set(`longbridge_account:${sourceId}`, JSON.stringify({ memberId, accountChannel }));
   }
 
-  private boundAccount(sourceId: string, reference: string | null): LongbridgeAccountIdentity | null {
-    const bound = parseConnection(reference);
-    if (bound) return bound.account;
+  private boundAccount(sourceId: string, reference: string | null, accountId?: string): LongbridgeAccountIdentity | null {
+    const stored = parseStoredConnection(reference);
     const daily = this.metadata.get(`longbridge_daily_assets:${sourceId}`);
-    if (daily) return JSON.parse(daily).account;
     const pinned = this.metadata.get(`longbridge_account:${sourceId}`);
-    return pinned ? JSON.parse(pinned) : null;
+    const id = accountId ?? this.database.prepare("SELECT account_id FROM asset_sources WHERE id = ?").get(sourceId)?.account_id;
+    if (stored && stored.accountId !== id) throw new Error("长桥来源账户编号不一致");
+    let account = stored?.account ?? null;
+    if (daily !== null) {
+      const config: unknown = JSON.parse(daily);
+      if (!isRecord(config) || !isLongbridgeAccountIdentity(config.account) ||
+          (config.sourceId !== undefined && config.sourceId !== sourceId) ||
+          (config.accountId !== undefined && config.accountId !== id)) throw new Error("长桥逐日资产身份无效");
+      if (account) sameAccount(account, config.account);
+      account = config.account;
+    }
+    if (pinned !== null) {
+      const identity: unknown = JSON.parse(pinned);
+      if (!isLongbridgeAccountIdentity(identity)) throw new Error("长桥历史身份无效");
+      if (account) sameAccount(account, identity);
+      account = identity;
+    }
+    return account;
   }
 
   delete(sourceId: string) {

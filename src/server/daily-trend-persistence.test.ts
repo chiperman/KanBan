@@ -5,6 +5,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { SourceIsolatedAssetSynchronization } from "./refresh/asset-synchronization";
+import { connectionReference } from "./asset-sources/longbridge-connection";
 import { DatabaseAssetFullRefreshState, DatabaseAssetSources, DatabaseDailyAssetSnapshots } from "./persistence/adapters";
 import { SqliteDashboardDatabase } from "./persistence/sqlite-database";
 import type { AssetSourceSummary } from "./ports";
@@ -22,7 +23,10 @@ async function fixture(t: TestContext) {
   const failures = new Set<string>();
   const sources: AssetSourceSummary[] = ["alpha", "beta"].map(id => ({
     id, kind: id === "alpha" ? "longbridge" : "binance", label: id, accountId: id,
-    permissions: [], credentialReference: "fixture-" + id,
+    permissions: [],
+    credentialReference: id === "alpha" ? connectionReference({
+      version: 1, mode: "cli", accountId: id, account: { memberId: "123", accountChannel: "fixture" },
+    }) : "fixture-" + id,
     snapshot: { total: { amount: amounts[id], currency: "USD" }, holdings: [], syncedAt: now,
       coverage: { status: "complete", totalIsAuthoritative: true, products: [], unexplainedValue: null, excludedPositiveAccounts: [] },
       exchangeRates: id === "alpha" ? [

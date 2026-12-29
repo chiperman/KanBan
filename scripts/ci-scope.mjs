@@ -3,12 +3,10 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const fullScope = () => ({ app: true, landingOnly: false, native: true });
+const fullScope = () => ({ app: true, landingOnly: false });
 const skipsApp = file =>
   file.startsWith("docs/") || (file.startsWith("landing/") && !file.startsWith("landing/assets/brands/")) ||
   /^[^/]+\.md$/.test(file) || file === "LICENSE";
-const nativeInput = file =>
-  /^(plugins\/longbridge\/(native\/|build-native\.mjs$|native-artifact\.mjs$)|scripts\/(build-longbridge-keychain-sdk\.mjs$|native-artifact\.mjs$|check-toolchain\.mjs$|ci-scope\.mjs$)|\.github\/workflows\/native\.yml$|package\.json$|pnpm-lock\.yaml$|\.node-version$)/.test(file);
 
 /** Unknown events, missing history and failed diffs must run all checks. */
 export function ciScope({ root = process.cwd(), environment = process.env } = {}) {
@@ -24,7 +22,6 @@ export function ciScope({ root = process.cwd(), environment = process.env } = {}
     return {
       app,
       landingOnly: !app && files.some(file => file.startsWith("landing/")),
-      native: files.some(nativeInput),
     };
   } catch {
     return fullScope();

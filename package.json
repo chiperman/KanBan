@@ -5,8 +5,6 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "native:longbridge:build": "node scripts/build-longbridge-keychain-sdk.mjs",
-    "longbridge:keychain:repair": "node scripts/longbridge-keychain.mjs repair",
     "longbridge:close": "node --experimental-transform-types --import ./scripts/register-ts-alias.mjs ./scripts/longbridge-market-close.ts",
     "daily-settlement:run": "node --experimental-transform-types --import ./scripts/register-ts-alias.mjs ./scripts/run-formal-daily-settlement.ts",
     "daily-settlement:launchd": "node ./scripts/formal-daily-settlement-launchd.mjs",
@@ -24,7 +22,6 @@
     "preinstall": "node scripts/check-toolchain.mjs",
     "landing:build": "node scripts/build-landing-tabs.mjs",
     "design:lint": "node scripts/lint-design-tokens.mjs",
-    "native:longbridge:check": "node scripts/native-artifact.mjs",
     "background:run": "node scripts/run-background.mjs",
     "background:launchd": "node scripts/background-launchd.mjs",
     "runtime:prepare": "node scripts/prepare-runtime.mjs",

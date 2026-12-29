@@ -6,8 +6,13 @@ import {
 } from "@/ui/owner-request-lock";
 import { isRecord } from "@/shared/guards";
 
-export type ConnectionStatus = Awaited<ReturnType<LongbridgeConnections["status"]>>;
-type CliStatus = ConnectionStatus["cli"];
+type CliStatus = Awaited<ReturnType<LongbridgeConnections["status"]>>["cli"];
+export type ConnectionStatus = {
+  mode: "cli";
+  account: string | null;
+  cli: CliStatus;
+  lastUsedAt: string | null;
+};
 
 export class ConnectionStatusReadError extends Error {
   constructor(message: string, readonly clearSnapshot = false) {
@@ -29,28 +34,19 @@ function isCliStatus(value: unknown): value is CliStatus {
     isNullableString(value.error);
 }
 
-function isConnectionStatus(value: unknown): value is ConnectionStatus {
-  if (!isRecord(value) || !isCliStatus(value.cli) || !isRecord(value.sdk)) return false;
-  const sdk = value.sdk;
-  const lastUsed = value.lastUsed;
-  return (value.mode === "cli" || value.mode === "sdk" || value.mode === "both") &&
-    isNullableString(value.account) &&
-    (lastUsed === null || (
-      isRecord(lastUsed) &&
-      (lastUsed.transport === "cli" || lastUsed.transport === "sdk") &&
-      typeof lastUsed.fallback === "boolean" &&
-      typeof lastUsed.at === "string"
-    )) &&
-    typeof sdk.authorized === "boolean" &&
-    (sdk.account === undefined || typeof sdk.account === "string") &&
-    (sdk.matches === undefined || typeof sdk.matches === "boolean") &&
-    (sdk.error === undefined || typeof sdk.error === "string");
+function parseConnectionStatus(value: unknown): ConnectionStatus | null {
+  if (!isRecord(value)) return null;
+  const { mode, account, cli, lastUsed } = value;
+  if (mode !== "cli" || !isCliStatus(cli) || !isNullableString(account)) return null;
+  const lastUsedAt = isRecord(lastUsed) && lastUsed.transport === "cli" &&
+    typeof lastUsed.at === "string" && Number.isFinite(Date.parse(lastUsed.at)) ? lastUsed.at : null;
+  return { mode, account, cli, lastUsedAt };
 }
 
 async function readConnectionStatus<T>(
   sourceId: string | undefined,
   transport: "all" | "cli",
-  accepts: (value: unknown) => value is T,
+  parse: (value: unknown) => T | null,
   cancellation: AbortSignal,
 ): Promise<T> {
   const label = transport === "cli" ? "CLI 检测" : "长桥连接检测";
@@ -74,8 +70,9 @@ async function readConnectionStatus<T>(
     signal.throwIfAborted();
     const serverError = isRecord(body) && typeof body.error === "string" ? body.error.trim() : "";
     if (!response.ok || serverError) throw new ConnectionStatusReadError(serverError || `${label}失败，请重新检测。`);
-    if (!accepts(body)) throw new ConnectionStatusReadError(`${label}返回的数据不完整，请重新检测。`);
-    return body;
+    const status = parse(body);
+    if (!status) throw new ConnectionStatusReadError(`${label}返回的数据不完整，请重新检测。`);
+    return status;
   } catch (caught) {
     if (cancellation.aborted) throw cancellation.reason;
     if (signal.aborted) throw new ConnectionStatusReadError(`${label}超时，请重新检测。`);
@@ -85,17 +82,16 @@ async function readConnectionStatus<T>(
 }
 
 export function requestLongbridgeConnectionStatus(sourceId: string | undefined, signal: AbortSignal) {
-  return readConnectionStatus(sourceId, "all", isConnectionStatus, signal);
+  return readConnectionStatus(sourceId, "all", parseConnectionStatus, signal);
 }
 
-export async function requestLongbridgeCliStatus(sourceId: string | undefined, signal: AbortSignal) {
-  const body = await readConnectionStatus(
+export function requestLongbridgeCliStatus(sourceId: string | undefined, signal: AbortSignal) {
+  return readConnectionStatus(
     sourceId,
     "cli",
-    (value): value is { cli: CliStatus } => isRecord(value) && isCliStatus(value.cli),
+    value => isRecord(value) && isCliStatus(value.cli) ? value.cli : null,
     signal,
   );
-  return body.cli;
 }
 
 export type CliLoginResult =

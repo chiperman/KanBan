@@ -21,7 +21,7 @@ import type {
   Clock,
   SecretStore,
 } from "@/server/ports";
-import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
+import { isLongbridgeExternalReference, LongbridgeReconnectRequired, requireLongbridgeCli } from "@/server/asset-sources/longbridge-connection";
 import { readRefreshSource } from "./asset-refresh-state";
 
 export type SourceRefreshOutcome = "success" | "failure" | "superseded";
@@ -43,7 +43,7 @@ export class SourceRefreshExecutor {
   ): Promise<SourceRefreshOutcome> {
     const credentialReference = source.credentialReference;
     if (credentialReference === null || !isRefreshableAssetSource(source)) return "superseded";
-    const usesKeychainReference = source.kind === "longbridge" &&
+    const usesExternalReference = source.kind === "longbridge" &&
       isLongbridgeExternalReference(credentialReference);
     const guard = this.sources.refreshGuard;
     const token = randomUUID();
@@ -80,17 +80,18 @@ export class SourceRefreshExecutor {
         try {
           result = await abortableSyncOperation(signal, async () => {
             await assertCurrent();
+            if (usesExternalReference) requireLongbridgeCli(credentialReference, source.accountId);
             this.refresher.assertAvailable?.(source);
-            const credentials = usesKeychainReference
+            const credentials = usesExternalReference
               ? credentialReference
               : await this.secrets.get(credentialReference);
-            if (!usesKeychainReference) await assertCurrent();
+            if (!usesExternalReference) await assertCurrent();
             if (credentials === null) throw new Error("只读凭证不可用");
             stage = "refresh";
             return withManagedAssetRetry(() => this.refresher.refresh({
               source, credentials, mode, attemptedAt, signal,
               persistCredentials: async (value) => {
-                if (usesKeychainReference) return;
+                if (usesExternalReference) return;
                 await assertCurrent();
                 try { await this.secrets.replace(credentialReference, value); }
                 catch (error) { stage = "persist"; throw error; }
@@ -135,9 +136,10 @@ export class SourceRefreshExecutor {
             ...current.sync, lastAttemptAt: attemptedAt, recentAttempts,
           } : {
             ...current.sync, status: "expired", lastAttemptAt: attemptedAt,
-            error: diagnostic?.category === "plugin-unavailable"
-              ? unavailableSourceMessage(source.kind)
-              : assetSyncErrorMessage(diagnostic!),
+            error: failure instanceof LongbridgeReconnectRequired ? failure.message
+              : diagnostic?.category === "plugin-unavailable"
+                ? unavailableSourceMessage(source.kind)
+                : assetSyncErrorMessage(diagnostic!),
             failedMode: mode,
             diagnostic, recentAttempts,
           },

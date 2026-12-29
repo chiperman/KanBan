@@ -19,7 +19,7 @@ KanBan 在自己的设备上汇总投资资产，供一位所有者查看持仓�
 
 ## 本地运行
 
-使用 [Node.js 24.15.0](.node-version) 和 [pnpm 11.25.0](package.json)，安装时会[核对版本](scripts/check-toolchain.mjs)。仅使用长桥 CLI 无需编译原生扩展。
+使用 [Node.js 24.15.0](.node-version) 和 [pnpm 11.25.0](package.json)，安装时会[核对版本](scripts/check-toolchain.mjs)。接入长桥时，请在运行 KanBan 的机器上安装并登录[长桥 CLI](docs/operations/plugin-development.md#长桥连接与行情)。
 
 ```sh
 pnpm install --frozen-lockfile

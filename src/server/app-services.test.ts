@@ -9,11 +9,7 @@ import { createProductionServices } from "./production";
 
 test("正式服务组合通过 SQLite 保存、读取和删除来源投资记录", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kanban-service-contract-"));
-  const previousClientId = process.env.LONGBRIDGE_OAUTH_CLIENT_ID;
-  process.env.LONGBRIDGE_OAUTH_CLIENT_ID = "test-only-service-contract-client";
   t.after(async () => {
-    if (previousClientId === undefined) delete process.env.LONGBRIDGE_OAUTH_CLIENT_ID;
-    else process.env.LONGBRIDGE_OAUTH_CLIENT_ID = previousClientId;
     await rm(root, { recursive: true, force: true });
   });
   const services = createProductionServices(root);

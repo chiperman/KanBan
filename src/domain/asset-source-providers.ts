@@ -32,7 +32,7 @@ export interface AssetSourceProviderDescription {
   id: AssetSourceProviderId;
   label: string;
   route: string;
-  authorization: "oauth" | "credentials" | "public-addresses";
+  authorization: "cli" | "credentials" | "public-addresses";
   fields: AssetSourceFieldDescription[];
   startLabel: string;
   validationError: string;
@@ -69,14 +69,14 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     id: "longbridge",
     label: "长桥 Longbridge",
     route: "longbridge",
-    authorization: "oauth",
+    authorization: "cli",
     fields: [],
-    startLabel: "开始 OAuth 授权",
-    validationError: "无法开始长桥授权",
+    startLabel: "连接长桥 CLI",
+    validationError: "无法连接长桥 CLI",
     dialogLabel: "确认长桥资产来源",
-    previewTitle: "长桥授权预览",
+    previewTitle: "长桥账户预览",
     previewScope: () => "账户、持仓（只读）",
-    savedMaterial: " OAuth 凭证",
+    savedMaterial: " CLI 账户绑定",
   },
   {
     id: "binance",

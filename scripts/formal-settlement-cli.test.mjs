@@ -18,7 +18,7 @@ for (const failed of [false, true]) {
       // Fake runner only in this child process; production composition/storage/CLI remain real.
       await writeFile(preload, failed ?
         'const { MarketCloseFormalDailySettlement } = await import(' + JSON.stringify(pathToFileURL(path.join(workspace, "src/server/settlement/formal-daily-settlement.ts")).href) + '); MarketCloseFormalDailySettlement.prototype.run = async function () { throw new Error("PRIVATE_CLI_TOKEN"); };' : "");
-      const env = { ...process.env, APP_ENV: "production", KANBAN_DATA_DIR: root, LONGBRIDGE_OAUTH_CLIENT_ID: "isolated-test-client", LONGBRIDGE_OAUTH_CALLBACK_PORT: "60355", PAD_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64") };
+      const env = { ...process.env, APP_ENV: "production", KANBAN_DATA_DIR: root, PAD_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64") };
       const args = ["--experimental-transform-types", "--import", "./scripts/register-ts-alias.mjs", "--import", preload, "./scripts/run-formal-daily-settlement.ts"];
       let output;
       try { output = { ...await execute(process.execPath, args, { cwd: workspace, env }), code: 0 }; }
@@ -55,7 +55,7 @@ for (const ready of [false, true]) {
         'const { MarketCloseFormalDailySettlement } = await import(' + JSON.stringify(runnerUrl) + ');',
         'const run = MarketCloseFormalDailySettlement.prototype.run; MarketCloseFormalDailySettlement.prototype.run = function () { this.clock = {now:()=>new Date(' + JSON.stringify(time) + ')}; return run.call(this); };',
       ].join("\n"));
-      const env = { ...process.env, APP_ENV: "production", KANBAN_DATA_DIR: root, LONGBRIDGE_OAUTH_CLIENT_ID: "isolated-test", PAD_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64") };
+      const env = { ...process.env, APP_ENV: "production", KANBAN_DATA_DIR: root, PAD_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64") };
       const result = await execute(process.execPath, ["--experimental-transform-types", "--import", "./scripts/register-ts-alias.mjs", "--import", preload, "./scripts/run-formal-daily-settlement.ts"], { cwd: workspace, env });
       const value = JSON.parse(result.stdout);
       assert.equal(value.outcome, ready ? "recorded" : "not-due");

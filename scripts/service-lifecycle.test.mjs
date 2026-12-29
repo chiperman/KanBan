@@ -26,7 +26,7 @@ test("新进程和模块重载复用服务，重启保留业务状态", async ()
       'await services.secrets.get("missing");',
       'console.log("services-ok");',
     ].join("\n"));
-    const env = { ...process.env, APP_ENV: "production", KANBAN_DATA_DIR: root, LONGBRIDGE_OAUTH_CLIENT_ID: "isolated-lifecycle", PAD_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64") };
+    const env = { ...process.env, APP_ENV: "production", KANBAN_DATA_DIR: root, PAD_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64") };
     for (const mode of ["seed", "restart"]) {
       const result = await promisify(execFile)(process.execPath, ["--experimental-transform-types", "--import", "./scripts/register-ts-alias.mjs", child, mode], { env });
       assert.equal(result.stdout.trim(), "services-ok");

@@ -26,7 +26,7 @@ const READ_OPERATIONS: Record<string, string> = {
 
 /** 原始异常只在内存中传递；持久化时只取白名单字段。 */
 export class AssetReadError extends Error {
-  constructor(readonly transport: "cli" | "sdk", cause: unknown, readonly operation?: string) {
+  constructor(readonly transport: "cli", cause: unknown, readonly operation?: string) {
     super(cause instanceof Error ? cause.message : "资产读取失败", { cause });
   }
 }
@@ -83,11 +83,6 @@ export function diagnoseAssetSyncError(
   durationMs: number,
 ): AssetSyncDiagnostic {
   if (error instanceof AssetSourcePluginExecutionError) return { ...error.diagnostic, durationMs: Math.max(0, Math.round(durationMs)) };
-  if (error instanceof AggregateError && error.errors.length === 2 && error.errors.every(item => item instanceof AssetReadError)) {
-    const primary = diagnoseAssetSyncError(error.errors[0], stage, durationMs);
-    const fallback = diagnoseAssetSyncError(error.errors[1], stage, durationMs);
-    return { ...primary, retryable: primary.retryable || fallback.retryable, fallback: failureDetail(fallback) };
-  }
   let code: string | null = null;
   let httpStatus: number | null = null;
   let transport: AssetSyncDiagnostic["transport"];
@@ -135,10 +130,6 @@ export function diagnoseAssetSyncError(
     ...(transport ? { transport } : {}), ...(operation ? { operation } : {}) };
 }
 
-function failureDetail({ category, httpStatus, code, retryable, transport, operation }: AssetSyncDiagnostic): NonNullable<AssetSyncDiagnostic["fallback"]> {
-  return { category, httpStatus, code, retryable, ...(transport ? { transport } : {}), ...(operation ? { operation } : {}) };
-}
-
 function isFetchNetworkTypeError(error: unknown): boolean {
   const seen = new Set<unknown>();
   let node: unknown = error;
@@ -160,11 +151,11 @@ export function assetSyncErrorMessage(diagnostic: AssetSyncDiagnostic): string {
   const detail = [diagnostic.httpStatus === null ? null : 'HTTP ' + diagnostic.httpStatus, diagnostic.code].filter(Boolean);
   const context = [diagnostic.transport?.toUpperCase(), diagnostic.operation ? READ_OPERATIONS[diagnostic.operation] : null].filter(Boolean);
   const message = (context.length ? context.join(" · ") + "：" : "") + MESSAGES[diagnostic.category] + (detail.length ? '（' + detail.join(' / ') + '）' : '');
-  return message + (diagnostic.fallback ? "；" + assetSyncErrorMessage({ ...diagnostic.fallback, stage: "refresh", durationMs: 0 }) : "");
+  return message;
 }
 
 /** 从旧文件/数据库读取时重新按白名单组装，丢弃任意附加字段。 */
-export function normalizeAssetSyncDiagnostic(value: unknown, includeFallback = true): AssetSyncDiagnostic | null {
+export function normalizeAssetSyncDiagnostic(value: unknown): AssetSyncDiagnostic | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const item = value as Record<string, unknown>;
   if (!DIAGNOSTIC_STAGES.has(item.stage as AssetSyncDiagnostic["stage"]) ||
@@ -173,8 +164,6 @@ export function normalizeAssetSyncDiagnostic(value: unknown, includeFallback = t
       (item.code !== null && typeof item.code !== "string") ||
       typeof item.durationMs !== "number" || !Number.isFinite(item.durationMs) || item.durationMs < 0 ||
       typeof item.retryable !== "boolean") return null;
-  const fallback = includeFallback && item.fallback && typeof item.fallback === "object"
-    ? normalizeAssetSyncDiagnostic({ ...item.fallback, stage: "refresh", durationMs: 0 }, false) : null;
   return {
     stage: item.stage as AssetSyncDiagnostic["stage"],
     category: item.category as AssetSyncDiagnostic["category"],
@@ -182,9 +171,8 @@ export function normalizeAssetSyncDiagnostic(value: unknown, includeFallback = t
     code: safeCode(item.code),
     durationMs: Math.round(item.durationMs),
     retryable: item.retryable,
-    ...(item.transport === "cli" || item.transport === "sdk" ? { transport: item.transport } : {}),
+    ...(item.transport === "cli" ? { transport: item.transport } : {}),
     ...(typeof item.operation === "string" && Object.hasOwn(READ_OPERATIONS, item.operation) ? { operation: item.operation } : {}),
-    ...(fallback ? { fallback: failureDetail(fallback) } : {}),
   };
 }
 

@@ -35,8 +35,11 @@ export function assertPluginManifest(value: unknown): asserts value is Installed
 export function pluginAuthorizationInput(manifest: AssetSourcePluginManifest, body: unknown): Record<string, string> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("只读授权材料格式无效");
   if (manifest.id === "longbridge") {
-    const p = body as Record<string, unknown>;
-    return Object.fromEntries(["code", "codeVerifier", "redirectUri", "connectionMode", "sourceId"].flatMap(k => typeof p[k] === "string" ? [[k, p[k] as string]] : []));
+    const { connectionMode, sourceId } = body as Record<string, unknown>;
+    if (connectionMode !== "cli" || (sourceId !== undefined && !text(sourceId))) {
+      throw new Error("请使用长桥 CLI 连接原账户");
+    }
+    return sourceId === undefined ? { connectionMode } : { connectionMode, sourceId };
   }
   return Object.fromEntries((manifest.description?.fields ?? []).map(field => {
     const raw = (body as Record<string, unknown>)[field.id];

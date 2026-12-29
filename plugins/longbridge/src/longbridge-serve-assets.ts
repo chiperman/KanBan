@@ -1,13 +1,14 @@
 import { isLongbridgeUsOptionSymbol, longbridgePriceRefreshSymbols } from "@/domain/longbridge-symbols";
 import { longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
-import { LongbridgeKeychainSdk, type LongbridgeAccountIdentity, type LongbridgeNativeQuote } from "./longbridge-keychain-sdk";
+import { requireSourceConnection, type LongbridgeAccountIdentity } from "../../sdk/longbridge-connection";
+import type { LongbridgeQuote } from "./longbridge-market-types";
 import { mapLongbridgeSnapshot, snapshotRetainingMissingQuotes, snapshotWithQuotes } from "./longbridge";
 import { LongbridgeServeClient } from "./longbridge-serve-client";
 import { cliIdentity, sameAccount } from "./longbridge-cli-identity";
 import type { AssetSnapshot, AssetSourceRefresher, AssetSourceRefreshResult } from "@/server/ports";
 
 type Serve = Pick<LongbridgeServeClient, "call" | "close">;
-type IdentitySdk = Pick<LongbridgeKeychainSdk, "credentialReference" | "accountIdentity">;
+interface Binding { credentialReference(): string; accountIdentity(): LongbridgeAccountIdentity }
 type RefreshInput = Parameters<AssetSourceRefresher["refresh"]>[0];
 
 function record(value: unknown): Record<string, unknown> {
@@ -46,7 +47,7 @@ function quoteTimestamp(value: unknown): number | string {
   return value;
 }
 
-function quote(value: unknown): LongbridgeNativeQuote {
+function quote(value: unknown): LongbridgeQuote {
   const raw = record(value);
   const extended = (value: unknown) => {
     if (value === null || value === undefined) return null;
@@ -65,21 +66,23 @@ function quote(value: unknown): LongbridgeNativeQuote {
 /** 所有资产读取使用 CLI serve；失败由同步协调器保留上次快照。 */
 export class ServeLongbridgeSourceRefresher implements AssetSourceRefresher {
   constructor(
-    private readonly sdk: IdentitySdk = new LongbridgeKeychainSdk(),
+    private readonly binding: Binding,
     private readonly createClient: () => Serve = () => new LongbridgeServeClient(),
     private readonly readCliIdentity = cliIdentity,
   ) {}
 
   async refresh(input: RefreshInput): Promise<AssetSourceRefreshResult> {
-    if (input.source.kind !== "longbridge" || input.credentials !== this.sdk.credentialReference()) {
-      throw new Error("长桥来源不是当前 macOS Keychain 凭证，请重新连接");
+    const bound = requireSourceConnection(input.source, input.credentials);
+    sameAccount(bound.account, this.binding.accountIdentity());
+    if (input.credentials !== this.binding.credentialReference()) {
+      throw new Error("长桥来源绑定已改变，请重新连接原账户");
     }
     input.signal.throwIfAborted();
     return this.readServe({ ...input, previousSnapshot: input.source.snapshot });
   }
 
-  async readSnapshot(attemptedAt: string): Promise<AssetSnapshot> {
-    return (await this.readServe({ attemptedAt, signal: new AbortController().signal })).snapshot;
+  async readSnapshot(attemptedAt: string, signal = AbortSignal.timeout(40_000)): Promise<AssetSnapshot> {
+    return (await this.readServe({ attemptedAt, signal })).snapshot;
   }
 
   private async readServe(input: Pick<RefreshInput, "attemptedAt" | "signal"> & {
@@ -98,7 +101,7 @@ export class ServeLongbridgeSourceRefresher implements AssetSourceRefresher {
       return value;
     };
     try {
-      const identity = this.sdk.accountIdentity();
+      const identity = this.binding.accountIdentity();
       sameAccount(identity, await this.readCliIdentity(signal));
       let snapshot;
       if (input.mode === "prices") {
@@ -111,6 +114,15 @@ export class ServeLongbridgeSourceRefresher implements AssetSourceRefresher {
         const accounts = list(await call("trade.account_balance", { currency: "USD" }));
         if (accounts.length !== 1) throw new Error("长桥 CLI 账户总额缺失或不唯一");
         const account = record(accounts[0]);
+        // 余额行的身份字段可选。若有返回，空仓时也必须核对。
+        const member = account.member_id;
+        if (member != null && member !== identity.memberId &&
+            !(typeof member === "number" && Number.isSafeInteger(member) && String(member) === identity.memberId)) {
+          throw new Error("长桥 CLI 余额账户不一致");
+        }
+        if (account.account_channel != null && account.account_channel !== identity.accountChannel) {
+          throw new Error("长桥 CLI 余额账户不一致");
+        }
         if (account.currency !== "USD") throw new Error("长桥 CLI 账户币种不匹配");
         text(account.net_assets);
         text(account.total_cash);

@@ -11,8 +11,6 @@
 | `KANBAN_DATA_DIR` | [生产服务](../src/server/production.ts)默认使用工作目录的 `data/`。后台任务使用独立的绝对路径，包含数据库、凭据、所有者认证和本机配置 |
 | `PORT` / `PAD_PUBLIC_ORIGIN` | 开发默认 3000，永久副本默认 3001。外部访问用实际 HTTPS 入口，网页和后台保持一致 |
 | `LONGBRIDGE_SERVE_BIN` | 长桥 CLI 不在后台任务的 PATH 时，指定可执行文件的绝对路径 |
-| `LONGBRIDGE_OAUTH_CLIENT_ID` | 使用[长桥 SDK 授权](../plugins/longbridge/src/longbridge-keychain-sdk.ts)时必填的 OAuth 客户端 ID |
-| `LONGBRIDGE_OAUTH_CALLBACK_PORT` | 长桥 SDK 的 OAuth 回调端口，默认 60355。自定义时须为 1 至 65535 的整数 |
 
 `.next/`、`dist/plugins/` 和 `*.tsbuildinfo` 是构建产物，停止相关进程后可重新生成。`next-env.d.ts` 由 Next.js 管理。不要把 `data/`、数据库旁的 WAL/SHM、凭证、运行锁或已签署的原生扩展当作普通缓存删除。
 
@@ -24,17 +22,9 @@
 - [会话](../src/server/auth/session.ts)驻留单个进程，浏览器会话结束、[空闲超时](../src/shared/session-policy.ts)或服务重启后需重新验证。同一入口不支持多个独立认证实例。网页登录和来源授权各自独立。
 - 需要隔离验收时，在已构建的隔离副本运行 [`node scripts/check-https-auth.mjs`](../scripts/check-https-auth.mjs)。它用临时 TLS 代理和虚拟认证器，不在 `pnpm test` 内，也不覆盖真实证书或代理配置。
 
-## 长桥原生扩展
+## 长桥 CLI
 
-仅用 CLI 无需构建 SDK。选用 SDK 或 SDK 备用时，在实际运行副本中准备[原生扩展](../plugins/longbridge/native/)。本机验证环境为 macOS arm64，原生 CI 使用 Rust 1.99.0。
-
-| 命令 | 作用 |
-| --- | --- |
-| [`pnpm native:longbridge:build`](../scripts/build-longbridge-keychain-sdk.mjs) | 使用锁定的 Cargo 依赖编译并签署扩展。Rust 源码、锁文件或 OAuth 补丁变更后重新构建 |
-| [`pnpm native:longbridge:check`](../scripts/native-artifact.mjs) | 核对源指纹、产物摘要和运行兼容性。已有兼容签署产物时运行不依赖 Cargo |
-| [`pnpm longbridge:keychain:repair`](../scripts/longbridge-keychain.mjs) | 显式交互修复登录钥匙串。启动时不自动修复或降级到明文 |
-
-保留两份 Cargo 锁文件和[本地 OAuth 补丁](../plugins/longbridge/native/vendor/longbridge-oauth/)。`target/`、本机二进制和 `artifact.json` 不入库。新运行副本须单独核对产物。CLI 与 SDK 的账户绑定和读取策略见[长桥连接与行情](operations/plugin-development.md#长桥连接与行情)。
+在运行服务的机器上安装长桥 CLI，使用服务运行用户登录。后台找不到可执行文件时，设置 `LONGBRIDGE_SERVE_BIN`。升级已有连接前请核对[原账户与连接方式](operations/plugin-development.md#长桥连接与行情)。
 
 ## 永久运行副本
 
@@ -52,7 +42,7 @@ pnpm background:launchd print
 
 [准备脚本](../scripts/prepare-runtime.mjs)复制当前工作树，**包含未提交改动和未忽略的新文件**。它单独复制指定的环境文件，写入 `.kanban-runtime.json`，独立安装依赖并用临时空库构建。它不迁移数据、不安装任务。远程访问时准备命令另传 `--origin`，与反向代理配置一致。运行副本禁止启动开发服务器。
 
-核对 `print` 输出中的 Node、目录、入口和端口。需要 SDK 时先准备原生扩展。确认要启用当前用户的网页和采集任务后，在该副本中执行以下命令。
+核对 `print` 输出中的 Node、目录、入口和端口。确认要启用当前用户的网页和采集任务后，在该副本中执行以下命令。
 
 ```sh
 pnpm background:launchd install
@@ -86,7 +76,6 @@ pnpm deploy:manual "$sha" --check
 | 任务 | 调度与失败处理 |
 | --- | --- |
 | 来源全量读取 | 从批次开始计时，每小时一轮。失败来源在本轮第 5、15 分钟补试，跳过已恢复或断开的来源。补试与单来源手动刷新不重置周期 |
-| 长桥 SDK 授权 | 启用 SDK 的连接每 24 小时检查本地到期时间，距到期不超过 24 小时才联网续期。暂时失败按第 5、15 分钟补试，明确拒绝或越权则等待重新授权 |
 | 长桥逐日资产 | 只处理显式启用的来源。后台每轮检查触发一次，网页根据实际刷新结果触发。共用租约和[补取限制](operations/plugin-development.md#长桥逐日资产) |
 | 正式日结 | 每 15 分钟检查一次，仍须符合独立的市场窗口。启用综合后台后不要同时运行独立日结任务 |
 

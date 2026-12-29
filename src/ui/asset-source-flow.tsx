@@ -2,11 +2,9 @@
 
 import {
   useEvmServiceConfiguration,
-  useLongbridgePreviewCallback,
   useSourceProviderCatalog,
 } from "./asset-source/connection-effects";
 
-import type { LongbridgeConnectionMode } from "@/server/asset-sources/longbridge-connection";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 
 import { useRouter } from "next/navigation";
@@ -87,7 +85,6 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
   const [recovery, setRecovery] = useState<"revalidate" | "check" | null>(null);
   const [savedProviders, setSavedProviders] = useState<AssetSourceProviderId[]>([]);
   const [uncertainId, setUncertainId] = useState<string | null>(null);
-  const [longbridgeMode, setLongbridgeMode] = useState<LongbridgeConnectionMode>("cli");
   const [longbridgeReady, setLongbridgeReady] = useState(false);
   const [fields, setFields] = useState(initialAssetSourceFields);
   const [previewAddresses, setPreviewAddresses] = useState<string | null>(null);
@@ -124,16 +121,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
 
   useSourceProviderCatalog({ reauthorization, setProviders, setFields, setError });
 
-  const callbackPending = useLongbridgePreviewCallback({
-    previewUrl,
-    providerId,
-    step,
-    setProviderId,
-    setError,
-    setStep,
-    setPreviews,
-  });
-  const pending = operation !== null || callbackPending;
+  const pending = operation !== null;
 
   useEvmServiceConfiguration(isEvm, step, setEvmServiceStatus);
 
@@ -146,7 +134,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
   }, [step]);
 
   function beginOperation(next: NonNullable<typeof operation>): boolean {
-    if (operationLock.current || callbackPending) return false;
+    if (operationLock.current) return false;
     operationLock.current = true;
     setOperation(next);
     setError("");
@@ -164,6 +152,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
   }
 
   function chooseProvider(id: ProviderSelectionId) {
+    setLongbridgeReady(false);
     setProviderId(id);
     setFromDay(currentDay ?? "");
     setFields(initialAssetSourceFields(providers.find((p) => p.id === id)));
@@ -186,40 +175,6 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
     setStep("choose");
   }
 
-  async function startOAuth() {
-    if (!beginOperation("verify")) return;
-    const signal = AbortSignal.timeout(30_000);
-    const endpoint =
-      reauthorization === undefined
-        ? "/api/asset-sources/longbridge/oauth/start"
-        : `/api/asset-sources/${encodeURIComponent(reauthorization.sourceId)}/reauthorize/oauth/start`;
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: longbridgeMode }),
-        signal,
-      });
-      const body = await readJsonResult<{ authorizationUrl?: string; error?: string }>(response);
-      if (lockOnUnauthorizedResponse(response)) throw new Error(OWNER_SESSION_EXPIRED_MESSAGE);
-      if (!response.ok || !body?.authorizationUrl)
-        throw new Error(body?.error ?? "无法开始长桥授权");
-      window.location.assign(body.authorizationUrl);
-    } catch (caught) {
-      setError(
-        caught instanceof Error && caught.name === "TimeoutError"
-          ? "开始长桥授权超时，请重试授权。"
-          : caught instanceof TypeError
-          ? "网络连接异常，请重试授权。"
-          : caught instanceof Error
-            ? caught.message
-            : "无法开始长桥授权",
-      );
-    } finally {
-      endOperation();
-    }
-  }
-
   async function startSinglePreview() {
     if (!provider) return;
     if (!beginOperation("verify")) return;
@@ -229,7 +184,6 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
         endpoint,
         provider,
         providerId,
-        longbridgeMode,
         fields,
       });
       setFields(initialAssetSourceFields(provider));
@@ -458,6 +412,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
         setRecovery(null);
         setUncertainId(null);
         focusConfiguration.current = true;
+        setLongbridgeReady(false);
         setStep("configure");
       } else {
         leaveFlow();
@@ -559,10 +514,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
           isEvm={isEvm}
           pending={pending}
           reauthorization={reauthorization}
-          longbridgeMode={longbridgeMode}
-          setLongbridgeMode={setLongbridgeMode}
           setLongbridgeReady={setLongbridgeReady}
-          startOAuth={startOAuth}
           manualLabel={manualLabel}
           setManualLabel={setManualLabel}
           evmServiceStatus={evmServiceStatus}

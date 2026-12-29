@@ -1,4 +1,4 @@
-name: Native SDK
+name: Longbridge CLI
 
 on:
   pull_request:
@@ -15,45 +15,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    name: Detect native changes
+  cli:
+    # Keep the required check name until branch protection is updated.
+    name: Rust native checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      native: ${{ steps.scope.outputs.native }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Select verification scope
-        id: scope
-        run: node scripts/ci-scope.mjs
-  native:
-    name: Rust native checks
-    needs: changes
-    if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.native == 'true' && 'macos-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    steps:
-      - name: Require successful scope detection
-        if: needs.changes.result != 'success'
-        run: exit 1
-      - name: Checkout
-        if: needs.changes.outputs.native == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Setup Rust
-        if: needs.changes.outputs.native == 'true'
-        run: rustup toolchain install 1.99.0 --profile minimal
-      - name: Compile and test native contracts
-        if: needs.changes.outputs.native == 'true'
+      - name: Verify Longbridge has no native SDK sources or binaries
         run: |
-          cargo +1.99.0 test --locked --manifest-path plugins/longbridge/native/Cargo.toml --lib
-          cargo +1.99.0 test --locked --manifest-path plugins/longbridge/native/vendor/longbridge-oauth/Cargo.toml --lib
-      - name: Explain reduced verification
-        if: needs.changes.outputs.native != 'true'
-        run: echo "No native inputs changed; macOS compilation is not required."
+          test -z "$(git ls-files -- 'plugins/longbridge/native/**' 'plugins/longbridge/*.node' 'plugins/longbridge/*.rs' 'plugins/longbridge/Cargo.toml')"
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Test Longbridge CLI assets, account checks and market data offline
+        run: >-
+          node --experimental-transform-types --import ./scripts/register-ts-alias.mjs
+          --test src/server/asset-sources/longbridge-serve-*.test.ts

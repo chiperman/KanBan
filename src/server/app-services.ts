@@ -22,7 +22,6 @@ import type {
   InvestmentCashflows,
   LongbridgeBenchmarkCandlestickReader,
   LongbridgeHoldingCandlestickReader,
-  LongbridgeOAuth,
   ManualAssetRecords,
   OkxReadOnly,
   OwnerAuth,
@@ -32,7 +31,6 @@ import type {
   SecretStore,
 } from "@/server/ports";
 import type { AssetSourceOnboarding } from "@/server/asset-source-onboarding";
-import type { LongbridgeOAuthState } from "@/server/asset-source-plugins/oauth-state";
 import type { BusinessDataBackup } from "@/server/backup/business-data-backup";
 import type { InvestmentBookStore } from "@/domain/investment-books";
 
@@ -64,12 +62,10 @@ export interface AssetObservationServices {
 }
 
 export interface MarketServices {
-  longbridgeConnections?: Pick<LongbridgeConnections, "status" | "checkCli" | "loginCli" | "subscribeQuotes" | "finishConnection" | "previewConnection">;
+  longbridgeConnections?: Pick<LongbridgeConnections, "status" | "checkCli" | "loginCli" | "subscribeQuotes">;
   prices: Prices;
-  longbridge: LongbridgeOAuth;
   longbridgeBenchmarkCandlesticks: LongbridgeBenchmarkCandlestickReader;
   longbridgeHoldingCandlesticks: LongbridgeHoldingCandlestickReader;
-  longbridgeOAuthState: LongbridgeOAuthState;
   binance?: BinanceReadOnly;
   okx?: OkxReadOnly;
   bitget?: BitgetReadOnly;

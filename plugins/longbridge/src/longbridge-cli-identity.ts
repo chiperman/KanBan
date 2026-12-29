@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
+import type { LongbridgeAccountIdentity } from "../../sdk/longbridge-connection";
 
 const runFile = promisify(execFile);
 type IdentityRequest = {

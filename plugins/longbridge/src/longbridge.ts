@@ -1,13 +1,6 @@
-import {
-  createHash,
-  randomBytes,
-} from "node:crypto";
-
 import type {
   AssetCashBalance,
   AssetExchangeRate,
-  AssetSourceRefreshResult,
-  AssetSourceRefresher,
   AssetHolding,
   AssetSnapshot,
   AssetQuoteEvidence,
@@ -20,14 +13,9 @@ import type {
   LongbridgeBenchmarkCandlestick,
   LongbridgeBenchmarkCandlestickReader,
   LongbridgeBenchmarkSymbol,
-  LongbridgeAuthorizationResult,
-  LongbridgeOAuth,
 } from "@/server/ports";
-import {
-  LongbridgeKeychainSdk,
-  type LongbridgeNativeQuote,
-  type LongbridgeQuotePoint,
-} from "./longbridge-keychain-sdk";
+import { requireSourceConnection } from "../../sdk/longbridge-connection";
+import type { LongbridgeQuote, LongbridgeQuotePoint } from "./longbridge-market-types";
 import {
   decimalAdd,
   decimalCompare,
@@ -38,12 +26,10 @@ import {
   isLongbridgeQuoteHolding,
   isLongbridgeUsOptionSymbol,
   longbridgeMarketDay,
-  longbridgePriceRefreshSymbols,
   supportsLongbridgeCandlesticks,
 } from "@/domain/longbridge-symbols";
-import { assetResponseError, AssetRequestError, hasManagedAssetRetry } from "../../sdk/asset-sync-diagnostics";
 import { compareSourceHoldingValue } from "../../sdk/valuation-policy";
-import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
+import type { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
 import { revalueLongbridgeSnapshot } from "@/domain/longbridge-valuation";
 import { latestLongbridgeSessionQuote, longbridgeQuotePrice, longbridgeQuoteTime } from "@/domain/longbridge-realtime";
 
@@ -95,7 +81,7 @@ function hasNewerQuote(previous: string | null | undefined, incoming: string | n
   return time !== null && time > (longbridgeQuoteTime(incoming) ?? 0);
 }
 
-function latestQuotesBySymbol(quotes: readonly LongbridgeNativeQuote[]) {
+function latestQuotesBySymbol(quotes: readonly LongbridgeQuote[]) {
   const latest = new Map<string, LongbridgeQuoteSelection & { prevClose: string | null }>();
   for (const quote of quotes) {
     if (isLongbridgeUsOptionSymbol(quote.symbol)) continue;
@@ -126,7 +112,7 @@ function longbridgeQuoteCandidate(session: LongbridgeQuoteSession, point?: Longb
 }
 
 export function selectLongbridgeQuote(
-  quote: LongbridgeNativeQuote,
+  quote: LongbridgeQuote,
 ): LongbridgeQuoteSelection | null {
   const tradeStatus = typeof quote.tradeStatus === "string" ? quote.tradeStatus : null;
   const delivery = quote.delivery === "delayed" ? "delayed" : "unknown";
@@ -257,7 +243,7 @@ export function mapLongbridgeSnapshot(input: {
   accountPages: unknown[];
   positionPages: unknown[];
   syncedAt: string;
-  quotes?: LongbridgeNativeQuote[];
+  quotes?: LongbridgeQuote[];
   exchangeRates?: unknown[];
 }): AssetSnapshot {
   const account = listFromPage(input.accountPages[0] ?? {}).at(0);
@@ -400,478 +386,6 @@ export function mapLongbridgeSnapshot(input: {
   });
 }
 
-const LONGBRIDGE_AUTHORIZATION_ENDPOINT =
-  "https://openapi.longbridge.com/oauth2/authorize";
-const LONGBRIDGE_TOKEN_ENDPOINT =
-  "https://openapi.longbridge.com/oauth2/token";
-const LONGBRIDGE_API_ORIGIN = "https://openapi.longbridge.com";
-const READ_ONLY_SCOPE = "6";
-const ACCOUNT_READ_SCOPE = "account.read";
-const COMBINED_READ_ONLY_SCOPES = [
-  "watchlist",
-  ACCOUNT_READ_SCOPE,
-  "trade.read",
-] as const;
-const ASSET_PATHS = [
-  "/v1/asset/account",
-  "/v1/asset/stock",
-  "/v1/asset/fund",
-] as const;
-
-type LongbridgeFetch = (
-  input: string | URL | Request,
-  init?: RequestInit,
-) => Promise<Response>;
-
-interface TokenResponse {
-  accessToken: string;
-  refreshToken: string | null;
-  expiresIn: number | null;
-  scopes: string[];
-}
-
-interface StoredLongbridgeCredentials {
-  accessToken: string;
-  refreshToken: string | null;
-  expiresIn: number | null;
-  obtainedAt: string | null;
-  validatedScopes: string[];
-}
-
-function base64Url(value: Buffer): string {
-  return value.toString("base64url");
-}
-
-function oauthClientId(): string {
-  const value = process.env.LONGBRIDGE_OAUTH_CLIENT_ID;
-  if (!value) throw new Error("未配置 LONGBRIDGE_OAUTH_CLIENT_ID");
-  return value;
-}
-
-function validateReadOnlyScopes(scopes: string[]): string[] {
-  if (scopes.includes("11")) {
-    throw new Error("检测到长桥交易写权限，已拒绝连接");
-  }
-  const isSingleReadOnly =
-    scopes.length === 1 &&
-    [READ_ONLY_SCOPE, ACCOUNT_READ_SCOPE].includes(scopes[0] ?? "");
-  const isCombinedReadOnly =
-    scopes.length === COMBINED_READ_ONLY_SCOPES.length &&
-    COMBINED_READ_ONLY_SCOPES.every((scope) => scopes.includes(scope));
-  if (!isSingleReadOnly && !isCombinedReadOnly) {
-    throw new Error(`长桥授权范围不是允许的只读范围（实际：${scopes.join(" ")}）`);
-  }
-  return scopes;
-}
-
-function parseTokenResponse(value: unknown): TokenResponse {
-  const token = record(value);
-  const scope = token.scope;
-  if (typeof scope !== "string" || scope.trim().length === 0) {
-    throw new Error("长桥未返回授权范围，无法证明凭证为只读");
-  }
-  const scopes = validateReadOnlyScopes(scope.trim().split(/\s+/));
-  if (token.token_type !== "Bearer") {
-    throw new Error("长桥 token 类型不是 Bearer，已拒绝连接");
-  }
-  return {
-    accessToken: text(token.access_token, "access_token"),
-    refreshToken: optionalText(token.refresh_token),
-    expiresIn:
-      typeof token.expires_in === "number" && Number.isFinite(token.expires_in)
-        ? token.expires_in
-        : null,
-    scopes,
-  };
-}
-
-function parseStoredCredentials(credentials: string): StoredLongbridgeCredentials {
-  let value: JsonRecord;
-  try {
-    value = record(JSON.parse(credentials));
-  } catch {
-    throw new Error("长桥只读凭证格式无效");
-  }
-  const rawScopes = value.validatedScopes;
-  if (!Array.isArray(rawScopes) || !rawScopes.every((scope) => typeof scope === "string")) {
-    throw new Error("长桥凭证无法证明授权范围，已停止同步");
-  }
-  return {
-    accessToken: text(value.accessToken, "accessToken"),
-    refreshToken: optionalText(value.refreshToken),
-    expiresIn:
-      typeof value.expiresIn === "number" && Number.isFinite(value.expiresIn)
-        ? value.expiresIn
-        : null,
-    obtainedAt: optionalText(value.obtainedAt),
-    validatedScopes: validateReadOnlyScopes(rawScopes),
-  };
-}
-
-function parseRefreshTokenResponse(
-  value: unknown,
-  previous: StoredLongbridgeCredentials,
-  obtainedAt: string,
-): StoredLongbridgeCredentials {
-  const token = record(value);
-  if (token.token_type !== "Bearer") {
-    throw new Error("长桥刷新 token 类型不是 Bearer，已拒绝使用");
-  }
-  let scopes: string[];
-  if (!Object.hasOwn(token, "scope")) {
-    scopes = validateReadOnlyScopes(previous.validatedScopes);
-  } else if (typeof token.scope === "string" && token.scope.trim().length > 0) {
-    scopes = validateReadOnlyScopes(token.scope.trim().split(/\s+/));
-  } else {
-    throw new Error("长桥刷新响应 scope 格式无效，已拒绝使用");
-  }
-  return {
-    accessToken: text(token.access_token, "access_token"),
-    refreshToken: optionalText(token.refresh_token) ?? previous.refreshToken,
-    expiresIn:
-      typeof token.expires_in === "number" && Number.isFinite(token.expires_in)
-        ? token.expires_in
-        : previous.expiresIn,
-    obtainedAt,
-    validatedScopes: scopes,
-  };
-}
-
-function responseData(value: unknown): unknown {
-  const root = record(value);
-  if (typeof root.code === "number" && root.code !== 0) {
-    throw new Error(
-      typeof root.message === "string" && root.message.length > 0
-        ? `长桥读取失败：${root.message}`
-        : `长桥读取失败（${root.code}）`,
-    );
-  }
-  return value;
-}
-
-function jwtAccountIdentity(
-  accessToken: string,
-): { channel: string; fingerprint: string } | null {
-  try {
-    const payload = accessToken.split(".")[1];
-    if (!payload) return null;
-    const claims = record(JSON.parse(Buffer.from(payload, "base64url").toString("utf8")));
-    const subjectText = text(claims.sub, "sub");
-    const subject = JSON.parse(subjectText) as unknown;
-    const channel = optionalText(record(subject).account_channel);
-    return channel
-      ? {
-          channel,
-          fingerprint: createHash("sha256")
-            .update(subjectText)
-            .digest("hex")
-            .slice(0, 12),
-        }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * 受控 OAuth 只请求官方 account.read(6)，并以 token 响应中的实际 scope
- * 作为保存前的权限证明。外部数据请求固定为三个 GET 资产端点。
- */
-export class ProductionLongbridgeOAuth implements LongbridgeOAuth {
-  constructor(private readonly request: LongbridgeFetch = globalThis.fetch) {}
-
-  private async readAuthorization(
-    credentials: string,
-    accessToken: string,
-    observedAt: string,
-  ): Promise<LongbridgeAuthorizationResult> {
-    const identity = jwtAccountIdentity(accessToken);
-    if (!identity) throw new Error("长桥未返回可确认的 OAuth 账户主体");
-    const pages: unknown[] = [];
-    for (const path of ASSET_PATHS) {
-      const response = await this.request(`${LONGBRIDGE_API_ORIGIN}${path}`, {
-        method: "GET",
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          accept: "application/json",
-        },
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        throw assetResponseError(`长桥资产读取失败（HTTP ${response.status}）`, response);
-      }
-      pages.push(responseData(await response.json()));
-    }
-    const [accountPage, stockPage, fundPage] = pages;
-    const account = listFromPage(accountPage).at(0);
-    if (!account) throw new Error("长桥账户预览为空");
-    const accountCurrency = text(account.currency, "currency");
-    return {
-      credentials,
-      permissions: ["account", "positions"],
-      account: {
-        id: `longbridge:${identity.fingerprint}`,
-        label: `长桥账户（类型 ${identity.channel} · ${accountCurrency} · ${identity.fingerprint}）`,
-      },
-      snapshot: mapLongbridgeSnapshot({
-        accountPages: [accountPage],
-        positionPages: [stockPage, fundPage],
-        syncedAt: observedAt,
-      }),
-    };
-  }
-
-  async start(redirectUri: string): Promise<{
-    authorizationUrl: string;
-    state: string;
-    codeVerifier: string;
-  }> {
-    const state = base64Url(randomBytes(32));
-    const codeVerifier = base64Url(randomBytes(32));
-    const codeChallenge = base64Url(
-      createHash("sha256").update(codeVerifier).digest(),
-    );
-    const authorizationUrl = new URL(LONGBRIDGE_AUTHORIZATION_ENDPOINT);
-    authorizationUrl.searchParams.set("response_type", "code");
-    authorizationUrl.searchParams.set("client_id", oauthClientId());
-    authorizationUrl.searchParams.set("redirect_uri", redirectUri);
-    authorizationUrl.searchParams.set("scope", READ_ONLY_SCOPE);
-    authorizationUrl.searchParams.set("state", state);
-    authorizationUrl.searchParams.set("code_challenge", codeChallenge);
-    authorizationUrl.searchParams.set("code_challenge_method", "S256");
-    return { authorizationUrl: authorizationUrl.toString(), state, codeVerifier };
-  }
-
-  async finish(input: {
-    code: string;
-    codeVerifier: string;
-    redirectUri: string;
-  }): Promise<LongbridgeAuthorizationResult> {
-    const form = new URLSearchParams({
-      grant_type: "authorization_code",
-      code: input.code,
-      client_id: oauthClientId(),
-      redirect_uri: input.redirectUri,
-      code_verifier: input.codeVerifier,
-    });
-    const tokenResponse = await this.request(LONGBRIDGE_TOKEN_ENDPOINT, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: form,
-      cache: "no-store",
-    });
-    if (!tokenResponse.ok) {
-      throw new Error(`长桥授权兑换失败（HTTP ${tokenResponse.status}）`);
-    }
-    const token = parseTokenResponse(await tokenResponse.json());
-    const syncedAt = new Date().toISOString();
-    const credentials = JSON.stringify({
-        accessToken: token.accessToken,
-        refreshToken: token.refreshToken,
-        expiresIn: token.expiresIn,
-        obtainedAt: syncedAt,
-        validatedScopes: token.scopes,
-      });
-    return this.readAuthorization(
-      credentials,
-      token.accessToken,
-      syncedAt,
-    );
-  }
-
-  async revalidate(input: {
-    credentials: string;
-    observedAt: string;
-  }): Promise<LongbridgeAuthorizationResult> {
-    const stored = parseStoredCredentials(input.credentials);
-    return this.readAuthorization(
-      input.credentials,
-      stored.accessToken,
-      input.observedAt,
-    );
-  }
-}
-
-function needsCredentialRefresh(
-  credentials: StoredLongbridgeCredentials,
-  attemptedAt: string,
-): boolean {
-  if (credentials.refreshToken === null) return false;
-  if (credentials.obtainedAt === null) return true;
-  if (credentials.expiresIn === null) return false;
-  const obtainedAt = Date.parse(credentials.obtainedAt);
-  const attempted = Date.parse(attemptedAt);
-  if (!Number.isFinite(obtainedAt) || !Number.isFinite(attempted)) return true;
-  return attempted >= obtainedAt + credentials.expiresIn * 1000 - 5 * 60_000;
-}
-
-/** 已保存来源的只读刷新器；由统一完整批次或手动单来源意图调用。 */
-export class ProductionLongbridgeSourceRefresher
-  implements AssetSourceRefresher
-{
-  constructor(private readonly request: LongbridgeFetch = globalThis.fetch) {}
-
-  private async rotateCredentials(
-    previous: StoredLongbridgeCredentials,
-    attemptedAt: string,
-    signal: AbortSignal,
-  ): Promise<StoredLongbridgeCredentials> {
-    if (previous.refreshToken === null) {
-      throw new Error("长桥 refresh token 不可用，需要重新授权");
-    }
-    const form = new URLSearchParams({
-      grant_type: "refresh_token",
-      client_id: oauthClientId(),
-      refresh_token: previous.refreshToken,
-    });
-    const response = await this.request(LONGBRIDGE_TOKEN_ENDPOINT, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: form,
-      cache: "no-store",
-      signal,
-    });
-    if (!response.ok) {
-      throw assetResponseError(`长桥 token 刷新失败（HTTP ${response.status}）`, response, undefined, "credentials");
-    }
-    return parseRefreshTokenResponse(
-      await response.json(),
-      previous,
-      attemptedAt,
-    );
-  }
-
-  async refresh({
-    source,
-    credentials,
-    mode,
-    attemptedAt,
-    signal,
-    persistCredentials,
-  }: Parameters<AssetSourceRefresher["refresh"]>[0]): Promise<AssetSourceRefreshResult> {
-    if (source.kind !== "longbridge") {
-      throw new Error(`暂不支持刷新来源类型：${source.kind}`);
-    }
-    if (mode === "prices") {
-      return { snapshot: source.snapshot };
-    }
-    let stored = parseStoredCredentials(credentials);
-    if (needsCredentialRefresh(stored, attemptedAt)) {
-      stored = await this.rotateCredentials(stored, attemptedAt, signal);
-      await persistCredentials(JSON.stringify(stored));
-    }
-    const accessToken = stored.accessToken;
-    const pages: unknown[] = [];
-    for (const path of ASSET_PATHS) {
-      const response = await this.request(`${LONGBRIDGE_API_ORIGIN}${path}`, {
-        method: "GET",
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          accept: "application/json",
-        },
-        cache: "no-store",
-        signal,
-      });
-      if (!response.ok) {
-        throw assetResponseError(`长桥资产读取失败（HTTP ${response.status}）`, response);
-      }
-      pages.push(responseData(await response.json()));
-    }
-    const [accountPage, stockPage, fundPage] = pages;
-    const positionPages = [stockPage, fundPage];
-    return {
-      snapshot: mapLongbridgeSnapshot({
-        accountPages: [accountPage],
-        positionPages,
-        syncedAt: attemptedAt,
-      }),
-    };
-  }
-}
-
-type LongbridgeKeychainReadSdk = Pick<
-  LongbridgeKeychainSdk,
-  | "beginAuthorization"
-  | "beginBrowserAuthorization"
-  | "completeBrowserAuthorization"
-  | "authorizationStatus"
-  | "credentialReference"
-  | "readAssets"
-  | "readQuotes"
-  | "readDailyCandles"
-  | "readCandlesticks"
-  | "readFiveDayTrend"
->;
-
-const LONGBRIDGE_KEYCHAIN_REPAIR_COMMAND =
-  "pnpm longbridge:keychain:repair";
-
-function isKeychainAuthenticationFailure(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  return (
-    error.message.includes("Platform secure storage failure") ||
-    error.message.includes(
-      "The user name or passphrase you entered is not correct",
-    )
-  );
-}
-
-function keychainRepairError(): Error {
-  return new Error(
-    `macOS 登录钥匙串暂时无法读取长桥凭证，请运行 ${LONGBRIDGE_KEYCHAIN_REPAIR_COMMAND} 后重试同步`,
-  );
-}
-
-async function withKeychainAuthenticationRetry<T>(
-  operation: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    if (!isKeychainAuthenticationFailure(error)) throw error;
-    if (hasManagedAssetRetry()) {
-      throw new AssetRequestError("长桥凭证不可用", 401, null, null, "credentials");
-    }
-  }
-
-  try {
-    return await operation();
-  } catch (error) {
-    if (isKeychainAuthenticationFailure(error)) {
-      throw keychainRepairError();
-    }
-    throw error;
-  }
-}
-
-function stockSymbols(page: unknown): string[] {
-  return [
-    ...new Set(
-      listFromPage(page)
-        .map((item) => text(item.symbol, "symbol"))
-        .filter((symbol) => !isLongbridgeUsOptionSymbol(symbol)),
-    ),
-  ];
-}
-
-async function keychainSnapshot(
-  sdk: LongbridgeKeychainReadSdk,
-  syncedAt: string,
-): Promise<AssetSnapshot> {
-  return withKeychainAuthenticationRetry(async () => {
-    const assets = await sdk.readAssets("USD");
-    const symbols = stockSymbols(assets.stockPage);
-    const quotes = symbols.length ? await sdk.readQuotes(symbols) : [];
-    return mapLongbridgeSnapshot({
-      accountPages: [assets.accountPage],
-      positionPages: [assets.stockPage, assets.fundPage],
-      quotes,
-      exchangeRates: assets.exchangeRates,
-      syncedAt,
-    });
-  });
-}
-
 function valuePositionQuote(
   holding: AssetHolding,
   snapshot: AssetSnapshot,
@@ -906,7 +420,7 @@ function usableQuoteEvidence(holding: AssetHolding) {
 
 export function snapshotWithQuotes(
   snapshot: AssetSnapshot,
-  quotes: LongbridgeNativeQuote[],
+  quotes: LongbridgeQuote[],
   syncedAt: string,
 ): AssetSnapshot {
   const bySymbol = latestQuotesBySymbol(quotes);
@@ -965,126 +479,11 @@ export function snapshotRetainingMissingQuotes(
   });
 }
 
-/**
- * 生产路径：官方 Rust SDK OAuth + macOS Keychain。
- *
- * Source credentials 仅保存一个不含 Token 的 Keychain 引用；Token 刷新由 SDK
- * 直接写回 Keychain，TypeScript、数据库和浏览器均无法读取 Token 正文。
- */
-export class KeychainLongbridgeOAuth implements LongbridgeOAuth {
-  constructor(
-    private readonly sdk: LongbridgeKeychainReadSdk = new LongbridgeKeychainSdk(),
-    private readonly readSnapshot: (observedAt: string) => Promise<AssetSnapshot> =
-      (observedAt) => keychainSnapshot(this.sdk, observedAt),
-  ) {}
-
-  async start(redirectUri: string): Promise<{
-    authorizationUrl: string;
-    state: string;
-    codeVerifier: string;
-  }> {
-    const started = this.sdk.beginBrowserAuthorization(redirectUri);
-    return {
-      authorizationUrl: started.authorizationUrl,
-      state: started.state,
-      // 原生 SDK 保管真正的 PKCE verifier；这里仅把 CSRF state 留在服务端临时态。
-      codeVerifier: started.state,
-    };
-  }
-
-  async finish(input: {
-    code: string;
-    codeVerifier: string;
-    redirectUri: string;
-  }): Promise<LongbridgeAuthorizationResult> {
-    try {
-      await this.sdk.completeBrowserAuthorization({
-        state: input.codeVerifier,
-        code: input.code,
-        redirectUri: input.redirectUri,
-      });
-    } catch (error) {
-      throw new Error(
-        `长桥 OAuth 令牌保存失败：${error instanceof Error ? error.message : "未知错误"}`,
-      );
-    }
-    return this.revalidate({
-      credentials: this.sdk.credentialReference(),
-      observedAt: new Date().toISOString(),
-    });
-  }
-
-  async revalidate(input: {
-    credentials: string;
-    observedAt: string;
-  }): Promise<LongbridgeAuthorizationResult> {
-    const status = this.sdk.authorizationStatus();
-    if (status.status !== "authorized") {
-      throw new Error("长桥 OAuth 令牌未写入 macOS Keychain");
-    }
-    const credentialReference = this.sdk.credentialReference();
-    if (input.credentials !== credentialReference) {
-      throw new Error("长桥 OAuth 凭证引用已变化，请重新授权");
-    }
-    let snapshot: AssetSnapshot;
-    try {
-      snapshot = await this.readSnapshot(input.observedAt);
-    } catch (error) {
-      throw new Error(
-        `长桥授权后读取账户失败：${error instanceof Error ? error.message : "未知错误"}`,
-      );
-    }
-    const fingerprint = createHash("sha256")
-      .update(credentialReference)
-      .digest("hex")
-      .slice(0, 12);
-    return {
-      credentials: credentialReference,
-      permissions: ["account", "positions", "market-data"],
-      account: {
-        id: `longbridge:${fingerprint}`,
-        label: `长桥账户（macOS Keychain · ${snapshot.total.currency} · ${fingerprint}）`,
-      },
-      snapshot,
-    };
-  }
-}
-
-/** Keychain SDK 来源刷新器；不接受旧的明文 OAuth 凭证。 */
-export class KeychainLongbridgeSourceRefresher implements AssetSourceRefresher {
-  constructor(private readonly sdk: LongbridgeKeychainReadSdk = new LongbridgeKeychainSdk()) {}
-
-  async refresh({
-    source,
-    credentials,
-    mode,
-    attemptedAt,
-  }: Parameters<AssetSourceRefresher["refresh"]>[0]): Promise<AssetSourceRefreshResult> {
-    if (source.kind !== "longbridge") {
-      throw new Error(`暂不支持刷新来源类型：${source.kind}`);
-    }
-    if (credentials !== this.sdk.credentialReference()) {
-      throw new Error("长桥来源不是 macOS Keychain 凭证，请重新连接");
-    }
-    if (mode === "prices") {
-      const symbols = longbridgePriceRefreshSymbols(source.snapshot.holdings);
-      const quotes = symbols.length
-        ? await withKeychainAuthenticationRetry(() => this.sdk.readQuotes(symbols))
-        : [];
-      return { snapshot: snapshotWithQuotes(source.snapshot, quotes, attemptedAt) };
-    }
-    const snapshot = await keychainSnapshot(this.sdk, attemptedAt);
-    return {
-      snapshot: snapshotRetainingMissingQuotes(snapshot, source.snapshot),
-    };
-  }
-}
-
 /** 正式日结只读取 Longbridge 官方日 K 的常规盘数据，绝不使用实时/盘后报价。 */
 export class ServeLongbridgeFormalSettlementCandleReader
   implements FormalSettlementCandleReader
 {
-  constructor(private readonly sdk: Pick<LongbridgeServeMarketData, "credentialReference" | "readDailyCandles"> = new LongbridgeServeMarketData()) {}
+  constructor(private readonly market: { credentialReference(): string } & Pick<LongbridgeServeMarketData, "readDailyCandles">) {}
 
   async readDailyCandles(input: {
     source: import("@/server/ports").AssetSourceSummary;
@@ -1093,10 +492,8 @@ export class ServeLongbridgeFormalSettlementCandleReader
     if (input.source.kind !== "longbridge") {
       throw new Error(`正式日结不支持证券来源类型：${input.source.kind}`);
     }
-    if (input.source.credentialReference !== this.sdk.credentialReference()) {
-      throw new Error("长桥来源不是 macOS Keychain 凭证，请重新连接");
-    }
-    const candles = await this.sdk.readDailyCandles(input.symbols);
+    requireSourceConnection(input.source, this.market.credentialReference());
+    const candles = await this.market.readDailyCandles(input.symbols);
     return candles.map((candle) => ({
       symbol: candle.symbol,
       close: candle.close,
@@ -1151,7 +548,7 @@ function latestFiveTradingDayTrend(
 export class ServeLongbridgeHoldingCandlestickReader
   implements LongbridgeHoldingCandlestickReader
 {
-  constructor(private readonly sdk: Pick<LongbridgeServeMarketData, "credentialReference" | "readCandlesticks" | "readFiveDayTrend"> = new LongbridgeServeMarketData()) {}
+  constructor(private readonly market: { credentialReference(): string } & Pick<LongbridgeServeMarketData, "readCandlesticks" | "readFiveDayTrend">) {}
 
   async readCandlesticks(input: {
     source: import("@/server/ports").AssetSourceSummary;
@@ -1161,13 +558,11 @@ export class ServeLongbridgeHoldingCandlestickReader
     if (input.source.kind !== "longbridge") {
       throw new Error(`K 线不支持证券来源类型：${input.source.kind}`);
     }
-    if (input.source.credentialReference !== this.sdk.credentialReference()) {
-      throw new Error("长桥来源不是 macOS Keychain 凭证，请重新连接");
-    }
+    requireSourceConnection(input.source, this.market.credentialReference());
     if (!supportsLongbridgeCandlesticks(input.symbol)) {
       throw new Error("该持仓暂不支持查看 K 线");
     }
-    const candles = await this.sdk.readCandlesticks(
+    const candles = await this.market.readCandlesticks(
       input.symbol,
       input.period,
       LONG_BRIDGE_CANDLE_COUNTS[input.period],
@@ -1191,13 +586,11 @@ export class ServeLongbridgeHoldingCandlestickReader
     if (input.source.kind !== "longbridge") {
       throw new Error(`K线不支持证券来源类型：${input.source.kind}`);
     }
-    if (input.source.credentialReference !== this.sdk.credentialReference()) {
-      throw new Error("长桥来源不是 macOS Keychain 凭证，请重新连接");
-    }
+    requireSourceConnection(input.source, this.market.credentialReference());
     if (!supportsLongbridgeCandlesticks(input.symbol)) {
       throw new Error("该持仓暂不支持查看 K 线");
     }
-    const points = await this.sdk.readFiveDayTrend(input.symbol, LONG_BRIDGE_FIVE_DAY_TREND_COUNT);
+    const points = await this.market.readFiveDayTrend(input.symbol, LONG_BRIDGE_FIVE_DAY_TREND_COUNT);
     return latestFiveTradingDayTrend(points.map((point) => ({
       time: optionalUnixSecondsIso(point.timestamp, "fiveDayTrend.timestamp")
         ?? (() => { throw new Error("长桥近五日走势缺少时间"); })(),
@@ -1218,7 +611,7 @@ const LONGBRIDGE_BENCHMARK_SYMBOLS = new Set<LongbridgeBenchmarkSymbol>([
 export class ServeLongbridgeBenchmarkCandlestickReader
   implements LongbridgeBenchmarkCandlestickReader
 {
-  constructor(private readonly sdk: Pick<LongbridgeServeMarketData, "readCandlesticks"> = new LongbridgeServeMarketData()) {}
+  constructor(private readonly market: Pick<LongbridgeServeMarketData, "readCandlesticks">) {}
 
   async readDailyCandlesticks(input: {
     count: number;
@@ -1230,7 +623,7 @@ export class ServeLongbridgeBenchmarkCandlestickReader
     if (!Number.isInteger(input.count) || input.count < 1 || input.count > 1000) {
       throw new Error("长桥指数日 K 数量必须介于 1 到 1000。");
     }
-    const candles = await this.sdk.readCandlesticks(input.symbol, "day", input.count);
+    const candles = await this.market.readCandlesticks(input.symbol, "day", input.count);
     return candles.map((candle) => ({
       close: candleValue(candle.close, "close"),
       time: optionalUnixSecondsIso(candle.timestamp, "benchmark.timestamp")
