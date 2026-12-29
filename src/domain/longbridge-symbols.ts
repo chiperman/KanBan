@@ -35,6 +35,14 @@ export function longbridgeQuoteSymbols(holdings: readonly AssetHolding[]): strin
   return [...symbols];
 }
 
+/** 选择器只缩小订阅范围，授权仍以服务端持仓为准。URL 不带明文账户或持仓。 */
+export async function quoteSelector(sourceId: string, accountId: string, symbol: string): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify([sourceId, accountId, symbol]));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest, 0, 16)))
+    .replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
 export function longbridgePriceRefreshSymbols(holdings: readonly AssetHolding[]): string[] {
   return longbridgeQuoteSymbols(holdings).filter(symbol => !isLongbridgeUsOptionSymbol(symbol));
 }

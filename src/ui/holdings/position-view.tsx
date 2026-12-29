@@ -99,7 +99,7 @@ export function PositionView({ group, entry, groups, focus, onFocus, context, to
         {chart && visible && market.holding ? <>
           <HoldingCandlestickChart inline holding={market.holding} name={label} sourceId={market.source.id}
             viewport={viewport} onViewportChange={onViewportChange} profitColorScheme={scheme} onClose={back}
-            realtimeState={realtime?.state} realtimeQuote={realtime?.quotes.get(holding.symbol)?.quote} onRetryRealtime={realtime?.retry} />
+            realtimeState={realtime?.state} realtimeQuote={realtime?.quotes.get(market.source.id)?.get(holding.symbol)?.quote} onRetryRealtime={realtime?.retry} />
           <details className="slim-evidence"><summary>行情依据</summary>{evidence}</details>
         </> : <section className="slim-section holding-valuation">
           <h2>{cash ? "账户现金" : "估值依据"}</h2>

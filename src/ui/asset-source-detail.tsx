@@ -395,7 +395,7 @@ export function AssetSourceDetail({
         {member ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
         <LongbridgeRealtimeNotice state={realtimeState} retry={retry} sourceId={source.id} />
         <AssetSourceCard
-          realtimeQuotes={realtimeQuotes}
+          realtimeQuotes={realtimeQuotes.get(source.id)}
           realtimeState={realtimeState}
           onRetryRealtime={retry}
           trendRange={manual && !firstDay ? null : trendRange}

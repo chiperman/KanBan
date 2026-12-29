@@ -8,7 +8,7 @@ import {
   mergeLongbridgeQuote,
   parseLongbridgeRealtimeQuote,
 } from "@/domain/longbridge-realtime";
-import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
+import { longbridgeQuoteSymbols, quoteSelector } from "@/domain/longbridge-symbols";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { AssetSourceSummary } from "@/server/ports";
 
@@ -24,27 +24,24 @@ export type LongbridgeRealtimeState =
 export type PortfolioRealtime = ReturnType<typeof useLongbridgeRealtime<WorkbenchSource>>;
 
 type RealtimeSource = Pick<AssetSourceSummary, "id" | "accountId" | "kind" | "lifecycle" | "snapshot">;
-type QuoteBatch = { key: string; quotes: Map<string, ReceivedQuote> };
-const EMPTY_QUOTES: ReadonlyMap<string, ReceivedQuote> = new Map();
+type SourceQuotes = ReadonlyMap<string, ReadonlyMap<string, ReceivedQuote>>;
+type QuoteBatch = { key: string; quotes: SourceQuotes };
+const EMPTY_QUOTES: SourceQuotes = new Map();
 const QUOTE_BATCH_MS = 1_000;
 
 export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
   const [state, setState] = useState<LongbridgeRealtimeState>("idle");
   const [retryKey, setRetryKey] = useState(0);
   const [batch, setBatch] = useState<QuoteBatch>(() => ({ key: "", quotes: new Map() }));
-  const latest = useRef({ key: "", quotes: new Map<string, ReceivedQuote>(), dirty: false, publishedAt: -Infinity });
+  const latest = useRef({ key: "", quotes: new Map<string, Map<string, ReceivedQuote>>(), dirty: false, publishedAt: -Infinity });
   const stateRef = useRef(state);
   stateRef.current = state;
-  const { subscriptionKey, symbolsKey } = useMemo(() => {
-    const connected = sources.filter((source) =>
-      source.kind === "longbridge" && source.lifecycle !== "disconnected",
-    );
-    const symbols = longbridgeQuoteSymbols(connected.flatMap(source => source.snapshot.holdings)).sort().join(",");
-    const accounts = connected.map(source => [source.id, source.accountId]).sort(([a], [b]) => a.localeCompare(b));
-    return {
-      subscriptionKey: symbols ? JSON.stringify([accounts, symbols]) : "",
-      symbolsKey: symbols,
-    };
+  const subscriptionKey = useMemo(() => {
+    const entries = sources.flatMap(source =>
+      source.kind === "longbridge" && source.lifecycle !== "disconnected"
+        ? longbridgeQuoteSymbols(source.snapshot.holdings).map(symbol => [source.id, source.accountId, symbol])
+        : []);
+    return entries.length ? JSON.stringify(entries.sort()) : "";
   }, [sources]);
 
   useEffect(() => {
@@ -56,9 +53,19 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
       setState("idle");
       return;
     }
-    const symbols = new Set(symbolsKey.split(","));
+    const entries: [string, string, string][] = JSON.parse(subscriptionKey);
+    const symbols = new Map<string, Set<string>>();
+    for (const [sourceId, , symbol] of entries) {
+      const held = symbols.get(sourceId) ?? new Set<string>();
+      held.add(symbol);
+      symbols.set(sourceId, held);
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const pending = latest.current;
+    function snapshot() {
+      const quotes = new Map([...pending.quotes].map(([id, values]) => [id, new Map(values)]));
+      setBatch({ key: subscriptionKey, quotes });
+    }
     let frame: number | undefined;
     function cancel() {
       clearTimeout(timer);
@@ -71,7 +78,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
       if (!pending.dirty || document.hidden) return;
       pending.dirty = false;
       pending.publishedAt = performance.now();
-      setBatch({ key: subscriptionKey, quotes: new Map(pending.quotes) });
+      snapshot();
     }
     // 首次报价和补齐昨收合并到同一帧。后续按上次实际发布计时，空闲不轮询。
     function schedule(immediate = false) {
@@ -92,12 +99,15 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
     schedule();
     let lastMessageAt = Date.now();
     setState("connecting");
-    const stream = new EventSource("/api/asset-sources/stream");
+    let stream: EventSource | undefined;
+    let disposed = false;
     const handleQuote = (event: Event) => {
       try {
-        const incoming = parseLongbridgeRealtimeQuote(JSON.parse((event as MessageEvent<string>).data));
-        if (!incoming || !symbols.has(incoming.symbol)) return;
-        const previous = pending.quotes.get(incoming.symbol)?.quote;
+        const { sourceId, quote: raw } = JSON.parse((event as MessageEvent<string>).data);
+        const incoming = parseLongbridgeRealtimeQuote(raw);
+        if (!incoming || !symbols.get(sourceId)?.has(incoming.symbol)) return;
+        const prices = pending.quotes.get(sourceId) ?? new Map<string, ReceivedQuote>();
+        const previous = prices.get(incoming.symbol)?.quote;
         const quote = mergeLongbridgeQuote(previous, incoming, "push");
         if (!quote) return;
         lastMessageAt = Date.now();
@@ -108,7 +118,8 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
             previous.high === quote.high && previous.low === quote.low &&
             previous.volume === quote.volume && previous.turnover === quote.turnover) return;
         }
-        pending.quotes.set(quote.symbol, { quote, observedAt: new Date().toISOString() });
+        pending.quotes.set(sourceId, prices);
+        prices.set(quote.symbol, { quote, observedAt: new Date().toISOString() });
         pending.dirty = true;
         schedule(!previous || (previous.prev_close === undefined && quote.prev_close !== undefined));
       } catch {
@@ -120,11 +131,15 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
     };
     const handleStatus = (event: Event) => {
       try {
-        const status = JSON.parse((event as MessageEvent<string>).data) as { state?: string; code?: string };
+        const status = JSON.parse((event as MessageEvent<string>).data) as { sourceId: string; state?: string; code?: string };
         lastMessageAt = Date.now();
         if (status.state === "connecting") setState("connecting");
         else if (status.state === "ready") setState("ready");
         else if (status.state === "error") {
+          if (status.code === "authentication-required") {
+            pending.quotes.delete(status.sourceId);
+            snapshot();
+          }
           setState(status.code === "authentication-required"
             ? "authentication-required"
             : status.code === "cli-unavailable" ? "cli-unavailable" : "unavailable");
@@ -135,12 +150,16 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
     };
     const handleError = () => setState((current) =>
       current === "authentication-required" || current === "cli-unavailable"
-        ? current : "reconnecting",
+        ? current : stream?.readyState === EventSource.CLOSED ? "unavailable" : "reconnecting",
     );
-    stream.addEventListener("quote", handleQuote);
-    stream.addEventListener("heartbeat", handleHeartbeat);
-    stream.addEventListener("stream-status", handleStatus);
-    stream.addEventListener("error", handleError);
+    void Promise.all(entries.map(entry => quoteSelector(...entry))).then(keys => {
+      if (disposed) return;
+      stream = new EventSource("/api/asset-sources/stream?scope=" + keys.join("."));
+      stream.addEventListener("quote", handleQuote);
+      stream.addEventListener("heartbeat", handleHeartbeat);
+      stream.addEventListener("stream-status", handleStatus);
+      stream.addEventListener("error", handleError);
+    }).catch(() => { if (!disposed) setState("unavailable"); });
     const watchdog = window.setInterval(() => {
       if (stateRef.current !== "ready" && stateRef.current !== "connecting") return;
       if (Date.now() - lastMessageAt < 45_000) return;
@@ -151,13 +170,14 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
       document.removeEventListener("visibilitychange", visibilityChanged);
       cancel();
       window.clearInterval(watchdog);
-      stream.removeEventListener("quote", handleQuote);
-      stream.removeEventListener("heartbeat", handleHeartbeat);
-      stream.removeEventListener("stream-status", handleStatus);
-      stream.removeEventListener("error", handleError);
-      stream.close();
+      stream?.removeEventListener("quote", handleQuote);
+      stream?.removeEventListener("heartbeat", handleHeartbeat);
+      stream?.removeEventListener("stream-status", handleStatus);
+      stream?.removeEventListener("error", handleError);
+      disposed = true;
+      stream?.close();
     };
-  }, [subscriptionKey, symbolsKey, retryKey]);
+  }, [subscriptionKey, retryKey]);
 
   useEffect(() => {
     if (!subscriptionKey) return;
@@ -182,8 +202,10 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
 
   const liveSources = useMemo(() => {
     if (batch.key !== subscriptionKey || batch.quotes.size === 0) return sources;
-    const live = sources.map(source => source.lifecycle === "disconnected"
-      ? source : applyLongbridgeRealtimeQuotes(source, batch.quotes));
+    const live = sources.map(source => {
+      const quotes = batch.quotes.get(source.id);
+      return source.lifecycle === "disconnected" || !quotes ? source : applyLongbridgeRealtimeQuotes(source, quotes);
+    });
     return live.some((source, index) => source !== sources[index]) ? live : sources;
   }, [batch, sources, subscriptionKey]);
 
@@ -195,7 +217,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
   return useMemo(() => ({
     active: subscriptionKey !== "",
     liveSources,
-    quotes: batch.key === subscriptionKey ? batch.quotes as ReadonlyMap<string, ReceivedQuote> : EMPTY_QUOTES,
+    quotes: batch.key === subscriptionKey ? batch.quotes : EMPTY_QUOTES,
     state,
     retry,
   }), [subscriptionKey, liveSources, batch, state, retry]);

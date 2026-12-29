@@ -202,7 +202,7 @@ export class LongbridgeServeClient {
     if (process && !process.killed) process.kill();
   }
 
-  private async start(): Promise<void> {
+  async start(): Promise<void> {
     if (this.startPromise) return this.startPromise;
     if (this.process) return;
     const starting = this.initialize();
@@ -317,6 +317,7 @@ export class LongbridgeServeQuoteHub {
     symbols: Set<string>;
     listener: QuoteListener;
     statusListener?: StatusListener;
+    ready: boolean;
   }>();
   private subscribedSymbols = new Set<string>();
   private subscribePromise: Promise<void> | null = null;
@@ -329,11 +330,18 @@ export class LongbridgeServeQuoteHub {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private generation = 0;
+  private verificationTimer?: ReturnType<typeof setTimeout>;
+  private verified = false;
 
-  constructor(private readonly client = new LongbridgeServeClient()) {
-    this.client.onQuote((quote) => this.receive(quote, true));
+  constructor(
+    private readonly client = new LongbridgeServeClient(),
+    private readonly verifySession?: () => Promise<void>,
+  ) {
+    this.client.onQuote(quote => { if (this.verified) this.receive(quote, true); });
     this.client.onDisconnect((error) => this.connectionFailed(error));
   }
+
+  get hasSubscribers(): boolean { return this.subscribers.size > 0; }
 
   private activeSymbols(): Set<string> {
     return new Set([...this.subscribers.values()].flatMap(subscriber => [...subscriber.symbols]));
@@ -343,21 +351,20 @@ export class LongbridgeServeQuoteHub {
     for (const subscriber of this.subscribers.values()) subscriber.statusListener?.(status);
   }
 
+  invalidate(): void {
+    this.stop();
+    this.broadcast({ state: "error", code: "authentication-required" });
+    this.subscribers.clear();
+  }
+
   private connectionFailed(error: unknown): void {
     if (this.subscribers.size === 0 || this.reconnectTimer !== null) return;
-    this.generation++;
-    this.subscribePromise = null;
-    this.subscribedSymbols.clear();
-    if (this.referenceTimer !== null) clearTimeout(this.referenceTimer);
-    this.referenceTimer = null;
-    this.refreshingReferences = false;
-    this.referenceQueue.clear();
-    this.referenceAttempts.clear();
-    void this.client.close();
+    this.resetSession();
+    for (const subscriber of this.subscribers.values()) subscriber.ready = false;
     const code = classifyLongbridgeServeError(error).code;
     this.broadcast({ state: "error", code });
     // Missing CLI / expired authorization need an explicit user retry.
-    if (code !== "unavailable") return;
+    if (code !== "unavailable" || !this.hasSubscribers) return;
     const delay = Math.min(1_000 * 2 ** this.reconnectAttempt++, 30_000);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
@@ -367,7 +374,14 @@ export class LongbridgeServeQuoteHub {
   }
 
   private stop(): void {
+    this.reconnectAttempt = 0;
+    this.resetSession();
+  }
+
+  private resetSession(): void {
     this.generation++;
+    clearTimeout(this.verificationTimer);
+    this.verified = false;
     this.subscribePromise = null;
     if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
     if (this.referenceTimer !== null) clearTimeout(this.referenceTimer);
@@ -380,6 +394,19 @@ export class LongbridgeServeQuoteHub {
     this.referenceAttempts.clear();
     this.latest.clear();
     void this.client.close();
+  }
+
+  // 每个活跃 serve 只维护一个身份检查周期，独立于最先打开的页面。
+  private async verify(generation: number): Promise<void> {
+    if (!this.verifySession) return;
+    await this.verifySession();
+    if (generation !== this.generation) return;
+    this.verificationTimer = setTimeout(() => {
+      void this.verify(generation).catch(error => {
+        if (generation === this.generation) this.connectionFailed(error);
+      });
+    }, 15_000);
+    this.verificationTimer.unref();
   }
 
   private receive(incoming: LongbridgeServeQuote, pushed = false): void {
@@ -441,43 +468,74 @@ export class LongbridgeServeQuoteHub {
       symbols: normalizedSymbols,
       listener,
       statusListener,
+      ready: false,
     });
     for (const symbol of normalizedSymbols) {
       const quote = this.latest.get(symbol);
       if (quote) listener(quote);
     }
     statusListener?.({ state: "connecting" });
-    if (this.reconnectTimer === null) void this.sync();
+    this.sync();
     return {
       close: () => {
         if (!this.subscribers.delete(id)) return;
-        if (this.subscribers.size === 0) this.stop();
+        if (!this.hasSubscribers) this.stop();
+        else this.sync();
       },
     };
   }
 
-  private async sync(): Promise<void> {
-    if (this.subscribePromise) return this.subscribePromise;
+  // 串行收敛到仍有订阅者的并集。每次 RPC 返回后重新计算，处理在途加入和退出。
+  private sync(): void {
+    if (this.subscribePromise || this.reconnectTimer !== null) return;
     const generation = this.generation;
-    this.broadcast({ state: "connecting" });
-    const syncing = (async () => {
-      while (this.subscribers.size > 0 && generation === this.generation) {
-        const pending = [...this.activeSymbols()].filter(symbol => !this.subscribedSymbols.has(symbol));
-        if (pending.length === 0) break;
-        const quotes = await this.client.subscribe(pending);
+    const syncing = Promise.resolve().then(async () => {
+      if (generation !== this.generation) return;
+      if (!this.verified) {
+        await this.client.start();
         if (generation !== this.generation) return;
-        for (const symbol of pending) this.subscribedSymbols.add(symbol);
-        for (const quote of quotes) this.receive(quote);
+        await this.verify(generation);
+        if (generation !== this.generation) return;
+        this.verified = true;
       }
-      if (generation !== this.generation || this.subscribers.size === 0) return;
-      this.reconnectAttempt = 0;
-      this.broadcast({ state: "ready" });
-    })().catch((error) => {
+      while (generation === this.generation && this.hasSubscribers) {
+        const active = this.activeSymbols();
+        const pending = [...active].filter(symbol => !this.subscribedSymbols.has(symbol));
+        if (pending.length) {
+          const quotes = await this.client.subscribe(pending);
+          if (generation !== this.generation) return;
+          for (const symbol of pending) this.subscribedSymbols.add(symbol);
+          for (const quote of quotes) this.receive(quote);
+          continue;
+        }
+        const unused = [...this.subscribedSymbols].filter(symbol => !active.has(symbol));
+        if (!unused.length) break;
+        await this.client.call("quote.unsubscribe", { symbols: unused });
+        if (generation !== this.generation) return;
+        for (const symbol of unused) {
+          this.subscribedSymbols.delete(symbol);
+          this.latest.delete(symbol);
+          this.referenceAttempts.delete(symbol);
+          this.referenceQueue.delete(symbol);
+        }
+      }
+    }).catch(error => {
       if (generation === this.generation) this.connectionFailed(error);
     }).finally(() => {
-      if (this.subscribePromise === syncing) this.subscribePromise = null;
+      if (this.subscribePromise !== syncing) return;
+      this.subscribePromise = null;
+      const active = this.activeSymbols();
+      if (active.size !== this.subscribedSymbols.size || [...active].some(s => !this.subscribedSymbols.has(s))) {
+        this.sync();
+        return;
+      }
+      this.reconnectAttempt = 0;
+      for (const subscriber of this.subscribers.values()) {
+        if (subscriber.ready) continue;
+        subscriber.ready = true;
+        subscriber.statusListener?.({ state: "ready" });
+      }
     });
     this.subscribePromise = syncing;
-    return syncing;
   }
 }
