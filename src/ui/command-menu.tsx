@@ -144,7 +144,7 @@ export function CommandMenu({
     });
     return [
       quick,
-      { label: "来源", items: accounts },
+      { label: "账户", items: accounts },
       { label: "持仓", items: [...holdings].slice(0, 20).map(label => link({
         href: "/assets?query=" + encodeURIComponent(label.trim()),
         label, keywords: "持仓", icon: "performance",
@@ -210,7 +210,7 @@ export function CommandMenu({
             <CommandInput
               ref={searchRef}
               aria-label="搜索命令"
-              placeholder={showSensitiveInfo ? "搜索来源、持仓或操作" : "搜索页面或操作"}
+              placeholder={showSensitiveInfo ? "搜索账户、持仓或操作" : "搜索页面或操作"}
               className="vibe-field__input"
               render={<input type="search" />}
               autoComplete="off"

@@ -143,7 +143,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
   const position = entry && allGroups.find(row => row.key === entry.key);
   const portfolioTotal = portfolio.incomplete || portfolio.missingConversion ? null : portfolio.amount;
   const context = [
-    !source && selected.length && `已选 ${selected.length} 个来源`,
+    !source && selected.length && `已选 ${selected.length} 个账户`,
     !source && category, search.trim() && `搜索「${search.trim()}」`,
     !source && visible && small && "隐藏小额",
   ].filter(Boolean).join(" · ");
@@ -174,7 +174,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
       <h2>{source ? "账户持仓" : "持仓"} <small>{groups.length} 项</small></h2>
       <div className="slim-actions">
         <VibeSearchField label="搜索持仓" hideLabel fieldId="assets-holding-query"
-          placeholder={source ? "搜索持仓" : "搜索代码、名称或来源"} value={search} onValueChange={source ? setAccountQuery : setQuery} />
+          placeholder={source ? "搜索持仓" : "搜索代码、名称或账户"} value={search} onValueChange={source ? setAccountQuery : setQuery} />
         {!source && visible && <VibeButton type="button" variant="outline" aria-pressed={small}
           title={`隐藏市值低于 10 ${currency} 的持仓`} onClick={() => setSmall(!small)}>
           {small && <VibeIcon name="check" />}隐藏小额
@@ -190,7 +190,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
         <VibeIcon name="arrow-left" />{parentName}
       </VibeButton>}
     {source && !view?.position && <VibeLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
-      variant="outline"><VibeIcon name="sliders" />来源设置</VibeLink>}
+      variant="outline"><VibeIcon name="sliders" />账户设置</VibeLink>}
   </div>;
   return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">
     <PortfolioToolbar />
@@ -211,7 +211,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
     </> : <>
       <header className="slim-row slim-header">
         <div className="slim-actions"><h1>资产</h1>
-          <VibeSegmentedControl<typeof mode> label="资产视图" value={mode} onValueChange={setMode}
+          <VibeSegmentedControl<typeof mode> label="资产视图" value={mode} onValueChange={next => { setPicker(false); setMode(next); }}
             options={[{ value: "assets", label: "按资产" }, { value: "accounts", label: "按账户" }]} />
         </div>
         <div className="slim-actions">
@@ -234,7 +234,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
       </div>
       <PortfolioRealtimeNotice />
       {liveSources.length ? directory ? <AccountDirectory sources={accounts} groups={allGroups} manualRecords={manualRecords}
-        query={directoryQuery} totals={totals} total={portfolioTotal} currency={currency} visible={visible} onSource={onSource} /> : table : <p className="slim-empty">新增来源后，可以在这里查看持仓。</p>}
+        query={directoryQuery} totals={totals} total={portfolioTotal} currency={currency} visible={visible} onSource={onSource} /> : table : <p className="slim-empty">添加账户后，可以在这里查看持仓。</p>}
     </>}
   </section>;
 }

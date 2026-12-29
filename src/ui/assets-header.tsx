@@ -34,7 +34,7 @@ export function PortfolioActions({ realtime, onCurrencyChange, investment }: {
 
 export function AddSourceLink() {
   return <VibeLink href="/asset-sources/new" variant="primary">
-    <VibeIcon name="plus" still />新增来源
+    <VibeIcon name="plus" still />添加账户
   </VibeLink>;
 }
 

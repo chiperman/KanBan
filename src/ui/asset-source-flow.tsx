@@ -441,7 +441,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
     flowTitleTrail !== "" && /[A-Za-z0-9]$/.test(flowTitleLabel) ? " " : "";
   const flowTitle = isReauthorizing
     ? `${flowTitleLead}${flowTitleBefore}${flowTitleLabel}${flowTitleAfter}${flowTitleTrail}`
-    : "新增资产来源";
+    : "添加账户";
   const configurationTitle =
     providerId === "longbridge"
       ? "连接长桥"
