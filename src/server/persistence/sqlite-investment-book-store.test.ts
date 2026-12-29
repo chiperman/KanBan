@@ -194,6 +194,31 @@ for (const adapter of ["SQLite", "fake"]) {
     return { db, books, manual, sources, snapshots, add, check, reopen };
   }
 
+  test(`${adapter} 前日同额不替代纳入日原件，删除重录后须重新确认同笔入金`, async t => {
+    const { books, manual, add, check, reopen } = await fixture(t);
+    const start = "2026-10-10", day = "2026-10-11";
+    await books.saveBookRecord(bookId, opening(start, "0"), at);
+    const id = await add(day);
+    const entry = { day, amount: "137", currency } as const;
+    await manual.record(id, { ...entry, day: start });
+    await manual.record(id, entry);
+    await manual.record(id, { ...entry, day: today, amount: "183" });
+    const deposit = { ...entry, kind: "deposit", id: "in", joinSourceId: id };
+    await books.saveBookRecord(bookId, deposit, at);
+    await check("183", "137", "46", ["0"]);
+    await manual.delete(id, day, (await manual.list()).find(row => row.day === day));
+    await check("183", "137", null, [null]);
+    const previous = (await reopen())!.records.find(row => row.id === "in")!;
+    assert.equal(previous.joinNeedsReview, true);
+    const confirm = { ...deposit, id: "confirm", replacesId: previous.id, previous };
+    await assert.rejects(books.saveBookRecord(bookId, confirm, at), /关联来源/);
+    await manual.record(id, entry);
+    await check("183", "137", null, [null]);
+    assert.deepEqual((await reopen())!.records.find(row => row.id === "in"), previous);
+    await books.saveBookRecord(bookId, confirm, at);
+    await check("183", "137", "46", ["0"]);
+  });
+
   for (const linked of [true, false]) {
     test(`${adapter} 纳入改额、删除重录后${linked ? "旧关联不能复活" : "独立入金保持独立"}`, async t => {
       const { books, manual, add, check, reopen, snapshots } = await fixture(t);
@@ -231,6 +256,61 @@ for (const adapter of ["SQLite", "fake"]) {
   }
 
   if (adapter === "SQLite") {
+    for (const scenario of ["更正纳入", "删除纳入", "缺纳入和退出", "缺退出前日原件", "缺纳入原件"]) {
+      test(`SQLite 旧账${scenario}，预览、首次读取与重启按同一份手工证据核对两端`, async t => {
+        const { db, books, manual, add, sources, reopen } = await fixture(t);
+        const start = "2026-10-10", day = "2026-10-11", toDay = "2026-10-15";
+        const pair = scenario.startsWith("缺");
+        const capital = pair ? "100" : "0";
+        if (pair) {
+          const a = await add(start);
+          await manual.record(a, { day: start, amount: "100", currency });
+          await manual.record(a, { day: today, amount: "100", currency });
+        }
+        const b = await add(day);
+        if (scenario !== "缺纳入原件") {
+          await manual.record(b, { day, amount: scenario === "更正纳入" ? "148" : "137", currency });
+        }
+        if (pair) {
+          if (scenario !== "缺退出前日原件") await manual.record(b, { day: "2026-10-14", amount: "158", currency });
+          await manual.record(b, { day: toDay, amount: "199", currency });
+          const previous = (await books.readInvestmentBooks()).members.find(row => row.sourceId === b)!;
+          await books.confirmBookMember({ ...previous, previous, toDay }, at);
+        } else {
+          await manual.record(b, { day: today, amount: "183", currency });
+          if (scenario === "删除纳入") await manual.delete(b, day, (await manual.list()).find(row => row.day === day));
+        }
+        await books.saveBookRecord(bookId, opening(start, capital), at);
+        const old = await books.readInvestmentBooks();
+        old.scopeChanges = pair ? [] : [{ reason: "join", day, bookId, sourceId: b, amount: "137" }];
+        const { database, stores } = db as unknown as { database: DatabaseSync; stores: { investmentBooks: InvestmentBookLedger } };
+        database.prepare("UPDATE investment_book_state SET payload_json = ? WHERE id = 1").run(JSON.stringify(old));
+        const writes = () => database.prepare("SELECT total_changes() AS n").get()!.n;
+        const before = writes();
+        const preview = stores.investmentBooks.preview();
+        assert.equal(writes(), before);
+        assert.deepEqual(await books.readStoredInvestmentBooks(), old);
+        const read = await books.readInvestmentBooks();
+        const stable = writes();
+        const repeated = await books.readInvestmentBooks();
+        assert.equal(writes(), stable);
+        for (const state of [preview, read, repeated, (await reopen())!]) {
+          assert.deepEqual(state, preview);
+          const ledger = analyzeInvestmentBook({ state, bookId, currentDay: today, sources: await sources.list(),
+            manualRecords: await manual.list(), automaticValues: [] });
+          const period = indexInvestmentBook(ledger, false).read({ start, end: today, includeStart: true });
+          const total = pair ? "100" : "183";
+          const interval = createInvestmentBookIntervalAnalyzer({ state, bookId, startDay: start,
+            points: [{ day: start, total: capital }, { day: today, total }] })(today);
+          const profit = scenario === "缺纳入和退出" ? "21" : scenario === "更正纳入" ? "35" : null;
+          const scope = profit === "21" ? "-21" : profit === "35" ? "148" : null;
+          assert.deepEqual([ledger.current?.total, ledger.current?.netInvestment, ledger.current?.profit,
+            period.scope, period.profit, interval.profit], [total, capital, profit, scope, profit, profit]);
+          assert.equal(ledger.scopeChanges.length, pair ? 2 : 1);
+        }
+      });
+    }
+
     for (const evidence of ["前日", "当日", "两日同额", "无匹配"]) {
       test(`SQLite 旧账先更正余额再读账本，原退出金额匹配${evidence}`, async t => {
         const { db, books, manual, add, check, reopen } = await fixture(t);

@@ -391,6 +391,10 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
       if (!isRecord(change)) throw new InvalidInvestmentBookError("估值范围记录无效");
       investmentBook(change.bookId);
       assertDay(change.day);
+      if (change.reason === "exit" && change.requiresExactBalance !== undefined &&
+          (change.requiresExactBalance !== true || (change.valuationDay !== null && change.valuationDay !== offsetDay(change.day, -1)))) {
+        throw new InvalidInvestmentBookError("历史退出余额依据无效");
+      }
       if (change.reason === "exit" && change.valuationDay != null) {
         assertDay(change.valuationDay);
         if (change.valuationDay !== change.day && change.valuationDay !== offsetDay(change.day, -1)) {

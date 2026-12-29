@@ -13,7 +13,7 @@ export type ScopeChange = {
 } & (
   | { reason: "join"; sourceId: string; needsFundingReview?: true }
   /** 未留存估值日的旧退出经核对仍不能确定日期时为 null。 */
-  | { reason: "exit"; sourceId: string; valuationDay?: string | null }
+  | { reason: "exit"; sourceId: string; valuationDay?: string | null; requiresExactBalance?: true }
   | { reason: "follow" | "unfollow"; sourceId: string; assetKey: string }
   | { reason: "removed"; erasedFrom?: string }
 );

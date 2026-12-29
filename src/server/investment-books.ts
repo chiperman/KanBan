@@ -7,7 +7,7 @@ import {
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
 import { matchesJoin } from "@/domain/valuation-scope";
-import { changeMemberScope, changeWalletScope, recoverManualScope, removeScopeSource, resolveScopeValues } from "./valuation-scope";
+import { changeMemberScope, changeWalletScope, reconcileManualScope, removeScopeSource, resolveScopeValues } from "./valuation-scope";
 import type { EvmPreferences } from "@/domain/evm-token-preferences";
 import { isBookMemberOnDay, isSourceEnrollment, type SourceEnrollment, type BookMember } from "@/domain/source-investment-book";
 import type { ManualAssetClass } from "@/domain/assets";
@@ -140,6 +140,7 @@ export class InvestmentBookLedger {
     const sources = this.readModel.listBookMemberSourcesSync();
     if (!state) {
       const migrated = migrateInvestmentBooks({ sources, ...this.legacyFacts() });
+      reconcileManualScope(migrated, this.readModel, sources);
       if (persist) this.write(migrated);
       return { state: migrated, sources };
     }
@@ -148,7 +149,7 @@ export class InvestmentBookLedger {
     for (const source of sources) {
       if (reconcileMember(state, members.get(source.id), source.id, sourceBookId(source), source.snapshot.syncedAt)) changed = true;
     }
-    if (recoverManualScope(state, this.readModel, sources)) changed = true;
+    if (reconcileManualScope(state, this.readModel, sources)) changed = true;
     if (changed && persist) this.write(state);
     return { state, sources };
   }
