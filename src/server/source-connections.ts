@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
+import { isLongbridgeExternalReference, requireLongbridgeCli, type LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
 import { SystemClock } from "@/server/clock";
-import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
 import type { TransactionalSecretStore } from "@/server/credentials/secret-store";
 import type { AssetSourceExternalCleanup } from "@/server/persistence/contracts";
 import type {
@@ -64,19 +63,19 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
     if (source.lifecycle !== "disconnected") {
       throw new Error("资产来源仍处于连接状态，无需恢复");
     }
-    if (
-      source.credentialReference === null ||
-      (!isLongbridgeExternalReference(source.credentialReference) && (await this.secrets.get(source.credentialReference)) === null)
-    ) {
+    const reference = source.credentialReference;
+    if (source.kind === "longbridge" && reference && isLongbridgeExternalReference(reference)) {
+      requireLongbridgeCli(reference, source.accountId);
+    } else if (reference === null || (await this.secrets.get(reference)) === null) {
       throw new Error(
         "原连接凭证已不存在，无法直接恢复。请重新输入原公开地址；原卡片和历史数据仍保留。",
       );
     }
-    await this.database.restoreAssetSource(sourceId, source.credentialReference);
+    await this.database.restoreAssetSource(sourceId, reference);
   }
 
   private async cleanExternalResources(cleanup: AssetSourceExternalCleanup): Promise<void> {
-    if (cleanup.credentialReference !== null && !(await this.database.listSourceConnections()).some(
+    if (cleanup.credentialReference !== null && !isLongbridgeExternalReference(cleanup.credentialReference) && !(await this.database.listSourceConnections()).some(
       source => source.credentialReference === cleanup.credentialReference,
     )) {
       await this.secrets.remove(cleanup.credentialReference);
@@ -152,10 +151,9 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
   ) {
     await this.ready;
     const capturedAt = this.clock.now().toISOString();
-    const usesKeychainReference =
-      sourceKind === "longbridge" &&
-      isLongbridgeExternalReference(result.credentials);
-    const credentialReference = usesKeychainReference
+    const usesExternalReference = sourceKind === "longbridge";
+    if (usesExternalReference) requireLongbridgeCli(result.credentials, result.account.id);
+    const credentialReference = usesExternalReference
       ? result.credentials
       : await this.secrets.stage(result.credentials);
     let isFirstAutomaticSource: boolean;
@@ -163,7 +161,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
       isFirstAutomaticSource = await this.hasNoAutomaticSources();
       await save(credentialReference, capturedAt);
     } catch (error) {
-      if (usesKeychainReference) throw error;
+      if (usesExternalReference) throw error;
       try {
         await this.secrets.remove(credentialReference);
       } catch (cleanupError) {
@@ -174,7 +172,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
       }
       throw error;
     }
-    if (!usesKeychainReference) {
+    if (!usesExternalReference) {
       try {
         await this.secrets.commit(credentialReference);
       } catch (error) {
@@ -204,13 +202,12 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
     await this.ready;
     const isFirstAutomaticSource = await this.hasNoAutomaticSources();
     const capturedAt = this.clock.now().toISOString();
-    const usesKeychainReference =
-      sourceKind === "longbridge" &&
-      isLongbridgeExternalReference(result.credentials);
-    const credentialReference = usesKeychainReference
+    const usesExternalReference = sourceKind === "longbridge";
+    if (usesExternalReference) requireLongbridgeCli(result.credentials, result.account.id);
+    const credentialReference = usesExternalReference
       ? result.credentials
       : await this.secrets.stage(result.credentials);
-    if (!usesKeychainReference) {
+    if (!usesExternalReference) {
       try {
         await this.secrets.commit(credentialReference);
       } catch (error) {
@@ -234,7 +231,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
         credentialReference,
       );
     } catch (error) {
-      if (!usesKeychainReference) {
+      if (!usesExternalReference) {
         try {
           await this.removeOrRecordCredential(sourceId, credentialReference);
         } catch (cleanupError) {
@@ -298,6 +295,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
         source.kind === kind && source.accountId === result.account.id,
     );
     if (existing) {
+      if (sourceKind === "longbridge") throw new Error("请从原长桥来源重新连接此账户");
       await this.replaceExisting(existing.id, sourceKind, result);
       return;
     }

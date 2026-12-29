@@ -159,17 +159,8 @@ export interface EvmWatchWalletReadOnly {
   }): Promise<EvmWatchAuthorizationResult>;
 }
 
-export interface LongbridgeOAuth {
-  start(redirectUri: string): Promise<{
-    authorizationUrl: string;
-    state: string;
-    codeVerifier: string;
-  }>;
-  finish(input: {
-    code: string;
-    codeVerifier: string;
-    redirectUri: string;
-  }): Promise<LongbridgeAuthorizationResult>;
+export interface LongbridgeCli {
+  previewConnection(mode: "cli", observedAt: string, sourceId?: string): Promise<LongbridgeAuthorizationResult>;
   revalidate(input: {
     credentials: string;
     observedAt: string;

@@ -6,7 +6,6 @@ import type {
 import type { AppServices } from "@/server/app-services";
 import { SessionOwnerAuth } from "@/server/auth/session-auth";
 import { SourceIsolatedAssetSynchronization } from "@/server/refresh/asset-synchronization";
-import { LongbridgeOAuthState } from "@/server/asset-source-plugins/oauth-state";
 import { AssetSourceOnboarding } from "@/server/asset-source-onboarding";
 import { createAssetSourceProviderAdapters } from "@/server/asset-source-provider-adapters";
 import { InvestmentCashflowLedger } from "@/server/investment-cashflows";
@@ -31,7 +30,7 @@ import {
 import {
   FakeLongbridgeBenchmarkCandlestickReader,
   FakeLongbridgeHoldingCandlestickReader,
-  FakeLongbridgeOAuth,
+  FakeLongbridgeCli,
 } from "./longbridge";
 import { FakePrices } from "./prices";
 import {
@@ -60,10 +59,9 @@ export interface TestServices extends AppServices {
   ownerCredentials: InMemoryOwnerCredentialStore;
   ownerRecoveryCredentials: InMemoryOwnerRecoveryCredentialStore;
   secrets: InMemorySecretStore;
-  longbridge: FakeLongbridgeOAuth;
+  longbridge: FakeLongbridgeCli;
   longbridgeBenchmarkCandlesticks: FakeLongbridgeBenchmarkCandlestickReader;
   longbridgeHoldingCandlesticks: FakeLongbridgeHoldingCandlestickReader;
-  longbridgeOAuthState: LongbridgeOAuthState;
   binance: FakeBinanceReadOnly;
   okx: FakeOkxReadOnly;
   bitget: FakeBitgetReadOnly;
@@ -101,7 +99,7 @@ export function createTestServices(): TestServices {
     dailyAssetSnapshots,
     fullRefreshState,
   );
-  const longbridge = new FakeLongbridgeOAuth();
+  const longbridge = new FakeLongbridgeCli();
   const longbridgeBenchmarkCandlesticks = new FakeLongbridgeBenchmarkCandlestickReader();
   const longbridgeHoldingCandlesticks = new FakeLongbridgeHoldingCandlestickReader();
   const binance = new FakeBinanceReadOnly(prices);
@@ -195,7 +193,6 @@ export function createTestServices(): TestServices {
     longbridge,
     longbridgeBenchmarkCandlesticks,
     longbridgeHoldingCandlesticks,
-    longbridgeOAuthState: new LongbridgeOAuthState(() => clock.now().getTime()),
     binance,
     okx,
     bitget,

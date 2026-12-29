@@ -1,6 +1,6 @@
 import ts from "typescript";
 import path from "node:path";
-import { mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync, cpSync, readdirSync, realpathSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // Emit the complete runtime import graph. Built packages need only Node, never this repository or node_modules.
@@ -15,13 +15,7 @@ if (sourceReal !== source || !(sourceReal === pluginsRootReal || sourceReal.star
   throw new Error("官方集成源码必须位于 plugins/ 且不能通过符号链接引入");
 }
 if (destination === source || destination.startsWith(source + path.sep)) throw new Error("输出目录不能位于集成源码目录内");
-const withSdk = process.argv.slice(4).includes("--with-sdk");
-if (process.argv.slice(4).some(a => a !== "--with-sdk")) throw new Error("未知构建参数");
-if (withSdk) {
-  if (path.basename(source) !== "longbridge") throw new Error("--with-sdk 仅适用于长桥插件");
-  const { checkNativeArtifact } = await import("../plugins/longbridge/native-artifact.mjs");
-  checkNativeArtifact(workspace);
-}
+if (process.argv.length > 4 || process.argv.slice(2).some(arg => arg.startsWith("--"))) throw new Error("未知构建参数");
 const manifest = JSON.parse(readFileSync(path.join(source, "manifest.json"), "utf8"));
 mkdirSync(destination, { recursive: true });
 writeFileSync(path.join(destination, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
@@ -53,26 +47,4 @@ function emit(file) {
   writeFileSync(target, output);
 }
 emit(path.join(workspace, manifest.entry.replace(/\.mjs$/, ".ts")));
-if (manifest.id === "longbridge") {
-  // Native loading is dynamic. Include its loader and source fingerprint inputs explicitly.
-  emit(path.join(workspace, "plugins/longbridge/native-artifact.mjs"));
-  const nativeSource = path.join(workspace, "plugins/longbridge/native");
-  function assertSafeTree(directory) {
-    const absolute = path.resolve(directory);
-    const real = realpathSync(absolute);
-    if (real !== absolute || !real.startsWith(workspaceReal + path.sep)) throw new Error("原生集成依赖不能使用越界或符号链接文件");
-    for (const entry of readdirSync(real, { withFileTypes: true })) {
-      if (["target", ".git"].includes(entry.name)) continue;
-      const child = path.join(real, entry.name);
-      if (entry.isSymbolicLink()) throw new Error(`原生集成依赖不能使用符号链接：${path.relative(workspace, child)}`);
-      if (entry.isDirectory()) assertSafeTree(child);
-      else realpathSync(child);
-    }
-  }
-  assertSafeTree(nativeSource);
-  cpSync(nativeSource, path.join(destination, "plugins/longbridge/native"), {
-    recursive: true, filter: file => !file.split(path.sep).includes("target") &&
-      (withSdk || (!file.endsWith(".node") && !file.endsWith("artifact.json"))),
-  });
-}
 console.log(`插件已构建：${destination}（${visited.size} 个独立文件）`);

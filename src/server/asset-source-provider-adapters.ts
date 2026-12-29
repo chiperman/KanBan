@@ -1,4 +1,3 @@
-import type { LongbridgeConnections } from "@/server/asset-sources/longbridge-connections";
 import type { LongbridgeConnectionMode } from "@/server/asset-sources/longbridge-connection";
 import type {
   AssetSourceConnections,
@@ -8,7 +7,7 @@ import type {
   BitgetAccountMode,
   BitgetReadOnly,
   EvmWatchWalletReadOnly,
-  LongbridgeOAuth,
+  LongbridgeCli,
   OkxReadOnly,
   OkxRegion,
 } from "@/server/ports";
@@ -19,14 +18,6 @@ import type {
 } from "@/server/asset-source-onboarding";
 
 export type AssetSourceAuthorizationInput =
-  | {
-      provider: "longbridge";
-      code: string;
-      codeVerifier: string;
-      redirectUri: string;
-      connectionMode?: LongbridgeConnectionMode;
-      sourceId?: string;
-    }
   | { provider: "longbridge"; connectionMode: LongbridgeConnectionMode; sourceId?: string }
   | { provider: "binance"; apiKey: string; apiSecret: string }
   | {
@@ -52,8 +43,7 @@ export type AssetSourceAuthorizationInput =
   | { provider: "ethereum" | "bsc"; addresses: string[] };
 
 interface ProviderDependencies {
-  longbridge: LongbridgeOAuth;
-  longbridgeConnections?: Pick<LongbridgeConnections, "status" | "loginCli" | "subscribeQuotes" | "finishConnection" | "previewConnection">;
+  longbridge: LongbridgeCli;
   binance?: BinanceReadOnly;
   okx: OkxReadOnly;
   bitget: BitgetReadOnly;
@@ -99,7 +89,6 @@ function inputFor<P extends AssetSourceProvider>(
 
 export function createAssetSourceProviderAdapters({
   longbridge,
-  longbridgeConnections,
   binance,
   okx,
   bitget,
@@ -112,13 +101,7 @@ export function createAssetSourceProviderAdapters({
       provider: "longbridge",
       async authorize(raw, observedAt) {
         const input = inputFor(raw, "longbridge");
-        const result = "code" in input
-          ? longbridgeConnections
-            ? await longbridgeConnections.finishConnection(input, observedAt)
-            : await longbridge.finish(input)
-          : longbridgeConnections
-            ? await longbridgeConnections.previewConnection(input.connectionMode, observedAt, input.sourceId)
-            : (() => { throw new Error("长桥连接管理不可用"); })();
+        const result = await longbridge.previewConnection(input.connectionMode, observedAt, input.sourceId);
         const authorization = { provider: "longbridge" as const, ...result };
         longbridgePermissions(authorization);
         return authorization;

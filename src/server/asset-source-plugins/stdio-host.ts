@@ -11,13 +11,13 @@ export interface PluginPackage { directory: string; manifest: InstalledPluginMan
 type Invocation = { resolve(value: unknown): void; reject(error: unknown): void; context: AssetSourcePluginContext; method: string; callbacks: number; cleanup(): void; event?: (event: unknown) => void };
 async function pluginEnvironment(pkg: PluginPackage): Promise<NodeJS.ProcessEnv> {
   const names = ["LANG", "TZ", "NODE_USE_ENV_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
-  // CLI login and macOS Keychain are Longbridge-specific permissions, never inherited by other plugins.
-  if (pkg.manifest.id === "longbridge") names.push("PATH", "HOME", "LONGBRIDGE_SERVE_BIN", "LONGBRIDGE_OAUTH_CLIENT_ID", "LONGBRIDGE_OAUTH_CALLBACK_PORT");
+  // CLI login and discovery are Longbridge-specific permissions, never inherited by other plugins.
+  if (pkg.manifest.id === "longbridge") names.push("PATH", "HOME", "LONGBRIDGE_SERVE_BIN");
   const env = await resolvePluginNetworkEnvironment(process.env);
   return { NODE_ENV: "production", ...Object.fromEntries(names.flatMap(name => env[name] === undefined ? [] : [[name, env[name]]])) };
 }
 
-/** A session preserves native OAuth PKCE state and quote streams in the plugin process. */
+/** A session preserves quote streams in the plugin process. */
 export class PluginSession {
   private child: ChildProcessWithoutNullStreams | null = null;
   private initializing: Promise<unknown> | null = null;
@@ -119,7 +119,7 @@ export class PluginSession {
   private releaseIdle() {
     if (this.pending.size || !this.child) return;
     clearTimeout(this.idle);
-    // OAuth state lasts ten minutes; an idle worker must not keep CLI jobs alive.
+    // An idle worker must not keep CLI jobs alive.
     this.child.unref();
     for (const stream of [this.child.stdin, this.child.stdout, this.child.stderr]) (stream as unknown as { unref?(): void }).unref?.();
     this.idle = setTimeout(() => this.close(), 11 * 60_000); this.idle.unref();

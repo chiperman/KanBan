@@ -75,7 +75,7 @@ export class SqliteLongbridgeDailyAssets {
     const bound = parseConnection(source?.credentialReference ?? null);
     const state = investmentBooks.stored();
     if (!source || source.kind !== "longbridge" || !isRefreshableAssetSource(source) || !bound ||
-        bound.mode === "sdk" || bound.accountId !== source.accountId || !isCalendarDay(fromDay) ||
+        bound.accountId !== source.accountId || !isCalendarDay(fromDay) ||
         !state?.members.some(m => m.sourceId === id && m.confirmed && m.bookId === "us-stocks"))
       throw new Error("需核对长桥 CLI 账户、日期和美股账本归属");
     if (previous) {
@@ -105,6 +105,9 @@ export class SqliteLongbridgeDailyAssets {
       const source = readModel.sourceById(config.sourceId);
       if (!source || source.kind !== "longbridge" || !isRefreshableAssetSource(source) ||
           source.accountId !== config.accountId || source.credentialReference !== config.credentialReference) return [];
+      const bound = parseConnection(source.credentialReference);
+      if (!bound || bound.accountId !== source.accountId || bound.account.memberId !== config.account.memberId ||
+          bound.account.accountChannel !== config.account.accountChannel) return [];
       const inScope = eligible(state, config);
       const checked = new Map(database.prepare("SELECT day,next_check FROM longbridge_market_closes WHERE source_id=?")
         .all(source.id).map(r => [r.day as string, r.next_check as string]));

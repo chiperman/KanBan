@@ -46,7 +46,7 @@ export function sourceRecoveryAction(source: {
   if (diagnostic?.stage !== "persist" &&
       (diagnostic?.category === "authentication" || diagnostic?.category === "permission")) {
     if (source.kind.startsWith("evm-watch-")) return { label: "来源管理", href: manage };
-    if (source.kind === "longbridge" && diagnostic.transport === "cli") {
+    if (source.kind === "longbridge") {
       return { label: "连接设置", href: `${manage}#source-connection-heading` };
     }
     return { label: "连接设置", href: `/asset-sources/${encodeURIComponent(source.id)}/reauthorize` };

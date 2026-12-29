@@ -8,12 +8,13 @@ import type {
   LongbridgeHoldingCandlestickPeriod,
   LongbridgeHoldingCandlestickReader,
   LongbridgeHoldingTrendPoint,
-  LongbridgeOAuth,
+  LongbridgeCli,
 } from "@/server/ports";
+import { connectionReference, type LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-connection";
 import { mapLongbridgeSnapshot } from "@/server/asset-sources/longbridge";
 
 export interface FakeLongbridgeConfig {
-  credentials: { accessToken: string; refreshToken: string };
+  identity: LongbridgeAccountIdentity;
   permissions: AssetPermission[];
   account: { id: string; label: string };
   accountPages: unknown[];
@@ -28,7 +29,7 @@ export interface FakeLongbridgeConfig {
   commitError?: string;
 }
 
-export class FakeLongbridgeOAuth implements LongbridgeOAuth {
+export class FakeLongbridgeCli implements LongbridgeCli {
   private config: FakeLongbridgeConfig | null = null;
   fetchedPositionPages = 0;
 
@@ -37,26 +38,14 @@ export class FakeLongbridgeOAuth implements LongbridgeOAuth {
     this.fetchedPositionPages = 0;
   }
 
-  async start(redirectUri: string) {
-    if (!this.config) throw new Error("长桥测试替身尚未配置");
-    const state = "fake-longbridge-state";
-    const url = new URL("/test-doubles/longbridge/authorize", redirectUri);
-    url.searchParams.set("state", state);
-    return {
-      authorizationUrl: url.toString(),
-      state,
-      codeVerifier: "fake-code-verifier",
-    };
-  }
-
-  async finish() {
+  async previewConnection() {
     const config = this.config;
     if (!config) throw new Error("长桥测试替身尚未配置");
     if (config.previewError) throw new Error(config.previewError);
     const positionPages = config.positionPages;
     this.fetchedPositionPages = positionPages.length;
     return {
-      credentials: JSON.stringify(config.credentials),
+      credentials: connectionReference({ version: 1, mode: "cli", account: config.identity, accountId: config.account.id }),
       permissions: config.permissions,
       account: config.account,
       snapshot: mapLongbridgeSnapshot({
@@ -69,7 +58,7 @@ export class FakeLongbridgeOAuth implements LongbridgeOAuth {
   }
 
   async revalidate() {
-    return this.finish();
+    return this.previewConnection();
   }
 }
 

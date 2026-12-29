@@ -2,7 +2,6 @@
 
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LongbridgeConnectionMode } from "@/server/asset-sources/longbridge-connection";
 import {
   ConnectionStatusReadError,
   requestLongbridgeCliLogin,
@@ -12,12 +11,10 @@ import {
   type ConnectionStatus,
 } from "@/ui/longbridge-connection-requests";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
-import { VibeField, VibeSelectField } from "@/ui/vibe/vibe-field";
+import { VibeField } from "@/ui/vibe/vibe-field";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
-
-const modeLabel: Record<LongbridgeConnectionMode, string> = { cli: "CLI", sdk: "SDK", both: "CLI 优先，SDK 备用" };
 
 function useConnectionStatus(sourceId?: string) {
   const [snapshot, setSnapshot] = useState<{ sourceId?: string; status: ConnectionStatus; checkedAt: string } | null>(null);
@@ -190,6 +187,13 @@ function useCliLogin({ sourceId, pending, canLogin, readAll, readCli }: {
   };
 }
 
+function cliConnectionIssue(cli: ConnectionStatus["cli"]) {
+  if (!cli.installed) return cli.error || "未检测到长桥 CLI，请在运行 KanBan 的机器上安装。";
+  if (!cli.authorized) return cli.error || "CLI 未授权，请使用一次性授权码登录。";
+  if (!cli.matches) return "CLI 账户与此来源不一致，请在运行 KanBan 的机器上切换到原账户后重新检测。";
+  return cli.error;
+}
+
 export function LongbridgeConnectionSummary({ sourceId, permissions, lastAttemptLabel }: {
   sourceId: string;
   permissions: string;
@@ -197,62 +201,47 @@ export function LongbridgeConnectionSummary({ sourceId, permissions, lastAttempt
 }) {
   const { status, checkedAt, error, checking, reload } = useConnectionStatus(sourceId);
   const stale = Boolean(status && error);
-  const cliIssue = status && status.mode !== "sdk"
-    ? status.cli.matches === false ? "CLI 与此来源账户不一致" : !status.cli.authorized ? status.cli.error ?? "CLI 未授权" : null
-    : null;
-  const sdkIssue = status && status.mode !== "cli"
-    ? status.sdk.matches === false ? "SDK 与此来源账户不一致" : !status.sdk.authorized ? status.sdk.error ?? "SDK 未授权" : null
-    : null;
-  const issues = [cliIssue, sdkIssue].filter((issue): issue is string => issue !== null);
+  const cliIssue = status ? cliConnectionIssue(status.cli) : null;
 
   return <div className="asset-source-detail__connection" aria-busy={checking}>
     {error ? <VibeNotice tone="error" role="alert">{error}{stale && checkedAt ? ` 以下为 ${formatShanghaiDateTime(checkedAt)} 的上次完整检测结果。` : ""}</VibeNotice> : null}
-    {issues.length && !stale && !checking ? <VibeNotice tone="error"><ul>{issues.map(issue => <li key={issue}>{issue}</li>)}</ul></VibeNotice> : null}
+    {status && !status.account && !stale && !checking ? <VibeNotice tone="warning">尚未绑定 CLI，请使用原账户重新连接。</VibeNotice> : null}
+    {cliIssue && !stale && !checking ? <VibeNotice tone="error">{cliIssue}</VibeNotice> : null}
     <dl>
-      <div><dt>账户</dt><dd>{status?.account ?? (error ? "暂时无法检测" : "正在检测…")}</dd></div>
-      <div><dt>连接方式</dt><dd>{status ? modeLabel[status.mode] : "—"}</dd></div>
+      <div><dt>账户</dt><dd>{status ? status.account ?? "未绑定" : error ? "暂时无法检测" : "正在检测…"}</dd></div>
+      <div><dt>连接方式</dt><dd>{status ? "CLI" : "—"}</dd></div>
       <div><dt>只读权限</dt><dd>{permissions}</dd></div>
       <div><dt>最近同步尝试</dt><dd>{lastAttemptLabel}</dd></div>
     </dl>
     <div className="asset-source-detail__metadata-actions">
-      <VibeLink href={`/asset-sources/${encodeURIComponent(sourceId)}/reauthorize`} variant="outline">管理连接方式</VibeLink>
+      <VibeLink href={`/asset-sources/${encodeURIComponent(sourceId)}/reauthorize`} variant="outline">管理 CLI 连接</VibeLink>
       <VibeButton type="button" variant="text" disabled={checking} aria-live="polite" onClick={() => void reload()}>{checking ? "检测中…" : "重新检测"}</VibeButton>
     </div>
     {status ? <VibeDisclosure className="asset-source-detail__disclosure" summary="连接详情">
       <dl>
-        <div><dt>最近读取方式</dt><dd>{status.lastUsed ? `${status.lastUsed.transport.toUpperCase()}${status.lastUsed.fallback ? "（备用）" : ""}` : "尚无读取记录"}</dd></div>
-        {status.mode !== "sdk" ? <>
-          <div><dt>CLI 版本</dt><dd>{status.cli.version ?? "未检测到"}</dd></div>
-          <div><dt>CLI 授权</dt><dd><VibeStatusTag tone={stale ? "warning" : checking ? "muted" : cliIssue ? "error" : "success"}>{checking ? "正在验证…" : `${stale ? "上次：" : ""}${cliIssue ?? "已授权，账户一致"}`}</VibeStatusTag></dd></div>
-        </> : null}
-        {status.mode !== "cli" ? <div><dt>SDK 授权</dt><dd><VibeStatusTag tone={stale ? "warning" : checking ? "muted" : sdkIssue ? "error" : "success"}>{checking ? "正在验证…" : `${stale ? "上次：" : ""}${sdkIssue ?? "已授权，账户一致"}`}</VibeStatusTag></dd></div> : null}
+        <div><dt>最近 CLI 读取时间</dt><dd>{status.lastUsedAt ? formatShanghaiDateTime(status.lastUsedAt) : "暂无 CLI 读取记录"}</dd></div>
+        <div><dt>CLI 版本</dt><dd>{status.cli.version ?? "未检测到"}</dd></div>
+        <div><dt>CLI 授权</dt><dd><VibeStatusTag tone={stale ? "warning" : checking ? "muted" : cliIssue ? "error" : "success"}>{checking ? "正在验证…" : `${stale ? "上次：" : ""}${cliIssue ?? (status.account ? "已授权，账户一致" : "已登录，待重新连接")}`}</VibeStatusTag></dd></div>
       </dl>
     </VibeDisclosure> : null}
   </div>;
 }
 
-export function LongbridgeConnectionSettings({ sourceId, mode, onMode, onReady, onAuthorizeSdk, pending }: {
+export function LongbridgeConnectionSettings({ sourceId, onReady, pending }: {
   sourceId?: string;
-  mode: LongbridgeConnectionMode;
-  onMode(mode: LongbridgeConnectionMode): void;
   onReady(ready: boolean): void;
-  onAuthorizeSdk(): void;
   pending: boolean;
 }) {
   const { status, checkedAt, error, checking, reload: readAll, checkingCli, cliError, reloadCli: readCli } = useConnectionStatus(sourceId);
-  const initialized = useRef<string | null>(null);
   const canLogin = Boolean(!pending && !checking && !checkingCli && !error && status?.cli.installed && !status.cli.authorized);
   const { code, setCode, busy: loginPending, phase, needsCheck, error: loginError, login, reload, reloadCli } =
     useCliLogin({ sourceId, pending, canLogin, readAll, readCli });
+  const cliIssue = status ? cliConnectionIssue(status.cli) : null;
+  const cliReady = Boolean(status && !error && !cliError && !cliIssue);
+  const visibleError = error || loginError;
   useEffect(() => {
-    if (sourceId && status && initialized.current !== sourceId) { initialized.current = sourceId; onMode(status.mode); }
-  }, [sourceId, status, onMode]);
-  const cliReady = Boolean(!error && !cliError && status?.cli.authorized && status.cli.matches !== false);
-  const sdkReady = Boolean(!error && status?.sdk.authorized && status.sdk.matches !== false);
-  const visibleError = error || (mode !== "sdk" ? loginError : "");
-  useEffect(() => {
-    onReady(!checking && !checkingCli && !loginPending && (mode === "sdk" || !needsCheck) && (mode === "cli" ? cliReady : mode === "sdk" ? sdkReady : cliReady && sdkReady));
-  }, [mode, cliReady, sdkReady, checking, checkingCli, loginPending, needsCheck, onReady]);
+    onReady(!checking && !checkingCli && !loginPending && !needsCheck && cliReady);
+  }, [cliReady, checking, checkingCli, loginPending, needsCheck, onReady]);
 
   const cliChecking = checking || checkingCli;
   const cliStatusText = (() => {
@@ -260,24 +249,11 @@ export function LongbridgeConnectionSettings({ sourceId, mode, onMode, onReady, 
     if (cliChecking) return "正在检测 CLI…";
     if (cliError) return cliError;
     if (error && !status) return "暂时无法检测 CLI";
-    const label = status?.cli.matches === false
-      ? "CLI 账户与此来源不一致，请连接原账户。"
-      : status?.cli.authorized ? status.cli.account ?? "已授权" : status?.cli.error ?? "尚未检测到 CLI";
-    return `${error && status ? "上次：" : ""}${label}`;
-  })();
-  const sdkStatusText = (() => {
-    if (checking) return "正在检测 SDK…";
-    if (error && !status) return "暂时无法检测 SDK";
-    const label = status?.sdk.matches === false
-      ? "SDK 账户与此来源不一致，请重新授权原账户。"
-      : status?.sdk.authorized ? status.sdk.account ?? "已授权" : status?.sdk.error ?? "SDK 尚未授权";
+    const label = cliIssue ?? status?.cli.account ?? "已授权";
     return `${error && status ? "上次：" : ""}${label}`;
   })();
 
   return <div className="source-credential-fields longbridge-connection-settings">
-    <VibeSelectField fieldId="longbridge-connection-mode" label="连接方式" disabled={pending || checking || checkingCli || loginPending} value={mode} onValueChange={value => onMode(value as LongbridgeConnectionMode)} options={[
-      { value: "cli", label: "CLI（推荐）" }, { value: "sdk", label: "SDK" }, { value: "both", label: "CLI 优先，SDK 备用" },
-    ]} />
     {visibleError ? <VibeNotice
       actions={error ? (
         <VibeButton type="button" variant="text" disabled={checking || pending || loginPending} onClick={() => void reload()}>
@@ -290,10 +266,11 @@ export function LongbridgeConnectionSettings({ sourceId, mode, onMode, onReady, 
       {visibleError}
       {error && status && checkedAt ? ` 以下为 ${formatShanghaiDateTime(checkedAt)} 的上次完整检测结果；请重新检测通过后继续。` : null}
     </VibeNotice> : null}
-    {mode !== "sdk" ? <section className="longbridge-connection-settings__transport" aria-labelledby="longbridge-cli-heading" aria-busy={cliChecking || loginPending}>
+    <section className="longbridge-connection-settings__transport" aria-labelledby="longbridge-cli-heading" aria-busy={cliChecking || loginPending}>
       <div className="longbridge-connection-settings__copy">
         <h3 id="longbridge-cli-heading">CLI</h3>
-        <VibeStatusTag role="status" tone={cliChecking || phase === "login" ? "muted" : error && status ? "warning" : cliReady ? "success" : cliError || error || (status && (sourceId || status.cli.installed)) ? "error" : "muted"}>{cliStatusText}</VibeStatusTag>
+        {sourceId && status && !status.account ? <p className="source-field-help">请使用原账户重新连接。确认预览后，原卡片才会恢复同步。</p> : null}
+        <VibeStatusTag role="status" tone={cliChecking || phase === "login" ? "muted" : error && status ? "warning" : cliReady ? "success" : "error"}>{cliStatusText}</VibeStatusTag>
         <p className="source-field-help">{status?.cli.version ? `${status.cli.version}，KanBan 所在机器` : "检测 KanBan 所在机器的 CLI，无需手动启动服务。"}</p>
       </div>
       <VibeButton type="button" variant="outline" disabled={cliChecking || pending || loginPending || !status || Boolean(error)} onClick={() => void reloadCli()}>{cliChecking ? "检测中…" : "重新检测 CLI"}</VibeButton>
@@ -307,15 +284,6 @@ export function LongbridgeConnectionSettings({ sourceId, mode, onMode, onReady, 
         <VibeField fieldId="longbridge-cli-code" label="一次性授权码" type="password" autoComplete="off" maxLength={4096} value={code} disabled={cliChecking || loginPending || pending || Boolean(error) || needsCheck} onChange={event => setCode(event.currentTarget.value)} />
         <VibeButton type="submit" variant="outline" disabled={!canLogin || loginPending || needsCheck || !code.trim()}>{phase === "login" ? "登录中…" : "登录 CLI"}</VibeButton>
       </form> : null}
-    </section> : null}
-    {mode !== "cli" ? <section className="longbridge-connection-settings__transport" aria-labelledby="longbridge-sdk-heading" aria-busy={checking}>
-      <div className="longbridge-connection-settings__copy">
-        <h3 id="longbridge-sdk-heading">SDK</h3>
-        <VibeStatusTag role="status" tone={checking ? "muted" : error && status ? "warning" : sdkReady ? "success" : error || status?.sdk.error || (status && sourceId) ? "error" : "muted"}>{sdkStatusText}</VibeStatusTag>
-        {sdkReady && !checking ? <p className="source-field-help">已授权</p> : null}
-      </div>
-      <VibeButton type="button" variant="outline" disabled={pending || checking || loginPending} onClick={onAuthorizeSdk}>{status?.sdk.authorized ? "重新授权 SDK" : "授权 SDK"}</VibeButton>
-    </section> : null}
-    {mode === "both" ? <p className="source-field-help">两种方式须连接同一账户。CLI 读取失败时使用 SDK。</p> : null}
+    </section>
   </div>;
 }

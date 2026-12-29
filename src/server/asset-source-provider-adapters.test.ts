@@ -6,9 +6,10 @@ import type {
   AssetSourceConnections,
   LongbridgeAuthorizationResult,
 } from "@/server/ports";
+import { connectionReference } from "./asset-sources/longbridge-connection";
 
-const KEYCHAIN_RESULT: LongbridgeAuthorizationResult = {
-  credentials: "macos-keychain:longbridge-reconnected-source",
+const CLI_RESULT: LongbridgeAuthorizationResult = {
+  credentials: connectionReference({ version: 1, mode: "cli", accountId: "same-account", account: { memberId: "123", accountChannel: "channel" } }),
   permissions: ["account", "positions"],
   account: { id: "same-account", label: "长桥测试账户" },
   snapshot: {
@@ -37,7 +38,21 @@ test("长桥重新授权只替换当前来源，不替换同账户的其他来�
   };
 
   const adapter = createAssetSourceProviderAdapters({
-    longbridge: {} as never,
+    longbridge: {
+      async previewConnection(mode, observedAt, sourceId) {
+        assert.equal(mode, "cli");
+        assert.equal(observedAt, CLI_RESULT.snapshot.syncedAt);
+        assert.equal(sourceId, "current-longbridge-source");
+        calls.push("preview");
+        return CLI_RESULT;
+      },
+      async revalidate({ credentials, observedAt }) {
+        assert.equal(credentials, CLI_RESULT.credentials);
+        assert.equal(observedAt, CLI_RESULT.snapshot.syncedAt);
+        calls.push("revalidate");
+        return CLI_RESULT;
+      },
+    },
     binance: {} as never,
     okx: {} as never,
     bitget: {} as never,
@@ -47,10 +62,11 @@ test("长桥重新授权只替换当前来源，不替换同账户的其他来�
   }).find((item) => item.provider === "longbridge");
   assert.ok(adapter);
 
-  await adapter.connect(
-    { provider: "longbridge", ...KEYCHAIN_RESULT },
-    "current-longbridge-source",
-  );
-
-  assert.deepEqual(calls, ["reconnectLongbridge:current-longbridge-source"]);
+  const sourceId = "current-longbridge-source";
+  const at = CLI_RESULT.snapshot.syncedAt;
+  const preview = await adapter.authorize({ provider: "longbridge", connectionMode: "cli", sourceId }, at);
+  const verified = await adapter.revalidate(preview, at);
+  assert.deepEqual(verified.snapshot, CLI_RESULT.snapshot);
+  await adapter.connect(verified, sourceId);
+  assert.deepEqual(calls, ["preview", "revalidate", "reconnectLongbridge:current-longbridge-source"]);
 });

@@ -39,7 +39,7 @@ function source(): AssetSourceSummary {
     label: "长桥",
     accountId: "account",
     permissions: ["account", "positions", "market-data"],
-    credentialReference: "macos-keychain:longbridge",
+    credentialReference: "longbridge-cli-fixture",
     lifecycle: "connected",
     sync: {
       status: "current",

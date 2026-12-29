@@ -1,7 +1,7 @@
 import type { LongbridgeConnections } from "@/server/asset-sources/longbridge-connections";
-import type { AssetSourceRefresher, LongbridgeOAuth } from "@/server/ports";
-import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
-import type { LongbridgeConnectionState, LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
+import type { AssetSourceRefresher } from "@/server/ports";
+import { requireLongbridgeCli, type LongbridgeConnectionState, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
+import { originalAccount, verifyNewAccount, verifyReconnect } from "../../../plugins/sdk/longbridge-binding";
 import type { AssetSourcePlugin, AssetSourcePluginAuthorization } from "./protocol";
 import { PluginSession, type PluginPackage } from "./stdio-host";
 import { AssetSourcePluginUnavailableError } from "@/server/asset-sync-diagnostics";
@@ -9,11 +9,23 @@ import { isIsoInstant } from "@/shared/guards";
 
 interface ConnectionStore {
  longbridgeConnectionState(): LongbridgeConnectionState;
- pinLongbridgeAccount(id: string, account: LongbridgeAccountIdentity): void;
  recordLongbridgeTransport(reference: string, status: LongbridgeTransportStatus): void;
 }
 const context = (signal = AbortSignal.timeout(60_000)) => ({ signal, persistCredentials: async () => { throw new Error("插件不能改写外部授权引用"); } });
-/** Only transport and explicitly allowed binding effects live in core; supplier code lives in the package. */
+/** 跨进程错误会被脱敏，先用本地连接记录给出可操作的提示。 */
+function checkSources(state: LongbridgeConnectionState, sourceId?: string) {
+ if (sourceId !== undefined) {
+   const source = state.sources.find(item => item.id === sourceId);
+   if (!source) throw new Error("长桥来源不存在");
+   originalAccount(source, state.accounts[source.id] ?? null);
+   return;
+ }
+ for (const source of state.sources) {
+   if (source.lifecycle === "disconnected" && source.historyOnly) continue;
+   originalAccount(source, state.accounts[source.id] ?? null);
+ }
+}
+
 export function longbridgePluginClient(loadPackage: () => PluginPackage | undefined, store: ConnectionStore) {
  let worker: PluginSession | undefined, active: PluginPackage | undefined;
  const selectPackage = (pkg: PluginPackage | undefined) => {
@@ -21,15 +33,12 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
  };
  const createWorker = (pkg: PluginPackage) => new PluginSession(pkg, undefined, undefined, async (method, raw) => {
    if (method === "connection.state") return store.longbridgeConnectionState();
-   const p = raw as { id?: string; account?: LongbridgeAccountIdentity; reference?: string; status?: LongbridgeTransportStatus };
-   if (method === "connection.pin" && typeof p.id === "string" && p.account) {
-     store.pinLongbridgeAccount(p.id, p.account); return null;
-   }
+   const p = raw as { reference?: string; status?: LongbridgeTransportStatus };
    if (method === "connection.transport" && typeof p.reference === "string" && p.reference.trim() &&
-       p.status && ["cli", "sdk"].includes(p.status.transport) && typeof p.status.fallback === "boolean" && isIsoInstant(p.status.at)) {
+       p.status && p.status.transport === "cli" && isIsoInstant(p.status.at)) {
      // During preview a reference need not exist yet. The store only updates matching sources.
-     const { transport, fallback, at } = p.status;
-     store.recordLongbridgeTransport(p.reference, { transport, fallback, at }); return null;
+     const { transport, at } = p.status;
+     store.recordLongbridgeTransport(p.reference, { transport, at }); return null;
    }
    throw new Error("不支持插件请求的账户能力");
  });
@@ -51,20 +60,33 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
    return {
    manifest: pkg.manifest, available: pkg.available,
    read: async (request, ctx) => await invokeBound("assets.read", request, ctx.signal) as Awaited<ReturnType<AssetSourceRefresher["refresh"]>>,
-   authorize: async (input, observedAt, ctx) => await invokeBound("authorization.preview", { input, observedAt }, ctx.signal) as AssetSourcePluginAuthorization,
-   revalidate: async (authorization, observedAt, ctx) => await invokeBound("authorization.revalidate", { authorization, observedAt }, ctx.signal) as AssetSourcePluginAuthorization,
+   authorize: async (input, observedAt, ctx) => {
+     if (input.sourceId !== undefined && typeof input.sourceId !== "string") throw new Error("长桥来源无效");
+     checkSources(store.longbridgeConnectionState(), input.sourceId);
+     return await invokeBound("authorization.preview", { input, observedAt }, ctx.signal) as AssetSourcePluginAuthorization;
+   },
+   revalidate: async (authorization, observedAt, ctx) => {
+     const state = store.longbridgeConnectionState();
+     const { account, accountId } = requireLongbridgeCli(authorization.credentials, authorization.account.id);
+     const source = state.sources.find(item => item.accountId === accountId);
+     if (source) verifyReconnect(source, state.accounts[source.id] ?? null, account);
+     else if (verifyNewAccount(state.sources, account, item => state.accounts[item.id] ?? null) !== accountId) {
+       throw new Error("长桥账户编号不一致，请重新预览");
+     }
+     return await invokeBound("authorization.revalidate", { authorization, observedAt }, ctx.signal) as AssetSourcePluginAuthorization;
+   },
  };
  };
- const client: Pick<LongbridgeConnections, "status" | "checkCli" | "sdkAuthorizationExpiry" | "renewSdkAuthorization" | "loginCli" | "subscribeQuotes" | "readDailyAsset" | "holdingCandlesticks" | "benchmarkCandlesticks" | "settlementCandles" | "tradingCalendar" | "finishConnection" | "previewConnection"> & LongbridgeOAuth = {
-   start: redirectUri => call("start", [redirectUri]),
-   finish: input => call("finish", [input]),
-   revalidate: async input => await invoke("authorization.revalidate", { authorization: { credentials: input.credentials }, observedAt: input.observedAt }) as Awaited<ReturnType<LongbridgeOAuth["revalidate"]>>,
-   previewConnection: async (connectionMode, observedAt, sourceId) => await invoke("authorization.preview", { input: { connectionMode, sourceId }, observedAt }) as Awaited<ReturnType<LongbridgeConnections["previewConnection"]>>,
-   finishConnection: async (input, observedAt) => await invoke("authorization.preview", { input, observedAt }) as Awaited<ReturnType<LongbridgeConnections["finishConnection"]>>,
-   status: sourceId => call("status", [sourceId]), loginCli: code => call("loginCli", [code]),
-   checkCli: sourceId => call("checkCli", [sourceId]),
-   sdkAuthorizationExpiry: () => call("sdkAuthorizationExpiry", []),
-   renewSdkAuthorization: () => call("renewSdkAuthorization", []),
+ const client: Pick<LongbridgeConnections, "status" | "checkCli" | "loginCli" | "subscribeQuotes" | "readDailyAsset" | "holdingCandlesticks" | "benchmarkCandlesticks" | "settlementCandles" | "tradingCalendar"> = {
+   status: async sourceId => {
+     if (sourceId !== undefined) checkSources(store.longbridgeConnectionState(), sourceId);
+     return call("status", [sourceId]);
+   },
+   loginCli: code => call("loginCli", [code]),
+   checkCli: async sourceId => {
+     if (sourceId !== undefined) checkSources(store.longbridgeConnectionState(), sourceId);
+     return call("checkCli", [sourceId]);
+   },
    readDailyAsset: (source, account, days, signal) => call("dailyAsset", [source, account, days], signal),
    holdingCandlesticks: { readCandlesticks: input => call("holdingCandlesticks", [input]), readFiveDayTrend: input => call("holdingTrend", [input]) },
    benchmarkCandlesticks: { readDailyCandlesticks: input => call("benchmarkCandlesticks", [input]) },

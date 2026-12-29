@@ -4,8 +4,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import type { MarketCloseResult } from "../../../plugins/sdk/longbridge-market-close";
 import type { AssetSourceSummary, Clock } from "@/server/ports";
-import { type LongbridgeAccountIdentity } from "./longbridge-keychain-sdk";
-import { isLongbridgeAccountIdentity } from "./longbridge-connection";
+import { isLongbridgeAccountIdentity, type LongbridgeAccountIdentity } from "./longbridge-connection";
 
 export interface LongbridgeDailyAssetsConfig {
   sourceId: string;

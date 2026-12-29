@@ -28,9 +28,8 @@ type Diagnostic = {
   code: string | null;
   durationMs: number;
   retryable: boolean;
-  transport?: "cli" | "sdk";
+  transport?: "cli";
   operation?: string;
-  fallback?: Pick<Diagnostic, "category" | "httpStatus" | "code" | "retryable" | "transport" | "operation">;
 };
 type Attempt = {
   attemptedAt: string;

@@ -41,7 +41,7 @@ import {
   localSettlementDay,
   settlementMarketForSymbol,
 } from "@/domain/formal-settlement-schedule";
-import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
+import { isLongbridgeExternalReference, requireLongbridgeCli } from "@/server/asset-sources/longbridge-connection";
 import { AssetSourcePluginUnavailableError } from "@/server/asset-sync-diagnostics";
 
 const FORMAL_SETTLEMENT_CAPTURE_WINDOW_MS = 2 * 60 * 60_000;
@@ -264,10 +264,11 @@ export class ReadOnlyFormalSettlementSourceCapture
       throw new Error("只读凭证不可用");
     }
     const credentialReference = input.source.credentialReference;
-    const usesKeychainReference =
+    const usesExternalReference =
       input.source.kind === "longbridge" &&
       credentialReference !== null &&
       isLongbridgeExternalReference(credentialReference);
+    if (usesExternalReference) requireLongbridgeCli(credentialReference, input.source.accountId);
     const guard = this.assetSources?.refreshGuard;
     const token = randomUUID();
     const lease = () => ({ sourceId: input.source.id, token, now: this.clock.now().toISOString() });
@@ -287,9 +288,9 @@ export class ReadOnlyFormalSettlementSourceCapture
       const result = await Promise.race([
           (async () => {
             await assertCurrent();
-            const credentials = credentialReference === null ? "" : usesKeychainReference
+            const credentials = credentialReference === null ? "" : usesExternalReference
               ? credentialReference : await this.secrets.get(credentialReference);
-            if (credentialReference !== null && !usesKeychainReference) await assertCurrent();
+            if (credentialReference !== null && !usesExternalReference) await assertCurrent();
             if (credentials === null) throw new Error("只读凭证不可用");
             controller.signal.throwIfAborted();
             return this.refresher.refresh({
@@ -298,7 +299,7 @@ export class ReadOnlyFormalSettlementSourceCapture
             mode: "all",
             attemptedAt: input.attemptedAt,
             signal: controller.signal,
-            persistCredentials: usesKeychainReference || credentialReference === null
+            persistCredentials: usesExternalReference || credentialReference === null
               ? () => Promise.resolve()
               : async (value) => {
                 await assertCurrent();

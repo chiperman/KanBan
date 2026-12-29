@@ -45,19 +45,17 @@ export async function requestSinglePreview({
   endpoint,
   provider,
   providerId,
-  longbridgeMode,
   fields,
 }: {
   endpoint: string;
   provider: AssetSourceProviderDescription;
   providerId: ProviderSelectionId | "";
-  longbridgeMode: LongbridgeConnectionMode;
   fields: SourceFields;
 }) {
   return requestPreview<Preview>(
     endpoint,
     providerId === "longbridge"
-      ? { mode: longbridgeMode }
+      ? { mode: "cli" satisfies LongbridgeConnectionMode }
       : assetSourceAuthorizationBody(provider, fields),
     provider.validationError,
   );

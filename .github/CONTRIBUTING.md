@@ -12,9 +12,9 @@
 
 ## 检查与合并
 
-公开仓库只用 GitHub 托管的运行器。合并前更新分支、解决讨论，通过应用验证、[依赖审查](workflows/dependency-review.yml)、[CodeQL](workflows/codeql.yml) 和 [Rust 原生检查](workflows/native.yml)。不得引入高危及以上依赖或代码安全问题，管理员也不得绕过检查。
+公开仓库只用 GitHub 托管的运行器。合并前更新分支、解决讨论，通过应用验证、[依赖审查](workflows/dependency-review.yml)、[CodeQL](workflows/codeql.yml) 和 [长桥 CLI 检查](workflows/native.yml)。不得引入高危及以上依赖或代码安全问题，管理员也不得绕过检查。
 
-[应用 CI](workflows/ci.yml)始终校验版本和日志。PR 仅修改根目录 Markdown、`LICENSE`、`docs/` 或独立介绍页时，跳过应用构建。涉及介绍页仍执行 `pnpm landing:build --check`。应用共用的 `landing/assets/brands/` 变更和推送到 `main` 都执行完整应用验证。原生检查另按[变更范围](../scripts/ci-scope.mjs)选择。
+[应用 CI](workflows/ci.yml)始终校验版本和日志。PR 仅修改根目录 Markdown、`LICENSE`、`docs/` 或独立介绍页时，跳过应用构建。涉及介绍页仍执行 `pnpm landing:build --check`。应用共用的 `landing/assets/brands/` 变更和推送到 `main` 都执行完整应用验证。长桥检查在 Linux 上确认已移除原生组件并离线验证 CLI 读取。为兼容 GitHub 的必需检查配置，任务暂沿用 `Rust native checks` 名称。
 
 [`pnpm ci:verify`](../scripts/ci-verify.mjs) 使用临时数据目录，锁定依赖安装后核对介绍页控件与许可证、生成路由类型、检查类型与设计规则、运行单测、构建应用，再用 `pnpm plugins:verify --built` 验证本次产物。
 
@@ -24,7 +24,7 @@
 
 1. 将本批用户可见变化写成 `Unreleased` 下的列表条目。执行 [`pnpm release:check`](../scripts/release.mjs) 校验版本、日期和章节顺序。该检查允许空的 `Unreleased`。
 2. 确定版本后执行 `pnpm release:prepare <X.Y.Z>`。新版本须高于当前版本，待发布章节须有条目。脚本按上海日期生成版本章节，更新 `package.json`，保留空的 `Unreleased`，不提交、不发布。
-3. 用 `pnpm --silent release:notes vX.Y.Z` 检查发布正文。指定标签时，版本必须匹配且 `Unreleased` 必须为空。合入 `main` 后，确认目标提交最新的 `push/main` 检查 CI、CodeQL 和 Native SDK 全部成功。
+3. 用 `pnpm --silent release:notes vX.Y.Z` 检查发布正文。指定标签时，版本必须匹配且 `Unreleased` 必须为空。合入 `main` 后，确认目标提交最新的 `push/main` 检查 CI、CodeQL 和 Longbridge CLI 全部成功。
 4. 获准发布后，推送指向该提交的附注标签 `vX.Y.Z`。[Release 工作流](workflows/release.yml)核对远端标签、提交和检查结果，使用对应日志章节创建 GitHub Release 并读回确认。
 
 远端已有标签时，可在该提交的干净工作副本中运行 [`node scripts/publish-release.mjs vX.Y.Z --check`](../scripts/publish-release.mjs) 只读核对。已有同名 Release 内容或状态不一致时停止，不覆盖。

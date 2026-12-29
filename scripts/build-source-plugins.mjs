@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+if (process.argv.length > 3 || process.argv[2]?.startsWith("--")) throw new Error("未知构建参数");
 const destination = path.resolve(process.argv[2] || "dist/plugins/packages");
 if (existsSync(destination)) throw new Error("输出目录已存在，请指定新的目录");
 const catalog = JSON.parse(readFileSync(path.join(workspace, "plugins/official.json"), "utf8"));
@@ -20,9 +21,7 @@ for (const folder of readdirSync(path.join(workspace, "plugins")).sort()) {
  if (!officialIds.has(manifest?.id)) throw new Error(`未登记的官方集成：${folder}（${String(manifest?.id)}）`);
  if (builtIds.has(manifest.id)) throw new Error(`官方集成 ID 重复：${manifest.id}`);
  builtIds.add(manifest.id);
- execFileSync(process.execPath, [path.join(workspace, "scripts/build-source-plugin.mjs"), source, path.join(destination, folder),
-   ...(folder === "longbridge" && process.argv.includes("--with-sdk") ? ["--with-sdk"] : []),
- ], { cwd: workspace, stdio: "inherit" });
+ execFileSync(process.execPath, [path.join(workspace, "scripts/build-source-plugin.mjs"), source, path.join(destination, folder)], { cwd: workspace, stdio: "inherit" });
 }
 const missing = listedIds.filter(id => !builtIds.has(id));
 if (missing.length) throw new Error(`官方集成源码缺失：${missing.join(", ")}`);

@@ -1,6 +1,6 @@
 {
   "id": "longbridge",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "protocolVersion": 1,
   "capabilities": [
     "assets.read",

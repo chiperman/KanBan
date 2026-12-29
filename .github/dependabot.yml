@@ -14,11 +14,3 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-  - package-ecosystem: cargo
-    directories:
-      - "/plugins/longbridge/native"
-      - "/plugins/longbridge/native/vendor/longbridge-oauth"
-    schedule:
-      interval: weekly
-    # A limit of zero disables version update PRs only.
-    open-pull-requests-limit: 0

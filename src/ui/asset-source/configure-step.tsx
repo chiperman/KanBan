@@ -1,5 +1,4 @@
 import { VibeCheckbox } from "@/ui/vibe/vibe-choice-control";
-import type { LongbridgeConnectionMode } from "@/server/asset-sources/longbridge-connection";
 import { LongbridgeConnectionSettings } from "@/ui/longbridge-connection-settings";
 
 import {
@@ -30,10 +29,7 @@ export function SourceConfigureStep({
   isEvm,
   pending,
   reauthorization,
-  longbridgeMode,
-  setLongbridgeMode,
   setLongbridgeReady,
-  startOAuth,
   manualLabel,
   setManualLabel,
   evmServiceStatus,
@@ -56,10 +52,7 @@ export function SourceConfigureStep({
   isEvm: boolean;
   pending: boolean;
   reauthorization?: Reauthorization;
-  longbridgeMode: LongbridgeConnectionMode;
-  setLongbridgeMode(mode: LongbridgeConnectionMode): void;
   setLongbridgeReady(ready: boolean): void;
-  startOAuth(): Promise<void>;
   manualLabel: string;
   setManualLabel(label: string): void;
   evmServiceStatus: ExternalServiceConfigurationStatus | null;
@@ -85,7 +78,7 @@ export function SourceConfigureStep({
       {providerId !== "manual" ? (
         <p>
           {providerId === "longbridge"
-            ? "仅连接只读账户权限。"
+            ? isReauthorizing ? "请使用原长桥账户登录 CLI，仅授予只读权限。" : "仅连接只读账户权限。"
             : isEvm
               ? EVM_WATCH_WALLET.fieldHelp
               : providerId === "bit"
@@ -96,10 +89,7 @@ export function SourceConfigureStep({
       {providerId === "longbridge" ? (
         <LongbridgeConnectionSettings
           sourceId={reauthorization?.sourceId}
-          mode={longbridgeMode}
-          onMode={setLongbridgeMode}
           onReady={setLongbridgeReady}
-          onAuthorizeSdk={() => void startOAuth()}
           pending={pending}
         />
       ) : providerId === "manual" ? (

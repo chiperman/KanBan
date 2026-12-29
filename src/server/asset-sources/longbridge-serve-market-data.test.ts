@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { KeychainLongbridgeOAuth, ServeLongbridgeBenchmarkCandlestickReader, ServeLongbridgeFormalSettlementCandleReader, ServeLongbridgeHoldingCandlestickReader } from "@/server/asset-sources/longbridge";
+import { ServeLongbridgeBenchmarkCandlestickReader, ServeLongbridgeFormalSettlementCandleReader, ServeLongbridgeHoldingCandlestickReader } from "@/server/asset-sources/longbridge";
 import { LongbridgeServeMarketData } from "@/server/asset-sources/longbridge-serve-market-data";
 import type { AssetSourceSummary, LongbridgeHoldingCandlestickPeriod } from "@/server/ports";
+import { connectionReference } from "./longbridge-connection";
 
-const reference = "macos-keychain:test";
+const reference = connectionReference({ version: 1, mode: "cli", accountId: "test", account: { memberId: "123", accountChannel: "channel" } });
 const time = "2026-09-28T04:00:00Z";
 const candle = { timestamp: time, open: "100", high: "110", low: "90", close: "105", volume: 1000, turnover: "105000", trade_session: "Intraday" };
 const source: AssetSourceSummary = {
@@ -25,11 +26,10 @@ function fixture(result: unknown = [candle], error?: Error) {
     },
     async close() { closes++; },
   }));
-  data.credentialReference = () => reference;
-  return { data, calls, closes: () => closes };
+  return { data: Object.assign(data, { credentialReference: () => reference }), calls, closes: () => closes };
 }
 
-test("两个指数使用 serve 的未复权日 K，不读取 SDK OAuth 或账户资产", async () => {
+test("两个指数使用 serve 的未复权日 K，不读取账户资产", async () => {
   const f = fixture();
   const reader = new ServeLongbridgeBenchmarkCandlestickReader(f.data);
   for (const symbol of [".SPX.US", ".NDX.US"] as const) {
@@ -81,7 +81,7 @@ test("正式日结每个标的取最新常规盘日 K，复用并关闭本次 se
 test("错误来源引用与不支持的标的不启动行情读取", async () => {
   const f = fixture();
   const reader = new ServeLongbridgeHoldingCandlestickReader(f.data);
-  await assert.rejects(reader.readCandlesticks({ source: { ...source, credentialReference: "other" }, symbol: "AAPL.US", period: "day" }), /凭证/);
+  await assert.rejects(reader.readCandlesticks({ source: { ...source, credentialReference: "other" }, symbol: "AAPL.US", period: "day" }), /绑定已改变.*原账户/);
   await assert.rejects(reader.readFiveDayTrend({ source, symbol: "CASH.USD" }), /不支持/);
   await assert.rejects(new ServeLongbridgeFormalSettlementCandleReader(f.data).readDailyCandles({ source: { ...source, kind: "binance" }, symbols: ["AAPL.US"] }), /不支持/);
   assert.equal(f.calls.length, 0);
@@ -106,20 +106,4 @@ test("serve 异常和日结空数据不伪造结果，关闭本次客户端", as
   const empty = fixture([]);
   await assert.rejects(empty.data.readDailyCandles(["AAPL.US"]), /缺少数据/);
   assert.equal(empty.closes(), 1);
-});
-
-test("授权后的预览可以只走 serve 快照，不调用失效 SDK 读取", async () => {
-  const sdk = {
-    authorizationStatus: () => ({ status: "authorized" }),
-    credentialReference: () => reference,
-    readAssets: async () => { throw new Error("SDK refresh token failed"); },
-  };
-  let reads = 0;
-  const oauth = new KeychainLongbridgeOAuth(sdk as never, async (observedAt) => {
-    reads++;
-    assert.equal(observedAt, time);
-    return source.snapshot;
-  });
-  assert.equal((await oauth.revalidate({ credentials: reference, observedAt: time })).snapshot, source.snapshot);
-  assert.equal(reads, 1);
 });
