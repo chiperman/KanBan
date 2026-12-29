@@ -1,0 +1,45 @@
+import { assetSourceDisplayName } from "./asset-source-display-name";
+import { decimalAdd, decimalCompare } from "./decimal";
+import type { bookBalanceSnapshots } from "./investment-books";
+import type { InvestmentIndex } from "./investment-periods";
+import { indexManualRecords, type ManualAssetRecord } from "./manual-asset-records";
+import { isBookMemberOnDay } from "./source-investment-book";
+import type { WorkbenchSource } from "./asset-sources";
+
+export function prepareBookBalances(
+  snapshots: ReturnType<typeof bookBalanceSnapshots>, sources: WorkbenchSource[], records: ManualAssetRecord[],
+) {
+  const bySource = new Map(sources.map(source => [source.id, source]));
+  const manual = indexManualRecords(records);
+  return ({ ledger, points }: InvestmentIndex, day: string) => {
+    const { book } = ledger;
+    const total = points.get(day)?.total ?? null;
+    const active = snapshots.members.filter(member => member.bookId === book.id && isBookMemberOnDay(member, day));
+    const snapshot = new Map(snapshots.days[day]?.map(row => [row.sourceId, row]));
+    const rows = active.filter(member => member.confirmed).map(({ sourceId }) => {
+      const source = bySource.get(sourceId);
+      const row = snapshot.get(sourceId);
+      const record = !book.automatic ? manual.get(sourceId)?.(day) : undefined;
+      // 手工账本在有估值的日期可包含前一笔有效余额。没有估值时只列当天记录。
+      const balance = record?.currency === book.currency && (total !== null || record.day === day) ? record : undefined;
+      return {
+        id: sourceId, source, currency: book.currency,
+        label: source?.displayName || row?.label || (source ? assetSourceDisplayName(source) : "历史账户"),
+        amount: book.automatic ? row?.amount ?? null : balance?.amount ?? null,
+        incomplete: book.automatic ? row?.amount === null : !!record && record.currency !== book.currency,
+        carried: balance && balance.day !== day ? balance.day : undefined,
+      };
+    });
+    const available = rows.filter((row): row is typeof row & { amount: string } => row.amount !== null);
+    const incomplete = available.length !== active.length;
+    const mismatch = !incomplete && total !== null && available.length > 0 &&
+      decimalCompare(decimalAdd(...available.map(row => row.amount)), total) !== 0;
+    const notice = active.some(member => !member.confirmed) ? "账户范围待核对"
+      : !rows.length ? "暂无账户明细"
+      : mismatch ? "账户合计与账本估值不一致"
+      : incomplete ? "账户余额不完整" : null;
+    return { total, rows, notice, reconciled: !notice && total !== null ? available : null };
+  };
+}
+
+export type ReadBookBalances = ReturnType<typeof prepareBookBalances>;

@@ -236,3 +236,71 @@
   }
   .book-profit i span {transition:width var(--vibe-duration-fast) var(--ease);}
 }
+
+/* 余额随日期变化，窄屏允许覆盖纵轴，长列表在图内独立滚动。 */
+.asset-trend-tooltip-anchor:has(.return-balances) {
+  width: min(19rem, 100%);
+  max-height: calc(100% - var(--vibe-space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-md);
+}
+
+.asset-trend-tooltip:has(.return-balances) {
+  width: 100%;
+  max-width: none;
+  gap: var(--vibe-space-1);
+}
+
+@media (pointer: coarse) {
+  .asset-trend-tooltip-anchor:has(.return-balances) {
+    --trend-placement: none;
+    position: static;
+    width: 100%;
+    max-height: 45dvh;
+    pointer-events: auto;
+    touch-action: pan-y pinch-zoom;
+  }
+}
+
+.return-balances button {
+  pointer-events: auto;
+}
+
+.return-balances {
+  display: grid;
+  gap: var(--vibe-space-1);
+  margin-top: var(--vibe-space-1);
+  border-top: 0.5px solid var(--line-2);
+  padding-top: var(--vibe-space-2);
+  min-width: 0;
+}
+
+.return-balances strong,
+.return-balance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(72%);
+  gap: var(--vibe-space-2);
+  align-items: baseline;
+}
+
+.return-balances strong > :last-child,
+.return-balance > :last-child {
+  text-align: right;
+  font-family: var(--f-mono);
+  letter-spacing: normal;
+}
+
+.return-balance {
+  color: var(--display);
+  font-size: var(--vibe-type-body-sm);
+}
+
+.return-balance time {
+  font-size: var(--vibe-type-caption);
+  white-space: nowrap;
+}
+
+.return-balance > :first-child {
+  color: var(--secondary);
+}

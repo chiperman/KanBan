@@ -19,6 +19,7 @@ import { BookComposition, type FlowKind } from "./composition";
 import { buildBookChartFunding } from "./model";
 import { PeriodNotice, type PeriodActions } from "./period-notice";
 import { PeriodValue } from "./period-values";
+import { ReturnBalances } from "./return-balances";
 import { useBookReporting } from "./reporting";
 import { bookMoney, type InvestmentBookSource } from "./shared";
 
@@ -252,6 +253,8 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
         comparisonInput={{ points: benchmarkRows, records, sources, visible: benchmarkVisible, combinedRatio: compare,
           latest: latestPoint, latestRatio }}
         ariaLabel={label + (rate ? "收益率走势" : "累计收益走势")} points={chart.points} currency={chart.currency}
+        tooltipDetail={rate && single ? day => <ReturnBalances
+          index={day === currentDay ? indexes[0] : historical[0]} day={day} visible={visible} /> : undefined}
         showLineGlow={false} animateCurrencyChange={!rate} variant="source"
         lineType={single && !single.book.automatic ? "stepAfter" : "monotone"}
         formatAmount={bookMoney} isSensitiveHidden={!visible}

@@ -104,6 +104,7 @@ export function percentage(value: number, signed = false): string {
 }
 
 export type AssetTrendChartProps = {
+  tooltipDetail?(day: string): ReactNode;
   hoverDay?: string;
   selectedDay?: string;
   selectedFrom?: string;

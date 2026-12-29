@@ -267,7 +267,7 @@ export function InvestmentBooksWorkspace({
         indexes={indexes} historical={historical} scheme={profitColorScheme} history={state.records}
         sources={sources} visible={showSensitiveInfo} currentDay={currentDay} trendRange={trendRange}
         onFunds={funds} onBook={chooseBook} actions={periodActions} />}
-      {view === "records" && <EarningsCalendar indexes={indexes} sources={sources}
+      {view === "records" && <EarningsCalendar indexes={indexes}
         scheme={profitColorScheme} visible={showSensitiveInfo} currentDay={currentDay} actions={periodActions}
         onEdit={row => setDialog({...record(row.bookId),record:row})} />}
       <Suspense fallback={<p role="status" className="slim-empty">正在读取记录…</p>}>

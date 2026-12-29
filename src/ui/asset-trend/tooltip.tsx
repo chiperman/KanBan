@@ -54,22 +54,23 @@ function trendTooltipSizing(points: TrendTooltipRow[][]): TrendTooltipSizer[][] 
   return rows.map((row) => [...row.values()]);
 }
 
-function ActiveTrendTooltip<Point>({ data, point, rowsForPoint }: {
+function ActiveTrendTooltip<Point>({ data, point, rowsForPoint, detail }: {
+  detail?: ReactNode;
   data: Point[];
   point: Point;
   rowsForPoint: (point: Point) => TrendTooltipRow[];
 }) {
   // 首次显示时再计算等宽占位，移动光标期间沿用同一批数据的尺寸。
   const sizing = useMemo(() => trendTooltipSizing(data.map(rowsForPoint)), [data, rowsForPoint]);
-  return <TrendTooltipSurface rows={rowsForPoint(point)} sizing={sizing} />;
+  return <TrendTooltipSurface rows={rowsForPoint(point)} sizing={sizing} detail={detail} />;
 }
 
 export function renderTrendTooltip<Point>(
   data: Point[],
   rowsForPoint: (point: Point) => TrendTooltipRow[],
 ) {
-  return (index: number) => (
-    <ActiveTrendTooltip data={data} point={data[index]} rowsForPoint={rowsForPoint} />
+  return (index: number, detail?: ReactNode) => (
+    <ActiveTrendTooltip data={data} point={data[index]} rowsForPoint={rowsForPoint} detail={detail} />
   );
 }
 
@@ -78,7 +79,8 @@ function tooltipOffset(at: number, size: number, min: number, max: number) {
   return Math.max(min, forward + size <= max ? forward : at - size - TREND_TOOLTIP_OFFSET);
 }
 
-export function TrendTooltip({ children, bounds, x, y }: {
+export function TrendTooltip({ children, bounds, x, y, detailKey }: {
+  detailKey?: string;
   children: ReactNode;
   bounds: TrendBounds;
   x: number;
@@ -97,10 +99,50 @@ export function TrendTooltip({ children, bounds, x, y }: {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const left = tooltipOffset(x, size.width, bounds.left, bounds.right);
+  useLayoutEffect(() => {
+    if (detailKey) ref.current!.scrollTop = 0;
+  }, [detailKey]);
+  const hasDetail = !!detailKey;
+  useLayoutEffect(() => {
+    if (!hasDetail) return;
+    const tip = ref.current!;
+    const chart = tip.parentElement!;
+    // 鼠标移动继续穿透提示框。长列表可直接在图上滚动，触屏纵向滑动时保留当前日期。
+    function scroll(event: WheelEvent | KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const delta = "deltaY" in event ? event.deltaY :
+        event.key === "PageDown" ? tip.clientHeight : event.key === "PageUp" ? -tip.clientHeight : 0;
+      if (!delta || tip.scrollHeight <= tip.clientHeight) return;
+      const start = tip.scrollTop;
+      tip.scrollTop += delta;
+      if (tip.scrollTop !== start) event.preventDefault();
+    }
+    function reveal(event: PointerEvent) {
+      if (event.pointerType === "touch" && !tip.contains(event.target as Node)) {
+        // 先让图表按原坐标完成点选或拖选，再把明细移到视口内。
+        requestAnimationFrame(() => tip.scrollIntoView({ block: "nearest", behavior: "instant" }));
+      }
+    }
+    chart.addEventListener("pointerup", reveal);
+    chart.addEventListener("wheel", scroll, { passive: false });
+    chart.addEventListener("keydown", scroll);
+    return () => {
+      chart.removeEventListener("pointerup", reveal);
+      chart.removeEventListener("wheel", scroll);
+      chart.removeEventListener("keydown", scroll);
+    };
+  }, [hasDetail]);
+  const minLeft = detailKey ? Math.min(bounds.left, Math.max(0, bounds.right - size.width)) : bounds.left;
+  const left = tooltipOffset(x, size.width, minLeft, bounds.right);
   const top = tooltipOffset(y, size.height, bounds.top, bounds.bottom);
   return <div ref={ref} className="asset-trend-tooltip-anchor" role="status"
-    style={{ transform: `translate(${left}px, ${top}px)`, visibility: size.width ? "visible" : "hidden" }}>
+    onMouseDown={event => event.preventDefault()}
+    onPointerDown={event => event.stopPropagation()}
+    onPointerMove={event => event.stopPropagation()}
+    onPointerUp={event => event.stopPropagation()}
+    onPointerCancel={event => event.stopPropagation()}
+    onDoubleClick={event => event.stopPropagation()}
+    style={{ transform: `var(--trend-placement, translate(${left}px, ${top}px))`, visibility: size.width ? "visible" : "hidden" }}>
     {children}
   </div>;
 }
@@ -109,7 +151,8 @@ function hasTrendRecord(point: AssetTrendChartPoint): boolean {
   return point.observed || point.manualRecordDay === point.day;
 }
 
-export function TrendTooltipSurface({ rows, sizing = trendTooltipSizing([rows]) }: {
+export function TrendTooltipSurface({ rows, sizing = trendTooltipSizing([rows]), detail }: {
+  detail?: ReactNode;
   rows: TrendTooltipRow[];
   sizing?: TrendTooltipSizer[][];
 }) {
@@ -164,6 +207,7 @@ export function TrendTooltipSurface({ rows, sizing = trendTooltipSizing([rows]) 
           </div>
         ) : null;
       })}
+      {detail}
     </div>
   );
 }

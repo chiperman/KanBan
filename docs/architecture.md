@@ -18,7 +18,7 @@ KanBan 由 Next.js 工作台、本机服务和独立的来源插件组成。网�
 
 [根布局](../src/app/layout.tsx)用 Suspense 隔开客户端接管过程。[首页入口](../src/ui/dashboard-entry.tsx)分离登录、演示和已登录工作台。接管前的普通导航只保留[最后一个目标](../src/ui/initial-portfolio-navigation.tsx)，超时沿原链接访问。直接进入任一受保护页面仍须服务端验证会话。
 
-1. [服务端读取](../src/server/portfolio.ts)按入口组织首屏数据。总览默认只带近一个月的快照明细和各币种此前最近的可用记录，趋势与归因保留全期。资产首屏不读取组合日历史。收益分析省去日历专用余额明细，直达每日记录或历史区间时按需提供。
+1. [服务端读取](../src/server/portfolio.ts)按入口组织首屏数据。总览默认只带近一个月的快照明细和各币种此前最近的可用记录，趋势与归因保留全期。资产首屏不读取组合日历史。收益分析首屏省去账户分项，后台补齐按估值范围整理的原币余额，供收益率提示框和每日记录共用。直达每日记录时随首屏提供。
 2. [组合工作台](../src/ui/portfolio-workspace.tsx)在三个主页面之间复用会话、计价与隐私偏好、刷新协调和实时行情订阅。总览与收益共享[趋势模块](../src/ui/portfolio-trends.tsx)。[首帧](../src/ui/asset-trend/initial-trend.tsx)和[交互图](../src/ui/asset-trend-chart.tsx)共用曲线数据和纵轴范围。
 3. 已登录总览提前请求收益。[工作区预取](../src/ui/portfolio-views.tsx)在页面加载完成或挂载后 500 毫秒两者中较早的时刻发起。第二批快照和日历明细只等脚本请求入队，不等脚本下载完。
 4. [客户端](../src/ui/use-portfolio-data.ts)通过[组合接口](../src/app/api/portfolio/route.ts)分批补齐数据。每批核对 `revision`，不一致就整体重读。服务端[历史输入](../src/server/portfolio-inputs.ts)只在同一服务实例和已验证会话中复用，限一份首屏历史，最后一批取走或 15 秒后释放。每批重读账户、权限、手工记录和账本，上海日期、输入或 SQLite 版本变化时重算历史。资产补齐和主动刷新直接读取。工作台数据只在当前会话内存中复用，模块级可复用代码加载请求。补齐明细时复用[账本索引](../src/ui/investment-books/portfolio-indexes.ts)。自动来源的[历史走势](../src/app/api/asset-sources/[id]/history/route.ts)按需读取。

@@ -1,6 +1,7 @@
 import {
   analyzeInvestmentBook,
   automaticBookValues,
+  bookBalanceSnapshots,
   findBookVoidCheck,
   INVESTMENT_BOOKS,
   linkedFundingRecordIds,
@@ -51,13 +52,9 @@ function overviewData({ now, currentDay, sources, state, manualRecords, history 
   };
 }
 
-function calendarBalances({ scoped, historyDays }: History) {
-  const days = new Map(scoped.map(({ observation, byId }) => [observation.day, byId]));
-  for (const [day, sources] of historyDays) days.set(day, sources);
-  return Object.fromEntries(Array.from(days, ([day, byId]) => [
-    day,
-    Array.from(byId.values(), ({ sourceId, label, total, complete, status }) => ({ sourceId, label, total, complete, status })),
-  ]));
+function calendarBalances({ history, state }: Inputs) {
+  const { valuationMembers, scoped, historyDays } = history;
+  return bookBalanceSnapshots(valuationMembers, scoped, state.records, historyDays);
 }
 
 async function performanceData(
@@ -84,7 +81,7 @@ async function performanceData(
     ratesByDay: Object.fromEntries(scoped.map(({ observation }) => [
       observation.day, latestReportingRates(observation.exchangeRates),
     ])),
-    snapshots: withCalendar ? calendarBalances(history) : undefined,
+    snapshots: withCalendar ? calendarBalances(inputs) : undefined,
     unassignedCashflows: unassigned.size
       ? (await services.investmentCashflows.list()).filter(flow => unassigned.has(flow.id)) : [],
     linkedRecordIds: linked ? records.filter(row => !row.voidedAt && linked.has(row.id)).map(row => row.id) : [],
@@ -134,7 +131,7 @@ export async function readRelatedViews(
         history.scoped.filter(({ observation }) => observation.day < before), history.imported,
       ),
     ).rows : undefined,
-    calendar: view === "details" || (calendar && view === "overview") ? calendarBalances(history) : undefined,
+    calendar: view === "details" || (calendar && view === "overview") ? calendarBalances(inputs) : undefined,
     overview: view === "overview" || view === "both" ? overviewData(inputs) : undefined,
     performance: view === "performance" || view === "both"
       ? await performanceData(services, inputs, {}, view === "both") : undefined,
