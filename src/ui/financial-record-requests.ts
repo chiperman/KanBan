@@ -13,13 +13,19 @@ export class RecordSaveOutcomeUnknown extends Error {
   }
 }
 
+export class RecordSaveRejected extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export class RecordValuationConflict extends Error {
   constructor(readonly conflicts: BookValuationConflict[]) {
     super("同一天有不同的资产金额，请选择采用哪一条。");
   }
 }
 
-async function saveRecordRequest(
+export async function saveRecordRequest(
   url: string,
   { method, body, cancellation }: {
     method: "POST" | "PATCH";
@@ -52,25 +58,26 @@ async function saveRecordRequest(
     throw new RecordSaveOutcomeUnknown();
   }
   if (response.status >= 400 && payload.ok !== true && typeof payload.error === "string" && payload.error.trim()) {
-    throw new Error(payload.error.trim());
+    throw new RecordSaveRejected(payload.error.trim(), response.status);
   }
   if (!response.ok || payload.ok !== true || "error" in payload)
     throw new RecordSaveOutcomeUnknown();
+  return payload;
 }
 
-export function bookRequest(body: object, cancellation: AbortSignal) {
-  return saveRecordRequest("/api/investment-books", {
+export async function bookRequest(body: object, cancellation: AbortSignal) {
+  await saveRecordRequest("/api/investment-books", {
     method: "POST",
     body,
     cancellation,
   });
 }
 
-export function manualAssetRecordRequest(
+export async function manualAssetRecordRequest(
   sourceId: string, input: ManualAssetRecordInput & { previous: ManualAssetRecord | undefined },
   cancellation: AbortSignal, valuationChoices?: BookValuationChoice[],
 ) {
-  return saveRecordRequest(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {
+  await saveRecordRequest(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {
     method: "PATCH",
     body: { action: "manual-record", ...input, valuationChoices },
     cancellation,

@@ -1,10 +1,13 @@
+import { createDayLookup } from "./asset-history";
 import { decimalAdd, decimalMultiply, decimalSubtract } from "./decimal";
 import { createDailyCashflowTotals, modifiedDietzReturn } from "./investment-cashflows";
 import { firstUnconvertedFundingDay, type analyzeInvestmentBook, type BookRecord } from "./investment-books";
-import { isBookMemberOnDay, type BookMember } from "./source-investment-book";
+import { createBookCarryLimit, isBookMemberOnDay, type BookMember } from "./source-investment-book";
 import type { ReportingCurrency } from "./valuation";
 
 type Ledger = ReturnType<typeof analyzeInvestmentBook>;
+type ValuationMode = "observed" | "analysis";
+type Endpoint = Pick<Ledger["points"][number], "day" | "total" | "netInvestment">;
 type Conversion = (amount: string, from: string, day: string) => string | null;
 type PeriodIssue = "unassigned" | "funding-rate" | "opening" | "before-opening" | "valuation";
 export type Period = { start: string; end: string; includeStart: boolean; calendar?: boolean };
@@ -13,7 +16,7 @@ export function calendarPeriod(first: string, last: string): Period {
   return {start:offsetDay(first,-1),end:last,includeStart:false,calendar:true};
 }
 
-export function periodLabelStart(period: Period) {
+function periodLabelStart(period: Period) {
   return period.calendar ? offsetDay(period.start, 1) : period.start;
 }
 
@@ -61,12 +64,36 @@ export function indexInvestmentBook(ledger: Ledger, unresolved: boolean) {
   const pending = firstUnconvertedFundingDay(records, book.currency);
   const firstDay = [ledger.firstRecordDay, ledger.firstValuationDay].filter((day): day is string => !!day).sort()[0];
   const funding = indexFunding(records, ledger.firstTrendDay ?? "1970-01-01");
-  function read(period: Period) {
+  const carryLimit = createBookCarryLimit(ledger.members);
+  const lastComplete = createDayLookup(ledger.points.filter(point => point.total !== null));
+  const estimates = new Map<string, Endpoint>();
+  function endpoint(day: string, mode: ValuationMode) {
+    const actual = points.get(day);
+    if (mode === "observed" || actual?.total != null || unresolved || !opening || day < opening.day ||
+        (pending && day >= pending)) return actual;
+    const cached = estimates.get(day);
+    if (cached) return cached;
+    const prior = lastComplete(day);
+    if (prior?.total == null || prior.netInvestment == null) return actual;
+    const until = carryLimit(prior.day);
+    if (until && day >= until) return actual;
+    // 只从真实整账估值向前推。估值当天的资金已在余额中，之后的净流入同时增加资产和本金。
+    const { net } = funding({ start: prior.day, end: day, includeStart: false });
+    const estimate = { day: prior.day, total: decimalAdd(prior.total, net),
+      netInvestment: decimalAdd(prior.netInvestment, net) };
+    estimates.set(day, estimate);
+    return estimate;
+  }
+  function read(period: Period, mode: ValuationMode = "observed") {
     const { start, end, includeStart } = period;
     const enters = !!opening && (includeStart || !!period.calendar) && inPeriod(opening.day, period);
     const effective = enters ? opening.day : start;
-    const openingBalance = enters ? opening.amount : points.get(start)?.total ?? null;
-    const point = points.get(end);
+    // 记账以来含首日资金，不能用已含入金的首日估值代替缺失的期初本金。
+    const first = enters || includeStart ? undefined : endpoint(start, mode);
+    const openingBalance = enters ? opening.amount : first?.total ?? null;
+    const point = endpoint(end, mode);
+    const openingCarriedFrom = first && first.day !== start ? first.day : undefined;
+    const closingCarriedFrom = point && point.day !== end ? point.day : undefined;
     const total = point?.total ?? null;
     // 对比资格只取决于这一天的估值和已确认本金，不依赖区间第一天是否恰好有快照。
     const netInvestment = unresolved ? null : point?.netInvestment ?? null;
@@ -84,7 +111,8 @@ export function indexInvestmentBook(ledger: Ledger, unresolved: boolean) {
       pending && pending <= end ? "funding-rate" :
       !opening ? "opening" : !ready ? "before-opening" :
       openingBalance === null || total === null ? "valuation" : null;
-    return { book, active, issue, effective, openingBalance, total, netInvestment, profit, returnRatio, net: flows?.net ?? null,
+    return { book, active, issue, effective, openingBalance, openingCarriedFrom, closingCarriedFrom,
+      total, netInvestment, profit, returnRatio, net: flows?.net ?? null,
       incoming: flows?.incoming ?? null, outgoing: flows?.outgoing ?? null, weighted: flows?.weighted ?? null };
   }
   return { ledger, points, read };
@@ -98,13 +126,15 @@ function converted(row: NativePeriod, period: Period, unit: ReportingCurrency, c
   const currency = convert("1", from, period.end) === null ? from : unit;
   const money = (value: string | null) => value === null || currency === from ? value : convert(value, from, period.end);
   return { book: row.book, currency, active:row.active, issue:row.issue, effective: row.effective, openingBalance: money(row.openingBalance),
+    openingCarriedFrom: row.openingCarriedFrom, closingCarriedFrom: row.closingCarriedFrom,
     total: money(row.total), netInvestment: money(row.netInvestment), profit: money(row.profit), returnRatio: row.returnRatio, net: money(row.net),
     incoming: money(row.incoming), outgoing: money(row.outgoing), weighted: money(row.weighted) };
 }
 
 // 期末汇率仅用于同口径折算，单账收益率用原币，多账按加权本金合算，不能平均收益率。
-export function readInvestmentPeriod(indexes: Index[], period: Period, unit: ReportingCurrency, convert: Conversion) {
-  const rows = indexes.map(index => converted(index.read(period), period, unit, convert));
+export function readInvestmentPeriod(indexes: Index[], period: Period, unit: ReportingCurrency, convert: Conversion,
+  mode: ValuationMode = "observed") {
+  const rows = indexes.map(index => converted(index.read(period, mode), period, unit, convert));
   // 空账本保留在明细供设置。只剔除从未开始的账本，有资金或有来源、缺估值的账本仍会阻止错误合计。
   const included = rows.filter(row => row.active);
   const single = included.length === 1 ? included[0] : undefined;
@@ -118,6 +148,8 @@ export function readInvestmentPeriod(indexes: Index[], period: Period, unit: Rep
   const net = combine("net");
   const weighted = combine("weighted");
   const start = included.map(row => row.effective).sort()[0] ?? period.start;
+  // 自然期间用前一日收盘作为基准，期间内才开始记账时展示实际起算日。
+  const displayStart = start > period.start ? start : periodLabelStart(period);
   const span = period.end > start ? String(Date.parse(period.end) - Date.parse(start)) : null;
   let returnRatio = single?.returnRatio ?? null;
   if (!single && openingBalance !== null && profit !== null && weighted !== null && net !== null) {
@@ -127,7 +159,7 @@ export function readInvestmentPeriod(indexes: Index[], period: Period, unit: Rep
       span, weightedSum: decimalSubtract(weighted, decimalAdd(...delay)), net, hasFlows: true,
     }, start === period.end && (period.includeStart || !!period.calendar));
   }
-  return { period, rows, currency, profit, returnRatio, openingBalance, net, incoming: combine("incoming"),
+  return { period, displayStart, rows, currency, profit, returnRatio, openingBalance, net, incoming: combine("incoming"),
     outgoing: combine("outgoing"), total: combine("total"), netInvestment: combine("netInvestment"), missingFX };
 }
 

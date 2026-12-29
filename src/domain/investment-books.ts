@@ -229,6 +229,15 @@ export function bookValuationMoveIssue(rows: readonly BookRecord[], record: Book
   return occupied ? `${day} 已有账本总额，请更正当天的记录或选择其他日期。` : null;
 }
 
+export function matchingBookFlows(
+  records: readonly BookRecord[], book: typeof INVESTMENT_BOOKS[number],
+  kind: "deposit" | "withdrawal", day: string, amount: string,
+) {
+  if (!isSourceInvestmentRecordAmount(amount, kind)) return [];
+  return records.filter(row => !row.voidedAt && row.bookId === book.id && row.kind === kind &&
+    row.day === day && row.currency === book.currency && sameBookAmount(row, amount));
+}
+
 export function bookFundingDateIssue(
   rows: readonly BookRecord[], bookId: InvestmentBookId, draft?: Pick<BookRecord, "day" | "kind" | "replacesId">,
 ) {

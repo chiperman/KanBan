@@ -2,13 +2,13 @@ import type { ReactNode } from "react";
 import type { InvestmentBookId } from "@/domain/investment-books";
 import type { InvestmentPeriod } from "@/domain/investment-periods";
 import { VibeButton } from "../vibe/vibe-button";
+import { periodIssueReason } from "./shared";
 
 export type PeriodActions = {
   opening(id: InvestmentBookId): void;
   valuation(id: InvestmentBookId, day: string): void;
   canRecord(id: InvestmentBookId, day: string): boolean;
   importHistory(id?: InvestmentBookId): void;
-  settings(): void;
   manage(): void;
 };
 
@@ -26,28 +26,16 @@ export function PeriodNotice({ result, actions, children }: {
   let action: ReactNode;
   if (!active.length) {
     message = "这个区间还没有账本记录。";
-    action = <VibeButton type="button" variant="text" size="compact" onClick={actions.settings}>账本设置</VibeButton>;
+    action = <VibeButton type="button" variant="text" size="compact"
+      onClick={() => actions.importHistory(rows.length === 1 ? rows[0].book.id : undefined)}>导入历史</VibeButton>;
   } else if (missing.length) {
-    const reasons = missing.map(row => {
-      const name = row.book.name;
-      switch (row.issue) {
-        case "unassigned": return "请先核对上方的旧资金归属";
-        case "funding-rate": return name + "缺少结单汇率";
-        case "opening": return name + "未设置期初本金";
-        case "before-opening": return "区间起点早于" + name + "期初本金日";
-        case "valuation": {
-          const dates = [];
-          if (row.openingBalance === null) dates.push(period.start);
-          if (row.total === null && !dates.includes(period.end)) dates.push(period.end);
-          return name + "缺少 " + dates.join(" 和 ") + " 的估值";
-        }
-      }
-    });
+    const reasons = missing.map(row => row.issue === "unassigned"
+      ? "请先核对上方的旧资金归属" : periodIssueReason(row, period));
     message = [...new Set(reasons)].join("，") + "，" + unavailable + "。";
     const next = missing.find(row => row.issue === "opening" || row.issue === "valuation") ?? missing[0];
     const { id, name } = next.book;
     if (next.issue === "opening") {
-      action = <VibeButton type="button" variant="text" size="compact" onClick={() => actions.opening(id)}>
+      action = rows.length > 1 && <VibeButton type="button" variant="text" size="compact" onClick={() => actions.opening(id)}>
         设置{missing.length > 1 && name}期初本金
       </VibeButton>;
     } else if (next.issue === "valuation") {

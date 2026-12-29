@@ -1,7 +1,8 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
-import type { TrendBounds } from "./layout";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Curve } from "recharts";
 
-import { type AssetTrendChartPoint, type AssetTrendEvent } from "./shared";
+import { alignedVertexIndex, type TrendVertex } from "./interpolate";
+import type { AssetTrendChartPoint, AssetTrendChartProps, AssetTrendEvent } from "./shared";
 
 export function FundingEventMarker({
   cx,
@@ -33,53 +34,75 @@ export function FundingEventMarker({
   );
 }
 
-type CurveFundingMarker = {
-  day: string;
-  cx: number;
-  cy: number;
-  kinds: AssetTrendEvent["kind"][];
+// 只在有观测的范围内定位。缺估值日保留它在相邻两个顶点之间的横向比例。
+function fundingAnchors(points: AssetTrendChartPoint[], values: (number | null)[], frameCount: number) {
+  const indices = values.flatMap((value, i) => value === null ? [] : [i]);
+  const last = indices.at(-1);
+  if (!frameCount || last === undefined) return [];
+  let vertex = -1;
+  return points.flatMap(({ day, events }, i) => {
+    if (indices[vertex + 1] === i) vertex++;
+    if (!events?.length || vertex < 0 || i > last) return [];
+    const left = alignedVertexIndex(vertex, indices.length, frameCount);
+    const observed = indices[vertex] === i;
+    const right = observed ? left : alignedVertexIndex(vertex + 1, indices.length, frameCount);
+    const fraction = observed ? 0 : (i - indices[vertex]) / (indices[vertex + 1] - indices[vertex]);
+    return [{ day, kinds: events.map(event => event.kind), left, right, fraction }];
+  });
+}
+
+type FundingCurve = {
+  vertices: TrendVertex[];
+  type: NonNullable<AssetTrendChartProps["lineType"]>;
 };
 
-// 真实估值走共用坐标。估值空缺时只从已绘制的路径量取标记位置，提示和收益数据仍保留空值。
-export function FundingEventOverlay({ points, values, bounds, pathRef, type }: {
+// 单调曲线每段的两端斜率只依赖各自相邻顶点。用相同线型量取局部路径，避免逐帧扫描整段历史。
+function GapMarker({ vertices, type, cx, kinds }: FundingCurve & {
+  cx: number;
+  kinds: AssetTrendEvent["kind"][];
+}) {
+  const path = useRef<SVGPathElement>(null);
+  const [cy, setCy] = useState<number>();
+  useLayoutEffect(() => {
+    const curve = path.current!;
+    let lower = 0;
+    let upper = curve.getTotalLength();
+    while (upper - lower > 0.01) {
+      const middle = (lower + upper) / 2;
+      if (curve.getPointAtLength(middle).x < cx) lower = middle;
+      else upper = middle;
+    }
+    setCy(curve.getPointAtLength((lower + upper) / 2).y);
+  }, [vertices, cx, type]);
+  return <>
+    <defs><Curve pathRef={path} points={vertices} type={type} layout="horizontal" /></defs>
+    <FundingEventMarker cx={cx} cy={cy} kinds={kinds} />
+  </>;
+}
+
+// 资金点跟随主线当前帧。缺估值时只量取绘图位置，提示和收益数据仍保留空值。
+export function FundingEventOverlay({ points, values, vertices, type }: FundingCurve & {
   points: AssetTrendChartPoint[];
   values: (number | null)[];
-  bounds: TrendBounds;
-  pathRef: RefObject<SVGPathElement | null>;
-  type: string;
 }) {
-  const [markers, setMarkers] = useState<CurveFundingMarker[]>([]);
-  useLayoutEffect(() => {
-    const first = values.findIndex(value => value !== null);
-    const last = values.findLastIndex(value => value !== null);
-    const path = pathRef.current;
-    const nextMarkers: CurveFundingMarker[] = [];
-    for (let i = first; i >= 0 && i <= last; i++) {
-      const { day, events } = points[i];
-      if (!events?.length) continue;
-      const cx = bounds.x(i);
-      const value = values[i];
-      let cy: number;
-      if (value === null) {
-        const length = path?.getTotalLength();
-        if (!path || !length) continue;
-        let lower = 0;
-        let upper = length;
-        for (let iteration = 0; iteration < 28; iteration++) {
-          const middle = (lower + upper) / 2;
-          if (path.getPointAtLength(middle).x < cx) lower = middle;
-          else upper = middle;
-        }
-        cy = path.getPointAtLength((lower + upper) / 2).y;
-      } else cy = bounds.y(value);
-      nextMarkers.push({ day, cx, cy, kinds: events.map(event => event.kind) });
-    }
-    setMarkers(nextMarkers);
-  }, [points, values, bounds, pathRef, type]);
-
-  return markers.map(marker => (
-    <g className="recharts-reference-dot" key={marker.day}><FundingEventMarker {...marker} /></g>
-  ));
+  const anchors = useMemo(() => fundingAnchors(points, values, vertices.length), [points, values, vertices.length]);
+  return anchors.map(({ day, kinds, left, right, fraction }) => {
+    const a = vertices[left];
+    const cx = a.x + (vertices[right].x - a.x) * fraction;
+    // 区间缩短时，两个目标顶点之间可能仍有未收拢的旧顶点。
+    let index = left;
+    while (index < right && vertices[index + 1].x <= cx) index++;
+    const point = vertices[index];
+    return (
+      <g className="recharts-reference-dot" key={day}>
+        {point.x === cx ? (
+          <FundingEventMarker cx={cx} cy={point.y} kinds={kinds} />
+        ) : (
+          <GapMarker vertices={vertices.slice(Math.max(0, index - 1), index + 3)} type={type} cx={cx} kinds={kinds} />
+        )}
+      </g>
+    );
+  });
 }
 
 export function FundingEventLegend({ points }: { points: AssetTrendChartPoint[] }) {

@@ -135,6 +135,15 @@ export function latestReportingRates(rates: readonly AssetExchangeRate[] = []): 
   return REPORTING_QUOTES.flatMap(currency => latest.get(currency) ?? []);
 }
 
+/** 当前日合并最新参考汇率，历史严格限于相应观测日。 */
+export function bookCurrencyConverter(
+  currency: ReportingCurrency, history: Record<string, AssetExchangeRate[]>, today: string, live: AssetExchangeRate[],
+) {
+  const current = latestReportingRates([...live, ...(history[today] ?? [])]);
+  return (amount: string, native: string, day: string) =>
+    convertCurrencyAmount(amount, native, currency, day === today ? current : history[day] ?? []);
+}
+
 export function sourceReportingConversionRates(
   source: {
     snapshot: Pick<AssetSnapshot, "exchangeRates">;

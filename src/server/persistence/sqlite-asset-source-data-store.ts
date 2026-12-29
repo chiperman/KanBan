@@ -1,3 +1,5 @@
+import { positionDetails } from "@/domain/position-observation";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
@@ -66,6 +68,14 @@ export class SqliteAssetSourceDataStore {
 
   writeSnapshotAndSync(source: Pick<AssetSourceSummary, "id" | "snapshot" | "sync">): void {
     const sync = normalizeAssetSyncState(source.sync);
+    const at = source.snapshot.syncedAt;
+    if (sync.status === "current" && sync.lastSuccessfulAt === at && Number.isFinite(Date.parse(at)) &&
+        (source.snapshot.holdings.length || source.snapshot.coverage?.status === "complete")) {
+      this.database.prepare(`INSERT INTO holding_observations VALUES (?,?,?,?)
+        ON CONFLICT(day,source_id) DO UPDATE SET observed_at=excluded.observed_at, details_json=excluded.details_json
+        WHERE julianday(excluded.observed_at) > julianday(holding_observations.observed_at)`)
+        .run(source.id, shanghaiDay(at), at, JSON.stringify(positionDetails(source.snapshot)));
+    }
     this.database
       .prepare(`
         INSERT OR REPLACE INTO asset_source_snapshots (

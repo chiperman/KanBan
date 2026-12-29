@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { decimalCompare, decimalDivide } from "@/domain/decimal";
+import { readPerformancePeriod, type PerformancePeriod } from "@/domain/investment-analysis";
 import { investmentTrendValues, rangeDays } from "@/domain/investment-performance-trend";
 import type { BookRecord, InvestmentBookId } from "@/domain/investment-books";
-import { calendarPeriod, offsetDay, readInvestmentPeriod, type InvestmentIndex, type InvestmentPeriod, type Period } from "@/domain/investment-periods";
+import { calendarPeriod, offsetDay, type InvestmentIndex, type InvestmentPeriod, type Period } from "@/domain/investment-periods";
 import { DEFAULT_MARKET_BENCHMARK_SYMBOLS, type MarketBenchmarkSymbol } from "@/domain/market-benchmark";
 import { AssetGlobalRefreshControl } from "../asset-refresh-controls";
 import { AssetTrendPanel, AssetTrendRangeControls, type AssetTrendRangeSelection } from "../asset-trend-panel";
@@ -17,6 +18,7 @@ import { VibeIcon } from "../vibe/vibe-icon";
 import { VibeSegmentedControl } from "../vibe/vibe-segmented-control";
 import { BookComposition, type FlowKind } from "./composition";
 import { buildBookChartFunding } from "./model";
+import { DEFAULT_PERFORMANCE_PRESET } from "./navigation";
 import { PeriodNotice, type PeriodActions } from "./period-notice";
 import { PeriodValue } from "./period-values";
 import { useBookReporting } from "./reporting";
@@ -38,13 +40,39 @@ type Props = {
   actions: PeriodActions;
 };
 
+function estimateNotes(result: PerformancePeriod, { rate, baseline, coveredBy }: {
+  rate?: boolean;
+  baseline?: PerformancePeriod;
+  coveredBy?: PerformancePeriod;
+} = {}) {
+  const active = result.rows.filter(row => row.active);
+  const notes: string[] = [];
+  for (const { book, openingCarriedFrom, closingCarriedFrom: last } of active) {
+    const first = baseline ? baseline.rows.find(row => row.book.id === book.id)?.closingCarriedFrom : openingCarriedFrom;
+    const name = active.length > 1 ? book.name : "";
+    const shown = coveredBy?.rows.find(row => row.active && row.book.id === book.id);
+    const covered = (day: string) => shown?.openingCarriedFrom === day || shown?.closingCarriedFrom === day;
+    if (first && first !== last && !covered(first)) notes.push(`${name}期初沿用 ${first} 估值`);
+    if (last && !covered(last)) notes.push(`${name}${first && first !== last ? "期末" : ""}沿用 ${last} 估值`);
+  }
+  // 单账收益率按原币计算，折算金额用到的汇率不影响这条曲线。
+  if (!rate || active.length > 1) {
+    for (const { quote, day } of result.carriedRates) {
+      if (!coveredBy?.carriedRates.some(rate => rate.quote === quote && rate.day === day)) {
+        notes.push(`USD/${quote} 沿用 ${day} 汇率`);
+      }
+    }
+  }
+  return notes;
+}
+
 function BookBreakdown({ result, visible, scheme, onBook }: Pick<Props, "visible" | "scheme" | "onBook"> & {result: InvestmentPeriod}) {
   const maximum = result.rows.reduce((max, row) => {
     const absolute = row.profit?.replace(/^-/, "") ?? "0";
     return row.currency === result.currency && decimalCompare(absolute, max) > 0 ? absolute : max;
   }, "0");
   return <section className="book-breakdown slim-section">
-    <div className="slim-row"><h2>账本表现</h2><small>{dateSpan(result.period.start, result.period.end)}</small></div>
+    <div className="slim-row"><h2>账本表现</h2><small>{dateSpan(result.displayStart, result.period.end)}</small></div>
     <div className="slim-table-wrap">
       <table className="slim-table">
         <thead><tr><th>账本</th><th>投资收益</th><th>收益率</th><th>净流入</th><th>期末资产</th></tr></thead>
@@ -74,7 +102,11 @@ function BookBreakdown({ result, visible, scheme, onBook }: Pick<Props, "visible
 }
 
 // 指数返回和指针移动只更新走势图，不重新渲染收益摘要、账本表现和资金明细。
-function PerformanceChart({ label, scope, latestDay, startDay, comparisonInput, ...panel }: ComponentProps<typeof AssetTrendPanel> & {
+function PerformanceChart({ label, scope, latestDay, startDay, comparisonInput, series, curve, funding, ...panel }:
+  Omit<ComponentProps<typeof AssetTrendPanel>, "points" | "currency"> & {
+  series: PerformancePeriod[];
+  curve: "return" | "profit";
+  funding: ReturnType<typeof buildBookChartFunding>;
   label: string;
   scope: string;
   latestDay?: string;
@@ -95,7 +127,28 @@ function PerformanceChart({ label, scope, latestDay, startDay, comparisonInput, 
     assetScopeLabel: label, comparison, enabledSymbols: symbols, returnComparison: true,
   } : null, [comparisonInput.visible, label, comparison, symbols]);
 
-  return <AssetTrendPanel {...panel}
+  const reporting = useBookReporting();
+  const baselineDay = comparison?.baselineDay;
+  const chart = useMemo(() => {
+    // 指数可能从区间中途开始，提示也要使用共同基准日实际沿用的估值。
+    const baseline = baselineDay && baselineDay !== startDay
+      ? series.find(row => row.period.end === baselineDay) : undefined;
+    const { currency, amounts } = investmentTrendValues(series, curve, reporting.currency);
+    const points = series.map((row, index) => {
+      const day = row.period.end;
+      const amount = amounts[index];
+      const notes = row.total != null && (!baseline || day >= baseline.period.end)
+        ? estimateNotes(row, { rate: curve === "return", baseline }) : [];
+      return { day, amount, events: funding.byDay.get(day), observed: row.total != null && !notes.length,
+        estimateNotes: notes.length ? notes : undefined,
+        unavailableLabel: row.missingFX && row.total === null && row.rows.filter(item => item.active).length > 1
+          ? "缺少可用历史汇率" : undefined,
+        status: amount === null ? "incomplete" as const : notes.length ? "expired" as const : "complete" as const };
+    });
+    return { points, currency };
+  }, [curve, series, reporting.currency, funding, baselineDay, startDay]);
+
+  return <AssetTrendPanel {...panel} {...chart}
     benchmark={benchmark}
     metricControls={<>
       {panel.metricControls}
@@ -125,13 +178,14 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
     { start, end, includeStart: preset === "all" }, [start, end, preset, year]);
   const records = useMemo(() => indexes.flatMap(entry => entry.ledger.records), [indexes]);
   const funding = useMemo(() => buildBookChartFunding(records, history), [records, history]);
-  const read = useCallback((period: Period) => readInvestmentPeriod(indexes, period, reporting.currency, reporting.convert),
+  const read = useCallback((period: Period) => readPerformancePeriod(indexes, period, reporting.currency, reporting.analysisRates),
     [indexes, reporting]);
   const series = useMemo(() => days.map(day => read({ ...basis, end: day })), [read, days, basis]);
   const byDay = useMemo(() => new Map(series.map(row => [row.period.end, row])), [series]);
   const valid = useMemo(() => series.filter(row => row.total != null).map(row => row.period.end), [series]);
   const scope = label + preset + start + end + (year ?? "");
-  const selection = useTrendSelection(valid, { ...trendRange, currentDay, firstDay, annual:{year,years,onYear}, scope });
+  const selection = useTrendSelection(valid, { ...trendRange, currentDay, firstDay, annual:{year,years,onYear}, scope, includesEstimates:true },
+    DEFAULT_PERFORMANCE_PRESET);
   const { selectedDay, from } = selection;
   const result = useMemo(() => {
     const last = basis.includeStart && valid.length ? valid.at(-1)! : end;
@@ -141,17 +195,13 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
   }, [read, valid, basis, end, selectedDay, from, byDay]);
   const today = useMemo(() => read({ start: offsetDay(currentDay, -1), end: currentDay, includeStart:false, calendar:true }),
     [read,currentDay]);
+  const estimates = visible ? estimateNotes(result) : [];
+  const todayEstimates = visible && today.profit !== null ? estimateNotes(today, { coveredBy: result }) : [];
+  const summaryNotes = [
+    estimates.length ? `估算依据 · ${estimates.join("，")}` : "",
+    todayEstimates.length ? `今日收益估算 · ${todayEstimates.join("，")}` : "",
+  ].filter(Boolean);
   const rate = curve === "return";
-  const chart = useMemo(() => {
-    const { currency, amounts } = investmentTrendValues(series, curve, reporting.currency);
-    const points = series.map((row, index) => {
-      const day = row.period.end;
-      const amount = amounts[index];
-      return { day, amount, events: funding.byDay.get(day), observed: row.total != null,
-        status: amount === null ? "incomplete" as const : "complete" as const };
-    });
-    return { points, currency };
-  }, [curve, series, reporting.currency, funding]);
   const benchmarkRows = useMemo(() => {
     const rows = series.map(({ period, total, netInvestment }) => ({ day:period.end, total, netInvestment }));
     // 年度比较也以上年末为基准，图表本身仍从元旦开始。
@@ -187,10 +237,10 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
     .filter(member => member.confirmed && isBookMemberOnDay(member, currentDay))
     .map(member => member.sourceId)));
   function compositionYearControl() {
-    const value = selectedDay ? "range" : year ?? (preset === "all" ? "all" : "range");
-    return <VibeSelect fieldId="composition-year" hideLabel variant="compact" label="资产构成年份"
+    const value = selectedDay ? null : year ?? (preset === "all" ? "all" : null);
+    return <VibeSelect fieldId="composition-year" hideLabel variant="compact" label="资产构成区间"
+      placeholder={selectedDay ? "所选区间" : preset === "7d" ? "1周" : preset === "1m" ? "1月" : "自定义"}
       options={[
-        ...(value === "range" ? [{value:"range",label:"按年",disabled:true}] : []),
         ...years.map(value => ({value,label:value + " 年"})),
         {value:"all",label:"记账以来"},
       ]} value={value} onValueChange={next => {
@@ -216,12 +266,16 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
       </div>
       <div className="earnings-secondary">
         <article><small>投资收益率</small><PeriodValue value={result.returnRatio} visible={visible} scheme={scheme} live /></article>
-        <article><small>今日收益</small><PeriodValue currency={today.currency} value={today.profit} scheme={scheme} visible={visible} empty="待更新" /></article>
+        <article>
+          <small>今日收益</small>
+          <PeriodValue currency={today.currency} value={today.profit} scheme={scheme} visible={visible} empty="待更新" />
+        </article>
         <VibeButton type="button" variant="text" onClick={() => onFunds(result.period,"all")}>
           <small>区间净流入 <VibeIcon name="arrow-up-right" /></small>
           <PeriodValue currency={result.currency} value={result.net} signed visible={visible} live />
         </VibeButton>
       </div>
+      {summaryNotes.length > 0 && <small className="earnings-note">{summaryNotes.join("。")}</small>}
       {visible && <PeriodNotice result={result} actions={actions}>
         {comparable && <VibeButton type="button" variant="text" size="compact"
           onClick={() => selection.chart.range.onChange("custom", comparable)}>
@@ -235,7 +289,7 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
       <PerformanceChart hideRange chartHeight={260} label={label} scope={JSON.stringify([scope, selectedDay, from])}
         startDay={basis.start} latestDay={lastPoint?.period.end}
         comparisonInput={{ points: benchmarkRows, records, sources, visible: benchmarkVisible, combinedRatio: compare }}
-        ariaLabel={label + (rate ? "收益率走势" : "累计收益走势")} points={chart.points} currency={chart.currency}
+        ariaLabel={label + (rate ? "收益率走势" : "累计收益走势")} series={series} curve={curve} funding={funding}
         showLineGlow={false} animateCurrencyChange={!rate} variant="source"
         lineType={single && !single.book.automatic ? "stepAfter" : "monotone"}
         formatAmount={bookMoney} isSensitiveHidden={!visible}
@@ -248,7 +302,8 @@ export function BookPerformanceView({ year, years, onYear, indexes, history, tre
           else selection.select(day);
         }}
         expandedDetails={<div className="slim-actions">{selection.controls}
-          <PeriodValue scheme={scheme} value={result.profit} visible={visible} currency={result.currency} /></div>}
+          <PeriodValue scheme={scheme} value={result.profit} visible={visible} currency={result.currency} />
+          {estimates.length > 0 && <small>估算依据 · {estimates.join("，")}</small>}</div>}
       />
     </section>
     {single && <BookComposition yearControl={compositionYearControl()} result={result} onFunds={kind => onFunds(result.period,kind)} visible={visible} scheme={scheme} />}

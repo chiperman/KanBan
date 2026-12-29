@@ -6,7 +6,7 @@ import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { type BookRecord } from "@/domain/investment-books";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
-import { type InvestmentPeriod, type InvestmentIndex, inPeriod, periodLabelStart } from "@/domain/investment-periods";
+import { type InvestmentPeriod, type InvestmentIndex, inPeriod } from "@/domain/investment-periods";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { accountHref } from "../portfolio-navigation";
 import type { ProfitColorScheme } from "../profit-color-scheme";
@@ -87,7 +87,7 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
   const back = new URLSearchParams(params.toString());
   if (query) back.set("sourceQuery",query);
   else back.delete("sourceQuery");
-  const title = interval ? `${periodLabelStart(period)} – ${period.end}` : yearly ? date.slice(0,7) : date;
+  const title = interval ? `${result.displayStart} – ${period.end}` : yearly ? date.slice(0,7) : date;
   function pane(balance: boolean) {
     setEarningsParams({pane:balance ? "balance" : undefined});
   }
@@ -155,6 +155,5 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
         {!filtered.length && <p className="slim-empty">{heading}没有{filter === "all" ? "出入金" : labels[filter]}</p>}
       </>}
     </div>
-    <VibeButton type="button" variant="text" size="compact" onClick={actions.manage}>管理记录 <VibeIcon name="arrow-right" /></VibeButton>
   </aside>;
 }

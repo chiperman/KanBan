@@ -1,6 +1,7 @@
+import { createDayLookup } from "@/domain/asset-history";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { hasDailyAmount } from "@/domain/daily-asset-snapshots";
-import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
+import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { missingRateLabel, trendRateMessages, type AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import type { AssetSourceView } from "./types";
@@ -20,8 +21,8 @@ export function indexSourceTrend(
     }
     return byDay.get(day);
   }
-  const recordOn = manualRecords && createManualRecordLookup(manualRecords);
-  const bookOn = trendHistory && createManualRecordLookup(trendHistory.records);
+  const recordOn = manualRecords && createDayLookup(manualRecords);
+  const bookOn = trendHistory && createDayLookup(trendHistory.records);
   return { sourceOn, recordOn, bookOn, until: trendHistory?.until };
 }
 

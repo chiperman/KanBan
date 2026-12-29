@@ -1,7 +1,7 @@
 import {
   activeBookRecords, automaticBookValues, projectInvestmentBook, bookHistoryPrefix, prepareBookHistoryImport, createManualBookBalance, investmentBook, migrateInvestmentBooks, sourceBookId,
   changesBookRecord, dailyAssetRecordId, isBookRecordInScope, keepsAutomaticValuation, legacyCashflowReview, legacyFundingKind,
-  bookValuationMoveIssue, linkedFundingRecordIds, manualBookValuations, validateBookLegacyCoverage, validateInvestmentBookState,
+  bookValuationMoveIssue, linkedFundingRecordIds, matchingBookFlows, manualBookValuations, validateBookLegacyCoverage, validateInvestmentBookState,
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
@@ -212,6 +212,24 @@ export class InvestmentBookLedger {
   save(bookId: InvestmentBookId, value: unknown, capturedAt: string, choices?: unknown): void {
     this.saveRecord(this.read(), bookId, value, capturedAt, choices);
   }
+  // 在同一个写事务里复核同日同额流水。二次确认只对看到的这组流水和当前输入有效。
+  confirmFunding(bookId: InvestmentBookId, record: Pick<BookRecord, "id" | "day" | "amount" | "currency" | "note"> & {
+    kind: "deposit" | "withdrawal";
+  }, capturedAt: string, confirmedDuplicate?: string) {
+    const state = this.read();
+    const matches = matchingBookFlows(state.records, investmentBook(bookId), record.kind, record.day, record.amount);
+    if (matches.length) {
+      const key = createHash("sha256").update(JSON.stringify([bookId, record, matches.map(row => row.id)])).digest("hex");
+      if (key !== confirmedDuplicate) return key;
+    }
+    this.saveRecord(state, bookId, record, capturedAt);
+    return null;
+  }
+
+  manualBalances() {
+    return this.readModel.listManualAssetRecordsSync();
+  }
+
   private automaticAmounts(state: InvestmentBookState, bookId: InvestmentBookId, days: string[], capturedAt: string) {
     const sources = this.readModel.listSourcesSync();
     const manualRecords = this.readModel.listManualAssetRecordsSync();

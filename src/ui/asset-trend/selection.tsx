@@ -9,7 +9,7 @@ export function dateSpan(first: string, last: string) {
   return [first, last].map(day => day.slice(offset).replaceAll("-", "/")).join(" – ");
 }
 
-export function useTrendSelection(days: string[], range: AssetTrendRange & {scope?:string}, defaultPreset: "1m" | "all" = "1m", initial?: { day: string; from?: string }) {
+export function useTrendSelection(days: string[], range: AssetTrendRange & {scope?:string; includesEstimates?:boolean}, defaultPreset: "1m" | "all" = "1m", initial?: { day: string; from?: string }) {
   const [selection, setSelection] = useState<typeof initial>(initial);
   const [hoverDay, setHoverDay] = useState<string>();
   const [notice, setNotice] = useState("");
@@ -35,7 +35,7 @@ export function useTrendSelection(days: string[], range: AssetTrendRange & {scop
   function select(day: string) {
     if (!day) return latest();
     if (!days.includes(day)) {
-      setNotice(day + " 没有完整记录，保留当前选择。");
+      setNotice(day + (range.includesEstimates ? " 没有可用估值，保留当前选择。" : " 没有完整记录，保留当前选择。"));
       return;
     }
     setHoverDay(undefined);
@@ -45,13 +45,14 @@ export function useTrendSelection(days: string[], range: AssetTrendRange & {scop
   function drag(startDay: string, endDay: string) {
     const inside = days.filter(day => day >= startDay && day <= endDay);
     if (inside.length < 2) {
-      setNotice("区间内不足两条完整记录，请扩大选择范围。");
+      setNotice(range.includesEstimates ? "区间内不足两个可用日期，请扩大选择范围。" : "区间内不足两条完整记录，请扩大选择范围。");
       return;
     }
     const first = inside[0], last = inside[inside.length - 1];
     setHoverDay(undefined);
     setSelection({ from: first, day: last });
-    setNotice(first === startDay && last === endDay ? "" : "按区间内首末两条完整记录计算。");
+    setNotice(first === startDay && last === endDay ? "" : range.includesEstimates
+      ? "按区间内首末两个可用日期计算。" : "按区间内首末两条完整记录计算。");
   }
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
@@ -82,12 +83,12 @@ export function useTrendSelection(days: string[], range: AssetTrendRange & {scop
   const controls = (selectedDay || (range.customRange && !range.annual)) && <div className="snapshot-picker">
     <VibeButton type="button" variant="text" size="compact" onClick={latest}>回到最新</VibeButton>
     {selectedDay && <>
-      <VibeButton type="button" variant="text" size="compact" aria-label="上一条快照"
+      <VibeButton type="button" variant="text" size="compact" aria-label={range.includesEstimates ? "上一个日期" : "上一条快照"}
         disabled={index === 0} onClick={() => step(-1)}>‹</VibeButton>
-      <VibeSelect fieldId={id} label="历史资产快照" hideLabel variant="compact"
+      <VibeSelect fieldId={id} label={range.includesEstimates ? "收益分析日期" : "历史资产快照"} hideLabel variant="compact"
         value={selectedDay} onValueChange={select}
         options={days.map(day => ({ label: day, value: day })).reverse()} />
-      <VibeButton type="button" variant="text" size="compact" aria-label="下一条快照"
+      <VibeButton type="button" variant="text" size="compact" aria-label={range.includesEstimates ? "下一个日期" : "下一条快照"}
         disabled={index === days.length - 1} onClick={() => step(1)}>›</VibeButton>
     </>}
   </div>;

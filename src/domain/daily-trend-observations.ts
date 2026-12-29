@@ -1,7 +1,7 @@
-import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
+import { createDayLookup, type DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import type { AssetExchangeRate } from "@/domain/assets";
 import { withDailyConversions } from "@/domain/daily-asset-snapshots";
-import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
+import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { historicalRecordTotals } from "@/domain/valuation";
 
 export type TrendRange = "7d" | "30d" | "90d" | "1y" | "all";
@@ -89,7 +89,7 @@ export function manualSourceTrendEntries(
     rates(): AssetExchangeRate[] | undefined;
   }[],
 ): SourceTrendEntry[] {
-  const recordOn = createManualRecordLookup(records);
+  const recordOn = createDayLookup(records);
   const entries: SourceTrendEntry[] = [];
   for (const { day, total: saved, rates } of observations) {
     const record = recordOn(day);

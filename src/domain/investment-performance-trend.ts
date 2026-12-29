@@ -45,7 +45,7 @@ export type InvestmentPerformanceCustomRange = {
 
 const DAY_MS = 86_400_000;
 
-function dayAtMonthOffset(day: string, offset: number): string {
+export function dayAtMonthOffset(day: string, offset: number): string {
   const [year, month, date] = day.split("-").map(Number);
   const targetMonth = new Date(Date.UTC(year, month - 1 + offset, 1));
   const targetYear = targetMonth.getUTCFullYear();

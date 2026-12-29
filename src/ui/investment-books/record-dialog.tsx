@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { decimalCompare } from "@/domain/decimal";
-import { INVESTMENT_BOOKS, type InvestmentBookId, bookFundingDateIssue, bookValuationMoveIssue, changesBookRecord, keepsAutomaticValuation, type BookRecord } from "@/domain/investment-books";
+import { INVESTMENT_BOOKS, type InvestmentBookId, bookFundingDateIssue, bookValuationMoveIssue, changesBookRecord, keepsAutomaticValuation, matchingBookFlows, type BookRecord } from "@/domain/investment-books";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { useRecordVisibility } from "@/ui/financial-record-dialog";
 import { bookRequest } from "@/ui/financial-record-requests";
@@ -109,9 +109,7 @@ export function RecordDialog({
     : amount !== original.amount || note !== original.note || draft.source !== original.source;
   const { hidden, reveal } = useRecordVisibility(id);
   const duplicate = !record && (kind === "deposit" || kind === "withdrawal") &&
-    /^\d+(?:\.\d+)?$/.test(amount) && records.some(row =>
-      !row.voidedAt && row.bookId === book.id && row.kind === kind && row.day === day &&
-      row.currency === book.currency && decimalCompare(row.amount, amount) === 0);
+    matchingBookFlows(records, book, kind, day, amount).length > 0;
   const checkHref = asset
     ? managedRecordsHref("valuations", book.id, { recordDay: inputDay, recordSource: sourceId })
     : managedRecordsHref(kind === "valuation" ? "valuations" : "funds", book.id, { recordId: id });

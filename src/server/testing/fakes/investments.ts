@@ -78,7 +78,7 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     private readonly snapshots: DailyAssetSnapshots,
   ) {}
 
-  private run<T>(operation: (ledger: InvestmentBookLedger) => T | Promise<T>): Promise<T> {
+  run<T>(operation: (ledger: InvestmentBookLedger) => T | Promise<T>): Promise<T> {
     const result = this.pending.then(async () => {
       const [sources, cashflows, histories, sourceRecords, manualRecords, observations] = await Promise.all([
         this.sources.list(), this.cashflows.list(),
