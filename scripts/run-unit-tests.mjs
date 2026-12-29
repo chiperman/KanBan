@@ -16,8 +16,13 @@ export function discoverUnitTests(root = process.cwd()) {
   return ['scripts', 'src'].flatMap(walk).sort();
 }
 
-export function runUnitTests(root = process.cwd()) {
-  const files = discoverUnitTests(root);
+export function runUnitTests(root = process.cwd(), scope) {
+  const files = discoverUnitTests(root).filter(file => {
+    const cli = path.matchesGlob(file, 'src/server/asset-sources/longbridge-serve-*.test.ts');
+    if (scope === '--longbridge-cli') return cli;
+    if (scope === '--except-longbridge-cli') return !cli;
+    return true;
+  });
   if (!files.length) throw new Error('未发现离线单元测试');
   const child = spawnSync(process.execPath, [
     '--experimental-transform-types', '--import', './scripts/register-ts-alias.mjs',
@@ -28,5 +33,5 @@ export function runUnitTests(root = process.cwd()) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = runUnitTests();
+  process.exitCode = runUnitTests(process.cwd(), process.argv[2]);
 }
