@@ -145,6 +145,8 @@ export class DashboardSchema {
           ),
         PRIMARY KEY (day, source_id)
       ) STRICT;
+      CREATE INDEX IF NOT EXISTS source_trend_by_source_day
+        ON daily_asset_source_trend_observations(source_id, day);
       CREATE TABLE IF NOT EXISTS imported_asset_source_history_observations (
         source_id TEXT NOT NULL REFERENCES asset_sources(id) ON DELETE CASCADE,
         day TEXT NOT NULL,

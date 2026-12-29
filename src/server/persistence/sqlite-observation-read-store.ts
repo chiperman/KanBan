@@ -6,13 +6,13 @@ import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-tre
 import { manualTrendOpeningDay, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { migrateDailyObservation } from "@/server/persistence/migrations";
 import type { SqliteRow } from "@/server/persistence/contracts";
-import type { AssetSourceDetailQuery, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/server/ports";
+import type { SourceHistoryQuery, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/server/ports";
 import type { DatabaseSync } from "node:sqlite";
 
 type DailyObservationTable = "daily_asset_snapshots" | "daily_asset_trend_observations";
 type DailySourceTable = "daily_asset_source_snapshots" | "daily_asset_source_trend_observations";
 
-function observationFilters(query?: AssetSourceDetailQuery, day?: string | readonly string[]) {
+function observationFilters(query?: SourceHistoryQuery, day?: string | readonly string[]) {
   const conditions: string[] = [];
   const args: string[] = [];
   if (typeof day === "string") { conditions.push("day = ?"); args.push(day); }
@@ -71,22 +71,24 @@ export class SqliteObservationReadStore {
     return this.listDailyObservationsSync("daily_asset_trend_observations", "daily_asset_source_trend_observations", day);
   }
 
-  listImportedSourceHistoryObservationsSync(query?: AssetSourceDetailQuery, includeCloses = true): ImportedAssetSourceHistoryObservation[] {
+  listImportedSourceHistoryObservationsSync(includeCloses = true) {
+    const history = this.importedHistory();
+    return includeCloses ? [...history, ...marketCloseHistory(this.database)] : history;
+  }
+
+  private importedHistory(query?: SourceHistoryQuery): ImportedAssetSourceHistoryObservation[] {
     const { where, args } = observationFilters(query);
     const rows = this.database.prepare(`
       SELECT * FROM imported_asset_source_history_observations
       ${where} ${query ? "AND (kind = 'longbridge' OR crypto_history_json IS NOT NULL)" : ""}
       ORDER BY day, source_id
     `).all(...args) as SqliteRow[];
-    const history = rows.map(row => ({ day: row.day as string, ...sourceFields(row),
+    return rows.map(row => ({ day: row.day as string, ...sourceFields(row),
       ...(row.crypto_history_json && { cryptoHistory: JSON.parse(row.crypto_history_json as string) }),
     }));
-    if (!includeCloses) return history;
-    return [...history, ...marketCloseHistory(this.database, query?.sourceId).filter(r =>
-      (!query?.from || r.day >= query.from) && (!query?.to || r.day <= query.to))];
   }
 
-  sourceTrend(query: AssetSourceDetailQuery, records: ManualAssetRecord[]) {
+  sourceTrend(query: SourceHistoryQuery, records: ManualAssetRecord[], closes: ImportedAssetSourceHistoryObservation[]) {
     const first = records.at(-1);
     if (first) {
       const opening = manualTrendOpeningDay(records, query.from);
@@ -110,7 +112,8 @@ export class SqliteObservationReadStore {
       FROM daily_asset_source_trend_observations ${where}
     `).all(...args) as SqliteRow[];
     const byDay = new Map<string, DailyAssetSourceSnapshot>(rows.map(row => [row.day as string, sourceFields(row)]));
-    for (const row of this.listImportedSourceHistoryObservationsSync(query)) {
+    for (const row of [...this.importedHistory(query), ...closes]) {
+      if ((query.from && row.day < query.from) || (query.to && row.day > query.to)) continue;
       const selected = preferSourceHistory(row, byDay.get(row.day));
       if (selected) byDay.set(row.day, selected);
     }
@@ -130,7 +133,7 @@ export class SqliteObservationReadStore {
     return sourceTrendEntries(byDay, rates);
   }
 
-  firstSourceObservationDay(sourceId: string): string | undefined {
+  firstSourceObservationDay(sourceId: string, firstClose?: string): string | undefined {
     const row = this.database.prepare(`
       SELECT MIN(day) AS day FROM (
         SELECT MIN(day) AS day FROM daily_asset_source_trend_observations WHERE source_id = ?
@@ -139,8 +142,7 @@ export class SqliteObservationReadStore {
         WHERE source_id = ? AND (kind = 'longbridge' OR crypto_history_json IS NOT NULL)
       )
     `).get(sourceId, sourceId);
-    const first = marketCloseHistory(this.database, sourceId).find(r => r.complete)?.day;
-    return typeof row?.day === "string" && (!first || row.day < first) ? row.day : first;
+    return typeof row?.day === "string" && (!firstClose || row.day < firstClose) ? row.day : firstClose;
   }
 
   private listDailyObservationsSync(

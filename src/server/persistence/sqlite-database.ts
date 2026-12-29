@@ -4,7 +4,7 @@ import { requireLongbridgeCli, sameAccount, type LongbridgeAccountIdentity, type
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
-import type { AssetSourceDetailQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
+import type { AssetSourceDetailQuery, SourceHistoryQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { BookMemberChange, InvestmentBookId, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
@@ -237,6 +237,10 @@ export class SqliteDashboardDatabase
 
   private transaction<T>(operation: () => T): T {
     return this.stores.transactions.run(operation);
+  }
+
+  async readSourceHistory(query: SourceHistoryQuery) {
+    return this.stores.transactions.read(() => this.stores.readModel.readSourceHistory(query));
   }
 
   async readSourceDetail(query: AssetSourceDetailQuery) {

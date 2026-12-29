@@ -3,6 +3,7 @@ import type { SourceInvestmentRecord } from "@/domain/source-investment-records"
 import type { InvestmentCashflow } from "@/server/ports";
 import type {
   AssetSourceDetailQuery,
+  SourceHistoryQuery,
   AssetSourceSummary,
   DailyAssetSnapshot,
   DailyAssetTrendObservation,
@@ -13,6 +14,7 @@ import type {
 import type { DatabaseSync } from "node:sqlite";
 import { SqliteFormalSettlementReadStore } from "./sqlite-formal-settlement-read-store";
 import { SqliteInvestmentReadStore } from "./sqlite-investment-read-store";
+import { marketCloseHistory } from "./sqlite-longbridge-daily-assets";
 import { SqliteObservationReadStore } from "./sqlite-observation-read-store";
 import { SqliteSourceReadStore } from "./sqlite-source-read-store";
 
@@ -23,7 +25,7 @@ export class SqliteDashboardReadModel {
   private readonly investments: SqliteInvestmentReadStore;
   private readonly formalSettlements: SqliteFormalSettlementReadStore;
 
-  constructor(database: DatabaseSync) {
+  constructor(private readonly database: DatabaseSync) {
     this.sources = new SqliteSourceReadStore(database);
     this.observations = new SqliteObservationReadStore(database);
     this.investments = new SqliteInvestmentReadStore(database);
@@ -78,7 +80,15 @@ export class SqliteDashboardReadModel {
   }
 
   listImportedSourceHistoryObservationsSync(includeCloses = true): ImportedAssetSourceHistoryObservation[] {
-    return this.observations.listImportedSourceHistoryObservationsSync(undefined, includeCloses);
+    return this.observations.listImportedSourceHistoryObservationsSync(includeCloses);
+  }
+
+  readSourceHistory(query: SourceHistoryQuery) {
+    const kind = this.sources.sourceKind(query.sourceId);
+    if (kind === undefined) return null;
+    const records = kind === "manual" ? this.sources.listManualAssetRecordsSync({ sourceId: query.sourceId }) : [];
+    const closes = kind === "longbridge" ? marketCloseHistory(this.database, query) : [];
+    return this.observations.sourceTrend(query, records, closes);
   }
 
   readSourceDetail(query: AssetSourceDetailQuery) {
@@ -87,15 +97,18 @@ export class SqliteDashboardReadModel {
     if (query.includeHistory === false) {
       return { sources, manualRecords, history: [], investmentRecords: [] };
     }
+    const kind = sources.find(source => source.id === query.sourceId)?.kind;
+    // 首日独立于展示区间，和区间走势共用本次读取的全部日结。
+    const closes = kind === "longbridge" ? marketCloseHistory(this.database, { sourceId: query.sourceId }) : [];
     const investmentHistory = this.getSourceInvestmentHistory(query.sourceId);
     const investmentRecords = this.investments.listSourceInvestmentRecordsSync(query.sourceId);
     return {
       sources,
       manualRecords,
-      history: this.observations.sourceTrend(query, manualRecords),
-      firstDay: sources.find(source => source.id === query.sourceId)?.kind === "manual"
+      history: this.observations.sourceTrend(query, manualRecords, closes),
+      firstDay: kind === "manual"
         ? manualRecords.at(-1)?.day
-        : this.observations.firstSourceObservationDay(query.sourceId),
+        : this.observations.firstSourceObservationDay(query.sourceId, closes.find(row => row.complete)?.day),
       investmentHistory,
       investmentRecords,
     };
