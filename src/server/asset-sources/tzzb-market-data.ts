@@ -16,13 +16,12 @@ export async function tzzbMarketData(directory: AssetSourceDirectory) {
   if (!target) return null;
   const provider = sources.find(source => {
     if (source.kind !== "longbridge" || !isRefreshableAssetSource(source)) return false;
-    const mode = parseConnection(source.credentialReference)?.mode;
-    return mode === "cli" || mode === "both";
+    return source.permissions.includes("market-data") && parseConnection(source.credentialReference)?.accountId === source.accountId;
   });
   const { localTzzbSync } = await import("@/server/asset-source-plugins/tzzb-sync");
   const connection = localTzzbSync();
   await connection.ready;
   const status = connection.status();
   if (!status.connected || !status.readAt || !status.snapshot?.syncedAt || status.issue) return null;
-  return { targetId: target.id, provider, symbols: tzzbQuoteSymbols(status.snapshot) };
+  return { targetId: target.id, accountId: target.accountId, provider, symbols: tzzbQuoteSymbols(status.snapshot) };
 }

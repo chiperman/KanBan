@@ -81,16 +81,21 @@
   background: var(--surface);
 }
 .tzzb-table tbody tr:not(:hover) > :first-child {background:var(--bg);}
-.tzzb-connect {
-  max-width: 36rem;
-  margin: var(--vibe-space-16) auto;
-  justify-items: start;
-}
-.tzzb-connect p {
+.tzzb-instructions {
+  display: grid;
+  gap: var(--vibe-space-5);
   margin: 0;
-  color: var(--secondary);
-  font: var(--vibe-type-body-sm)/1.7 var(--f-ui);
+  padding-inline-start: var(--vibe-space-5);
+  font: var(--vibe-type-body-sm)/1.65 var(--f-ui);
+  overflow-wrap: anywhere;
 }
+.tzzb-instructions li::marker {color:var(--secondary);font-family:var(--f-mono);}
+.tzzb-instructions p {margin:var(--vibe-space-1) 0 0;color:var(--secondary);}
+.tzzb-instructions strong {font-weight:600;}
+.tzzb-setup .asset-source-flow__panel h2 {display:flex;align-items:center;gap:var(--vibe-space-2);}
+.tzzb-setup .asset-source-flow__panel > p {line-height:1.65;overflow-wrap:anywhere;}
+.tzzb-setup .asset-source-flow__panel > .tzzb-instructions {margin-block-start:var(--vibe-space-5);}
+.tzzb-setup .asset-source-flow__panel > .vibe-notice {margin-block-start:var(--vibe-space-4);}
 .slim-table tbody tr:is(:hover,:focus-within,[data-selected]) {background:var(--surface);}
 .slim-table .slim-child td {
   height:var(--vibe-space-12);

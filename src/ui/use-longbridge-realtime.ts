@@ -10,6 +10,8 @@ import {
 } from "@/domain/longbridge-realtime";
 import { longbridgeQuoteSymbols, quoteSelector } from "@/domain/longbridge-symbols";
 import type { WorkbenchSource } from "@/domain/asset-sources";
+import { tzzbQuoteSymbols } from "@/domain/tzzb-holdings";
+import { applyTzzbQuotes, isLocalTzzbSource, validTzzbQuoteTime } from "./tzzb-sources";
 import type { AssetSourceSummary } from "@/server/ports";
 
 export type LongbridgeRealtimeState =
@@ -36,13 +38,19 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
   const latest = useRef({ key: "", quotes: new Map<string, Map<string, ReceivedQuote>>(), dirty: false, publishedAt: -Infinity });
   const stateRef = useRef(state);
   stateRef.current = state;
+  const local = sources.find(isLocalTzzbSource);
+  const localId = local && isLocalTzzbSource(local) && !local.sync.error && local.lifecycle !== "disconnected" &&
+    sources.some(source => source.kind === "longbridge" && source.lifecycle !== "disconnected") ? local.id : undefined;
   const subscriptionKey = useMemo(() => {
     const entries = sources.flatMap(source =>
       source.kind === "longbridge" && source.lifecycle !== "disconnected"
         ? longbridgeQuoteSymbols(source.snapshot.holdings).map(symbol => [source.id, source.accountId, symbol])
         : []);
+    if (localId && local && isLocalTzzbSource(local)) {
+      for (const symbol of tzzbQuoteSymbols(local.tzzb)) entries.push([localId, local.accountId, symbol]);
+    }
     return entries.length ? JSON.stringify(entries.sort()) : "";
-  }, [sources]);
+  }, [sources, local, localId]);
 
   useEffect(() => {
     if (latest.current.key !== subscriptionKey) {
@@ -106,6 +114,8 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
         const { sourceId, quote: raw } = JSON.parse((event as MessageEvent<string>).data);
         const incoming = parseLongbridgeRealtimeQuote(raw);
         if (!incoming || !symbols.get(sourceId)?.has(incoming.symbol)) return;
+        const observedAt = new Date().toISOString();
+        if (sourceId === localId && validTzzbQuoteTime({ quote: incoming, observedAt }) === null) return;
         const prices = pending.quotes.get(sourceId) ?? new Map<string, ReceivedQuote>();
         const previous = prices.get(incoming.symbol)?.quote;
         const quote = mergeLongbridgeQuote(previous, incoming, "push");
@@ -119,7 +129,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
             previous.volume === quote.volume && previous.turnover === quote.turnover) return;
         }
         pending.quotes.set(sourceId, prices);
-        prices.set(quote.symbol, { quote, observedAt: new Date().toISOString() });
+        prices.set(quote.symbol, { quote, observedAt });
         pending.dirty = true;
         schedule(!previous || (previous.prev_close === undefined && quote.prev_close !== undefined));
       } catch {
@@ -154,7 +164,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
     );
     void Promise.all(entries.map(entry => quoteSelector(...entry))).then(keys => {
       if (disposed) return;
-      stream = new EventSource("/api/asset-sources/stream?scope=" + keys.join("."));
+      stream = new EventSource("/api/asset-sources/stream?scope=" + keys.join(".") + (localId ? "&tzzb=1" : ""));
       stream.addEventListener("quote", handleQuote);
       stream.addEventListener("heartbeat", handleHeartbeat);
       stream.addEventListener("stream-status", handleStatus);
@@ -177,7 +187,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
       disposed = true;
       stream?.close();
     };
-  }, [subscriptionKey, retryKey]);
+  }, [subscriptionKey, retryKey, localId]);
 
   useEffect(() => {
     if (!subscriptionKey) return;
@@ -204,7 +214,8 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
     if (batch.key !== subscriptionKey || batch.quotes.size === 0) return sources;
     const live = sources.map(source => {
       const quotes = batch.quotes.get(source.id);
-      return source.lifecycle === "disconnected" || !quotes ? source : applyLongbridgeRealtimeQuotes(source, quotes);
+      if (source.lifecycle === "disconnected" || !quotes) return source;
+      return isLocalTzzbSource(source) ? applyTzzbQuotes(source, quotes) : applyLongbridgeRealtimeQuotes(source, quotes);
     });
     return live.some((source, index) => source !== sources[index]) ? live : sources;
   }, [batch, sources, subscriptionKey]);

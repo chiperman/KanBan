@@ -31,11 +31,25 @@ export async function GET(request: Request): Promise<Response> {
     const source = await services.assetSources.get(connection.id);
     return source && source.permissions.includes("market-data") && matchesSourceConnection(source, connection) ? source : undefined;
   }))).filter(source => source !== undefined);
-  const targets = await Promise.all(sources.map(async source => {
-    const held = longbridgeQuoteSymbols(source.snapshot.holdings);
-    const keys = await Promise.all(held.map(symbol => quoteSelector(source.id, source.accountId, symbol)));
-    return { source, symbols: new Set(held.filter((_, index) => requested.has(keys[index]))) };
-  }));
+  async function selected(sourceId: string, accountId: string, held: string[]) {
+    const keys = await Promise.all(held.map(symbol => quoteSelector(sourceId, accountId, symbol)));
+    return new Set(held.filter((_, index) => requested.has(keys[index])));
+  }
+  const targets = await Promise.all(sources.map(async source => ({
+    source, sourceId: source.id,
+    symbols: await selected(source.id, source.accountId, longbridgeQuoteSymbols(source.snapshot.holdings)),
+  })));
+  if (new URL(request.url).searchParams.get("tzzb") === "1") {
+    const { localTzzbMarketRequest, tzzbMarketData } = await import("@/server/asset-sources/tzzb-market-data");
+    if (!localTzzbMarketRequest(request)) return new Response(null, { status: 404 });
+    const data = await tzzbMarketData(services.assetSources);
+    const provider = data?.provider;
+    const source = provider && sources.find(row => matchesSourceConnection(row, provider));
+    if (source && data) {
+      const symbols = await selected(data.targetId, data.accountId, data.symbols);
+      targets.push({ source, sourceId: data.targetId, symbols });
+    }
+  }
   const symbols = [...new Set(targets.flatMap(target => [...target.symbols]))];
   if (!symbols.length) return Response.json({ error: "行情范围已改变" }, { status: 409 });
 
@@ -85,7 +99,7 @@ export async function GET(request: Request): Promise<Response> {
       for (const target of targets) {
         if (closed) break;
         if (!target.symbols.size) continue;
-        const sourceId = target.source.id;
+        const { sourceId } = target;
         try {
           const item = services.longbridgeConnections?.subscribeQuotes(target.source, [...target.symbols],
             quote => { if (target.symbols.has(quote.symbol)) send("quote", { sourceId, quote }); },

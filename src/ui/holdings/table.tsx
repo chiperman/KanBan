@@ -1,5 +1,6 @@
 import { Fragment, useId, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
+import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetFinancialValue } from "../asset-financial-value";
 import { assetHoldingDisplayName } from "../asset-holding-display";
@@ -7,6 +8,7 @@ import { formatAssetAmount, formatAssetQuantity, formatAssetUnitPrice } from "..
 import { profitDirection, type ProfitColorScheme } from "../profit-color-scheme";
 import { signedAmount } from "../signed-amount";
 import { SourceSymbol } from "../source-symbol";
+import { isLocalTzzbSource } from "../tzzb-sources";
 import { VibeButton } from "../vibe/vibe-button";
 import { VibeSelect } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
@@ -42,11 +44,25 @@ function SourceCell({ row, onSource }: Pick<TableContext,"onSource"> & {row: Pos
   </VibeButton>;
 }
 
-function PositionCells({ row, visible, scheme }: { row: Position | HoldingGroup } & Pick<TableContext,"visible" | "scheme">) {
+export function PositionPrice({ row, visible, unit, cost = false }: {
+  row: Position | HoldingGroup; visible: boolean; unit?: string; cost?: boolean;
+}) {
+  const source = "parts" in row ? row.parts[0].source : row.source;
+  const value = cost ? row.cost : row.price;
+  const local = isLocalTzzbSource(source);
+  if (cost && !local) return <PositionAmount value={value} visible={visible} />;
+  return <AssetFinancialValue unit={unit}>{!visible ? "••••••" : value == null || !row.holding ? "—"
+    : formatAssetUnitPrice(value, row.holding.assetClass, local ? 4 : 2)}</AssetFinancialValue>;
+}
+
+function PositionCells({ row, visible, scheme, showPrice }: {
+  row: Position | HoldingGroup; showPrice?: boolean;
+} & Pick<TableContext,"visible" | "scheme">) {
   const quantity = "quantity" in row ? row.quantity : row.holding?.quantity;
   return <>
     <td className="slim-quantity">{!visible ? "••••••" : quantity == null ? "—" : formatAssetQuantity(quantity)}</td>
-    <td><PositionAmount value={row.cost} visible={visible} /></td>
+    {showPrice && <td><PositionPrice row={row} visible={visible} /></td>}
+    <td><PositionPrice row={row} visible={visible} cost /></td>
     <td><PositionAmount value={row.profit} scheme={scheme} visible={visible} /></td>
     <td><PositionAmount value={row.value} visible={visible} /></td>
   </>;
@@ -65,13 +81,14 @@ export function useHoldingsTable(groups: HoldingGroup[] | null, scope: string, s
 export function HoldingsTable({ groups, total, account, table, ascending, onSort, onPosition, ...context }: TableContext & {
   groups: HoldingGroup[];
   total: string | null;
-  account?: boolean;
+  account?: WorkbenchSource;
   table: ReturnType<typeof useHoldingsTable>;
   ascending: boolean;
   onSort(): void;
   onPosition(key: string, sourceId?: string): void;
 }) {
   const { currency, visible, onSource } = context;
+  const showPrice = account && isLocalTzzbSource(account);
   const { expanded, setExpanded, size, setSize, page } = table;
   const id = useId();
   const valueSort = <th aria-sort={visible ? ascending ? "ascending" : "descending" : undefined}>
@@ -81,7 +98,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
   return <section aria-label="持仓列表" {...page.listProps}>
     <div className="slim-table-wrap">
       <table className="slim-table" data-testid="asset-positions"><thead>
-        <tr><th>资产</th>{account ? <><th>数量</th><th>成本价</th><th>浮盈亏</th>{valueSort}</> :
+        <tr><th>资产</th>{account ? <><th>数量</th>{showPrice && <th>现价 · {currency}</th>}<th>成本价</th><th>浮盈亏</th>{valueSort}</> :
           <><th className="slim-sources">持有账户</th><th>数量</th><th>单价</th>{valueSort}<th>范围占比</th></>}</tr>
       </thead><tbody>
         {page.visibleItems.map(group => {
@@ -103,7 +120,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
                   <strong>{label}</strong>{name && <small>{name}</small>}
                 </VibeButton>
               </div></td>
-              {account ? <PositionCells row={group} {...context} /> : <>
+              {account ? <PositionCells row={group} showPrice={showPrice} {...context} /> : <>
                 <td className="slim-sources">{!holding ? "手工余额" : !many ?
                   <SourceCell row={parts[0]} onSource={onSource} /> :
                   <VibeButton type="button" size="compact" variant="text" className="slim-stack"
@@ -123,7 +140,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
                 <td><VibeButton type="button" variant="text" size="compact" onClick={visitPart}>
                   {sources.length > 1 ? label : part.holding && assetHoldingDisplayName(part.holding)}
                 </VibeButton></td>
-                {account ? <PositionCells row={row} {...context} /> : <>
+                {account ? <PositionCells row={row} showPrice={showPrice} {...context} /> : <>
                   <td className="slim-sources"><SourceCell row={part} onSource={onSource} /></td>
                   <MarketCells row={row} total={total} visible={visible} />
                 </>}
@@ -143,7 +160,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
 }
 
 function MarketCells({ row, total, visible }: { row: Position | HoldingGroup; total: string | null; visible: boolean }) {
-  const { holding, price, value } = row;
+  const { holding, value } = row;
   const quantity = "quantity" in row ? row.quantity : holding?.quantity;
   const ratio = visible && share(value, total);
   return <>
