@@ -1,22 +1,15 @@
 import { investmentBook } from "@/domain/investment-books";
-import { getServices } from "@/server/composition";
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
+import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import { InvestmentBookCommandError, isInvestmentBookValuationConflict, parseInvestmentBookCommandInput } from "@/server/investment-book-errors";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const services = getServices();
-  if (!(await services.auth.currentSession())) return Response.json({ error: "需要所有者身份" }, { status: 401 });
+export const GET = withOwner(async services => {
   if (!services.investmentBooks) return Response.json({ error: "账本服务不可用" }, { status: 503 });
   return Response.json({ state: await services.investmentBooks.readInvestmentBooks() }, { headers: { "Cache-Control": "no-store" } });
-}
+});
 
-export async function POST(request: Request) {
-  const originError = rejectCrossOrigin(request);
-  if (originError) return originError;
-  const services = getServices();
-  if (!(await services.auth.currentSession())) return Response.json({ error: "需要所有者身份" }, { status: 401 });
+export const POST = ownerWrite(async (services, request) => {
   const store = services.investmentBooks;
   if (!store) return Response.json({ error: "账本服务不可用" }, { status: 503 });
   const body = await request.json().catch(() => null);
@@ -65,4 +58,4 @@ export async function POST(request: Request) {
       { status: rejected ? 400 : 500 },
     );
   }
-}
+});

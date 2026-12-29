@@ -9,8 +9,8 @@ import {
   AssetSourceOnboardingError,
   type AssetSourceProvider,
 } from "@/server/asset-source-onboarding";
-import { getServices } from "@/server/composition";
-import { rejectCrossOrigin } from "@/server/auth/request-origin";
+import type { AppServices } from "@/server/composition";
+import { ownerWrite, withOwner } from "@/server/http/owner-route";
 
 interface PreviewRoute<Input> {
   provider: AssetSourceProvider;
@@ -96,26 +96,15 @@ const PREVIEW_MESSAGES: Record<
   },
 };
 
-async function ownerRequired(): Promise<Response | null> {
-  return (await getServices().auth.currentSession()) === null
-    ? Response.json({ error: "需要所有者身份" }, { status: 401 })
-    : null;
-}
-
 export function createPreviewRoute<Input>(
   config: PreviewRoute<Input>,
 ) {
   return {
-    POST: async (request: Request) => {
-      const originError = rejectCrossOrigin(request);
-      if (originError) return originError;
-      const unauthorized = await ownerRequired();
-      if (unauthorized) return unauthorized;
+    POST: ownerWrite(async (services, request) => {
       const input = config.parse(await request.json().catch(() => null));
       if (!input) {
         return Response.json({ error: config.invalidInput }, { status: 400 });
       }
-      const services = getServices();
       try {
         return Response.json(
           await services.assetSourceOnboarding.preview(
@@ -133,12 +122,10 @@ export function createPreviewRoute<Input>(
           { status: 400 },
         );
       }
-    },
+    }),
     GET: config.readable
-      ? async (request: Request) => {
-          const unauthorized = await ownerRequired();
-          if (unauthorized) return unauthorized;
-          const preview = getServices().assetSourceOnboarding.publicPreview(
+      ? withOwner(async (services, request: Request) => {
+          const preview = services.assetSourceOnboarding.publicPreview(
             config.provider,
             new URL(request.url).searchParams.get("id") ?? "",
           );
@@ -148,19 +135,15 @@ export function createPreviewRoute<Input>(
                 { error: config.previewExpired },
                 { status: 404 },
               );
-        }
+        })
       : undefined,
-    DELETE: async (request: Request) => {
-      const originError = rejectCrossOrigin(request);
-      if (originError) return originError;
-      const unauthorized = await ownerRequired();
-      if (unauthorized) return unauthorized;
-      getServices().assetSourceOnboarding.cancel(
+    DELETE: ownerWrite(async (services, request) => {
+      services.assetSourceOnboarding.cancel(
         config.provider,
         new URL(request.url).searchParams.get("id") ?? "",
       );
       return Response.json({ ok: true });
-    },
+    }),
   };
 }
 
@@ -177,11 +160,7 @@ export function createProviderPreviewRoute(
   });
 }
 
-async function reauthorizeSource(id: string) {
-  const services = getServices();
-  if ((await services.auth.currentSession()) === null) {
-    return { response: Response.json({ error: "需要所有者身份" }, { status: 401 }) };
-  }
+async function reauthorizeSource(services: AppServices, id: string) {
   const source = (await services.assetSources.listConnections()).find((item) => item.id === id);
   if (source === undefined) {
     return { response: Response.json({ error: "资产来源不存在" }, { status: 404 }) };
@@ -190,35 +169,33 @@ async function reauthorizeSource(id: string) {
   if (provider === null) {
     return { response: Response.json({ error: "该来源不支持重新授权" }, { status: 400 }) };
   }
-  return { services, source, provider };
+  return { source, provider };
 }
 
 export function createReauthorizePreviewRoute() {
   return {
-    GET: async (
-      request: Request,
+    GET: withOwner(async (
+      services, request: Request,
       { params }: { params: Promise<{ id: string }> },
     ) => {
       const { id } = await params;
-      const context = await reauthorizeSource(id);
-      if ("response" in context) return context.response;
-      const preview = context.services.assetSourceOnboarding.publicPreview(
+      const context = await reauthorizeSource(services, id);
+      if (context.response) return context.response;
+      const preview = services.assetSourceOnboarding.publicPreview(
         context.provider,
         new URL(request.url).searchParams.get("id") ?? "",
       );
       return preview === null
         ? Response.json({ error: "授权预览已失效，请重新验证" }, { status: 404 })
         : Response.json(preview);
-    },
-    POST: async (
-      request: Request,
+    }),
+    POST: ownerWrite(async (
+      services, request,
       { params }: { params: Promise<{ id: string }> },
     ) => {
-      const originError = rejectCrossOrigin(request);
-      if (originError) return originError;
       const { id } = await params;
-      const context = await reauthorizeSource(id);
-      if ("response" in context) return context.response;
+      const context = await reauthorizeSource(services, id);
+      if (context.response) return context.response;
       const input = parseAssetSourceReauthorizationInput(
         context.provider,
         await request.json().catch(() => null),
@@ -228,12 +205,12 @@ export function createReauthorizePreviewRoute() {
       }
       try {
         return Response.json(
-          await context.services.assetSourceOnboarding.preview(
+          await services.assetSourceOnboarding.preview(
             context.provider,
             context.provider === "longbridge"
               ? { ...input, sourceId: context.source.id }
               : input,
-            context.services.clock.now().toISOString(),
+            services.clock.now().toISOString(),
             {
               sourceId: context.source.id,
               expectedAccountId: context.source.accountId,
@@ -246,22 +223,20 @@ export function createReauthorizePreviewRoute() {
           { status: 400 },
         );
       }
-    },
-    DELETE: async (
-      request: Request,
+    }),
+    DELETE: ownerWrite(async (
+      services, request,
       { params }: { params: Promise<{ id: string }> },
     ) => {
-      const originError = rejectCrossOrigin(request);
-      if (originError) return originError;
       const { id } = await params;
-      const context = await reauthorizeSource(id);
-      if ("response" in context) return context.response;
-      context.services.assetSourceOnboarding.cancel(
+      const context = await reauthorizeSource(services, id);
+      if (context.response) return context.response;
+      services.assetSourceOnboarding.cancel(
         context.provider,
         new URL(request.url).searchParams.get("id") ?? "",
       );
       return Response.json({ ok: true });
-    },
+    }),
   };
 }
 
@@ -270,11 +245,7 @@ export function createConfirmRoute(
     | AssetSourceProvider
     | ((body: Record<string, unknown>) => AssetSourceProvider | null),
 ) {
-  return async function POST(request: Request) {
-    const originError = rejectCrossOrigin(request);
-    if (originError) return originError;
-    const unauthorized = await ownerRequired();
-    if (unauthorized) return unauthorized;
+  return ownerWrite(async (services, request) => {
     const body = (await request.json().catch(() => null)) as Record<
       string,
       unknown
@@ -293,7 +264,6 @@ export function createConfirmRoute(
     if (typeof body?.id !== "string") {
       return Response.json({ error: messages.invalid }, { status: 400 });
     }
-    const services = getServices();
     const now = services.clock.now();
     const enrollment = body.enrollment;
     if (enrollment !== undefined && !isSourceEnrollment(enrollment, shanghaiDay(now))) {
@@ -317,7 +287,7 @@ export function createConfirmRoute(
     } catch (error) {
       return assetSourceOnboardingErrorResponse(error, messages.failed);
     }
-  };
+  });
 }
 
 export function assetSourceOnboardingErrorResponse(
