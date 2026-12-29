@@ -10,11 +10,11 @@ const demoPortfolio = (() => {
     crypto: { name: "虚拟货币", currency: "USD" },
   };
   const sources = [
-    { id: "broker", name: "长桥", icon: "longbridge.png", type: "证券", book: "us" },
+    { id: "broker", plugin: "longbridge", name: "长桥", icon: "longbridge.png", type: "证券", book: "us" },
     { id: "manual", name: "A股账户", type: "手工", book: "cn" },
-    { id: "binance", name: "Binance", icon: "binance.svg", type: "交易所", book: "crypto" },
-    { id: "okx", name: "OKX", icon: "okx.svg", type: "交易所", book: "crypto" },
-    { id: "wallet", name: "Ethereum", icon: "ethereum.svg", type: "钱包", book: "crypto" },
+    { id: "binance", plugin: "binance", name: "Binance", icon: "binance.svg", type: "交易所", book: "crypto" },
+    { id: "okx", plugin: "okx", name: "OKX", icon: "okx.svg", type: "交易所", book: "crypto" },
+    { id: "wallet", plugin: "evm-watch-ethereum", name: "Ethereum", icon: "ethereum.svg", type: "钱包", book: "crypto" },
   ];
   const positions = [
     { source: "broker", code: "MSFT", name: "Microsoft", quantity: 140, price: 421.35 },

@@ -1,5 +1,15 @@
 "use strict";
 
+function positionDemoTooltip(element, x, y, width, height) {
+  function offset(at, size, limit) {
+    const gap = 10;
+    const near = at + gap;
+    return Math.max(0, Math.min(limit - size, near + size <= limit ? near : at - size - gap));
+  }
+  element.style.left = offset(x, element.offsetWidth, width) + "px";
+  element.style.top = offset(y, element.offsetHeight, height) + "px";
+}
+
 // Shared SVG renderer for the standalone, offline preview.
 const createDemoChart = (() => {
   const dayLabel = (date) => date.slice(5).replace("-", ".");
@@ -168,7 +178,7 @@ const createDemoChart = (() => {
       crosshair.setAttribute("hidden", "");
       marker.setAttribute("hidden", "");
     }
-    function inspect(index, keyboard = false, pointerX = null) {
+    function inspect(index, keyboard = false, pointerX = null, pointerY = null) {
       if (!points.length || !shown.length || chart.hidden) return;
       inspected = Math.max(0, Math.min(shown.length - 1, index));
       const point = points[inspected];
@@ -239,16 +249,7 @@ const createDemoChart = (() => {
         tooltip.append(row);
       }
       tooltip.hidden = false;
-      const x =
-        point.x + 10 + tooltip.offsetWidth <= frame.width
-          ? point.x + 10
-          : point.x - tooltip.offsetWidth - 10;
-      const y =
-        point.y + 10 + tooltip.offsetHeight <= frame.height
-          ? point.y + 10
-          : point.y - tooltip.offsetHeight - 10;
-      tooltip.style.left = `${Math.max(0, Math.min(frame.width - tooltip.offsetWidth, x))}px`;
-      tooltip.style.top = `${Math.max(0, y)}px`;
+      positionDemoTooltip(tooltip, pointerX ?? point.x, pointerY ?? point.y, frame.width, frame.height);
       if (keyboard)
         announce(
           [
@@ -266,7 +267,7 @@ const createDemoChart = (() => {
       if (dragStart == null && (x < frame.left - 6 || x > frame.right + 6 ||
           y < frame.top - 6 || y > frame.bottom + 6)) return reset();
       const index = Math.round(((x - frame.left) / (frame.right - frame.left)) * (shown.length - 1));
-      inspect(index, false, x);
+      inspect(index, false, x, y);
     }
     svg.addEventListener("pointermove", trackPointer);
     svg.addEventListener("pointerdown", (event) => {
@@ -369,12 +370,15 @@ const createDemoChart = (() => {
             (shown.length === 1 ? 0.5 : index / (shown.length - 1)) * plotWidth,
           y: yFor(value),
         }));
+      const pathFor = presentation().linear
+        ? items => "M" + items.map(({ x, y }) => x + "," + y).join("L")
+        : curve;
       points = coordinates(values);
       benchmarkLayer?.replaceChildren(
         ...benchmarkSeries.map(({ id, values }) =>
           node("path", {
             class: `chart-line chart-benchmark benchmark--${id}`,
-            d: curve(coordinates(values)),
+            d: pathFor(coordinates(values)),
           }),
         ),
       );
@@ -396,7 +400,7 @@ const createDemoChart = (() => {
           }),
         );
       svg.querySelector("defs").replaceChildren(pattern);
-      const path = curve(points);
+      const path = pathFor(points);
       mainLine.setAttribute("d", path);
       const area = svg.querySelector(".chart-area");
       area.setAttribute("fill", `url(#${id}-dots)`);

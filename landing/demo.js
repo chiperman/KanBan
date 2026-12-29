@@ -10,6 +10,20 @@
     convert, value, matchesBook, period,
   } = demoPortfolio;
   const $ = (selector) => document.querySelector(selector);
+  const hint = $("#demo-hint");
+  hint.addEventListener("payloadchange", (event) => {
+    hint.querySelector("ui-tooltip-content").textContent = event.detail.value;
+  });
+  const searchHint = $("#demo-search-hint");
+  searchHint.addEventListener("openchange", (event) => {
+    if (event.detail.value && $(".command-trigger span").offsetWidth) event.preventDefault();
+  });
+  const dismissHint = () => {
+    if (hint.open) hint.api.close();
+    if (searchHint.open) searchHint.api.close();
+  };
+  window.addEventListener("scroll", dismissHint, true);
+  window.addEventListener("resize", dismissHint);
   const tabs = preview.querySelector("ui-tabs");
   const status = $("#demo-status");
   const announce = (message) => { status.textContent = message; };
@@ -72,11 +86,11 @@
       <summary>${title}<span class="money">${money(summary[key], true)}</span></summary>
       <dl class="value-list">${parts.map((part) => entry(part.name, money(part[key], true))).join("")}</dl>
     </details>`;
-    return `<ui-popover open-on-hover delay="100" close-delay="160">
+    return `<ui-popover>
       <ui-popover-trigger><button type="button" class="change-trigger">
         ${label}<svg class="icon small" aria-hidden="true"><use href="#i-down" /></svg>
       </button></ui-popover-trigger>
-      <ui-popover-content class="change-insight" align="end" side-offset="6" collision-padding="16" hidden>
+      <ui-popover-content class="change-insight" align="end" side-offset="8" collision-padding="16" hidden>
         <ui-popover-title class="sr-only">区间变动详情</ui-popover-title>
         <small>${dates[start]} – ${dates[end]}　${state.currency}</small>
         ${effect("投资盈亏", "profit")}${effect("账本净流入", "flow")}
@@ -141,10 +155,11 @@
       offset += share;
       return arc;
     });
+    wheelTip.hidden = true;
     $("#source-wheel").innerHTML = state.masked
       ? '<div class="masked-ring">金额已隐藏</div>'
       : `<svg viewBox="0 0 100 100" aria-hidden="true">${segments.join("")}</svg>
-      <div><strong>${rows.length}</strong><span>资产来源</span></div>`;
+      <div><strong>${rows.length}</strong><span>账户</span></div>`;
     $("#source-rows").innerHTML = rows.map(({ source, balance, share, diff }) =>
       `<tr data-source="${source.id}">
         <td><button type="button" class="source-link" data-visit="${source.id}">
@@ -160,12 +175,31 @@
     const row = source && $("#source-rows tr[data-source='" + source + "']");
     const center = $("#source-wheel div");
     center.children[0].textContent = row ? row.cells[2].textContent : sources.length;
-    center.children[1].textContent = row ? row.cells[0].textContent.trim() : "资产来源";
+    center.children[1].textContent = row ? row.cells[0].textContent.trim() : "账户";
     preview.querySelectorAll(".distribution :is(tr, circle)[data-source]").forEach((element) => {
       element.classList.toggle("highlighted", element.dataset.source === source);
     });
   }
   const distribution = $(".distribution");
+  const wheelTip = document.createElement("div");
+  wheelTip.className = "chart-tooltip";
+  wheelTip.hidden = true;
+  wheelTip.setAttribute("aria-hidden", "true");
+  distribution.append(wheelTip);
+  distribution.addEventListener("pointermove", event => {
+    const id = event.target.closest("circle[data-source]")?.dataset.source;
+    if (!id || state.masked || event.pointerType === "touch") {
+      wheelTip.hidden = true;
+      return;
+    }
+    const row = $("#source-rows tr[data-source='" + id + "']");
+    wheelTip.textContent = [row.cells[0].textContent.trim(), row.cells[1].textContent,
+      state.currency, row.cells[2].textContent].join("  ");
+    wheelTip.hidden = false;
+    const bounds = distribution.getBoundingClientRect();
+    positionDemoTooltip(wheelTip, event.clientX - bounds.left, event.clientY - bounds.top, bounds.width, bounds.height);
+  });
+  distribution.addEventListener("pointerleave", () => { wheelTip.hidden = true; });
   for (const event of ["pointerover", "focusin"]) {
     distribution.addEventListener(event, ({ target }) => highlight(target.closest("[data-source]")?.dataset.source));
   }
@@ -257,7 +291,7 @@
     const selected = state.sources;
     picker.querySelector("ui-select-value").textContent = selected.length === 1
       ? sources.find((source) => source.id === selected[0]).name
-      : selected.length && selected.length < sources.length ? `已选 ${selected.length} 项` : "全部来源";
+      : selected.length && selected.length < sources.length ? `已选 ${selected.length} 个账户` : "全部账户";
     $("#snapshot-return").hidden = !state.fromOverview;
     $("#snapshot-return time").textContent = dates[state.assetDay];
     const rows = snapshots[state.assetDay].filter((row) => !selected.length || selected.includes(row.source.id));
@@ -265,7 +299,7 @@
     const term = query.value.trim().toLowerCase();
     const small = !state.masked && state.small;
     $("#hide-small").hidden = state.masked;
-    $("#hide-small button").title = `隐藏市值低于 10 ${state.currency} 的持仓`;
+    $("#hide-small").closest("ui-tooltip-trigger").payload = `隐藏市值低于 10 ${state.currency} 的持仓`;
     const byCode = new Map();
     for (const row of rows) {
       if (state.category && row.source.type !== state.category) continue;
@@ -321,14 +355,14 @@
     ...chartOptions("overview"), selectDay: setSnapshot,
     presentation: () => ({
       number, format: money, unit: state.currency, label: "总资产",
-      masked: state.masked, selected: state.snapshot,
+      linear: $("#trend-line").value === "linear", masked: state.masked, selected: state.snapshot,
     }),
   });
   const bookChart = createDemoChart($("#book-chart"), {
     ...chartOptions("books"),
     presentation: () => ({
       number, format: (value) => money(value, true), label: scope(),
-      masked: state.masked, unit: state.curve === "return" ? "%" : state.currency,
+      linear: $("#trend-line").value === "linear", masked: state.masked, unit: state.curve === "return" ? "%" : state.currency,
     }),
   });
 
@@ -361,7 +395,7 @@
     } else {
       $("#book-breakdown").textContent = "资产构成";
       const members = sources.filter((source) => source.book === state.book);
-      table.innerHTML = `<thead><tr><th>来源</th><th>期初余额</th><th>期末余额</th><th>占比</th></tr></thead>
+      table.innerHTML = `<thead><tr><th>账户</th><th>期初余额</th><th>期末余额</th><th>占比</th></tr></thead>
         <tbody>${members.map((source) => `<tr>
           <td>${sourceName(source)}</td><td class="money">${money(total(start, source))}</td>
           <td class="money">${money(total(end, source))}</td>
@@ -525,9 +559,6 @@
     $("#book-performance").hidden = state.view !== "performance";
     $("#book-calendar").hidden = state.view !== "calendar";
     $("#book-records").hidden = state.view !== "records";
-    $("#manage-records").innerHTML = state.view === "records"
-      ? '<svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg> 每日记录'
-      : '<svg class="icon small" aria-hidden="true"><use href="#i-book" /></svg> 管理记录';
     if (state.view === "calendar") renderCalendar();
     else if (state.view === "records") renderRecords();
     else renderPerformance();
@@ -539,14 +570,16 @@
   }
   function selectView(view) {
     state.view = view;
-    $("#book-view").value = view === "records" ? null : view;
+    $("#book-view").value = view;
+    if (view === "records") {
+      state.page = 0;
+      state.recordFilter = "all";
+      $("#record-filter").value = "all";
+    }
     renderBooks();
   }
   onValue("#book-picker", selectBook);
   onValue("#book-view", selectView);
-  $("#manage-records").addEventListener("click", () => {
-    selectView(state.view === "records" ? "calendar" : "records");
-  });
 
   const dialog = $("#demo-range-dialog");
   const startField = $("#demo-range-start");
@@ -593,13 +626,17 @@
     dialog.api.close();
   });
 
+  const settings = createDemoSettings(preview, { sources, redraw: renderAll, goHome: () => openTab("overview") });
   function openTab(name) {
+    settings.close();
     tabs.api.select(name);
     requestAnimationFrame(() => {
       $(`#tab-${name}`).focus({ preventScroll: true });
     });
   }
-  tabs.addEventListener("valuechange", ({ detail }) => {
+  tabs.addEventListener("valuechange", ({ detail, target }) => {
+    if (target !== tabs) return;
+    settings.close();
     overviewChart.reset();
     bookChart.reset();
     // Paint a newly visible panel without waiting for a resize notification.
@@ -607,7 +644,7 @@
     if (detail.value === "overview") queueMicrotask(overviewChart.layout);
     $("#preview-tip").textContent = {
       overview: "选择曲线上的日期，查看当天的资产分布",
-      assets: "按来源筛选，或搜索代码和名称查看持仓",
+      assets: "按账户筛选，或搜索代码和名称查看持仓",
       books: "切换账本，查看区间收益与每日记录",
     }[detail.value];
     if (preview.getBoundingClientRect().top < $(".site-header").offsetHeight) {
@@ -622,6 +659,10 @@
     { label: "收益分析", tab: "books", view: "performance" },
     { label: "每日记录", tab: "books", view: "calendar" },
     { label: "管理记录", tab: "books", view: "records" },
+    { label: "设置 · 偏好", section: "preferences" },
+    { label: "设置 · 安全", section: "security" },
+    { label: "设置 · 数据与维护", section: "data" },
+    { label: "设置 · 插件市场", section: "plugins" },
     ...sources.map((source) => ({ label: source.name, source: source.id, tab: "assets" })),
     ...Array.from(new Map(snapshots[last].map(({ code, name }) =>
       [code, { label: code + " " + name, term: code, tab: "assets" }])).values()),
@@ -631,7 +672,7 @@
     const term = field.value.trim().toLowerCase();
     matches.innerHTML = commands.map(({ label, source, term: code }, index) =>
       (!term ? index < 5 : label.toLowerCase().includes(term)) ?
-        `<button type="button" data-command="${index}">${label}<small>${source ? "来源" : code ? "持仓" : "页面"}</small></button>`
+        `<button type="button" data-command="${index}">${label}<small>${source ? "账户" : code ? "持仓" : "页面"}</small></button>`
         : "").join("") || "<p>没有匹配的页面或资产</p>";
   }
   search.addEventListener("openchange", ({ detail }) => {
@@ -657,6 +698,7 @@
     if (!item) return;
     const command = commands[item.dataset.command];
     search.api.close();
+    if (command.section) return settings.open(command.section);
     if (command.view) selectView(command.view);
     if (command.tab === "assets") {
       setFilters(command.source ? [command.source] : []);
@@ -672,7 +714,7 @@
     event.preventDefault();
     $(".command-trigger").click();
   });
-  if (!navigator.platform.includes("Mac")) $(".command-trigger kbd").textContent = "Ctrl K";
+  if (!navigator.platform.includes("Mac")) $(".command-trigger kbd").textContent = "Ctrl+K";
 
   const privacy = $("#privacy-toggle");
   function renderAll() {
@@ -695,7 +737,9 @@
     state.masked = value;
     preview.dataset.private = String(value);
     privacy.querySelector("use").setAttribute("href", value ? "#i-eye-off" : "#i-eye");
-    privacy.querySelector("button").setAttribute("aria-label", value ? "显示演示金额" : "隐藏演示金额");
+    const action = value ? "显示演示金额" : "隐藏演示金额";
+    privacy.querySelector("button").setAttribute("aria-label", action);
+    privacy.closest("ui-tooltip-trigger").payload = action;
     renderAll();
     announce(value ? "演示金额和收益率已隐藏。" : "演示金额已显示。");
   });
