@@ -1,3 +1,4 @@
+import { evmNativeKey, walletAssetChoices, type EvmPreferences } from "@/domain/evm-token-preferences";
 import { previewBookId, type SourceEnrollment } from "@/domain/source-investment-book";
 import { AssetSourcePreviewStore } from "@/server/asset-source-onboarding/preview-store";
 import {
@@ -77,6 +78,7 @@ export class AssetSourceOnboarding {
     observedAt: string,
     expectedReauthorizationSourceId?: string,
     enrollment?: SourceEnrollment,
+    wallet?: { selection: string[] } | { existing: EvmPreferences },
   ): Promise<void> {
     await this.previews.consume(provider, id, async (original, reauthorization) => {
       const adapter = this.adapter(original.provider);
@@ -95,7 +97,28 @@ export class AssetSourceOnboarding {
       ) {
         throw new Error("输入的公开地址或账户与此来源不一致；请新建资产来源。");
       }
-      const revalidated = await adapter.revalidate(original, observedAt);
+      let evmPreferences: EvmPreferences | undefined;
+      if (provider === "ethereum" || provider === "bsc") {
+        const kind = provider === "ethereum" ? "evm-watch-ethereum" : "evm-watch-bsc";
+        if (wallet && "existing" in wallet) {
+          evmPreferences = wallet.existing;
+        } else if (!reauthorization && wallet) {
+          const available = new Set(walletAssetChoices({ kind, snapshot: original.snapshot }).map(item => item.sourceAsset));
+          if (wallet.selection.some(key => !available.has(key))) {
+            throw new AssetSourceOnboardingError("scope-changed", "关注的资产不在本次预览中，请重新验证");
+          }
+          const native = evmNativeKey(kind);
+          const selected = new Set(wallet.selection);
+          evmPreferences = {
+            ignoredAssetKeys: selected.delete(native) ? [] : [native],
+            includedAssetKeys: [...selected].sort(),
+          };
+        }
+      }
+      const revalidated = await adapter.revalidate(
+        evmPreferences ? { ...original, evmPreferences } : original,
+        observedAt,
+      );
       this.assertStable(
         original,
         revalidated,
@@ -112,6 +135,8 @@ export class AssetSourceOnboarding {
       }
       const confirmed = { ...revalidated };
       delete confirmed.enrollment;
+      delete confirmed.evmPreferences;
+      if (evmPreferences) confirmed.evmPreferences = evmPreferences;
       if (enrollment) confirmed.enrollment = enrollment;
       await adapter.connect(confirmed, reauthorization?.sourceId);
     });
@@ -123,6 +148,7 @@ export class AssetSourceOnboarding {
     sourceId: string,
     observedAt: string,
     expectedAccountId?: string,
+    wallet?: { existing: EvmPreferences },
   ): Promise<void> {
     const adapter = this.adapter(provider) as AssetSourceProviderAdapter<Input>;
     const original = await adapter.authorize(input, observedAt);
@@ -137,7 +163,10 @@ export class AssetSourceOnboarding {
         "输入的公开地址与此来源不一致；请新建资产来源。",
       );
     }
-    const revalidated = await adapter.revalidate(original, observedAt);
+    const revalidated = await adapter.revalidate(
+      wallet ? { ...original, evmPreferences: wallet.existing } : original,
+      observedAt,
+    );
     this.assertStable(
       original,
       revalidated,

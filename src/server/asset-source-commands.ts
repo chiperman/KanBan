@@ -45,7 +45,7 @@ export function parseAssetSourceCommandBody(
 type SourceCommandServices = Pick<
   AssetServices,
   "assetSourceLifecycle" | "manualAssetRecords" | "assetSourceOnboarding"
-> & Pick<AppServices, "clock"> & Partial<Pick<AppServices, "assetSourceDetails" | "investmentBooks">>;
+> & Pick<AppServices, "clock"> & Partial<Pick<AppServices, "assetSourceDetails" | "assetSources" | "investmentBooks">>;
 
 type SourceCommandContext = {
   id: string;
@@ -79,7 +79,7 @@ export async function executeAssetSourcePatch(
     body?.action === "evm-token-preference" &&
     Array.isArray(body.assetKeys) &&
     body.assetKeys.every((assetKey) => typeof assetKey === "string") &&
-    (body.status === "included" || body.status === "ignored" || body.status === "unrecognized")
+    (body.status === "included" || body.status === "ignored")
   ) {
     await context.services.assetSourceLifecycle.setEvmTokenPreference(
       context.id,
@@ -155,12 +155,25 @@ export async function executeAssetSourcePatch(
     ) {
       throw new AssetSourceCommandError("EVM 公开地址格式无效");
     }
+    if (!context.services.assetSources) {
+      throw new AssetSourceCommandError("资产来源服务不可用", 500);
+    }
+    const current = await context.services.assetSources.get(context.id);
+    if (!current) {
+      throw new AssetSourceCommandError("资产来源不存在", 404);
+    }
     await context.services.assetSourceOnboarding.reauthorize(
       provider,
       { provider, addresses: body.addresses },
       context.id,
       context.services.clock.now().toISOString(),
       context.source.accountId,
+      {
+        existing: {
+          includedAssetKeys: current.includedAssetKeys,
+          ignoredAssetKeys: current.ignoredAssetKeys,
+        },
+      },
     );
     return true;
   }
@@ -207,7 +220,7 @@ export function isAssetSourceCommandInputError(error: unknown): boolean {
   return error instanceof AssetSourceCommandError ||
     InvestmentBookCommandError.is(error) ||
     error instanceof InvalidAssetSourceDisplayNameError ||
-    error instanceof InvalidEvmTokenPreferenceError ||
+    InvalidEvmTokenPreferenceError.is(error) ||
     error instanceof InvalidManualAssetRecordError ||
     error instanceof InvalidSourceInvestmentRecordError;
 }

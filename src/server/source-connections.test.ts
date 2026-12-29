@@ -11,6 +11,8 @@ import type { AssetFullRefreshState, AssetSourceSummary, Clock, EvmWatchAuthoriz
 import type { TransactionalSecretStore } from "@/server/credentials/secret-store";
 import { SqliteDashboardDatabase } from "@/server/persistence/sqlite-database";
 import { archiveDailyAsset, dailyAssetQuery, LONG_BRIDGE_DAILY_PATH, removeArchivedDailyAssets } from "@/server/asset-sources/longbridge-daily-assets";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { analyzeInvestmentBook } from "@/domain/investment-books";
 
 const evmAuthorization = (credentials: string): EvmWatchAuthorizationResult => ({
   credentials,
@@ -62,47 +64,232 @@ function source(): AssetSourceSummary {
 }
 
 test("设置 EVM 偏好不会用旧来源覆盖并发刷新的最新快照", async () => {
-  let current = source();
-  let updateSourceCalls = 0;
-  const database = {
-    readAssetSource: async (sourceId: string) => sourceId === current.id ? current : undefined,
-    setAssetSourceEvmTokenPreferences: async (
-      sourceId: string,
-      ignoredAssetKeys: string[],
-      includedAssetKeys: string[],
-    ) => {
-      assert.equal(sourceId, "ethereum");
-      current = {
+  const root = await mkdtemp(path.join(tmpdir(), "kanban-evm-scope-"));
+  const database = new SqliteDashboardDatabase(path.join(root, "data.sqlite"));
+  try {
+    const at = new Date().toISOString();
+    const original = evmAuthorization("test-only");
+    original.snapshot.syncedAt = at;
+    await database.connectEvm(original, "secret-reference", at);
+    const [current] = await database.listSources();
+    const latest = current.snapshot.holdings[0];
+    latest.marketValue = "125";
+    latest.sourceMarketValue = { amount: "125", currency: "USD" };
+    current.snapshot.total.amount = "125";
+    await database.updateSource(current);
+    const lifecycle = new DatabaseAssetSourceLifecycle(database, {} as TransactionalSecretStore);
+    await lifecycle.setEvmTokenPreference(current.id, ["evm:1:native"], "ignored");
+    const [hidden] = await database.listSources();
+    assert.equal(hidden.snapshot.total.amount, "0");
+    assert.deepEqual(hidden.ignoredAssetKeys, ["evm:1:native"]);
+    assert.equal(hidden.snapshot.holdings[0].marketValue, "125");
+    assert.equal((await database.listDailyAssetTrendObservations())[0].total.USD, "0");
+    await lifecycle.setEvmTokenPreference(current.id, ["evm:1:native"], "included");
+    const [restored] = await database.listSources();
+    assert.equal(restored.snapshot.total.amount, "125");
+    assert.equal(restored.snapshot.syncedAt, at);
+    assert.equal((await database.listDailyAssetTrendObservations())[0].total.USD, "125");
+  } finally {
+    database.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("EVM 关注范围变化不制造盈亏，重新关注等刷新后的有效报价", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kanban-evm-scope-profit-"));
+  const database = new SqliteDashboardDatabase(path.join(root, "data.sqlite"));
+  try {
+    const now = new Date();
+    const at = now.toISOString();
+    const today = shanghaiDay(now);
+    const fromDay = shanghaiDay(new Date(now.getTime() - 86_400_000));
+    const tokenKey = "evm:1:0x" + "a".repeat(40);
+    const base = source();
+    const native = base.snapshot.holdings[0]!;
+    const token = {
+      ...native,
+      symbol: "TOK",
+      name: "Token",
+      sourceAsset: tokenKey,
+      quantity: "1",
+      currentPrice: { amount: "25", currency: "USD" },
+      marketValue: "25",
+      sourceMarketValue: { amount: "25", currency: "USD" },
+    };
+    const authorization: EvmWatchAuthorizationResult & {
+      enrollment?: { bookId: "crypto"; fromDay: string };
+    } = {
+      ...evmAuthorization("test-only"),
+      evmPreferences: { ignoredAssetKeys: [], includedAssetKeys: [tokenKey] },
+      snapshot: {
+        ...base.snapshot,
+        total: { amount: "1025", currency: "USD" },
+        holdings: [{ ...native, currentPrice: { amount: "1000", currency: "USD" }, marketValue: "1000", sourceMarketValue: { amount: "1000", currency: "USD" } }, token],
+        syncedAt: at,
+      },
+      enrollment: { bookId: "crypto", fromDay },
+    };
+    await database.connectEvm(authorization, "secret-reference", at);
+    await database.saveBookRecord("crypto", {
+      id: "opening", day: fromDay, kind: "opening", amount: "1000", currency: "USD",
+    }, at);
+    const lifecycle = new DatabaseAssetSourceLifecycle(database, {} as TransactionalSecretStore);
+    const sourceId = (await database.listSources())[0]!.id;
+    const analyze = async () => analyzeInvestmentBook({
+      state: await database.readInvestmentBooks(),
+      bookId: "crypto",
+      sources: await database.listSources(),
+      manualRecords: [],
+      automaticValues: [],
+      currentDay: today,
+    });
+
+    assert.equal((await analyze()).current?.total, "1025");
+    assert.equal((await analyze()).current?.profit, "25");
+
+    await lifecycle.setEvmTokenPreference(sourceId, [tokenKey], "ignored");
+    const hidden = await analyze();
+    assert.equal(hidden.current?.total, "1000");
+    assert.equal(hidden.current?.profit, "25");
+
+    await lifecycle.setEvmTokenPreference(sourceId, [tokenKey], "included");
+    const pending = await analyze();
+    assert.equal(pending.current?.total, "1025");
+    assert.equal(pending.current?.profit, null);
+    assert.match(pending.missingReason ?? "", /范围变更缺少估值/);
+
+    const lease = {
+      sourceId,
+      token: "evm-price-refresh",
+      now: new Date(now.getTime() + 1_000).toISOString(),
+      leaseMs: 60_000,
+    };
+    assert.equal(await database.refreshGuard!.claim(lease), true);
+    const current = (await database.listSources())[0]!;
+    const refreshedAt = new Date(now.getTime() + 2_000).toISOString();
+    const holdings = current.snapshot.holdings.map(holding => holding.sourceAsset === tokenKey
+      ? {
+          ...holding,
+          currentPrice: { amount: "30", currency: "USD" },
+          marketValue: "30",
+          sourceMarketValue: { amount: "30", currency: "USD" },
+          valuation: { status: "valued" as const, priceSource: "CoinGecko", pricedAt: refreshedAt },
+        }
+      : holding);
+    assert.equal(await database.refreshGuard!.commit({
+      ...lease,
+      source: {
         ...current,
-        ignoredAssetKeys,
-        includedAssetKeys,
-        snapshot: {
-          ...current.snapshot,
-          total: { amount: "125", currency: "USD" },
-          syncedAt: "2026-09-21T00:00:00.000Z",
-        },
-      };
-    },
-    updateSource: async () => {
-      updateSourceCalls += 1;
-    },
-  } as unknown as DashboardDatabase;
-  const secrets = {} as SecretStore as TransactionalSecretStore;
+        snapshot: { ...current.snapshot, total: { amount: "1030", currency: "USD" }, holdings, syncedAt: refreshedAt },
+        sync: { status: "current", lastSuccessfulAt: refreshedAt, lastAttemptAt: refreshedAt, error: null },
+      },
+      recordObservation: true,
+    }), true);
+    await database.refreshGuard!.release(lease);
 
-  const lifecycle = new DatabaseAssetSourceLifecycle(
-    database,
-    secrets,
-  );
-  await lifecycle.setEvmTokenPreference(
-    "ethereum",
-    ["evm:1:native"],
-    "ignored",
-  );
+    const resolved = await analyze();
+    assert.equal(resolved.current?.total, "1030");
+    assert.equal(resolved.current?.profit, "25");
+    const scopeChanges = (await database.readInvestmentBooks()).scopeChanges ?? [];
+    assert.deepEqual(scopeChanges.map(({ reason, amount }) => ({ reason, amount })), [
+      { reason: "unfollow", amount: "-25" },
+      { reason: "follow", amount: "30" },
+    ]);
+  } finally {
+    database.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
-  assert.equal(updateSourceCalls, 0);
-  assert.equal(current.snapshot.total.amount, "125");
-  assert.equal(current.snapshot.syncedAt, "2026-09-21T00:00:00.000Z");
-  assert.deepEqual(current.ignoredAssetKeys, ["evm:1:native"]);
+test("升级到显式 EVM 关注规则时，旧版自动计入的代币按范围退出处理", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kanban-evm-follow-migration-"));
+  const databasePath = path.join(root, "data.sqlite");
+  let database: SqliteDashboardDatabase | undefined = new SqliteDashboardDatabase(databasePath);
+  let migrated: SqliteDashboardDatabase | undefined;
+  try {
+    const now = new Date();
+    const at = now.toISOString();
+    const today = shanghaiDay(now);
+    const fromDay = shanghaiDay(new Date(now.getTime() - 86_400_000));
+    const base = source();
+    const tokenKey = "evm:1:0x" + "b".repeat(40);
+    const authorization: EvmWatchAuthorizationResult & {
+      enrollment?: { bookId: "crypto"; fromDay: string };
+    } = {
+      ...evmAuthorization("test-only"),
+      snapshot: {
+        ...base.snapshot,
+        total: { amount: "125", currency: "USD" },
+        holdings: [
+          ...base.snapshot.holdings,
+          {
+            ...base.snapshot.holdings[0]!,
+            sourceAsset: tokenKey,
+            symbol: "TOK",
+            name: "Token",
+            quantity: "1",
+            currentPrice: { amount: "25", currency: "USD" },
+            marketValue: "25",
+            sourceMarketValue: { amount: "25", currency: "USD" },
+          },
+        ],
+        syncedAt: at,
+      },
+      enrollment: { bookId: "crypto", fromDay },
+    };
+    await database.connectEvm(authorization, "secret-reference", at);
+    await database.saveBookRecord("crypto", {
+      id: "opening", day: fromDay, kind: "opening", amount: "100", currency: "USD",
+    }, at);
+    const before = analyzeInvestmentBook({
+      state: await database.readInvestmentBooks(),
+      bookId: "crypto",
+      sources: await database.listSources(),
+      manualRecords: [],
+      automaticValues: [],
+      currentDay: today,
+    });
+    assert.equal(before.current?.total, "100");
+    assert.equal(before.current?.profit, "0");
+
+    const sql = (database as unknown as { database: DatabaseSync }).database;
+    sql.prepare("UPDATE schema_metadata SET value = '27' WHERE key = 'schema_version'").run();
+    database.close();
+    database = undefined;
+
+    migrated = new SqliteDashboardDatabase(databasePath);
+    const state = await migrated.readInvestmentBooks();
+    assert.equal(state.scopeChanges?.length, 1);
+    const [scopeChange] = state.scopeChanges ?? [];
+    if (scopeChange?.reason !== "unfollow") {
+      assert.fail("升级后应记录取消关注的范围变更");
+    }
+    assert.deepEqual({
+      assetKey: scopeChange.assetKey,
+      day: scopeChange.day,
+      reason: scopeChange.reason,
+      amount: scopeChange.amount,
+    }, {
+      assetKey: tokenKey,
+      day: today,
+      reason: "unfollow",
+      amount: "-25",
+    });
+    const after = analyzeInvestmentBook({
+      state,
+      bookId: "crypto",
+      sources: await migrated.listSources(),
+      manualRecords: [],
+      automaticValues: [],
+      currentDay: today,
+    });
+    assert.equal(after.current?.total, "100");
+    assert.equal(after.current?.profit, "25");
+  } finally {
+    database?.close();
+    migrated?.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("断开保留凭证、卡片和历史，直接恢复沿用身份，永久删除才清理凭证", async () => {

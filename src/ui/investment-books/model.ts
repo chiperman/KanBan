@@ -98,7 +98,7 @@ export function buildBookValuePoints(
   const pointMap = new Map(analysis.points.map((row) => [row.day, row]));
   const inferredTotals = buildBookInferredTotals(analysis, days, funding.rows);
   const manualOn = !analysis.book.automatic ? createManualRecordLookup(analysis.points) : null;
-  const carryLimit = manualOn && createBookCarryLimit(analysis.members);
+  const carryLimit = manualOn && createBookCarryLimit(analysis.members, analysis.scopeChanges);
   return days.map((day) => {
     const row = pointMap.get(day);
     const previous = !row && manualOn?.(day);

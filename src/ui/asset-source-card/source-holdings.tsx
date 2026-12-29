@@ -56,7 +56,6 @@ export function AssetSourceHoldings({
     cashBalances,
     compactProfitColumns,
     hiddenSmallHoldingCount,
-    includedAssetKeys,
     quoteUnavailableCount,
     showPlatformProfit,
     supportsProductCoverage,
@@ -220,7 +219,6 @@ export function AssetSourceHoldings({
       <UnreadableEvmAssets
         sourceId={source.id}
         tokens={unreadableEvmTokens}
-        includedAssetKeys={includedAssetKeys}
         assetScopeHref={assetScopeHref}
       />
       <div className="asset-source-footer">

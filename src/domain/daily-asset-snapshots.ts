@@ -1,8 +1,10 @@
+import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
 import { decimalCompare } from "@/domain/decimal";
 import type { AssetExchangeRate } from "@/domain/assets";
 import { hasManualAssetRecord, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { sourceInvestmentBookId } from "@/domain/source-investment-book";
 import {
+  type ValuationSource,
   historicalRecordTotals,
   latestReportingRates,
   longbridgeReferenceRates,
@@ -143,8 +145,8 @@ export function hasAllDailyAmounts(total: DailyAssetClassTotal["total"]) {
   return total.USD != null && total.CNY != null && total.HKD != null;
 }
 
-function sourceSnapshot(
-  source: AssetSourceSummary,
+export function sourceSnapshot(
+  source: ValuationSource,
   day: string,
   reportingRates: AssetExchangeRate[],
   successfulSourceIds?: ReadonlySet<string>,
@@ -154,8 +156,9 @@ function sourceSnapshot(
     (successfulSourceIds === undefined || successfulSourceIds.has(source.id))
   );
   const valuation = observed ? valueSourceSnapshot(source, reportingRates) : null;
-  const onlyUnknown = valuation && decimalCompare(source.snapshot.total.amount, "0") === 0 &&
-    valuation.holdings.length > 0 && valuation.holdings.every(holdingMakesTotalIncomplete);
+  const onlyUnknown = valuation && decimalCompare(portfolioSourceTotal(source, valuation.holdings).amount, "0") === 0 &&
+    (valuation.holdings.length > 0 || (source.kind.startsWith("evm-watch-") && valuation.hasValueGap)) &&
+    valuation.holdings.every(holdingMakesTotalIncomplete);
   const total = valuation && !onlyUnknown ? valuation.total : { USD: null, CNY: null, HKD: null };
   const complete = !valuation?.hasValueGap && hasDailyAmount(total);
   // 历史观测的有效性不随后续同步失败而撤销；实时同步状态另行展示。

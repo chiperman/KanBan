@@ -4,6 +4,28 @@ export function compareObservationTimes(left: string, right: string) {
   return Date.parse(left) - Date.parse(right);
 }
 
+// 同日优先，否则取此前最近一条，不借用未来记录。
+export function createDayLookup<T extends { day: string }>(records: readonly T[]) {
+  const byDay = new Map<string, T>();
+  for (const record of records) {
+    if (!byDay.has(record.day)) byDay.set(record.day, record);
+  }
+  let days: string[] | undefined;
+  return (day: string): T | undefined => {
+    const exact = byDay.get(day);
+    if (exact) return exact;
+    days ??= [...byDay.keys()].sort();
+    let lower = 0;
+    let upper = days.length;
+    while (lower < upper) {
+      const middle = Math.floor((lower + upper) / 2);
+      if (days[middle] <= day) lower = middle + 1;
+      else upper = middle;
+    }
+    return lower === 0 ? undefined : byDay.get(days[lower - 1]);
+  };
+}
+
 export interface DailyAssetSourceSnapshot {
   historyBasis?: CryptoHistoryBasis;
   sourceId: string;

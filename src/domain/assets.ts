@@ -77,6 +77,8 @@ export type AssetValuation =
   | {
       status: "unvalued";
       reason: string;
+      /** 未接入价格服务时尚未查询行情，和服务无法识别此资产分开处理。 */
+      missingPriceService?: "coinGecko";
     }
   | {
       /** 来源账户总额已包含该持仓，但持仓级行情因来源能力限制不可用。 */

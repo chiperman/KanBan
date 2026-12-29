@@ -253,3 +253,66 @@ test("直接重新授权复用稳定范围校验，不创建公开预览", async
     (error: unknown) => error instanceof AssetSourceOnboardingError && error.code === "scope-changed");
   assert.equal(unstable.connections.length, 0);
 });
+
+test("EVM 新接入预览默认只关注原生币，确认与重新授权保留关注范围", async () => {
+  const tokenKey = "evm:1:0x" + "a".repeat(40);
+  const nativeKey = "evm:1:native";
+  const holding = (sourceAsset: string, symbol: string, marketValue: string) => ({
+    sourceAsset, symbol, name: symbol, quantity: "1", currency: "USD", assetClass: "crypto" as const,
+    currentPrice: { amount: marketValue, currency: "USD" }, marketValue,
+    sourceMarketValue: { amount: marketValue, currency: "USD" },
+    valuation: { status: "valued" as const, priceSource: "测试行情", pricedAt: PREVIEW_AT },
+    costPrice: null, platformProfit: null, changePercent: null,
+  });
+  const original: AssetSourceAuthorization = {
+    provider: "ethereum",
+    credentials: "public-address-only",
+    permissions: ["public-address"],
+    account: { id: "evm:1:wallet", label: "Ethereum 观察钱包" },
+    snapshot: {
+      total: { amount: "1025", currency: "USD" },
+      holdings: [holding(nativeKey, "ETH", "1000"), holding(tokenKey, "TOK", "25")],
+      exchangeRates: [],
+      syncedAt: PREVIEW_AT,
+    },
+  };
+  const revalidated: (typeof original)[] = [];
+  const connections: [typeof original, string | undefined][] = [];
+  const onboarding = new AssetSourceOnboarding([{
+    provider: "ethereum",
+    async authorize() { return original; },
+    async revalidate(value, observedAt) {
+      revalidated.push(value);
+      return { ...value, snapshot: { ...value.snapshot, syncedAt: observedAt } };
+    },
+    async connect(value, sourceId) { connections.push([value, sourceId]); },
+  }], () => 0);
+
+  const preview = await onboarding.preview("ethereum", {}, PREVIEW_AT);
+  assert.deepEqual(preview.walletAssets?.map(asset => [asset.sourceAsset, asset.followed]), [
+    [nativeKey, true],
+    [tokenKey, false],
+  ]);
+  await assert.rejects(
+    onboarding.confirm("ethereum", preview.id, CONFIRM_AT, undefined, undefined,
+      { selection: ["evm:1:0x0000000000000000000000000000000000000002"] }),
+    (error: unknown) => error instanceof AssetSourceOnboardingError && error.code === "scope-changed",
+  );
+  await onboarding.confirm("ethereum", preview.id, CONFIRM_AT, undefined, undefined,
+    { selection: [nativeKey, tokenKey] });
+  assert.deepEqual(revalidated[0].evmPreferences, {
+    ignoredAssetKeys: [],
+    includedAssetKeys: [tokenKey],
+  });
+  assert.deepEqual(connections[0][0].evmPreferences, revalidated[0].evmPreferences);
+
+  const existing = { ignoredAssetKeys: [], includedAssetKeys: [tokenKey] };
+  const reauthorization = await onboarding.preview("ethereum", {}, PREVIEW_AT, {
+    sourceId: "source-one", expectedAccountId: "evm:1:wallet",
+  });
+  assert.equal(reauthorization.walletAssets, undefined);
+  await onboarding.confirm("ethereum", reauthorization.id, CONFIRM_AT, "source-one", undefined,
+    { existing });
+  assert.deepEqual(revalidated[1].evmPreferences, existing);
+  assert.equal(connections[1][1], "source-one");
+});

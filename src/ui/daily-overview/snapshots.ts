@@ -9,6 +9,7 @@ import { convertCurrencyAmount, type ReportingCurrency, type ValuationGroup } fr
 type AttributionLedger = {
   book: { name: string; currency: ReportingCurrency };
   members: BookMember[];
+  scopeChanges?: { day: string; amount: string | null }[];
   points: Pick<BookPoint, "day" | "total" | "netInvestment">[];
 };
 
@@ -80,9 +81,9 @@ export function explainChange(history: SnapshotHistory, start: Snapshot, end: Sn
   const result = changeBreakdown(start, end);
   if (!result) return null;
   const covered = new Set<string>();
-  const effects = { 投资盈亏: "0", 账本净流入: "0", 汇率影响: "0" };
-  const details: { sourceIds: string[]; name: string; profit: string; funding: string; fx: string }[] = [];
-  for (const { book, members, points } of history.ledgers) {
+  const effects = { 范围变更: "0", 投资盈亏: "0", 账本净流入: "0", 汇率影响: "0" };
+  const details: { sourceIds: string[]; name: string; profit: string; scope: string; funding: string; fx: string }[] = [];
+  for (const { book, members, points, scopeChanges } of history.ledgers) {
     if (members.some(member => !member.confirmed) ||
         bookScopeChangeDays(members).some(day => day > start.day && day <= end.day)) continue;
     const ids = members.filter(member => isBookMemberOnDay(member, end.day)).map(member => member.sourceId);
@@ -97,6 +98,10 @@ export function explainChange(history: SnapshotHistory, start: Snapshot, end: Sn
     const opening = convert(a.total, start);
     const closing = convert(b.total, end);
     const revalued = convert(a.total, end);
+    const adjustments = scopeChanges?.filter(row => row.day > start.day && row.day <= end.day) ?? [];
+    if (adjustments.some(row => row.amount === null)) continue;
+    const scope = convert(decimalAdd("0", ...adjustments.map(row => row.amount!)), end);
+    if (scope === null) continue;
     const funding = convert(decimalSubtract(b.netInvestment, a.netInvestment), end);
     if (opening == null || closing == null || revalued == null || funding == null) continue;
     const prior = decimalAdd(...rows.map(row => row.prior));
@@ -105,15 +110,23 @@ export function explainChange(history: SnapshotHistory, start: Snapshot, end: Sn
     if (decimalCompare(decimalSubtract(prior, opening).replace(/^-/, ""), "0.01") > 0 ||
         decimalCompare(decimalSubtract(current, closing).replace(/^-/, ""), "0.01") > 0) continue;
     const fx = book.currency === currency ? "0" : decimalSubtract(revalued, prior);
-    const profit = decimalSubtract(decimalSubtract(decimalSubtract(current, prior), fx), funding);
+    const profit = decimalSubtract(decimalSubtract(decimalSubtract(current, prior), fx), decimalAdd(funding, scope));
+    effects.范围变更 = decimalAdd(effects.范围变更, scope);
     effects.投资盈亏 = decimalAdd(effects.投资盈亏, profit);
     effects.账本净流入 = decimalAdd(effects.账本净流入, funding);
     effects.汇率影响 = decimalAdd(effects.汇率影响, fx);
-    details.push({ sourceIds: ids, name: book.name, profit, funding, fx });
+    details.push({ sourceIds: ids, name: book.name, profit, scope, funding, fx });
     ids.forEach(id => covered.add(id));
   }
   const unknown = decimalSubtract(result.change, decimalAdd(...Object.values(effects)));
-  return { ...result, effects, details, unknown, unmatched: result.rows.filter(row => !covered.has(row.key)) };
+  const { 范围变更, ...regular } = effects;
+  return {
+    ...result,
+    effects: decimalCompare(范围变更, "0") === 0 ? regular : effects,
+    details,
+    unknown,
+    unmatched: result.rows.filter(row => !covered.has(row.key)),
+  };
 }
 
 export type ChangeExplanation = ReturnType<typeof explainChange>;

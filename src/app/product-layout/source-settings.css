@@ -1423,8 +1423,37 @@
 }
 
 .evm-token-settings__empty {
-  margin: var(--vibe-space-6) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vibe-space-3);
+  margin-block: var(--vibe-space-4);
   color: var(--secondary);
+}
+
+.evm-token-settings__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vibe-space-3);
+  margin-top: var(--vibe-space-4);
+}
+
+.evm-token-settings__toolbar .vibe-field {
+  width: min(100%, 20rem);
+}
+
+.evm-asset-preview + .evm-asset-preview {
+  margin-block-start: var(--vibe-space-5);
+}
+
+.evm-asset-preview > p {
+  margin: var(--vibe-space-1) 0 0;
+  color: var(--secondary);
+  font-size: var(--vibe-type-caption);
+  overflow-wrap: anywhere;
 }
 
 .evm-token-settings__group {

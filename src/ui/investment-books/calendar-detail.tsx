@@ -110,6 +110,8 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
         <div><dt>入金</dt><dd><PeriodValue value={result.incoming} currency={currency} visible={visible} /></dd></div>
         <div><dt>出金</dt><dd><PeriodValue value={withdrawalMagnitude(result.outgoing)} currency={currency} visible={visible} /></dd></div>
       </> : <>
+        {visible && result.scope !== null && decimalCompare(result.scope, "0") !== 0 &&
+          <div><dt>范围变更</dt><dd><PeriodValue value={result.scope} currency={currency} visible={visible} signed /></dd></div>}
         <div><dt>期初余额</dt><dd><PeriodValue value={result.openingBalance} currency={currency} visible={visible} /></dd></div>
         <div><dt>{kindShown === "all" ? "净流入" : labels[kindShown]}</dt><dd><PeriodValue value={flowTotal} currency={currency} visible={visible} signed /></dd></div>
         <div><dt>期末余额</dt><dd><PeriodValue value={result.total} currency={currency} visible={visible} /></dd></div>

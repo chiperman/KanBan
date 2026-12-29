@@ -1,5 +1,5 @@
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
-import { normalizeIgnoredAssetKeys, withEffectiveEvmSnapshotCoverage } from "@/domain/evm-token-preferences";
+import { normalizeIgnoredAssetKeys, withEffectiveEvmSnapshot } from "@/domain/evm-token-preferences";
 import type { BookMemberSource } from "@/domain/investment-books";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
@@ -23,7 +23,7 @@ function decodeSource(row: SqliteRow, snapshot: SqliteRow, sync: SqliteRow): Ass
   const unrecognizedEvmTokens = JSON.parse(
     (snapshot.unrecognized_evm_tokens_json as string | null) ?? "[]",
   );
-  return withEffectiveEvmSnapshotCoverage(migrateAssetSource({
+  return withEffectiveEvmSnapshot(migrateAssetSource({
     ...decodeConnection(row),
     investmentBookId: row.investment_book_id ?? null,
     label: row.label as string,

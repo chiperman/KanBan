@@ -299,8 +299,20 @@ export function createConfirmRoute(
     if (enrollment !== undefined && !isSourceEnrollment(enrollment, shanghaiDay(now))) {
       return Response.json({ error: "请核对收益归属和纳入日期，日期不能晚于今天" }, { status: 400 });
     }
+    const selection = body.walletSelection;
+    if (selection !== undefined && ((provider !== "ethereum" && provider !== "bsc") ||
+      !Array.isArray(selection) || !selection.every(key => typeof key === "string"))) {
+      return Response.json({ error: "钱包关注范围无效" }, { status: 400 });
+    }
     try {
-      await services.assetSourceOnboarding.confirm(provider, body.id, now.toISOString(), undefined, enrollment);
+      await services.assetSourceOnboarding.confirm(
+        provider,
+        body.id,
+        now.toISOString(),
+        undefined,
+        enrollment,
+        selection ? { selection } : undefined,
+      );
       return Response.json({ ok: true }, { status: 201 });
     } catch (error) {
       return assetSourceOnboardingErrorResponse(error, messages.failed);
@@ -313,7 +325,7 @@ export function assetSourceOnboardingErrorResponse(
   fallback: string,
   failureStatus = 500,
 ): Response {
-  const code = error instanceof AssetSourceOnboardingError ? error.code : undefined;
+  const code = AssetSourceOnboardingError.is(error) ? error.code : undefined;
   return Response.json(
     { error: error instanceof Error ? error.message : fallback, ...(code ? { code } : {}) },
     { status: code === "preview-unavailable" || code === "preview-busy" || code === "scope-changed" ? 409 : failureStatus },

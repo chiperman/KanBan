@@ -1,0 +1,55 @@
+import { createTimeWeightedSum, decimalAdd, decimalSubtract } from "./decimal";
+import type { BookMember, InvestmentBookId } from "./source-investment-book";
+import { isBookMemberOnDay } from "./source-investment-book";
+
+/** 账本原币的带符号市值。null 表示边界金额尚无依据，不是零。 */
+export type ScopeChange = {
+  bookId: InvestmentBookId;
+  day: string;
+  amount: string | null;
+} & (
+  | { reason: "join" | "exit"; sourceId: string }
+  | { reason: "follow" | "unfollow"; sourceId: string; assetKey: string }
+  | { reason: "removed"; erasedFrom?: string }
+);
+
+export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], members: BookMember[],
+  bookId: InvestmentBookId, openingDay?: string) {
+  return changes.filter(change => {
+    if (change.bookId !== bookId || !openingDay || change.day < openingDay) return false;
+    if (change.reason === "removed") return true;
+    const member = members.find(row => row.sourceId === change.sourceId && row.bookId === bookId);
+    return member?.confirmed && (change.reason === "exit" ? member.toDay === change.day :
+      isBookMemberOnDay(member, change.day));
+  });
+}
+
+/** 范围调整与资金流共用时间权重，但始终独立于累计净投入和出入金。 */
+export function indexScopeChanges(changes: readonly ScopeChange[], start: string) {
+  const pending = changes.filter(row => row.amount === null);
+  // 永久删除会清除该来源的历史分项。被清除的端点不能与删除后的余额相减。
+  const erased = changes.flatMap(row => row.reason === "removed" && row.erasedFrom
+    ? [{ from: row.erasedFrom, until: row.day }] : []);
+  const unavailable = (day: string) => erased.some(row => row.from <= day && day < row.until);
+  const totals = createTimeWeightedSum(Date.parse(start), changes.flatMap(({ day, amount }) =>
+    amount === null ? [] : [{ time: Date.parse(day), amount }]));
+  return (end: string, after?: string) => {
+    if (unavailable(end) || (after && unavailable(after))) return null;
+    if (pending.some(row => row.day <= end && (!after || row.day > after))) return null;
+    return totals(Date.parse(end), after ? Date.parse(after) : undefined);
+  };
+}
+
+export function performanceBasis<T extends { net: string; weightedSum: string }>(
+  flows: T, scope: ReturnType<ReturnType<typeof indexScopeChanges>>,
+) {
+  if (!scope) return null;
+  if (!scope.hasFlows) return flows;
+  return { ...flows, net: decimalAdd(flows.net, scope.net),
+    weightedSum: decimalAdd(flows.weightedSum, scope.weightedSum) };
+}
+
+export function investmentGain(total: string | null, capital: string | null, adjustment: string | null) {
+  return total === null || capital === null || adjustment === null ? null :
+    decimalSubtract(decimalSubtract(total, capital), adjustment);
+}

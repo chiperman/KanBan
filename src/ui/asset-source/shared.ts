@@ -6,17 +6,7 @@ import {
   type AssetSourceProviderId,
 } from "@/domain/asset-source-providers";
 import { decimalToFixed } from "@/domain/decimal";
-import type { AssetMoney, AssetPermission, BitgetAccountMode } from "@/server/ports";
-
-export interface Preview {
-  investmentBookId?: import("@/domain/source-investment-book").InvestmentBookId | null;
-  id: string;
-  provider: AssetSourceProviderId;
-  account: { id: string; label: string };
-  permissions: AssetPermission[];
-  total: AssetMoney;
-  accountMode?: BitgetAccountMode;
-}
+export type { AssetSourceOnboardingPreview as Preview } from "@/server/asset-source-onboarding/types";
 
 export interface Reauthorization {
   sourceId: string;

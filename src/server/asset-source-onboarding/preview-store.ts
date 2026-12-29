@@ -1,3 +1,4 @@
+import { portfolioSourceTotal, walletAssetChoices } from "@/domain/evm-token-preferences";
 import {
   createCipheriv,
   createDecipheriv,
@@ -65,13 +66,20 @@ export class AssetSourcePreviewStore {
     const stored = this.available(id);
     if (!stored || stored.authorization.provider !== provider) return null;
     const { authorization } = stored;
+    const wallet = provider === "ethereum" || provider === "bsc" ? {
+      kind: provider === "ethereum" ? "evm-watch-ethereum" as const : "evm-watch-bsc" as const,
+      snapshot: authorization.snapshot,
+    } : null;
     return {
       id,
       provider: authorization.provider,
       ...(authorization.investmentBookId !== undefined && {investmentBookId: authorization.investmentBookId}),
       account: { id: authorization.account.id, label: authorization.account.label },
+      ...(wallet && !stored.reauthorization && { walletAssets: walletAssetChoices(wallet) }),
       permissions: authorization.permissions,
-      total: { amount: authorization.snapshot.total.amount, currency: authorization.snapshot.total.currency },
+      total: wallet
+        ? wallet.snapshot.coverage?.status === "partial" ? null : portfolioSourceTotal(wallet)
+        : { amount: authorization.snapshot.total.amount, currency: authorization.snapshot.total.currency },
       ...(authorization.accountMode
         ? { accountMode: authorization.accountMode }
         : {}),

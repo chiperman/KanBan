@@ -1,7 +1,7 @@
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { useState } from "react";
 import { SourceSymbol } from "@/ui/source-symbol";
-import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
+import { availableSourceTotal } from "@/domain/evm-token-preferences";
 import { VibeLiveCounter } from "@/ui/vibe/vibe-live-counter";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
@@ -63,7 +63,7 @@ export function OverviewSources({
           </div>
           <ul className="daily-overview__source-list">
             {sourceSummaries.map(({ amount: sourceAmount, comparison, health, source }) => {
-              const original = portfolioSourceTotal(source);
+              const original = availableSourceTotal(source);
               return <li key={source.id}>
                 <article>
                   <div className="daily-overview__source-heading">
@@ -78,8 +78,8 @@ export function OverviewSources({
                       )}
                     </h3>
                     {!history && <span className="portfolio-original">
-                      <AssetFinancialValue unit={original.currency}>
-                        {showSensitiveInfo ? amount(original.amount) : "••••••"}
+                      <AssetFinancialValue unit={original?.currency}>
+                        {!showSensitiveInfo ? "••••••" : original ? amount(original.amount) : "未估值"}
                       </AssetFinancialValue>
                     </span>}
                     <strong className="daily-overview__source-total">
@@ -87,7 +87,7 @@ export function OverviewSources({
                       {!showSensitiveInfo ? (
                         <AssetFinancialValue unit={currency}>••••••</AssetFinancialValue>
                       ) : sourceAmount === null ? (
-                        "无法折算"
+                        original ? "无法折算" : "—"
                       ) : (
                         <AssetFinancialValue unit={currency}>
                           <VibeLiveCounter value={amount(sourceAmount)} resetKey={currency} />

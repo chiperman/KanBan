@@ -82,6 +82,7 @@ export interface ExternalServiceConfiguration extends ExternalServiceConfigurati
 }
 
 export interface EvmWatchAuthorizationResult {
+  evmPreferences?: import("@/domain/evm-token-preferences").EvmPreferences;
   credentials: string;
   chain: EvmChain;
   permissions: AssetPermission[];
@@ -154,6 +155,7 @@ export interface EvmWatchWalletReadOnly {
   revalidate(input: {
     credentials: string;
     observedAt: string;
+    preferences?: import("@/domain/evm-token-preferences").EvmPreferences;
   }): Promise<EvmWatchAuthorizationResult>;
 }
 
@@ -242,7 +244,7 @@ export interface AssetSourceLifecycle {
   setEvmTokenPreference(
     sourceId: string,
     assetKeys: string[],
-    status: "included" | "ignored" | "unrecognized",
+    status: "included" | "ignored",
   ): Promise<void>;
   disconnect(sourceId: string): Promise<void>;
   restore(sourceId: string): Promise<void>;

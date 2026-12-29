@@ -9,7 +9,15 @@ const at = "2026-10-18T08:00:00.000Z";
 function source(id: string, kind: AssetSourceSummary["kind"], amount = "120"): AssetSourceSummary {
   return {
     id, kind, label: id, accountId: id, credentialReference: null, permissions: [], lifecycle: "connected",
-    snapshot: { total: { amount, currency: "USD" }, holdings: [], exchangeRates: [], syncedAt: at },
+    snapshot: {
+      total: { amount, currency: "USD" }, exchangeRates: [], syncedAt: at,
+      holdings: kind === "evm-watch-ethereum" ? [{
+        sourceAsset: "evm:1:native", symbol: "ETH", name: "Ethereum", quantity: "1", assetClass: "crypto",
+        marketValue: amount, currency: "USD", sourceMarketValue: { amount, currency: "USD" },
+        currentPrice: { amount, currency: "USD" }, costPrice: null, platformProfit: null, changePercent: null,
+        valuation: { status: "valued", priceSource: "测试行情", pricedAt: at },
+      }] : [],
+    },
     sync: { status: "current", lastAttemptAt: at, lastSuccessfulAt: at, error: null },
   };
 }

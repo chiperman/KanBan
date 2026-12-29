@@ -40,7 +40,11 @@ export function SnapshotBreakdown({ start, end, result, currency }: SnapshotProp
     {effects.map(([name, value]) => {
       const matches = name === "未归因"
         ? result!.unmatched.map(row => [row.label, row.delta])
-        : result!.details.map(row => [row.name, name === "汇率影响" ? row.fx : name === "账本净流入" ? row.funding : row.profit]);
+        : result!.details.map(row => [row.name,
+          name === "汇率影响" ? row.fx
+            : name === "账本净流入" ? row.funding
+              : name === "范围变更" ? row.scope
+                : row.profit]);
       if (name === "未归因" && decimalCompare(result!.remainder, "0") !== 0) matches.push(["汇总差额", result!.remainder]);
       return <details key={name}>
         <summary>{name}<AssetFinancialValue>{signed(value)}</AssetFinancialValue></summary>

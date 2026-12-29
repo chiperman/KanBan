@@ -1,3 +1,4 @@
+import { indexScopeChanges, investmentGain, performanceBasis } from "./valuation-scope";
 import { decimalAdd, decimalMultiply, decimalSubtract } from "./decimal";
 import { createDailyCashflowTotals, modifiedDietzReturn } from "./investment-cashflows";
 import { firstUnconvertedFundingDay, type analyzeInvestmentBook, type BookRecord } from "./investment-books";
@@ -6,7 +7,7 @@ import type { ReportingCurrency } from "./valuation";
 
 type Ledger = ReturnType<typeof analyzeInvestmentBook>;
 type Conversion = (amount: string, from: string, day: string) => string | null;
-type PeriodIssue = "unassigned" | "funding-rate" | "opening" | "before-opening" | "valuation";
+type PeriodIssue = "unassigned" | "funding-rate" | "opening" | "before-opening" | "scope" | "erased" | "valuation";
 export type Period = { start: string; end: string; includeStart: boolean; calendar?: boolean };
 
 export function calendarPeriod(first: string, last: string): Period {
@@ -61,6 +62,7 @@ export function indexInvestmentBook(ledger: Ledger, unresolved: boolean) {
   const pending = firstUnconvertedFundingDay(records, book.currency);
   const firstDay = [ledger.firstRecordDay, ledger.firstValuationDay].filter((day): day is string => !!day).sort()[0];
   const funding = indexFunding(records, ledger.firstTrendDay ?? "1970-01-01");
+  const scope = indexScopeChanges(ledger.scopeChanges, opening?.day ?? "1970-01-01");
   function read(period: Period) {
     const { start, end, includeStart } = period;
     const enters = !!opening && (includeStart || !!period.calendar) && inPeriod(opening.day, period);
@@ -73,19 +75,23 @@ export function indexInvestmentBook(ledger: Ledger, unresolved: boolean) {
     const active = (!!firstDay && firstDay <= end) || hasMemberInPeriod(ledger.members, period);
     const flows = active && !unresolved && (!pending || pending > end) ? funding(period) : null;
     const ready = opening && (enters || (!includeStart && opening.day <= start));
-    const profit = ready && flows && total !== null && openingBalance !== null &&
-      (effective < end || enters) ? decimalSubtract(decimalSubtract(total, openingBalance), flows.net) : null;
+    const adjustment = scope(end, includeStart ? offsetDay(start, -1) : start);
+    const basis = flows && performanceBasis({ net: flows.net, weightedSum: flows.weighted }, adjustment);
+    const profit = ready && basis && total !== null && openingBalance !== null && (effective < end || enters)
+      ? investmentGain(total, openingBalance, basis.net) : null;
     const span = end > effective ? String(Date.parse(end) - Date.parse(effective)) : null;
-    const returnRatio = profit === null || openingBalance === null || !flows ? null :
+    const returnRatio = profit === null || openingBalance === null || !basis ? null :
       modifiedDietzReturn(openingBalance, profit, {
-        span, net: flows.net, weightedSum: flows.weighted, hasFlows: true,
+        span, ...basis, hasFlows: true,
       }, enters && effective === end);
+    const erased = !adjustment && ledger.scopeChanges.some(row => row.reason === "removed" && row.erasedFrom &&
+      ((row.erasedFrom <= end && end < row.day) || (!enters && row.erasedFrom <= start && start < row.day)));
     const issue: PeriodIssue | null = !active ? null : unresolved ? "unassigned" :
       pending && pending <= end ? "funding-rate" :
       !opening ? "opening" : !ready ? "before-opening" :
-      openingBalance === null || total === null ? "valuation" : null;
+      erased ? "erased" : !adjustment ? "scope" : openingBalance === null || total === null ? "valuation" : null;
     return { book, active, issue, effective, openingBalance, total, netInvestment, profit, returnRatio, net: flows?.net ?? null,
-      incoming: flows?.incoming ?? null, outgoing: flows?.outgoing ?? null, weighted: flows?.weighted ?? null };
+      incoming: flows?.incoming ?? null, outgoing: flows?.outgoing ?? null, weighted: basis?.weightedSum ?? null, scope: adjustment?.net ?? null };
   }
   return { ledger, points, read };
 }
@@ -99,7 +105,7 @@ function converted(row: NativePeriod, period: Period, unit: ReportingCurrency, c
   const money = (value: string | null) => value === null || currency === from ? value : convert(value, from, period.end);
   return { book: row.book, currency, active:row.active, issue:row.issue, effective: row.effective, openingBalance: money(row.openingBalance),
     total: money(row.total), netInvestment: money(row.netInvestment), profit: money(row.profit), returnRatio: row.returnRatio, net: money(row.net),
-    incoming: money(row.incoming), outgoing: money(row.outgoing), weighted: money(row.weighted) };
+    incoming: money(row.incoming), outgoing: money(row.outgoing), weighted: money(row.weighted), scope: money(row.scope) };
 }
 
 // 期末汇率仅用于同口径折算，单账收益率用原币，多账按加权本金合算，不能平均收益率。
@@ -110,24 +116,25 @@ export function readInvestmentPeriod(indexes: Index[], period: Period, unit: Rep
   const single = included.length === 1 ? included[0] : undefined;
   const currency = single?.currency ?? unit;
   const missingFX = included.some(row => row.currency !== unit);
-  function combine(field: "total" | "netInvestment" | "openingBalance" | "net" | "profit" | "incoming" | "outgoing" | "weighted") {
+  function combine(field: "total" | "netInvestment" | "openingBalance" | "net" | "profit" | "incoming" | "outgoing" | "weighted" | "scope") {
     return single ? single[field] : missingFX ? null : sum(included.map(row => row[field]));
   }
   const profit = combine("profit");
   const openingBalance = combine("openingBalance");
   const net = combine("net");
   const weighted = combine("weighted");
+  const scope = combine("scope");
   const start = included.map(row => row.effective).sort()[0] ?? period.start;
   const span = period.end > start ? String(Date.parse(period.end) - Date.parse(start)) : null;
   let returnRatio = single?.returnRatio ?? null;
-  if (!single && openingBalance !== null && profit !== null && weighted !== null && net !== null) {
+  if (!single && openingBalance !== null && profit !== null && weighted !== null && net !== null && scope !== null) {
     // 晚于组合起点才设立的账本，其期初本金只按实际参与时长计权。
     const delay = included.map(row => decimalMultiply(row.openingBalance!, String(Date.parse(row.effective) - Date.parse(start))));
     returnRatio = modifiedDietzReturn(openingBalance, profit, {
-      span, weightedSum: decimalSubtract(weighted, decimalAdd(...delay)), net, hasFlows: true,
+      span, weightedSum: decimalSubtract(weighted, decimalAdd(...delay)), net: decimalAdd(net, scope), hasFlows: true,
     }, start === period.end && (period.includeStart || !!period.calendar));
   }
-  return { period, rows, currency, profit, returnRatio, openingBalance, net, incoming: combine("incoming"),
+  return { period, rows, currency, scope, profit, returnRatio, openingBalance, net, incoming: combine("incoming"),
     outgoing: combine("outgoing"), total: combine("total"), netInvestment: combine("netInvestment"), missingFX };
 }
 
