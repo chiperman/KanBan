@@ -4,7 +4,7 @@ import { manualAssetNote } from "@/domain/manual-asset-records";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizedSourceBookId } from "@/domain/source-investment-book";
 import { assertPluginSnapshot } from "@/server/asset-source-plugins/snapshot-validation";
-import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
+import { assertHistoryAccountBindings, parseSourceInvestmentHistory, preservesHistoryRecords, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { isFundingBeforeOpening, parseSourceInvestmentRecordInput, type SourceInvestmentRecord } from "@/domain/source-investment-records";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
 
@@ -588,23 +588,34 @@ function validateReferences(state: BusinessDataState): void {
     state.dailyAssetTrendObservations.map(({ day }) => day),
     "每日趋势观测日期重复",
   );
-  const sourceIds = new Set(state.assetSources.map(({ id }) => id));
-  assertUnique((state.sourceInvestmentHistories ?? []).map(({ sourceId }) => sourceId), "来源投资历史重复");
-  for (const history of state.sourceInvestmentHistories ?? []) {
-    const source = state.assetSources.find(row => row.id === history.sourceId);
-    if (!source || source.label !== history.sourceLabel) {
-      throw new Error("来源投资历史引用了不存在或身份不匹配的来源");
+  const sources = new Map(state.assetSources.map(source => [source.id, source]));
+  function assertHistoricalSource(row: { sourceId: string; kind: string }, field: string) {
+    const source = sources.get(row.sourceId);
+    if (!source) throw new Error(`备份引用完整性失败: ${field}引用了不存在的来源 ${row.sourceId}`);
+    if (source.kind !== row.kind) throw new Error(`备份引用完整性失败: ${field}与来源类型不匹配`);
+  }
+  const histories = state.sourceInvestmentHistories ?? [];
+  assertUnique(histories.map(({ sourceId }) => sourceId), "来源投资历史重复");
+  const imports = state.investmentBooks?.imports;
+  assertHistoryAccountBindings([...histories, ...(imports ?? [])]);
+  // 迁移进账本的那一版原件应完整保留，不能用后续增量掩盖缺行。独立整账不要求另有本地来源。
+  for (const history of histories) {
+    if (!sources.has(history.sourceId)) throw new Error("来源投资历史引用了不存在的来源");
+    if (imports && !imports.some(row => row.sourceId === history.sourceId &&
+        row.openingBasis === history.openingBasis && row.records.length === history.records.length &&
+        preservesHistoryRecords(history, row))) {
+      throw new Error("来源投资历史与账本导入原件不一致，请核对期初和历史记录");
     }
   }
   assertUnique((state.sourceInvestmentRecords ?? []).map(row => row.id), "来源投资记录 ID 重复");
   const bySource = new Map<string, SourceInvestmentRecord[]>();
   for (const record of state.sourceInvestmentRecords ?? []) {
-    if (!sourceIds.has(record.sourceId)) throw new Error("来源投资记录引用了不存在的来源");
+    if (!sources.has(record.sourceId)) throw new Error("来源投资记录引用了不存在的来源");
     const group = bySource.get(record.sourceId) ?? [];
     group.push(record); bySource.set(record.sourceId, group);
   }
   for (const [sourceId, records] of bySource) {
-    const history = (state.sourceInvestmentHistories ?? []).find(row => row.sourceId === sourceId);
+    const history = histories.find(row => row.sourceId === sourceId);
     const opening = records.filter(row => row.kind === "opening");
     if (opening.length > 1 || (opening.length && history)) throw new Error("来源投资记录期初本金冲突");
     if (opening.length && records.some(row => isFundingBeforeOpening(row, opening[0].day))) throw new Error("来源资金记录早于期初本金");
@@ -613,7 +624,7 @@ function validateReferences(state: BusinessDataState): void {
     assertUnique(records.filter(row => row.kind === "valuation").map(row => row.day), "来源同日资产金额重复");
   }
   for (const card of state.assetCards) {
-    if (card.sourceId !== undefined && !sourceIds.has(card.sourceId)) {
+    if (card.sourceId !== undefined && !sources.has(card.sourceId)) {
       throw new Error(`备份引用完整性失败: 资产卡片 ${card.id} 引用了不存在的来源`);
     }
   }
@@ -623,11 +634,7 @@ function validateReferences(state: BusinessDataState): void {
       `${snapshot.day} 的来源快照重复`,
     );
     for (const source of snapshot.sources) {
-      if (!sourceIds.has(source.sourceId)) {
-        throw new Error(
-          `备份引用完整性失败: ${snapshot.day} 引用了不存在的来源 ${source.sourceId}`,
-        );
-      }
+      assertHistoricalSource(source, `${snapshot.day} 的来源快照`);
     }
   }
   for (const observation of state.dailyAssetTrendObservations) {
@@ -635,7 +642,7 @@ function validateReferences(state: BusinessDataState): void {
       assertArray(observation.sourceScope, "趋势来源范围");
       for (const sourceId of observation.sourceScope) {
         assertString(sourceId, "趋势来源范围 ID");
-        if (!sourceIds.has(sourceId)) throw new Error("趋势来源范围引用了不存在的来源");
+        if (!sources.has(sourceId)) throw new Error("趋势来源范围引用了不存在的来源");
       }
       assertUnique(observation.sourceScope, "趋势来源范围重复");
     }
@@ -644,11 +651,7 @@ function validateReferences(state: BusinessDataState): void {
       `${observation.day} 的趋势来源观测重复`,
     );
     for (const source of observation.sources) {
-      if (!sourceIds.has(source.sourceId)) {
-        throw new Error(
-          `备份引用完整性失败: ${observation.day} 的趋势观测引用了不存在的来源 ${source.sourceId}`,
-        );
-      }
+      assertHistoricalSource(source, `${observation.day} 的趋势观测`);
     }
   }
   assertUnique(
@@ -659,10 +662,11 @@ function validateReferences(state: BusinessDataState): void {
   );
   const accounts = new Map(state.assetSources.map(source => [source.id, cryptoSource(source)]));
   for (const observation of state.importedAssetSourceHistoryObservations) {
+    assertHistoricalSource(observation, `${observation.day} 的导入历史`);
     const proof = observation.cryptoHistory;
     if (proof) {
       const account = accounts.get(observation.sourceId);
-      if (!account || account.kind !== observation.kind || account.account !== proof.account ||
+      if (!account || account.account !== proof.account ||
           observation.capturedAt !== cryptoCutoff(observation.day) || observation.total.USD == null ||
           observation.total.CNY != null || observation.total.HKD != null ||
           observation.complete !== (proof.basis !== "estimated") ||
@@ -670,18 +674,13 @@ function validateReferences(state: BusinessDataState): void {
         throw new Error("备份中的虚拟货币来源身份、日末时间或金额与依据不一致");
       }
     }
-    if (!sourceIds.has(observation.sourceId)) {
-      throw new Error(
-        "备份引用完整性失败: 导入历史 " + observation.day + " 引用了不存在的来源 " + observation.sourceId,
-      );
-    }
   }
   assertUnique(state.manualAssetRecords.map(({ sourceId, day }) => `${sourceId}:${day}`), "手工资产记录重复");
-  for (const record of state.manualAssetRecords) if (!sourceIds.has(record.sourceId)) throw new Error(`备份引用完整性失败: 手工记录引用了不存在的来源 ${record.sourceId}`);
+  for (const record of state.manualAssetRecords) assertHistoricalSource({ sourceId: record.sourceId, kind: "manual" }, "手工记录");
   assertUnique(state.formalDailySettlements.map(({ anchor }) => anchor.key), "正式日结锚点重复");
   for (const settlement of state.formalDailySettlements) {
     const settlementSourceIds = new Set(settlement.sources.map(({ sourceId }) => sourceId));
-    for (const sourceId of settlementSourceIds) if (!sourceIds.has(sourceId)) throw new Error(`备份引用完整性失败: 正式日结引用了不存在的来源 ${sourceId}`);
+    for (const source of settlement.sources) assertHistoricalSource(source, "正式日结");
     for (const holding of settlement.holdings) if (!settlementSourceIds.has(holding.sourceId)) throw new Error(`备份引用完整性失败: 正式持仓引用了不存在的日结来源 ${holding.sourceId}`);
   }
   assertUnique(

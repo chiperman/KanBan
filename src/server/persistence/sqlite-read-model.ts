@@ -87,7 +87,7 @@ export class SqliteDashboardReadModel {
     if (query.includeHistory === false) {
       return { sources, manualRecords, history: [], investmentRecords: [] };
     }
-    const investmentHistory = this.investments.getSourceInvestmentHistory(query.sourceId);
+    const investmentHistory = this.getSourceInvestmentHistory(query.sourceId);
     const investmentRecords = this.investments.listSourceInvestmentRecordsSync(query.sourceId);
     return {
       sources,
@@ -103,6 +103,10 @@ export class SqliteDashboardReadModel {
 
   listSourceInvestmentRecordsSync(sourceId?: string): SourceInvestmentRecord[] {
     return this.investments.listSourceInvestmentRecordsSync(sourceId);
+  }
+
+  getSourceInvestmentHistory(sourceId: string) {
+    return this.investments.getSourceInvestmentHistory(sourceId);
   }
 
   listSourceInvestmentHistories(): SourceInvestmentHistory[] {

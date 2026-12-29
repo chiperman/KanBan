@@ -8,7 +8,7 @@ import { isSourceInvestmentRecordAmount, parseSourceInvestmentRecordInput, type 
 import { buildTotalValuation, type ValuationSource } from "@/domain/valuation";
 import { createDailyCashflowTotals, createInvestmentPointCalculator, modifiedDietzReturn, type InvestmentCashflow } from "@/domain/investment-cashflows";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
-import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
+import { assertHistoryAccountBindings, parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { rangeDays } from "@/domain/investment-performance-trend";
 import type { ScopedObservations } from "@/domain/total-asset-trend";
 
@@ -330,7 +330,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   const imports = state.imports.map(parseSourceInvestmentHistory);
   for (const [id, day] of Object.entries(state.historyThroughDay)) { investmentBook(id); assertDay(day); }
   const recordsById = new Map<string, BookRecord>();
-  const origins = new Set<string>(), members = new Set<string>(), links = new Set<string>();
+  const origins = new Set<string>(), links = new Set<string>();
   for (const row of state.records) {
     if (!row || typeof row !== "object") throw new InvalidInvestmentBookError("账本记录无效");
     const book = investmentBook(row.bookId);
@@ -363,17 +363,25 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   }
   validateCorrections(recordsById);
   const importedIds = new Set<string>();
-  const historySources = new Map<string, string>();
+  assertHistoryAccountBindings(imports);
+  const memberBooks = new Map<string, InvestmentBookId>();
+  for (const member of state.members) {
+    text(member.sourceId); investmentBook(member.bookId);
+    if (memberBooks.has(member.sourceId) || typeof member.confirmed !== "boolean") throw new InvalidInvestmentBookError("账本来源重复或状态无效");
+    if (member.fromDay !== null) assertDay(member.fromDay);
+    if (member.toDay !== null) {
+      assertDay(member.toDay);
+      if (member.fromDay !== null && member.toDay < member.fromDay) throw new InvalidInvestmentBookError("来源退出日期早于加入日期");
+    }
+    memberBooks.set(member.sourceId, member.bookId);
+  }
   const cutoffs: InvestmentBookState["historyThroughDay"] = {};
   for (const history of imports) {
     const prefix = bookHistoryPrefix(history);
-    const sourceId = historySources.get(prefix);
-    if (sourceId !== undefined && sourceId !== history.sourceId) {
-      throw new InvalidInvestmentBookError("同一外部账户的历史不能归属多个来源，请核对来源后重新导入");
-    }
-    historySources.set(prefix, history.sourceId);
     const bookId = recordsById.get(`${prefix}:opening`)?.bookId;
     if (!bookId || history.currency !== investmentBook(bookId).currency) throw new InvalidInvestmentBookError("导入原件缺少账本记录或币种不一致");
+    const memberBook = memberBooks.get(history.sourceId);
+    if (memberBook && memberBook !== bookId) throw new InvalidInvestmentBookError("导入原件与来源所属账本不一致");
     for (const expected of bookHistoryRecords(history, bookId)) {
       const original = recordsById.get(expected.id);
       if (original?.origin !== "import" || original.bookId !== bookId || original.originKey !== expected.originKey ||
@@ -385,16 +393,6 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   }
   if (state.records.some(row => row.origin === "import" && !importedIds.has(row.id)) ||
       INVESTMENT_BOOKS.some(book => state.historyThroughDay[book.id] !== cutoffs[book.id])) throw new InvalidInvestmentBookError("历史衔接日期或导入记录与原件不一致");
-  for (const member of state.members) {
-    text(member.sourceId); investmentBook(member.bookId);
-    if (members.has(member.sourceId) || typeof member.confirmed !== "boolean") throw new InvalidInvestmentBookError("账本来源重复或状态无效");
-    if (member.fromDay !== null) assertDay(member.fromDay);
-    if (member.toDay !== null) {
-      assertDay(member.toDay);
-      if (member.fromDay !== null && member.toDay < member.fromDay) throw new InvalidInvestmentBookError("来源退出日期早于加入日期");
-    }
-    members.add(member.sourceId);
-  }
   for (const row of state.records) {
     if (row.origin !== "provider") continue;
     if (row.id !== row.originKey || !dailyAssetMember(row, state.members)) {

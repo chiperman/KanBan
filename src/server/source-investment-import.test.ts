@@ -96,9 +96,13 @@ test("长桥禁止手动记账，外部导入和旧记录备份恢复保持可�
       ],
       reconciliation: { asOf: "2024-04-21", netInvestment: "1275", total: "1200", profit: "-75" },
     });
-    await assert.rejects(database.importSourceInvestmentHistory({ ...history, sourceLabel: "别的来源" }), /身份不匹配/);
+    await database.updateSource({ ...source, label: "重新授权后的名称", displayName: "我的美股" });
+    await assert.rejects(database.importSourceInvestmentHistory({ ...history, sourceId: "missing" }), /身份不匹配/);
     assert.deepEqual(await database.importSourceInvestmentHistory(history), { imported: true, records: 2 });
-    assert.deepEqual(await database.importSourceInvestmentHistory(history), { imported: false, records: 2 });
+    const renamed = { ...history, sourceLabel: "重新授权后的名称", accountName: "新账户名称" };
+    assert.deepEqual(await database.importSourceInvestmentHistory(renamed), { imported: false, records: 2 });
+    await assert.rejects(database.importSourceInvestmentHistory({ ...renamed, accountId: "other" }), /账户/);
+    assert.deepEqual(await database.listSourceInvestmentHistories(), [history]);
     for (const kind of ["opening", "deposit", "withdrawal", "valuation"] as const) {
       await assert.rejects(database.saveSourceInvestmentRecord(source.id, {
         id: "new", day: "2026-09-28", kind, amount: "1", currency: "CNY",

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
+import { assertHistoryAccountBindings, preservesHistoryRecords, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { InvalidSourceInvestmentRecordError, isFundingBeforeOpening, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 
@@ -29,8 +29,7 @@ export class SqliteSourceInvestmentStore {
     const unchanged = existing.find(row => row.id === record.id);
     if (unchanged && ["day", "kind", "amount", "currency"].every(key => unchanged[key as keyof SourceInvestmentRecord] === record[key as keyof SourceInvestmentRecordInput])) return;
     const remaining = existing.filter(row => row.id !== record.id);
-    const historyRow = this.database.prepare("SELECT payload_json FROM asset_source_investment_histories WHERE source_id = ?").get(sourceId) as { payload_json: string } | undefined;
-    const history = historyRow ? parseSourceInvestmentHistory(JSON.parse(historyRow.payload_json)) : null;
+    const history = this.readModel.getSourceInvestmentHistory(sourceId);
     if (history && record.currency !== history.currency) throw new InvalidSourceInvestmentRecordError("来源投资记录币种与导入历史不一致");
     if (history && isFundingBeforeOpening(record, history.openingInvestment.day)) throw new InvalidSourceInvestmentRecordError("资金记录不能早于导入历史期初日期");
     if (remaining.some(row => row.currency !== record.currency)) throw new InvalidSourceInvestmentRecordError("同一来源投资记录币种必须一致");
@@ -56,21 +55,24 @@ export class SqliteSourceInvestmentStore {
       .run(history.sourceId, JSON.stringify(history));
   }
 
-  importHistory(history: SourceInvestmentHistory): { imported: boolean; records: number } {
-    const source = this.database.prepare("SELECT kind, label FROM asset_sources WHERE id = ?").get(history.sourceId) as { kind: string; label: string } | undefined;
-    if (!source || (source.kind !== "manual" && source.kind !== "longbridge") || source.label !== history.sourceLabel) throw new Error("导入目标来源身份不匹配");
+  previewHistory(history: SourceInvestmentHistory) {
+    const source = this.database.prepare("SELECT kind FROM asset_sources WHERE id = ?").get(history.sourceId);
+    if (source?.kind !== "manual" && source?.kind !== "longbridge") throw new Error("导入目标来源身份不匹配，请选择手工来源或长桥账户");
+    const histories = this.readModel.listSourceInvestmentHistories();
+    assertHistoryAccountBindings([...histories, history]);
     const local = this.readModel.listSourceInvestmentRecordsSync(history.sourceId);
     if (local.some(record => record.kind === "opening" || record.currency !== history.currency || isFundingBeforeOpening(record, history.openingInvestment.day))) throw new Error("导入历史与已有手工记录期初、币种或日期冲突");
-    const row = this.database.prepare("SELECT payload_json FROM asset_source_investment_histories WHERE source_id = ?").get(history.sourceId) as { payload_json: string } | undefined;
-    if (row) {
-      const old = parseSourceInvestmentHistory(JSON.parse(row.payload_json));
-      if (old.accountId !== history.accountId || old.provider !== history.provider || old.currency !== history.currency ||
-          JSON.stringify(old.openingInvestment) !== JSON.stringify(history.openingInvestment)) throw new Error("导入账户与已有历史不一致");
-      const incoming = new Map(history.records.map(record => [record.id, record]));
-      if (old.records.some(record => JSON.stringify(record) !== JSON.stringify(incoming.get(record.id)))) throw new Error("导入包含历史覆盖或删除冲突");
-      if (old.records.length === history.records.length) return { imported: false, records: old.records.length };
+    const old = histories.find(row => row.sourceId === history.sourceId);
+    if (old) {
+      if (!preservesHistoryRecords(old, history)) throw new Error("导入包含期初或历史覆盖、删除冲突");
+      if (old.records.length === history.records.length) return { imported: false, history: old };
     }
-    this.writeHistory(history);
-    return { imported: true, records: history.records.length };
+    return { imported: true, history };
+  }
+
+  importHistory(history: SourceInvestmentHistory): { imported: boolean; records: number } {
+    const plan = this.previewHistory(history);
+    if (plan.imported) this.writeHistory(plan.history);
+    return { imported: plan.imported, records: plan.history.records.length };
   }
 }

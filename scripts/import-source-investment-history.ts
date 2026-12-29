@@ -4,6 +4,8 @@ import path from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { parseSourceInvestmentHistory, analyzeSourceInvestmentHistory } from "../src/domain/source-investment-history";
 import { SqliteDashboardDatabase } from "../src/server/persistence/sqlite-database";
+import { SqliteDashboardReadModel } from "../src/server/persistence/sqlite-read-model";
+import { SqliteSourceInvestmentStore } from "../src/server/persistence/sqlite-source-investment-store";
 
 const [databaseFile, inputFile, action] = process.argv.slice(2);
 if (!databaseFile || !inputFile || (action !== undefined && action !== "--apply")) {
@@ -11,9 +13,7 @@ if (!databaseFile || !inputFile || (action !== undefined && action !== "--apply"
 }
 const history = parseSourceInvestmentHistory(JSON.parse(await readFile(inputFile, "utf8")));
 const sql = new DatabaseSync(databaseFile, { readOnly: true });
-const source = sql.prepare("SELECT kind, label FROM asset_sources WHERE id = ?").get(history.sourceId);
-assert.ok(source?.kind === "manual" || source?.kind === "longbridge", "目标必须为手工来源或长桥账户");
-assert.equal(source?.label, history.sourceLabel, "目标名称必须匹配");
+const plan = new SqliteSourceInvestmentStore(sql, new SqliteDashboardReadModel(sql)).previewHistory(history);
 const ledgerBefore = sql.prepare("SELECT * FROM investment_cashflows ORDER BY id").all();
 const manualBefore = sql.prepare("SELECT * FROM manual_asset_records ORDER BY source_id, day").all();
 let backupPath: string | null = null;
@@ -23,10 +23,14 @@ if (action === "--apply") {
   await backup(sql, backupPath);
   await chmod(backupPath, 0o600);
   const database = new SqliteDashboardDatabase(databaseFile);
-  result = await database.importSourceInvestmentHistory(history);
-  assert.deepEqual(sql.prepare("SELECT * FROM investment_cashflows ORDER BY id").all(), ledgerBefore, "组合及长桥资金账本必须不变");
-  assert.deepEqual(sql.prepare("SELECT * FROM manual_asset_records ORDER BY source_id, day").all(), manualBefore, "已有手工记录必须不变");
-  assert.deepEqual((await database.readSourceDetail({sourceId:history.sourceId})).investmentHistory, history);
+  try {
+    result = await database.importSourceInvestmentHistory(history);
+    assert.deepEqual(sql.prepare("SELECT * FROM investment_cashflows ORDER BY id").all(), ledgerBefore, "组合及长桥资金账本必须不变");
+    assert.deepEqual(sql.prepare("SELECT * FROM manual_asset_records ORDER BY source_id, day").all(), manualBefore, "已有手工记录必须不变");
+    assert.deepEqual((await database.readSourceDetail({ sourceId: history.sourceId })).investmentHistory, plan.history);
+  } finally {
+    database.close();
+  }
 }
 sql.close();
 console.log(JSON.stringify({ applied: action === "--apply", source: history.sourceLabel, account: history.accountName,
