@@ -27,7 +27,8 @@ function hasCurrentServices(
   if (services === null) return false;
   const details = services.assetSourceDetails;
   const hasDetails =
-    typeof details?.readSourceDetail === "function" &&
+    typeof details?.readSourceHistory === "function" &&
+    typeof details.readSourceDetail === "function" &&
     typeof details?.listSourceInvestmentHistories === "function" &&
     typeof details?.listSourceInvestmentRecords === "function" &&
     typeof details?.saveSourceInvestmentRecord === "function" &&

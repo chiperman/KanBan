@@ -7,6 +7,7 @@ import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
 import { InvestmentBookLedger } from "@/server/investment-books";
 import type {
   AssetSourceDetailQuery,
+  SourceHistoryQuery,
   AssetSourceDetails,
   AssetSources,
   DailyAssetSnapshots,
@@ -21,6 +22,11 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
     private readonly manualRecords: ManualAssetRecords,
     private readonly snapshots: DailyAssetSnapshots,
   ) {}
+
+  async readSourceHistory(query: SourceHistoryQuery) {
+    const { sources, history } = await this.readSourceDetail(query);
+    return sources.some(source => source.id === query.sourceId) ? history : null;
+  }
 
   async readSourceDetail(query: AssetSourceDetailQuery) {
     const [sources, manualRecords, history, imported] = await Promise.all([

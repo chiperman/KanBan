@@ -8,11 +8,15 @@ import { migrateAssetSource } from "@/server/persistence/migrations";
 import type { AssetSourceSummary, ManualAssetClass, ManualAssetRecord, SourceConnection } from "@/server/ports";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+function decodeSourceKind(kind: unknown) {
+  if (!isPersistedAssetSourceKind(kind)) throw new Error("资产来源类型无效或不受支持");
+  return kind;
+}
+
 function decodeConnection(row: Record<string, SQLOutputValue>): SourceConnection {
-  if (!isPersistedAssetSourceKind(row.kind)) throw new Error("资产来源类型无效或不受支持");
   return {
     id: row.id as string,
-    kind: row.kind,
+    kind: decodeSourceKind(row.kind),
     accountId: row.account_id as string,
     credentialReference: typeof row.credential_reference === "string" ? row.credential_reference : null,
     ...(row.lifecycle === null ? {} : { lifecycle: row.lifecycle as "connected" | "disconnected" }),
@@ -85,6 +89,11 @@ export class SqliteSourceReadStore {
     ).all().map(decodeConnection);
   }
 
+  sourceKind(id: string) {
+    const row = this.database.prepare("SELECT kind FROM asset_sources WHERE id = ?").get(id);
+    return row === undefined ? undefined : decodeSourceKind(row.kind);
+  }
+
   sourceById(id: string) {
     const row = this.database.prepare("SELECT * FROM asset_sources WHERE id = ?").get(id) as SqliteRow | undefined;
     if (!row) return undefined;
@@ -105,10 +114,10 @@ export class SqliteSourceReadStore {
     `).all();
     return rows.map(row => {
       if (typeof row.synced_at !== "string" || row.sync_id === null) throw new Error("资产来源缺少快照或同步状态");
-      if (!isPersistedAssetSourceKind(row.kind)) throw new Error("资产来源类型无效或不受支持");
+      const kind = decodeSourceKind(row.kind);
       const source = {
         id: row.id as string,
-        kind: row.kind,
+        kind,
         label: row.label as string,
         hasManualRecord: row.has_manual_record !== 0,
         investmentBookId: row.investment_book_id as BookMemberSource["investmentBookId"],

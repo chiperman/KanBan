@@ -6,11 +6,14 @@ import type {
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import type { AssetSourceSummary, ManualAssetRecord } from "./sources";
 
-export interface AssetSourceDetailQuery {
+export interface SourceHistoryQuery {
   sourceId: string;
-  includeHistory?: boolean;
   from?: string;
   to?: string;
+}
+
+export interface AssetSourceDetailQuery extends SourceHistoryQuery {
+  includeHistory?: boolean;
 }
 
 export interface AssetSourceDetailResult {
@@ -25,6 +28,8 @@ export interface AssetSourceDetailResult {
 }
 
 export interface AssetSourceDetails {
+  /** null 表示来源不存在，空数组表示尚无历史。 */
+  readSourceHistory(query: SourceHistoryQuery): Promise<SourceTrendEntry[] | null>;
   readSourceDetail(query: AssetSourceDetailQuery): Promise<AssetSourceDetailResult>;
   listSourceInvestmentHistories(): Promise<SourceInvestmentHistory[]>;
   listSourceInvestmentRecords(sourceId?: string): Promise<SourceInvestmentRecord[]>;

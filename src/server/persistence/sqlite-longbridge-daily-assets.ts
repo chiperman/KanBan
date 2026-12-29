@@ -1,4 +1,5 @@
 import { historicalRecordTotals } from "@/domain/valuation";
+import type { SourceHistoryQuery } from "@/server/ports";
 import type { DatabaseSync } from "node:sqlite";
 import { dailyAssetSourceId, dailyAssetRecordId, type InvestmentBookState } from "@/domain/investment-books";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
@@ -22,7 +23,7 @@ function eligible(state: InvestmentBookState, config: LongbridgeDailyAssetsConfi
 }
 
 /** 只读投影。禁用、退出或变更账本范围后，无需反写基准、趋势、导入记录或资金。 */
-export function marketCloseHistory(database: DatabaseSync, sourceId?: string): ImportedAssetSourceHistoryObservation[] {
+export function marketCloseHistory(database: DatabaseSync, query?: SourceHistoryQuery): ImportedAssetSourceHistoryObservation[] {
   const rows = database.prepare(`
     SELECT c.day, c.source_id, s.label, m.value, t.exchange_rates_json, c.checked_at,
       json_extract(c.revisions, '$[#-1].value') AS valuation
@@ -31,8 +32,12 @@ export function marketCloseHistory(database: DatabaseSync, sourceId?: string): I
     JOIN schema_metadata m ON m.key=? || c.source_id
     WHERE s.kind='longbridge' AND json_extract(m.value,'$.marketClose')=1
       AND json_extract(m.value,'$.accountId')=s.account_id
-      AND (? IS NULL OR c.source_id=?) AND (c.gap IS NULL OR c.gap NOT IN ('holiday','open') OR c.revisions!='[]')
-    ORDER BY c.day`).all(key(""), sourceId ?? null, sourceId ?? null);
+      ${query ? "AND c.source_id=?" : ""}
+      ${query?.from ? "AND c.day>=?" : ""}
+      ${query?.to ? "AND c.day<=?" : ""}
+      AND (c.gap IS NULL OR c.gap NOT IN ('holiday','open') OR c.revisions!='[]')
+    ORDER BY c.day`).all(key(""), ...(query ? [query.sourceId] : []),
+      ...(query?.from ? [query.from] : []), ...(query?.to ? [query.to] : []));
   if (!rows.length) return [];
   const stored = database.prepare("SELECT payload_json FROM investment_book_state WHERE id=1").get();
   if (!stored) return [];
