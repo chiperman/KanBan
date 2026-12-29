@@ -50,7 +50,7 @@ try {
     run(["exec", "next", "typegen"], buildEnvironment);
     run(["typecheck"], testEnvironment);
     run(["design:lint"], testEnvironment);
-    run(["test:unit"], testEnvironment);
+    run(process.argv[2] === "--pull-request" ? ["test:unit", "--except-longbridge-cli"] : ["test:unit"], testEnvironment);
     run(["build"], buildEnvironment);
     run(["plugins:verify", "--built"], testEnvironment);
   }

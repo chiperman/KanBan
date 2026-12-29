@@ -33,6 +33,4 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Test Longbridge CLI assets, account checks and market data offline
-        run: >-
-          node --experimental-transform-types --import ./scripts/register-ts-alias.mjs
-          --test src/server/asset-sources/longbridge-serve-*.test.ts
+        run: node scripts/run-unit-tests.mjs --longbridge-cli

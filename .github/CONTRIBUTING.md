@@ -20,7 +20,7 @@
 - 修改已列明的独立介绍页文件或 [控件生成脚本](../scripts/build-landing-tabs.mjs)，可同时修改上述文档，执行锁定依赖安装和 `pnpm landing:build --check`。
 - 其他改动（包括共享的 `landing/assets/brands/`、工作流和依赖）、空差异、范围判断失败、推送到 `main` 和手动运行都执行全量验证。改名同时检查新旧路径。
 
-长桥检查在 Linux 上确认已移除原生组件并离线验证 CLI 读取。为兼容 GitHub 的必需检查配置，任务暂沿用 `Rust native checks` 名称。
+长桥检查在 Linux 上确认已移除原生组件并离线验证 CLI 读取。为兼容 GitHub 的必需检查配置，任务暂沿用 `Rust native checks` 名称。PR 的应用单测与长桥检查按[同一文件规则](../scripts/run-unit-tests.mjs)分组，长桥 CLI 用例只在独立检查执行。主线应用 CI 是手动部署的校验依据，与手动运行、本地默认命令一样保留全部单测。
 
 [`pnpm ci:verify`](../scripts/ci-verify.mjs) 使用临时数据目录，锁定依赖安装后核对介绍页控件与许可证、生成路由类型、检查类型与设计规则、运行单测、构建应用，再用 `pnpm plugins:verify --built` 验证本次产物。Actions 直接用 Node 启动该脚本，将首次安装计入耗时。日志按阶段输出命令、结果和毫秒数，失败时保留子进程退出状态。
 

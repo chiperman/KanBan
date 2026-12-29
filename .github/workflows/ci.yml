@@ -58,7 +58,8 @@ jobs:
 
       - name: Verify and build application
         if: steps.scope.outputs.app != 'false'
-        run: node scripts/ci-verify.mjs
+        # Only PRs require the separate CLI check. Deployment relies on the complete main CI run.
+        run: node scripts/ci-verify.mjs ${{ github.event_name == 'pull_request' && '--pull-request' || '' }}
 
       - name: Verify standalone landing assets
         if: steps.scope.outputs.app == 'false' && steps.scope.outputs.landingOnly == 'true'
