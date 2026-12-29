@@ -1,4 +1,6 @@
 import { useEffect, useId, useState } from "react";
+import { trendRangeBounds } from "@/domain/investment-performance-trend";
+import { isCalendarDay } from "@/shared/guards";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import type { AssetTrendRange } from "../asset-trend-panel";
@@ -9,12 +11,27 @@ export function dateSpan(first: string, last: string) {
   return [first, last].map(day => day.slice(offset).replaceAll("-", "/")).join(" – ");
 }
 
-export function useTrendSelection(days: string[], range: AssetTrendRange & {scope?:string}, defaultPreset: "1m" | "all" = "1m", initial?: { day: string; from?: string }) {
+type TrendSelection = { day: string; from?: string };
+
+function selectedRange(selection: TrendSelection | undefined, range: AssetTrendRange) {
+  if (!selection?.from) return;
+  const { from, day } = selection;
+  const bounds = trendRangeBounds(range.preset, range.currentDay, range.firstDay, range.customRange);
+  if (!bounds || !isCalendarDay(from) || !isCalendarDay(day) ||
+      from < bounds.startDay || from >= day || day > bounds.endDay) return;
+  return { startDay: from, endDay: day };
+}
+
+export function useTrendSelection(days: string[], range: AssetTrendRange & {scope?:string; includesEstimates?:boolean}, defaultPreset: "1m" | "all" = "1m", initial?: TrendSelection) {
   const [selection, setSelection] = useState<typeof initial>(initial);
   const [hoverDay, setHoverDay] = useState<string>();
   const [notice, setNotice] = useState("");
-  const selectedDay = selection && days.includes(selection.day) ? selection.day : undefined;
-  const from = selectedDay && days.includes(selection?.from ?? "") ? selection?.from : undefined;
+  // 图上保留拖选的自然日，快照和变动只取选区内实际可用的日期。
+  const dragRange = selectedRange(selection, range);
+  const single = selection && !selection.from && days.includes(selection.day) ? selection.day : undefined;
+  const inside = dragRange ? days.filter(day => day >= dragRange.startDay && day <= dragRange.endDay) : [];
+  const selectedDay = inside.at(-1) ?? single;
+  const from = inside.length >= 2 ? inside[0] : undefined;
   const id = useId();
 
   function reset() {
@@ -35,7 +52,7 @@ export function useTrendSelection(days: string[], range: AssetTrendRange & {scop
   function select(day: string) {
     if (!day) return latest();
     if (!days.includes(day)) {
-      setNotice(day + " 没有完整记录，保留当前选择。");
+      setNotice(day + (range.includesEstimates ? " 没有可用估值，保留当前选择。" : " 没有完整记录，保留当前选择。"));
       return;
     }
     setHoverDay(undefined);
@@ -43,15 +60,20 @@ export function useTrendSelection(days: string[], range: AssetTrendRange & {scop
     setNotice("");
   }
   function drag(startDay: string, endDay: string) {
-    const inside = days.filter(day => day >= startDay && day <= endDay);
-    if (inside.length < 2) {
-      setNotice("区间内不足两条完整记录，请扩大选择范围。");
-      return;
+    if (range.includesEstimates) {
+      const usable = days.filter(day => day >= startDay && day <= endDay);
+      if (usable.length < 2) {
+        setNotice("区间内不足两个可用日期，请扩大选择范围。");
+        return;
+      }
+      const first = usable[0], last = usable[usable.length - 1];
+      setSelection({ from: first, day: last });
+      setNotice(first === startDay && last === endDay ? "" : "按区间内首末两个可用日期计算。");
+    } else {
+      setSelection({ from: startDay, day: endDay });
+      setNotice("");
     }
-    const first = inside[0], last = inside[inside.length - 1];
     setHoverDay(undefined);
-    setSelection({ from: first, day: last });
-    setNotice(first === startDay && last === endDay ? "" : "按区间内首末两条完整记录计算。");
   }
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
@@ -79,15 +101,15 @@ export function useTrendSelection(days: string[], range: AssetTrendRange & {scop
     if (day) select(day);
     else reset();
   }
-  const controls = (selectedDay || (range.customRange && !range.annual)) && <div className="snapshot-picker">
+  const controls = (selectedDay || dragRange || (range.customRange && !range.annual)) && <div className="snapshot-picker">
     <VibeButton type="button" variant="text" size="compact" onClick={latest}>回到最新</VibeButton>
     {selectedDay && <>
-      <VibeButton type="button" variant="text" size="compact" aria-label="上一条快照"
+      <VibeButton type="button" variant="text" size="compact" shape="square" aria-label={range.includesEstimates ? "上一个日期" : "上一条快照"}
         disabled={index === 0} onClick={() => step(-1)}>‹</VibeButton>
-      <VibeSelect fieldId={id} label="历史资产快照" hideLabel variant="compact"
+      <VibeSelect fieldId={id} label={range.includesEstimates ? "收益分析日期" : "历史资产快照"} hideLabel variant="compact"
         value={selectedDay} onValueChange={select}
         options={days.map(day => ({ label: day, value: day })).reverse()} />
-      <VibeButton type="button" variant="text" size="compact" aria-label="下一条快照"
+      <VibeButton type="button" variant="text" size="compact" shape="square" aria-label={range.includesEstimates ? "下一个日期" : "下一条快照"}
         disabled={index === days.length - 1} onClick={() => step(1)}>›</VibeButton>
     </>}
   </div>;
@@ -96,9 +118,11 @@ export function useTrendSelection(days: string[], range: AssetTrendRange & {scop
     range.onChange(preset, custom);
   };
   return {
-    selectedDay, from, controls, select, reset, hoverDay, setHoverDay,
+    selectedDay, from, dragRange, controls, select, reset, hoverDay, setHoverDay,
+    dragLabel: dragRange && dateSpan(dragRange.startDay, dragRange.endDay),
     chart: {
-      hoverDay, onStepDay: step, selectedDay, selectedFrom: from, onSelectDay: select, onSelectRange: drag,
+      hoverDay, onStepDay: step, selectedDay: dragRange?.endDay ?? selectedDay,
+      selectedFrom: dragRange?.startDay, onSelectDay: select, onSelectRange: drag,
       selectionNotice: notice,
       range: { ...range, onChange },
     },

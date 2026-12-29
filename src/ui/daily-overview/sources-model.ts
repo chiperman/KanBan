@@ -29,26 +29,26 @@ function sourceHealth(source: OverviewSource, current: boolean): {
   if (!current) return { label: "沿用上次余额", tone: "warning" };
   if (source.snapshot.coverage?.totalIsAuthoritative === true) {
     if (source.snapshot.coverage.status === "partial") {
-      return { label: "来源总额已确认，明细范围有限", tone: "success" };
+      return { label: "账户总额已确认，明细范围有限", tone: "success" };
     }
     if (source.snapshot.coverage.status === "unknown") {
-      return { label: "来源总额已确认，明细范围待确认", tone: "success" };
+      return { label: "账户总额已确认，明细范围待确认", tone: "success" };
     }
   }
   if (source.snapshot.coverage?.status === "unknown") {
-    return { label: "来源总额待确认", tone: "warning" };
+    return { label: "账户总额待确认", tone: "warning" };
   }
   if (source.snapshot.coverage?.status === "partial") {
-    return { label: "来源总额覆盖不完整", tone: "warning" };
+    return { label: "账户总额覆盖不完整", tone: "warning" };
   }
   if (
     source.snapshot.coverage?.products.some(
       (product) => product.capability === "aggregate-only" && product.freshness === "current",
     )
   ) {
-    return { label: "来源账户/平台总额，部分仅汇总", tone: "success" };
+    return { label: "账户总额，部分仅汇总", tone: "success" };
   }
-  return { label: "来源总额已确认", tone: "success" };
+  return { label: "账户总额已确认", tone: "success" };
 }
 
 function sourceComparison(
@@ -95,16 +95,16 @@ export function buildOverviewSources({
     .map((source) => {
       const current = hasCurrentAssetBalance(source, currentDay);
       const health = sourceHealth(source, current);
-      const { amountIn, hasValueGap, gap, unvaluedCount } = sourceValuationInputs(source, longbridgeRates);
+      const { amountIn, hasValueGap, gap, unvaluedCount, hasAmount } = sourceValuationInputs(source, longbridgeRates);
       const sourceAmount = amountIn(currency);
       const incomplete = hasValueGap || sourceAmount === null;
       return {
         source,
         amount: sourceAmount,
         incomplete,
-        valuationIssue: sourceAmount === null ? `无法折算为 ${currency}`
-          : gap === "unknown" ? "来源总额待确认"
-          : gap === "partial" ? "来源总额覆盖不完整"
+        valuationIssue: !hasAmount ? "持仓未估值" : sourceAmount === null ? `无法折算为 ${currency}`
+          : gap === "unknown" ? "账户总额待确认"
+          : gap === "partial" ? "账户总额覆盖不完整"
           : unvaluedCount ? `${unvaluedCount} 项未估值`
           : source.lifecycle === "disconnected" ? health.label
           : current && health.tone === "warning" ? health.label : null,

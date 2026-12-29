@@ -98,7 +98,7 @@ export function AssetTrendPanel({
     {metricControls}
     {!hideRange && <AssetTrendRangeControls range={range} />}
     <div className="trend-actions">
-      <VibeButton variant="outline" size="compact" type="button" shape="square" title="展开走势" aria-label="展开走势" onClick={() => setExpanded(true)}>
+      <VibeButton size="compact" type="button" shape="square" aria-label="展开走势" onClick={() => setExpanded(true)}>
         <VibeIcon name="fullscreen" still />
       </VibeButton>
     </div>
@@ -163,7 +163,7 @@ export function AssetTrendRangeControls({ range }: { range: AssetTrendRange }) {
               size="compact" disabled={range.pending} aria-label={"选择日期：" + label}>
               {label}
             </VibeButtonSurface>} />
-            <PopoverContent className="trend-period-menu" aria-label="选择分析区间" align="center" sideOffset={6} collisionPadding={12}>
+            <PopoverContent className="trend-period-menu" aria-label="选择分析区间" align="center" sideOffset={8} collisionPadding={12}>
               {annual.years.map(year => <VibeButton key={year} type="button" variant="text" size="compact"
                 aria-pressed={annual.year === year} onClick={() => {
                   setOpen(false);
@@ -171,7 +171,7 @@ export function AssetTrendRangeControls({ range }: { range: AssetTrendRange }) {
                 }}>
                 {year} 年{annual.year === year && <VibeIcon name="check" still />}
               </VibeButton>)}
-              <div className="trend-custom-action">
+              <div className="vibe-menu-group">
                 <VibeButton type="button" variant="text" size="compact" onClick={() => {
                   setOpen(false);
                   setEditing(true);
@@ -182,7 +182,7 @@ export function AssetTrendRangeControls({ range }: { range: AssetTrendRange }) {
           {stepYear(-1)}
         </div>
       </> : <>
-        <VibeButton aria-label="选择日期" title="选择日期" aria-haspopup="dialog"
+        <VibeButton aria-label="选择日期" aria-haspopup="dialog"
           className="trend-dates" variant="text" type="button" size="compact"
           disabled={range.pending} onClick={() => setEditing(true)}>
           {dates}

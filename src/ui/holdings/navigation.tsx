@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import type { SourceCategory } from "./model";
 
-export type TableBookmark = { expanded: string | null; size: string; page: number; scope: string };
+export type TableBookmark = { size: string; page: number; scope: string };
 type Filters = {
   query: string;
   accountQuery: string;

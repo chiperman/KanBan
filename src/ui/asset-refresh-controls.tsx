@@ -7,7 +7,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { assetRefreshSummary, type OverviewRefreshDetails } from "./asset-refresh-summary";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
@@ -19,7 +19,7 @@ import { VibeIcon } from "@/ui/vibe/vibe-icon";
 
 function resultLabel(state: "success" | "partial" | "error"): string {
   if (state === "success") return "刷新完成";
-  if (state === "partial") return "部分来源刷新失败";
+  if (state === "partial") return "部分账户刷新失败";
   return "刷新失败";
 }
 
@@ -36,42 +36,44 @@ export function AssetGlobalRefreshControl({ sources, currentDay, onSource, hideS
   const pending = global.state === "refreshing";
   const feedback = global.feedback === "manual" && (global.state === "success" || global.state === "partial" || global.state === "error")
     ? resultLabel(global.state) : null;
-  const balances = overview?.balances;
-  const summary = useMemo(() => assetRefreshSummary(sources, currentDay, refresh.failedSources, balances),
-    [sources, currentDay, refresh.failedSources, balances]);
-  const { stamp, staleCount, rows, hasIssues, commonTime, individuallyUpdated } = summary;
-  if (!rows.length) return null;
+  const valuationIssues = overview?.valuationIssues;
+  const summary = useMemo(() => assetRefreshSummary(sources, currentDay, refresh.failedSources, valuationIssues),
+    [sources, currentDay, refresh.failedSources, valuationIssues]);
+  const { stamp, staleCount, issues, hasAutomatic, commonTime } = summary;
   const batchError = global.state === "error" && global.feedback === "manual" && !global.sourceIds?.length;
-  const label = pending ? "同步中…" : batchError ? "刷新未完成" : staleCount ? `${staleCount} 个待更新` :
-    hasIssues ? "数据明细" : stamp ? null : "同步详情";
-  const detailsLabel = batchError ? "查看刷新失败详情" : staleCount ? `查看 ${staleCount} 个待更新来源` :
-    hasIssues ? "查看资产数据明细" : "查看资产同步详情";
+  const showDetails = batchError || issues.length > 0;
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const focusedControl = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    // 重试时按钮会暂时禁用，恢复成功后整行可能消失。用户已移到别处时不抢焦点。
+    const previous = focusedControl.current;
+    if (pending || !previous || document.activeElement !== document.body) return;
+    (previous.isConnected ? previous : refreshButton.current)?.focus({ preventScroll: true });
+  }, [pending, showDetails, issues]);
+  if (!hasAutomatic && !issues.length) return null;
+
+  const allStale = staleCount === issues.length;
+  const label = batchError ? "刷新未完成" : `${issues.length} 个${allStale ? "待更新" : "需检查"}`;
+  const title = batchError ? "刷新未完成" : allStale ? "待更新账户" : "需检查的账户";
   const refreshAll = () => void refresh.request({ reason: "manual-global" });
   const canRetry = refresh.canRefresh && (batchError || summary.needsBatch);
-  const title = batchError ? "刷新未完成" : individuallyUpdated ? "待同步全部来源" :
-    staleCount ? "沿用上次余额" : hasIssues ? "数据明细" : "同步详情";
-  const status = individuallyUpdated
-    ? `${individuallyUpdated} 个来源已单独更新，比较变动需同步全部来源。`
-    : commonTime ? `${staleCount} 个来源沿用${commonTime} 的余额。`
-    : `${staleCount} 个来源尚未更新，保留上次可用余额。`;
+  const showFooter = canRetry || batchError || hideSourceNames || issues.some(row => !row.failure);
 
   return <div aria-label="资产刷新" className="asset-refresh-controls"
+    onFocusCapture={event => { focusedControl.current = event.target; }}
+    onBlurCapture={event => {
+      if (event.relatedTarget || !event.target.matches(":disabled")) focusedControl.current = null;
+    }}
     data-refresh-state={pending ? "pending" : global.state} role="group">
-    <Popover openOnHover delay={180} closeDelay={160}>
-      <PopoverTrigger aria-label={detailsLabel} aria-description={stamp ? "最近更新于" + stamp : undefined} render={
+    {showDetails ? <Popover>
+      <PopoverTrigger aria-label={batchError ? "查看刷新失败详情" : `查看 ${label}账户`}
+        aria-description={stamp ? "最近更新于" + stamp : undefined} render={
         <VibeButtonSurface className="asset-refresh-issue-icon" variant="text" size="compact">
-          {stamp && <time>{!label && "更新于 "}{stamp}</time>}
-          {stamp && label && <span aria-hidden="true">·</span>}
-          {label && <span>{label}</span>}
+          {stamp && <><time>{stamp}</time><span aria-hidden="true">·</span></>}
+          <span>{pending ? "同步中…" : label}</span>
           <VibeIcon name="chevron" still />
         </VibeButtonSurface>
       } />
-      {refresh.canRefresh && <VibeButton
-        aria-busy={pending} aria-label="立即刷新资产" className="asset-refresh-button"
-        disabled={pending} onClick={refreshAll}
-        type="button" title="刷新全部已连接的自动来源" variant="text" shape="square" size="compact"
-      ><VibeIcon name="refresh" className="asset-refresh-icon" still={pending} /></VibeButton>}
-      <span className="asset-refresh-announcement" role="status">{pending ? "刷新中" : feedback}</span>
       <PopoverContent align="start" className="asset-refresh-popover" collisionPadding={12}
         anchor={overview ? "#overview-balance" : undefined} alignOffset={overview && !narrow ? 96 : 0}
         side={narrow ? "top" : "bottom"} sideOffset={8}>
@@ -82,21 +84,29 @@ export function AssetGlobalRefreshControl({ sources, currentDay, onSource, hideS
           </VibeButtonSurface>} />
         </header>
         {batchError && <p>{global.message}。保留已有资产数据。</p>}
-        {hideSourceNames ? <p>{staleCount || rows.length} 个来源，详情已隐藏。</p> : <>
-          {staleCount > 0 && <p>{status}</p>}
-          <AssetRefreshIssues summary={summary} currency={overview?.currency} onSource={onSource} />
-        </>}
-        <footer className="asset-refresh-popover__footer">
+        {issues.length > 0 && (hideSourceNames ? <p>{issues.length} 个账户，详情已隐藏。</p> : <>
+          {commonTime && <p>沿用<time>{commonTime}</time>的数据</p>}
+          <AssetRefreshIssues summary={summary} onSource={onSource} />
+        </>)}
+        {showFooter && <footer className="asset-refresh-popover__footer">
           {overview?.awaitingUpdate && canRetry && !batchError
             ? <span>更新后显示变动</span>
-            : <VibeLink href="/settings?view=data#source-checks-title" variant="text" size="compact">检查资产来源</VibeLink>}
+            : <VibeLink href="/settings?view=data#source-checks-title" variant="text" size="compact">检查账户</VibeLink>}
           {canRetry && <VibeButton type="button" size="compact" variant="primary"
-            disabled={pending} aria-busy={pending} onClick={refreshAll} title="刷新全部已连接的自动来源">
+            disabled={pending} aria-busy={pending} onClick={refreshAll} hint="刷新全部已连接的自动账户">
             {pending ? "同步中…" : "重新同步"}
           </VibeButton>}
-        </footer>
+        </footer>}
       </PopoverContent>
-    </Popover>
+    </Popover> : <span className="asset-refresh-stamp">
+      {pending ? "同步中…" : stamp ? <time>更新于 {stamp}</time> : "暂无同步记录"}
+    </span>}
+    {refresh.canRefresh && <VibeButton
+      ref={refreshButton} aria-busy={pending} aria-label="立即刷新资产" className="asset-refresh-button"
+      disabled={pending} onClick={refreshAll}
+      type="button" hint="刷新资产" variant="text" shape="square" size="compact"
+    ><VibeIcon name="refresh" className="asset-refresh-icon" still={pending} /></VibeButton>}
+    <span className="asset-refresh-announcement" role="status">{pending ? "刷新中" : feedback}</span>
   </div>;
 }
 
@@ -126,7 +136,7 @@ export function AssetSourceRefreshButton({
         disabled={pending}
         onClick={() => void refresh.request({ reason: "manual-source", sourceId })}
         type="button"
-        title={`仅刷新 ${sourceName}`}
+        hint={`仅刷新 ${sourceName}`}
         variant="outline"
       >
         <VibeIcon name="refresh" className="asset-refresh-icon" still={pending} />

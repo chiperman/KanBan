@@ -14,7 +14,7 @@ import { SessionGuard } from "./session-guard";
 import { useLongbridgeRealtime } from "./use-longbridge-realtime";
 import { usePortfolioData } from "./use-portfolio-data";
 import { VibeButton } from "./vibe/vibe-button";
-import { WorkbenchFrame } from "./workbench-page";
+import { WorkbenchFrame } from "./workbench-frame";
 
 function pending(label: string, retry?: () => void) {
   return retry ? (
@@ -42,6 +42,7 @@ function PortfolioSession({ data: initial, Trends }: EntryProps) {
       <WorkbenchFrame
         className={pathname === "/" ? "page-dashboard" : undefined}
         currentDay={currentDay}
+        realtimeVersion={data.realtimeVersion}
         refreshEnabled
         refreshRegistration={data.registration}
       >
@@ -56,14 +57,14 @@ function PortfolioSession({ data: initial, Trends }: EntryProps) {
   );
 }
 
-// 报价与连接状态只影响内容和状态控件，工作台外框不订阅行情。
+// 顶栏只接收连接状态，逐笔报价留在工作区。
 function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends }: EntryProps & {
   initial: PortfolioData;
   pathname: string;
   retry?: () => void;
 }) {
   const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
-  const realtime = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: pathname === "/assets" });
+  const realtime = useLongbridgeRealtime(sources);
   const common = { currentDay, profitColorScheme };
   const { liveSources } = realtime;
   const { ledgers, state } = performance ?? {};

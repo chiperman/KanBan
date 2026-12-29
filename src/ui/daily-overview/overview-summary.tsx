@@ -52,7 +52,9 @@ export function OverviewSummary({
       : `总额数据不完整${valuation.unvaluedCount > 0 ? `，${valuation.unvaluedCount} 项未估值` : ""}`
     : null;
   const sources = useMemo(() => sourceSummaries.map(({ source }) => source), [sourceSummaries]);
-  const balances = useMemo(() => new Map(sourceSummaries.map(row => [row.source.id, row])), [sourceSummaries]);
+  const valuationIssues = useMemo(() => new Map(sourceSummaries.map(
+    ({ source, valuationIssue }) => [source.id, valuationIssue],
+  )), [sourceSummaries]);
 
   return (
     <div className="daily-overview__snapshot" aria-labelledby="overview-total-title">
@@ -64,7 +66,7 @@ export function OverviewSummary({
             </h2>
             {demoMode ? <span className="portfolio-sync-time">演示数据</span> :
               <AssetGlobalRefreshControl sources={sources} currentDay={currentDay}
-                hideSourceNames={!showSensitiveInfo} overview={{ currency, awaitingUpdate, balances }} />}
+                hideSourceNames={!showSensitiveInfo} overview={{ awaitingUpdate, valuationIssues }} />}
           </header>
           <MetricValue useSymbol
             currency={currency}

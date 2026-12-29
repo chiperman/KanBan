@@ -1,14 +1,12 @@
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
-import type { ReportingCurrency } from "@/domain/valuation";
 import type { RefreshableAssetSource } from "./asset-refresh-coordinator";
 import { sourceSyncFailureReason } from "./asset-source-status";
 import { formatShanghaiDateTime } from "./shanghai-date-time";
 
 export interface OverviewRefreshDetails {
-  currency: ReportingCurrency;
   awaitingUpdate: boolean;
-  balances: ReadonlyMap<string, { amount: string | null; valuationIssue: string | null }>;
+  valuationIssues: ReadonlyMap<string, string | null>;
 }
 
 function assetTime(timestamp: number, currentDay: string) {
@@ -24,12 +22,12 @@ export function assetRefreshSummary(
   sources: WorkbenchSource[],
   currentDay: string,
   failedSources: RefreshableAssetSource[],
-  balances?: OverviewRefreshDetails["balances"],
+  valuationIssues?: OverviewRefreshDetails["valuationIssues"],
 ) {
   const failures = new Map(failedSources.map(source => [source.id, source]));
   const rows = sources.map(source => {
     const automatic = source.kind !== "manual" && source.lifecycle !== "disconnected";
-    const balance = balances?.get(source.id);
+    const valuationIssue = valuationIssues?.get(source.id);
     const failure = automatic ? failures.get(source.id) : undefined;
     const latest = failure ?? source;
     const stale = automatic && (!!failure || !hasCurrentAssetBalance(source, currentDay));
@@ -40,25 +38,24 @@ export function assetRefreshSummary(
     const stamp = Number.isFinite(success) ? assetTime(success, currentDay) : null;
     const reason = latest.sync?.error != null ? sourceSyncFailureReason(latest) :
       failure && failure.sync?.status !== "expired" ? "刷新未完成" : null;
-    return { source, automatic, balance, stale, needsFullSync, success, stamp,
+    return { source, automatic, valuationIssue, stale, needsFullSync, success, stamp,
       failure: stale && (reason || failure?.credentialAvailable === false) ? latest : null,
       reason: stale ? reason : null };
   });
   const automatic = rows.filter(row => row.automatic);
   const stale = automatic.filter(row => row.stale);
-  const issues = rows.filter(row => row.stale || row.balance?.valuationIssue);
+  const issues = rows.filter(row => row.stale || row.valuationIssue);
   const latest = automatic.reduce<(typeof rows)[number] | undefined>((last, row) =>
     row.success > (last?.success ?? -Infinity) ? row : last, undefined);
-  const commonTime = stale.length > 0 && stale.every(row => row.stamp === stale[0].stamp)
-    ? stale[0].stamp : null;
-  const individuallyUpdated = stale.filter(row => row.needsFullSync).length;
+  const commonTime = issues.length > 1 && issues.every(row =>
+    row.stale && !row.needsFullSync && row.stamp === issues[0].stamp)
+    ? issues[0].stamp : null;
   return {
     stamp: latest?.stamp ?? null,
+    hasAutomatic: automatic.length > 0,
     commonTime,
-    rows: issues.length ? issues : automatic,
-    hasIssues: issues.length > 0,
+    issues,
     staleCount: stale.length,
-    individuallyUpdated,
     needsBatch: stale.some(row => !row.failure),
   };
 }

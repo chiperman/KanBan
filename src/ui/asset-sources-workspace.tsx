@@ -39,7 +39,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
   profitColorScheme: ProfitColorScheme;
 }) {
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const { liveSources, active, state, retry } = useLongbridgeRealtime(sources, true, { immediateInitialQuotes: true });
+  const { liveSources, active, state, retry } = useLongbridgeRealtime(sources);
   const previous = prior[currency];
   const [filter, setFilter] = useState<SourceFilter>("all");
   const [query, setQuery] = useState("");
@@ -91,29 +91,29 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
   return (
     <section className="source-directory" aria-labelledby="assets-holdings-title">
       <AssetsHeader realtimeActive={active} realtimeState={state} />
-      {cleanupPending ? <VibeNotice role="status" tone="warning">来源数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
+      {cleanupPending ? <VibeNotice role="status" tone="warning">账户数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
       <LongbridgeRealtimeNotice state={state} retry={retry} sourceId={sources.find(source => source.kind === "longbridge" && source.lifecycle !== "disconnected")?.id} />
-      {rows.length === 0 ? <p className="assets-holdings__empty">尚未接入资产来源</p> : (
+      {rows.length === 0 ? <p className="assets-holdings__empty">还没有账户</p> : (
         <>
           <div className="source-directory__toolbar">
-            <VibeSegmentedControl<SourceFilter> label="来源类型" value={filter} onValueChange={setFilter}
+            <VibeSegmentedControl<SourceFilter> label="账户类型" value={filter} onValueChange={setFilter}
               options={[
                 { value: "all", label: "全部", count: rows.length },
                 { value: "auto", label: "自动同步", count: rows.length - manualCount },
                 { value: "manual", label: "手工记录", count: manualCount },
               ]} />
             <span className="source-directory__basis">{currency}{previous && ` · 较 ${previous.day} 变化`}</span>
-            <VibeSearchField fieldId="source-search" label="搜索来源" hideLabel placeholder="搜索来源"
+            <VibeSearchField fieldId="source-search" label="搜索账户" hideLabel placeholder="搜索账户"
               value={query} onValueChange={setQuery} />
           </div>
           {visible.length === 0 ? <div className="source-directory__empty" role="status">
-            没有匹配的来源
+            没有匹配的账户
             <VibeButton type="button" variant="text" onClick={() => { setQuery(""); setFilter("all"); }}>清空筛选</VibeButton>
           </div> : (
-            <table aria-label={`资产来源（${currency}）`}>
+            <table aria-label={`账户（${currency}）`}>
               <thead>
                 <tr>
-                  <th scope="col">来源</th>
+                  <th scope="col">账户</th>
                   {sortable("amount", "当前金额")}
                   {sortable("change", "变动金额")}
                   <th scope="col">最近更新</th>
@@ -129,7 +129,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
                   const updated = source.kind === "manual" ? source.snapshot.syncedAt : source.sync.lastSuccessfulAt;
                   return (
                     <tr key={source.id}>
-                      <td data-label="来源"><VibeLink variant="text" className="source-directory__name" href={href} wrap>
+                      <td data-label="账户"><VibeLink variant="text" className="source-directory__name" href={href} wrap>
                         <SourceSymbol source={source} /><span>{name}</span>
                       </VibeLink></td>
                       <td data-label="当前金额">
@@ -152,7 +152,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, cleanupPendi
                         {source.kind === "manual" ? (
                           <VibeLink variant="text" size="compact" href={`${href}?action=update`} aria-label={`更新余额 · ${name}`}>更新余额</VibeLink>
                         ) : null}
-                        <VibeLink variant="text" size="compact" href={`${href}?view=manage`} aria-label={`管理 ${name}`}>管理</VibeLink>
+                        <VibeLink variant="text" size="compact" href={`${href}?view=manage`} aria-label={`账户设置 · ${name}`}>账户设置</VibeLink>
                       </div></td>
                     </tr>
                   );

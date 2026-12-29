@@ -109,6 +109,13 @@ function hasTrendRecord(point: AssetTrendChartPoint): boolean {
   return point.observed || point.manualRecordDay === point.day;
 }
 
+function estimateDetails(point: AssetTrendChartPoint, value: string | number | null, hidden: boolean) {
+  if (hidden || value === null || !point.estimateNotes) return;
+  const marker: TrendTooltipMarker = { label: "估算", tone: "warning" };
+  const rows: TrendTooltipRow[] = point.estimateNotes.map(text => ({ tag: "small", text }));
+  return { marker, rows };
+}
+
 export function TrendTooltipSurface({ rows, sizing = trendTooltipSizing([rows]) }: {
   rows: TrendTooltipRow[];
   sizing?: TrendTooltipSizer[][];
@@ -210,7 +217,8 @@ export function trendTooltipRows(
     amount === null ? null : isSensitiveHidden ? "••••••" : formatAmount(amount);
   const prefix = inferred ? "推算 " : showingHistorical ? `${point.historicalLabel} ` : undefined;
   const quality = inferred ? "按累计资金推算" : showingHistorical ? "早期记录" : "";
-  const marker = inferred || showingHistorical ? undefined : trendAmountMarker(point);
+  const estimate = estimateDetails(point, amount, isSensitiveHidden);
+  const marker = inferred || showingHistorical || point.estimateNotes ? estimate?.marker : trendAmountMarker(point);
 
   return [
     { tag: "span", text: formatTrendTooltipDay(point.day), marker },
@@ -223,6 +231,7 @@ export function trendTooltipRows(
       unit: showCurrency && formattedAmount !== null ? currency : undefined,
     },
     { tag: "small", text: quality },
+    ...(estimate?.rows ?? []),
     ...fundingEventRows(point.events, formatAmount, isSensitiveHidden),
   ];
 }
@@ -281,7 +290,8 @@ export function benchmarkTooltipRows(
   benchmark: AssetTrendBenchmark,
 ): TrendTooltipRow[] {
   const { enabledSymbols, returnComparison } = benchmark;
-  const hasRecord = hasTrendRecord(point);
+  const estimate = estimateDetails(point, point.assets, isSensitiveHidden);
+  const hasRecord = hasTrendRecord(point) || !!point.estimateNotes;
   const amount = point.amount ?? point.tooltipReference?.amount ?? null;
   const assetsLabel = benchmarkAssetLabel(benchmark);
   const unavailable = !returnComparison && amount !== null
@@ -291,7 +301,7 @@ export function benchmarkTooltipRows(
   const rows: TrendTooltipRow[] = [
     {
       tag: "span", text: formatTrendTooltipDay(point.day),
-      marker: returnComparison || point.inferred ? undefined : trendAmountMarker(point),
+      marker: returnComparison || point.inferred ? estimate?.marker : trendAmountMarker(point),
     },
     benchmarkTooltipReturnRow(
       `我的${assetsLabel}`, hasRecord ? point.assets : null, isSensitiveHidden, { unavailable },
@@ -318,6 +328,7 @@ export function benchmarkTooltipRows(
       ),
     );
   }
+  if (estimate) rows.push(...estimate.rows);
   rows.push(...fundingEventRows(point.events, formatAmount, isSensitiveHidden));
   return rows;
 }

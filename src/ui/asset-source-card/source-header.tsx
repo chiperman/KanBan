@@ -13,7 +13,7 @@ export function AssetSourceHeader({ source }: { source: AssetSourceView }) {
         <VibeStatusTag
           className={`source-live-state ${source.sync.status}`}
           tone={sourceState.tone}
-          title={source.kind === "longbridge" ? sourceSyncStatus(source)?.label : undefined}
+          hint={source.kind === "longbridge" ? sourceSyncStatus(source)?.label : undefined}
         >
           {sourceState.label}
         </VibeStatusTag>

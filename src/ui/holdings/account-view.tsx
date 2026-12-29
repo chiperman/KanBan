@@ -59,14 +59,14 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
   return <div className="slim-account">
-    <aside aria-label="切换来源">
-      <VibeSearchField fieldId="account-source-query" label="搜索来源" hideLabel placeholder="搜索来源" value={search} onValueChange={setSearch} />
-      <div>{filtered.map(row => <VibeButton type="button" variant="text" key={row.id} title={assetSourceDisplayName(row)} aria-pressed={row.id === source.id}
+    <aside aria-label="切换账户">
+      <VibeSearchField fieldId="account-source-query" label="搜索账户" hideLabel placeholder="搜索账户" value={search} onValueChange={setSearch} />
+      <div>{filtered.map(row => <VibeButton type="button" variant="text" key={row.id} hint={assetSourceDisplayName(row)} aria-pressed={row.id === source.id}
         onClick={() => { if (row.id !== source.id) { setEditing(null); onSource(row.id); } }}>
-        <SourceSymbol source={row} /><span>{assetSourceDisplayName(row)}<small>{categoryOf(row)}{row.lifecycle === "disconnected" && " · 已断开"}</small></span>
+        <SourceSymbol source={row} /><span data-hint-overflow>{assetSourceDisplayName(row)}<small>{categoryOf(row)}{row.lifecycle === "disconnected" && " · 已断开"}</small></span>
         {row.id === source.id && <VibeIcon name="check" still />}
       </VibeButton>)}
-      {!filtered.length && <p className="slim-empty">没有匹配的来源</p>}</div>
+      {!filtered.length && <p className="slim-empty">没有匹配的账户</p>}</div>
     </aside>
     <div className="slim-section slim-enter" key={source.id}>
       <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}
@@ -76,9 +76,10 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
           "error" in data ? <p className="trend-note" role="alert">{data.error}
             <VibeButton variant="text" size="compact" type="button" onClick={retry}>重试</VibeButton></p> : null}
         account={{ heading, latest: manual ? latest?.amount : total, share,
-          conversion: manual ? latest && <small>截至 {latest.day}{latest.currency !== currency && visible &&
-            <>　≈ <PositionAmount visible value={total ?? null} unit={currency} /></>}</small> :
+          status: manual ? undefined :
             <small>{source.lifecycle === "disconnected" ? "已断开" : source.sync.status === "expired" ? "上次成功同步" : "同步于"} {formatShanghaiShortDateTime(source.sync.lastSuccessfulAt)}</small>,
+          conversion: manual ? latest && <small>截至 {latest.day}{latest.currency !== currency && visible &&
+            <>　≈ <PositionAmount visible value={total ?? null} unit={currency} /></>}</small> : undefined,
           holdings: !manual && children,
           records: manual ? interaction => <div className="assets-manual">
             {review && <BalanceReview record={review} name={name} />}

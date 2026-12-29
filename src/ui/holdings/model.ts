@@ -61,8 +61,9 @@ export function positionsFor(sources: WorkbenchSource[], records: ManualAssetRec
 // 仅合并具有明确身份且单位一致的仓位。不同合约、包装币和相似代码保持独立。
 function groupKey({ key, holding, source }: Position) {
   if (!holding) return key;
-  const { economicAssetKey, symbol, currency, assetClass } = holding;
-  const identity = economicAssetKey || (source.kind === "longbridge" && assetClass === "securities" ? symbol : null);
+  const { economicAssetKey, sourceAsset, symbol, currency, assetClass } = holding;
+  const identity = economicAssetKey || sourceAsset ||
+    (source.kind === "longbridge" && assetClass === "securities" ? symbol : null);
   return identity ? JSON.stringify([source.kind, assetClass, identity, symbol, currency]) : key;
 }
 
@@ -77,6 +78,27 @@ export function share(value: string | null, total: string | null) {
     decimalCompare(value, "0") > 0 && decimalCompare(percent, "0.05") < 0 ? "<0.1%" : decimalToFixed(percent, 1) + "%" };
 }
 
+// 同一来源可能包含现货、现金宝或 Earn 等多项仓位，账户归属仍应只出现一次。
+export function accountAllocations(parts: Position[], total: string | null) {
+  const groups = new Map<string, Position[]>();
+  for (const part of parts) {
+    if (!groups.has(part.source.id)) groups.set(part.source.id, []);
+    groups.get(part.source.id)!.push(part);
+  }
+  return Array.from(groups, ([key, rows]) => {
+    const value = sumKnown(rows.map(row => row.value));
+    return {
+      key,
+      source: rows[0].source,
+      quantity: sumKnown(rows.map(row => row.holding?.quantity ?? null)),
+      value,
+      ratio: share(value, total),
+    };
+  });
+}
+
+export type AccountAllocation = ReturnType<typeof accountAllocations>[number];
+
 export function groupPositions(rows: Position[]) {
   const groups = new Map<string, Position[]>();
   for (const row of rows) {
@@ -89,8 +111,11 @@ export function groupPositions(rows: Position[]) {
     const quantity = sumKnown(parts.map(row => row.holding?.quantity ?? null));
     const costTotal = sumKnown(parts.map(row => row.cost && row.holding ? decimalMultiply(row.cost, row.holding.quantity) : null));
     const cost = costTotal && quantity && decimalCompare(quantity, "0") !== 0 ? decimalDivide(costTotal, quantity) : null;
+    const descriptions = new Set(parts.flatMap(row => row.holding?.name &&
+      row.holding.name !== row.holding.symbol ? [row.holding.name] : []));
     return { key, parts, holding, quantity, cost,
       label: holding?.symbol ?? assetSourceDisplayName(source),
+      description: descriptions.size === 1 ? descriptions.values().next().value : null,
       value: sumKnown(parts.map(row => row.value)),
       profit: sumKnown(parts.map(row => row.profit)),
       price: parts.every(row => row.price === price) ? price : null,

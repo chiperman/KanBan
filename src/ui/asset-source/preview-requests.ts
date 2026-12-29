@@ -2,7 +2,6 @@ import type { LongbridgeConnectionMode } from "@/server/asset-sources/longbridge
 
 import {
   assetSourceAuthorizationBody,
-  assetSourceProvider,
   type AssetSourceProviderDescription,
 } from "@/domain/asset-source-providers";
 import {
@@ -35,7 +34,7 @@ async function requestPreview<T>(
     return result;
   } catch (caught) {
     if (timeout.aborted && caught instanceof Error && caught.name === "TimeoutError") {
-      throw new Error("来源验证超时，请重试。");
+      throw new Error("账户验证超时，请重试。");
     }
     throw caught;
   }
@@ -79,9 +78,8 @@ export function requestEvmPreviews(
   );
 }
 
-export function previewDeleteUrl(current: Preview, previewUrl: string | null): string {
-  const description = assetSourceProvider(current.provider);
+export function previewDeleteUrl(current: Preview, previewUrl: string | null, route: string): string {
   return previewUrl === null
-    ? `/api/asset-sources/${description.route}/preview?id=${encodeURIComponent(current.id)}&provider=${current.provider}`
+    ? `/api/asset-sources/${route}/preview?id=${encodeURIComponent(current.id)}&provider=${encodeURIComponent(current.provider)}`
     : `${previewUrl}?id=${encodeURIComponent(current.id)}`;
 }

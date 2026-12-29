@@ -47,7 +47,7 @@ type AssetsProps = {
 function ReturnLink({ href }: {href: string}) {
   const navigate = usePortfolioNavigation();
   const {pathname, searchParams} = new URL(href, "https://localhost");
-  const label = pathname === "/settings" ? "数据检查"
+  const label = pathname === "/settings" ? "账户同步"
     : pathname === "/performance" ? searchParams.get("view") === "records" ? "每日记录" : "收益分析"
     : pathname === "/assets" ? searchParams.has("day") ? "历史资产" : "资产"
     : "总览";
@@ -81,7 +81,7 @@ export function HistoricalAccount({ day, source, archived, fallback, manualRecor
     <div className="slim-total slim-stats"><small>{day} · 历史余额{exact?.status === "expired" ? "（沿用上次同步）" : exact?.status === "incomplete" ? "（不完整）" : ""}</small>
       <div><PositionAmount visible={visible} value={amount ?? null} unit={unit} /></div></div>
     <p className="trend-note">{amount == null ? "这一天没有可用的余额记录。" :
-      manual ? `采用 ${manual.day} 记录的手工余额。` : "当日快照仅保存来源余额，未保存逐项持仓。"}</p>
+      manual ? `采用 ${manual.day} 记录的手工余额。` : "当日快照仅保存账户余额，未保存逐项持仓。"}</p>
   </section>;
 }
 
@@ -148,7 +148,7 @@ function CurrentAssets({ sources, manualRecords, members, bookHistory, liveSourc
     nav.navigate({source: id}, {...filters(), accountQuery: source?.id === id ? accountQuery : ""}, replace);
   }
   function onPosition(key: string) {
-    nav.navigate({source: source?.id, position: key}, filters(), !!view?.position);
+    nav.navigate({position: key}, filters(), !!view?.position);
   }
   const common = { currency, visible, scheme, groups, onPosition, onSource };
   const table = <div className="slim-section">
@@ -156,9 +156,9 @@ function CurrentAssets({ sources, manualRecords, members, bookHistory, liveSourc
       {!source && <h2>持仓</h2>}
       <div className="slim-actions">
         <VibeSearchField label="搜索持仓" hideLabel fieldId="assets-holding-query"
-          placeholder={source ? "搜索持仓" : "搜索代码、名称或来源"} value={search} onValueChange={source ? setAccountQuery : setQuery} />
+          placeholder={source ? "搜索持仓" : "搜索代码、名称或账户"} value={search} onValueChange={source ? setAccountQuery : setQuery} />
         {!source && visible && <VibeButton type="button" variant="outline" aria-pressed={small}
-          title={`隐藏市值低于 10 ${currency} 的持仓`} onClick={() => setSmall(!small)}>
+          hint={`隐藏市值低于 10 ${currency} 的持仓`} onClick={() => setSmall(!small)}>
           {small && <VibeIcon name="check" />}隐藏小额
         </VibeButton>}
       </div>
@@ -169,10 +169,10 @@ function CurrentAssets({ sources, manualRecords, members, bookHistory, liveSourc
   const heading = <div className="slim-row">
     {nav.direct ? <ReturnLink href={from}/> :
       <VibeButton type="button" variant="text" size="compact" onClick={back}>
-        <VibeIcon name="arrow-left" />{nav.parent ? nav.parent.position ? "持仓详情" : "来源详情" : "资产"}
+        <VibeIcon name="arrow-left" />{nav.parent ? nav.parent.position ? "持仓详情" : "账户详情" : "资产"}
       </VibeButton>}
     {source && !view?.position && <VibeLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
-      variant="outline"><VibeIcon name="sliders" />来源设置</VibeLink>}
+      variant="outline"><VibeIcon name="sliders" />账户设置</VibeLink>}
   </div>;
   return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">
     <PortfolioToolbar />
@@ -206,7 +206,7 @@ function CurrentAssets({ sources, manualRecords, members, bookHistory, liveSourc
         <CategoryStrip sources={base} selected={category} onChange={setCategory} valuation={distribution} visible={visible} />
       </div>
       <PortfolioRealtimeNotice />
-      {liveSources.length ? table : <p className="slim-empty">新增来源后，可以在这里查看持仓。</p>}
+      {liveSources.length ? table : <p className="slim-empty">添加账户后，可以在这里查看持仓。</p>}
     </>}
   </section>;
 }

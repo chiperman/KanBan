@@ -30,10 +30,6 @@
   padding: var(--vibe-space-2) var(--vibe-space-4) var(--vibe-space-3);
   overflow: auto;
   overscroll-behavior: contain;
-  border: 0.5px solid var(--line-2);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: none;
   color: var(--primary);
   font: 400 var(--vibe-type-body-sm)/1.5 var(--f-ui);
 }
@@ -201,6 +197,32 @@
 .daily-overview__trend {
   padding-block-start: var(--vibe-space-4);
   border-block-start: 0.5px solid var(--line);
+}
+
+@property --trend-entry-edge {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
+@keyframes overview-trend-enter {
+  from { --trend-entry-edge: -12%; }
+  to { --trend-entry-edge: 100%; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 首帧和交互图会替换 SVG，动画进度由两者共用的容器传入。 */
+  .daily-overview__trend .total-trend-chart-wrap {
+    animation: overview-trend-enter calc(3 * var(--vibe-duration-fast)) ease-in-out;
+  }
+
+  .daily-overview__trend .asset-trend-series {
+    mask-origin: view-box;
+    mask-clip: no-clip;
+    mask-image: linear-gradient(to right,
+      var(--mask-ink) var(--trend-entry-edge),
+      var(--white-a3) calc(var(--trend-entry-edge) + 12%));
+  }
 }
 
 .daily-overview__trend,

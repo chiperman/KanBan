@@ -75,17 +75,16 @@
 .slim-table td {border-block-end:.5px solid var(--line);}
 .slim-table tr > :is(:first-child,.slim-sources) {text-align:start;}
 .slim-table tbody tr {cursor:pointer;}
-.slim-table tbody tr:is(:hover,:focus-within,[data-selected]) {background:var(--surface);}
-.slim-table .slim-child td {
-  height:var(--vibe-space-12);
-  color:var(--secondary);
-  background:var(--raised);
-}
-.slim-table .slim-child td:first-child { padding-inline-start:var(--vibe-space-10); }
+.slim-table tbody tr:is(:hover,:focus-within) {background:var(--surface);}
 .slim-table .asset-financial-number {font-size:var(--vibe-type-title);}
 .slim-quantity {font:500 var(--vibe-type-body-sm) var(--f-mono);}
 .slim-asset-name,.slim-share {display:flex;gap:var(--vibe-space-2);align-items:center;}
-.slim-asset-name > :first-child {width:var(--vibe-space-5);}
+.slim-asset-name > .vibe-button {min-width:0;}
+.slim-row-chevron {display:flex;align-items:center;color:var(--secondary);}
+.slim-row-chevron .vibe-icon {width:var(--vibe-space-4);height:var(--vibe-space-4);transform:rotate(-90deg);}
+.slim-table tbody tr:hover .slim-row-chevron {color:var(--primary);}
+.slim-source-list {display:flex;align-items:center;flex-wrap:wrap;gap:var(--vibe-space-2) var(--vibe-space-4);}
+.slim-source {display:inline-flex;align-items:center;gap:var(--vibe-space-2);min-width:0;}
 .slim-share {justify-content:flex-end;font:500 var(--vibe-type-caption) var(--f-mono);gap:var(--vibe-space-3);}
 .slim-share i {
   width: var(--vibe-space-12);
@@ -99,10 +98,7 @@
 .source-selector {
   width:min(25rem, calc(100dvw - var(--vibe-space-6)));
   padding:var(--vibe-space-3);
-  border:.5px solid var(--line-2);
-  background:var(--surface);
   color:var(--primary);
-  border-radius:var(--r-md);
   max-height:var(--available-height, 80dvh);
   overflow:auto;
   display:grid;
@@ -153,9 +149,9 @@
   padding-inline-end:var(--vibe-space-4);
 }
 .slim-account aside > div:last-child {overflow-y:auto;overscroll-behavior:contain;}
-.slim-account .account-metrics article:first-child {margin-inline-end:auto;}
-.slim-account .account-metrics article:not(:first-child) {text-align:end;}
-.slim-account .account-metrics article:not(:first-child) .asset-financial-number {font-size:var(--vibe-type-title);}
+.slim-account .account-metrics:not(.account-metrics--instrument) article:first-child {margin-inline-end:auto;}
+.slim-account .account-metrics:not(.account-metrics--instrument) article:not(:first-child) {text-align:end;}
+.slim-account .account-metrics:not(.account-metrics--instrument) article:not(:first-child) .asset-financial-number {font-size:var(--vibe-type-title);}
 .slim-account .ledger-heading {justify-content:space-between;}
 .slim-account .slim-row:has(.slim-actions:only-child) {justify-content:flex-end;}
 .slim-evidence {font:var(--vibe-type-body-sm) var(--f-ui);color:var(--secondary);}
@@ -184,3 +180,27 @@
 .slim-assets .slim-table tr td {height:calc(var(--vibe-space-12) + var(--vibe-space-3));}
 .slim-account .account-metrics .asset-financial-number,.slim-assets .slim-total .asset-financial-number {color:var(--display);}
 .slim-account .account-metrics article:first-child .asset-financial-number {font-weight:700;}
+.slim-account-list {display:grid;border-block-start:.5px solid var(--line);}
+.slim-holding-account.vibe-button {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  justify-content:stretch;
+  gap:var(--vibe-space-5);
+  width:100%;
+  height:auto;
+  min-height:var(--vibe-space-16);
+  padding:var(--vibe-space-3) var(--vibe-space-2);
+  text-align:start;
+  white-space:normal;
+}
+.slim-holding-account__identity,.slim-holding-account__value {display:grid;gap:var(--vibe-space-1);min-width:0;}
+.slim-holding-account__identity > span:first-child {display:flex;align-items:center;gap:var(--vibe-space-2);}
+.slim-holding-account__identity small {font-family:var(--f-mono);}
+.slim-holding-account__value {justify-items:end;text-align:end;}
+.slim-holding-account__value .asset-financial-number {font-size:var(--vibe-type-title);}
+.slim-holding-account__value small {display:flex;align-items:center;gap:var(--vibe-space-1);}
+.slim-holding-account__value .vibe-icon {width:var(--vibe-space-3);height:var(--vibe-space-3);transform:rotate(-90deg);}
+@media(prefers-reduced-motion:no-preference) {
+  .slim-row-chevron {transition:color var(--vibe-duration-fast) var(--ease);}
+}

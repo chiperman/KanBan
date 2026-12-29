@@ -1,8 +1,7 @@
-import { Fragment, useId, useState } from "react";
+import { useId, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetFinancialValue } from "../asset-financial-value";
-import { assetHoldingDisplayName } from "../asset-holding-display";
 import { formatAssetAmount, formatAssetQuantity, formatAssetUnitPrice } from "../asset-price-display";
 import { profitDirection, type ProfitColorScheme } from "../profit-color-scheme";
 import { signedAmount } from "../signed-amount";
@@ -11,7 +10,7 @@ import { VibeButton } from "../vibe/vibe-button";
 import { VibeSelect } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
 import { useTablePagination, VibeTablePagination } from "../vibe/vibe-table-pagination";
-import { share, type HoldingGroup, type Position } from "./model";
+import { accountAllocations, share, type HoldingGroup, type Position } from "./model";
 import type { TableBookmark } from "./navigation";
 
 export function PositionAmount({ value, visible, scheme, unit }: {
@@ -35,13 +34,6 @@ type TableContext = {
   onSource(id: string): void;
 };
 
-function SourceCell({ row, onSource }: Pick<TableContext,"onSource"> & {row: Position}) {
-  return <VibeButton type="button" className="slim-source-name" size="compact" variant="text"
-    onClick={() => onSource(row.source.id)}>
-    <SourceSymbol source={row.source} />{assetSourceDisplayName(row.source)}
-  </VibeButton>;
-}
-
 function PositionCells({ row, visible, scheme }: { row: Position | HoldingGroup } & Pick<TableContext,"visible" | "scheme">) {
   const quantity = "quantity" in row ? row.quantity : row.holding?.quantity;
   return <>
@@ -52,29 +44,43 @@ function PositionCells({ row, visible, scheme }: { row: Position | HoldingGroup 
   </>;
 }
 
-export function PositionSources({ rows, ...context }: TableContext & { rows: Position[] }) {
+export function PositionSources({ rows, total, visible, currency, onSource }: TableContext & {
+  rows: Position[];
+  total: string | null;
+}) {
+  const allocations = accountAllocations(rows, total);
   return <section className="slim-section">
-    <h2>持仓来源</h2>
-    <div className="slim-table-wrap"><table className="slim-table"><thead>
-      <tr><th>来源</th><th>数量</th><th>成本价</th><th>浮盈亏</th><th>市值 · {context.currency}</th></tr>
-    </thead>
-    <tbody>{rows.map(row => <tr key={row.key} onClick={event => {
-      if (!(event.target as Element).closest("button")) context.onSource(row.source.id);
-    }}>
-      <td><SourceCell row={row} onSource={context.onSource} /></td>
-      <PositionCells row={row} {...context} />
-    </tr>)}</tbody></table></div>
+    <header className="slim-row">
+      <h2>持有账户</h2>
+      <small>{allocations.length} 个账户</small>
+    </header>
+    <div className="slim-account-list">
+      {allocations.map(allocation => {
+        const quantity = visible ? allocation.quantity : null;
+        return <VibeButton key={allocation.key} type="button" variant="text"
+          className="vibe-button--row slim-holding-account" onClick={() => onSource(allocation.source.id)}>
+          <span className="slim-holding-account__identity">
+            <span><SourceSymbol source={allocation.source} />{assetSourceDisplayName(allocation.source)}</span>
+            <small>{!visible ? "••••••" : quantity == null ? "—" : formatAssetQuantity(quantity)}
+              {visible && allocation.ratio && <> · {allocation.ratio.label}</>}</small>
+          </span>
+          <span className="slim-holding-account__value">
+            <PositionAmount value={allocation.value} visible={visible} />
+            <small>{currency}<VibeIcon name="chevron" still /></small>
+          </span>
+        </VibeButton>;
+      })}
+    </div>
   </section>;
 }
 
 export function useHoldingsTable(groups: HoldingGroup[] | null, scope: string, saved?: TableBookmark) {
-  const [expanded, setExpanded] = useState<string | null>(saved?.expanded ?? null);
   const [size, setSize] = useState(saved?.size ?? "25");
   const [initial] = useState(saved);
   const index = initial?.scope === scope && initial.size === size ? (initial.page - 1) * Number(size) : -1;
   const page = useTablePagination(groups, scope + "/" + size, index, Number(size));
-  const bookmark: TableBookmark = { expanded, size, scope, page: page.controls.currentPage };
-  return { expanded, setExpanded, size, setSize, page, bookmark };
+  const bookmark: TableBookmark = { size, scope, page: page.controls.currentPage };
+  return { size, setSize, page, bookmark };
 }
 
 export function HoldingsTable({ groups, total, account, table, ascending, onSort, onPosition, ...context }: TableContext & {
@@ -87,7 +93,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
   onPosition(key: string): void;
 }) {
   const { currency, visible, onSource } = context;
-  const { expanded, setExpanded, size, setSize, page } = table;
+  const { size, setSize, page } = table;
   const id = useId();
   const valueSort = <th aria-sort={visible ? ascending ? "ascending" : "descending" : undefined}>
     <VibeButton type="button" variant="text" size="compact" onClick={onSort} disabled={!visible}>
@@ -97,47 +103,29 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
     <div className="slim-table-wrap">
       <table className="slim-table" data-testid="asset-positions"><thead>
         <tr><th>资产</th>{account ? <><th>数量</th><th>成本价</th><th>浮盈亏</th>{valueSort}</> :
-          <><th className="slim-sources">分布来源</th><th>数量</th><th>单价</th>{valueSort}<th>占比</th></>}</tr>
+          <><th className="slim-sources">归属账户</th><th>数量</th><th>单价</th>{valueSort}<th>占比</th></>}</tr>
       </thead><tbody>
         {page.visibleItems.map(group => {
-          const { key, label, holding, parts, sources } = group;
-          const many = parts.length > 1;
-          const open = key === expanded && many;
-          const name = holding?.name && holding.name !== label ? holding.name : "";
+          const { key, label, description, holding, sources } = group;
           function visit() { if (holding) onPosition(key); else onSource(sources[0].id); }
-          return <Fragment key={key}>
-            <tr data-selected={open || undefined} onClick={event => {
-              if (!(event.target as Element).closest("button")) visit();
-            }}>
-              <td><div className="slim-asset-name">
-                {many ? <VibeButton type="button" variant="text" size="compact" shape="square"
-                  aria-label={`${open ? "收起" : "展开"} ${label} 明细`} aria-expanded={open}
-                  onClick={() => setExpanded(open ? null : key)}><VibeIcon name="chevron" still /></VibeButton> : <i />}
-                <VibeButton type="button" variant="text" size="compact" onClick={visit}>
-                  <strong>{label}</strong>{name && <small>{name}</small>}
-                </VibeButton>
-              </div></td>
-              {account ? <PositionCells row={group} {...context} /> : <>
-                <td className="slim-sources">{!holding ? "手工余额" : !many ?
-                  <SourceCell row={parts[0]} onSource={onSource} /> :
-                  <VibeButton type="button" size="compact" variant="text" className="slim-stack"
-                    aria-expanded={open} onClick={() => setExpanded(open ? null : key)}>
-                    {sources.slice(0,3).map(source => <SourceSymbol key={source.id} source={source} />)}
-                    <small>{sources.length > 1 ? `${sources.length} 个来源` : `${parts.length} 项持仓`}</small>
-                  </VibeButton>}</td>
-                <MarketCells row={group} total={total} visible={visible} />
-              </>}
-            </tr>
-            {open && parts.map(row => <tr className="slim-child" key={row.key} onClick={event => {
-              if (!(event.target as Element).closest("button")) onSource(row.source.id);
-            }}>
-              <td>{row.holding && assetHoldingDisplayName(row.holding)}</td>
-              {account ? <PositionCells row={row} {...context} /> : <>
-                <td className="slim-sources"><SourceCell row={row} onSource={onSource} /></td>
-                <MarketCells row={row} total={total} visible={visible} />
-              </>}
-            </tr>)}
-          </Fragment>;
+          return <tr key={key} onClick={event => {
+            if (!(event.target as Element).closest("button")) visit();
+          }}>
+            <td><div className="slim-asset-name">
+              <VibeButton type="button" variant="text" size="compact" onClick={visit}>
+                <strong>{label}</strong>{description && <small>{description}</small>}
+              </VibeButton>
+              <span className="slim-row-chevron" aria-hidden="true"><VibeIcon name="chevron" still /></span>
+            </div></td>
+            {account ? <PositionCells row={group} {...context} /> : <>
+              <td className="slim-sources"><span className="slim-source-list">
+                {sources.map(source => <span className="slim-source" key={source.id}>
+                  <SourceSymbol source={source} /><span>{assetSourceDisplayName(source)}</span>
+                </span>)}
+              </span></td>
+              <MarketCells row={group} total={total} visible={visible} />
+            </>}
+          </tr>;
         })}
       </tbody></table>
       {!groups.length && <p className="slim-empty" role="status">没有符合条件的持仓</p>}

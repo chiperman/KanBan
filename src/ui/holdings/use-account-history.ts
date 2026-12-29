@@ -19,7 +19,7 @@ export function useAccountHistory(id: string | null, snapshot: WorkbenchSource[]
           cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
         });
         if (controller.signal.aborted || lockOnUnauthorizedResponse(response)) return;
-        if (response.status === 404) data = { error: "该来源已不在当前列表中，请返回资产页刷新。" };
+        if (response.status === 404) data = { error: "该账户已不在当前列表中，请返回资产页刷新。" };
         else {
           if (!response.ok) throw new Error();
           const body = await response.json();

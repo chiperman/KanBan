@@ -21,7 +21,7 @@ export function useAssetSourceFilter<T extends FilterSource>(sources: readonly T
 
   const sourceOptions = useMemo(
     () => [
-      { value: "all", label: "全部来源" },
+      { value: "all", label: "全部账户" },
       ...sources.map((source) => ({
         value: source.id,
         label: assetSourceDisplayName(source),

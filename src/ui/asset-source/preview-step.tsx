@@ -1,3 +1,4 @@
+import { EvmAssetPicker } from "../evm-asset-picker";
 import type { ManualAssetClass } from "@/domain/assets";
 import { investmentBook, type InvestmentBookId } from "@/domain/investment-books";
 import { MANUAL_ASSET_CLASS_OPTIONS } from "../source-manual-asset-class-form";
@@ -7,7 +8,6 @@ import { useWorkbenchDisplayPreferences } from "../workbench-display-preferences
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 
 import {
-  assetSourceProvider,
   type AssetSourceProviderDescription,
   type AssetSourceProviderId,
 } from "@/domain/asset-source-providers";
@@ -26,7 +26,8 @@ export function SourcePreviewStep({
   providerId,
   savedProviders,
   manualLabel,
-  previews,
+  walletAddresses,
+  previews, onWalletToggle,
   descriptionFor,
   recovery,
   uncertainId,
@@ -46,7 +47,9 @@ export function SourcePreviewStep({
   providerId: ProviderSelectionId | "";
   savedProviders: AssetSourceProviderId[];
   manualLabel: string;
+  walletAddresses?: string;
   previews: Preview[];
+  onWalletToggle(id: string, key: string): void;
   descriptionFor(id: AssetSourceProviderId): AssetSourceProviderDescription;
   recovery: "revalidate" | "check" | null;
   uncertainId: string | null;
@@ -58,61 +61,62 @@ export function SourcePreviewStep({
   isReauthorizing: boolean;
 }) {
   const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
+  const updating = previews.length > 0 && previews.every(item => item.existingAccount);
   return (
-    <section aria-labelledby="source-flow-preview-title" className="asset-source-flow__panel">
-      <h2 id="source-flow-preview-title" tabIndex={-1}>
-        确认资产来源
-      </h2>
+    <div className="asset-source-flow__panel">
       <div role="status">
         {savedProviders.length > 0 ? (
           <p>
-            已保存：{savedProviders.map((id) => assetSourceProvider(id).label).join("、")}
-            。已保存来源会保留。
+            已保存 {savedProviders.map((id) => descriptionFor(id).label).join("、")}
+            。取消不会撤销已保存的账户。
           </p>
         ) : null}
       </div>
+      {walletAddresses && showSensitiveInfo && <p>
+        {walletAddresses.trim().split(/\s+/).map(address =>
+          `${address.slice(0, 6)}…${address.slice(-4)}`).join("、")}
+      </p>}
       {providerId === "manual" ? (
-        <>
-          <dl className="source-preview-list vibe-preview-list">
-            <div className="vibe-data-row">
-              <dt>来源名称</dt>
-              <dd>{manualLabel}</dd>
-            </div>
-          </dl>
-        </>
-      ) : (
-        <>
-          <dl className="source-preview-list vibe-preview-list">
-            {previews.map((current) => {
-              const description = descriptionFor(current.provider);
-              return (
-                <div className="vibe-data-row" key={current.id}>
-                  <dt>{description.label}</dt>
-                  <dd>
-                    <div>{current.account.label}</div>
-                    {isEvmProvider(current.provider) ? (
-                      <div>来源标识：{current.account.id}</div>
-                    ) : null}
-                    {recovery === "check" &&
-                    (uncertainId === null
-                      ? current.id === previews[0]?.id
-                      : uncertainId === current.id) ? (
-                      <div>保存结果待核对</div>
-                    ) : savedProviders.length > 0 ? (
-                      <div>待完成</div>
-                    ) : null}
-                    {description.previewScope(current.accountMode)}，{" "}
-                    <AssetFinancialValue unit={current.total.currency}>
-                      {showSensitiveInfo ? formatAmount(current.total.amount, current.provider !== "longbridge") : "••••••"}
-                    </AssetFinancialValue>
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-        </>
-      )}
-      {!reauthorization && <div className="slim-section source-enrollment">
+        <dl className="account-review">
+          <div>
+            <dt>账户名称</dt>
+            <dd>{manualLabel}</dd>
+          </div>
+        </dl>
+      ) : previews.map((current) => {
+        const description = descriptionFor(current.provider);
+        const progress = recovery === "check" && (uncertainId ?? previews[0]?.id) === current.id
+          ? "保存结果待核对" : savedProviders.length > 0 ? "待完成" : null;
+        if (isEvmProvider(current.provider)) {
+          return <section className="slim-section evm-asset-preview" key={current.id} aria-label={description.label}>
+            <strong>{current.account.label}</strong>
+            {progress && <p>{progress}</p>}
+            {current.total === null && <p>暂无法完整估值</p>}
+            {current.walletAssets ? <EvmAssetPicker
+              assets={current.walletAssets}
+              disabled={pending || recovery !== null}
+              onToggle={asset => onWalletToggle(current.id, asset.sourceAsset)}
+            /> : <p>{current.existingAccount ? "已添加此钱包。更新连接后保留原有关注范围。" : "保留当前关注范围"}</p>}
+          </section>;
+        }
+        return <dl key={current.id} className="account-review">
+          <div>
+            <dt>{description.label}</dt>
+            <dd>
+              <div>{current.account.label}</div>
+              {progress && <div>{progress}</div>}
+              <p>{description.previewScope(current.accountMode)}</p>
+              {current.total ? <span className="account-review__total"><AssetFinancialValue unit={current.total.currency}>
+                {showSensitiveInfo ? formatAmount(current.total.amount, current.provider !== "longbridge") : "••••••"}
+              </AssetFinancialValue></span> : "暂无法完整估值"}
+            </dd>
+          </div>
+        </dl>;
+      })}
+      {updating && !isEvmProvider(providerId) && <p className="account-review__existing" role="status">
+        已添加此账户。更新授权后保留原有记录和收益归属。
+      </p>}
+      {!reauthorization && !updating && <div className="slim-section source-enrollment">
         {providerId === "manual" && <VibeSelectField fieldId="new-source-class" label="资产类别"
           disabled={pending} value={manualClass} onValueChange={onManualClass} options={MANUAL_ASSET_CLASS_OPTIONS} />}
         <div className="slim-row">
@@ -121,7 +125,6 @@ export function SourcePreviewStep({
         </div>
         {bookId && currentDay && <VibeDateField fieldId="new-source-from" label="纳入日期"
           value={fromDay} max={currentDay} disabled={pending || savedProviders.length > 0} onValueChange={onFromDay} />}
-        {bookId && providerId !== "manual" && <small>已接入的账户沿用原有账本范围。</small>}
       </div>}
       <div className="asset-source-flow__actions">
         <VibeButton
@@ -145,7 +148,7 @@ export function SourcePreviewStep({
             }
             variant="primary"
           >
-            核对来源
+            核对账户
           </VibeLink>
         ) : recovery === "revalidate" ? (
           <VibeButton
@@ -167,15 +170,15 @@ export function SourcePreviewStep({
             {operation === "save"
               ? "正在保存…"
               : providerId === "manual"
-                ? "确认创建来源"
-                : isReauthorizing
-                  ? "确认更新授权"
-                  : savedProviders.length > 0
-                    ? "重试剩余来源"
+                ? "确认添加"
+                : savedProviders.length > 0
+                  ? "重试剩余账户"
+                  : isReauthorizing || updating
+                    ? isEvmProvider(providerId) ? "确认更新" : "确认更新授权"
                     : "确认并保存"}
           </VibeButton>
         )}
       </div>
-    </section>
+    </div>
   );
 }

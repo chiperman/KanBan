@@ -1,7 +1,7 @@
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { useState } from "react";
 import { SourceSymbol } from "@/ui/source-symbol";
-import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
+import { availableSourceTotal } from "@/domain/evm-token-preferences";
 import { VibeLiveCounter } from "@/ui/vibe/vibe-live-counter";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
@@ -35,7 +35,7 @@ export function OverviewSources({
     <section
       className="daily-overview__sources"
       data-testid="overview-source-summary"
-      aria-label="资产来源"
+      aria-label="账户"
     >
       <header className="daily-overview__section-heading">
         <div className="portfolio-source-actions">
@@ -46,9 +46,9 @@ export function OverviewSources({
       </header>
       {sourceSummaries.length === 0 ? (
         <div className="empty-state">
-          <p className="empty-title">尚未接入资产来源</p>
+          <p className="empty-title">还没有账户</p>
           <VibeLink href="/asset-sources/new" variant="primary">
-            新增资产来源
+            添加账户
           </VibeLink>
         </div>
       ) : (
@@ -63,7 +63,7 @@ export function OverviewSources({
           </div>
           <ul className="daily-overview__source-list">
             {sourceSummaries.map(({ amount: sourceAmount, comparison, health, source }) => {
-              const original = portfolioSourceTotal(source);
+              const original = availableSourceTotal(source);
               return <li key={source.id}>
                 <article>
                   <div className="daily-overview__source-heading">
@@ -78,8 +78,8 @@ export function OverviewSources({
                       )}
                     </h3>
                     {!history && <span className="portfolio-original">
-                      <AssetFinancialValue unit={original.currency}>
-                        {showSensitiveInfo ? amount(original.amount) : "••••••"}
+                      <AssetFinancialValue unit={original?.currency}>
+                        {!showSensitiveInfo ? "••••••" : original ? amount(original.amount) : "未估值"}
                       </AssetFinancialValue>
                     </span>}
                     <strong className="daily-overview__source-total">
@@ -87,7 +87,7 @@ export function OverviewSources({
                       {!showSensitiveInfo ? (
                         <AssetFinancialValue unit={currency}>••••••</AssetFinancialValue>
                       ) : sourceAmount === null ? (
-                        "无法折算"
+                        original ? "无法折算" : "—"
                       ) : (
                         <AssetFinancialValue unit={currency}>
                           <VibeLiveCounter value={amount(sourceAmount)} resetKey={currency} />
@@ -96,7 +96,7 @@ export function OverviewSources({
                     </strong>
                   </div>
                   {!history ? <span className="portfolio-method">
-                    {source.lifecycle === "disconnected" ? "已断开" : source.kind === "manual" ? "手动记录" : "自动同步"}
+                    {source.lifecycle === "disconnected" ? "已断开" : source.kind === "manual" ? "手工记录" : "自动同步"}
                   </span> : <div className="daily-overview__source-comparison">
                     <div
                       className="daily-overview__source-change"

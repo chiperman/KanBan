@@ -72,7 +72,7 @@ function permissionSummary(permissions: AssetPermission[]): string {
 }
 
 function authorizationStatus(source: DetailSource): string {
-  if (source.kind === "manual") return "无凭证手工来源";
+  if (source.kind === "manual") return "手工账户无需授权";
   return source.lifecycle === "disconnected" ? "已断开" : "已连接（只读）";
 }
 
@@ -179,7 +179,7 @@ function SourceLifecycleActions({
           {!manual ? (
             <div className="asset-source-detail__management-row">
               <div>
-                <h3>{source.lifecycle === "disconnected" ? "恢复来源连接" : "断开来源"}</h3>
+                <h3>{source.lifecycle === "disconnected" ? "恢复连接" : "断开连接"}</h3>
                 <p>{source.lifecycle === "disconnected" ? "已断开；历史数据保留。" : "断开将停止同步；历史数据保留。"}</p>
               </div>
               {source.lifecycle === "disconnected" ? (
@@ -199,15 +199,15 @@ function SourceLifecycleActions({
                   variant="outline"
                   tone="danger"
                 >
-                  断开来源
+                  断开连接
                 </VibeButton>
               )}
             </div>
           ) : null}
           <div className="asset-source-detail__management-row">
             <div>
-              <h3>删除来源数据</h3>
-              <p>永久删除来源及全部历史记录，无法恢复。</p>
+              <h3>删除本地账户数据</h3>
+              <p>永久删除此账户在 KanBan 的数据及历史记录，无法恢复。</p>
             </div>
             <VibeButton
               disabled={blocked}
@@ -279,11 +279,11 @@ function SourceLifecycleActions({
             </>
           }
           description={deleteStep === 1
-            ? "将永久删除来源及全部历史数据，无法恢复。"
+            ? "将永久删除此账户在 KanBan 的数据及历史记录，无法恢复。"
             : `将永久删除 ${name} 及全部历史数据。`}
           pending={busy}
           onClose={() => setDeleteStep(null)}
-          title={deleteStep === 1 ? "永久删除来源数据" : "第二次确认永久删除"}
+          title={deleteStep === 1 ? "永久删除本地账户数据" : "第二次确认永久删除"}
           titleId={deleteStep === 1 ? "source-delete-dialog-title" : "source-delete-confirmation-dialog-title"}
         >
           {deleteStep === 2 ? feedback : null}
@@ -360,9 +360,9 @@ export function AssetSourceDetail({
       <section className="asset-source-detail__header">
         <WorkbenchPageHeader
           description={realtimeActive ? <LongbridgeRealtimeStatus state={realtimeState} /> : undefined}
-          title={view === "manage" ? name + " · 来源设置" : name}
-          backLink={{ href: view === "manage" ? returnTo : "/assets", label: view === "manage" ? "返回来源详情" : "返回资产" }}
-          actionsLabel="来源详情快捷操作"
+          title={view === "manage" ? name + " · 账户设置" : name}
+          backLink={{ href: view === "manage" ? returnTo : "/assets", label: view === "manage" ? "返回账户详情" : "返回资产" }}
+          actionsLabel="账户详情快捷操作"
           actions={view === "overview" && <>
             <VibeSelect
               fieldId="asset-source-detail-reporting-currency"
@@ -389,10 +389,10 @@ export function AssetSourceDetail({
         />
       </section>
 
-      {view === "overview" && <VibeLink variant="outline" href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>来源设置</VibeLink>}
-      {view === "overview" ? <section aria-label="来源分析" className="asset-source-detail__analysis">
+      {view === "overview" && <VibeLink variant="outline" href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>账户设置</VibeLink>}
+      {view === "overview" ? <section aria-label="账户分析" className="asset-source-detail__analysis">
         {manual && checkRecordDay ? <ManualAssetRecordCheck sourceId={source.id} sourceName={name} day={checkRecordDay} records={source.manualRecords ?? []} /> : null}
-        {member ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
+        {member ? <p className="trend-note">此账户提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
         <LongbridgeRealtimeNotice state={realtimeState} retry={retry} sourceId={source.id} />
         <AssetSourceCard
           realtimeQuotes={realtimeQuotes}
@@ -420,8 +420,8 @@ export function AssetSourceDetail({
           <div className="asset-source-detail__setting-content">
             <dl>
               <div>
-                <dt>来源类型</dt>
-                <dd>{manual ? "手工资产记录" : source.kind.startsWith("evm-watch-") ? "观察钱包" : "自动账户"}</dd>
+                <dt>账户类型</dt>
+                <dd>{manual ? "手工账户" : source.kind.startsWith("evm-watch-") ? "观察钱包" : "自动账户"}</dd>
               </div>
             </dl>
             <SourceDisplayNameForm key={source.id} source={source} />
@@ -435,7 +435,7 @@ export function AssetSourceDetail({
               </Suspense>
             ) : null}
             {member ? <SourceBookRange member={member} currentDay={currentDay} /> : null}
-            <VibeDisclosure className="asset-source-detail__disclosure" summary="来源标识">
+            <VibeDisclosure className="asset-source-detail__disclosure" summary="账户标识">
 <p>{source.label.replace(/\s+[·・]\s+/g, "，")}</p>
             </VibeDisclosure>
           </div>

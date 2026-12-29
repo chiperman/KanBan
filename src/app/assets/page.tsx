@@ -35,7 +35,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: PageS
   const sources = stored.map(workbenchSource);
   const source = sources.find(row => row.id === id);
   const archived = observation && scopeAssetObservations({
-    observations: [observation], sources, members: books.members, manualRecords,
+    currentDay, observations: [observation], sources, members: books.members, manualRecords,
   })[0].byId.get(id);
   const fallback = !archived && source && source.kind !== "manual"
     ? (await services.assetSourceDetails.readSourceDetail({ sourceId: id, from: day, to: day })).history.find(row => row.day === day)

@@ -2,14 +2,14 @@
 
 import { useSearchParams } from "next/navigation";
 import { readRange, rangeParams } from "./portfolio-navigation";
-import { use, useMemo } from "react";
+import { use, useContext, useMemo } from "react";
 import { PortfolioDetails } from "./portfolio-details";
 import { availableSnapshots, changeBreakdown, explainChange, type SnapshotHistory } from "./daily-overview/snapshots";
 import { SnapshotBreakdown, ChangeInsight } from "./daily-overview/snapshot-view";
 
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { buildTotalValuation, longbridgeReferenceRates } from "@/domain/valuation";
-import { PortfolioActions } from "@/ui/assets-header";
+import { HeaderCurrency, PortfolioActions } from "@/ui/assets-header";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeLink } from "@/ui/vibe/vibe-button";
@@ -54,6 +54,7 @@ export function DailyOverviewWorkspace({
   history: OverviewTrend;
 }) {
   const params = useSearchParams();
+  const inHeader = useContext(HeaderCurrency);
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
 
   const recordedSources = useMemo(() => sources.filter(hasManualAssetRecord), [sources]);
@@ -113,36 +114,43 @@ export function DailyOverviewWorkspace({
   const lastDay = trend.points.at(-1)?.day;
   const visible = lastDay ? available.filter(row => row.day >= trend.points[0].day && row.day <= lastDay) : [];
   const selection = useTrendSelection(visible.map(row => row.day), {
-    ...trendRange, currentDay, firstDay: trend.firstDay,
+    ...trendRange, currentDay, firstDay: trend.firstDay, scope: currency,
   }, "1m", params.get("day") ? { day: params.get("day")!, from: params.get("since") ?? undefined } : undefined);
-  const custom = trendRange.customRange;
-  const historical = Boolean(selection.selectedDay || custom);
-  const selected = visible.find(row => row.day === (selection.selectedDay ?? custom?.endDay));
+  const { dragRange, selectedDay } = selection;
+  const custom = dragRange || selectedDay ? null : trendRange.customRange;
+  const historical = Boolean(dragRange || selectedDay || custom);
+  const snapshotDay = selectedDay ?? custom?.endDay;
+  const selected = visible.find(row => row.day === snapshotDay);
+  // 参考快照只用于展示当时的余额和分布，不进入区间比较或归因。
+  const rangeEnd = dragRange?.endDay ?? custom?.endDay;
+  const reference = !selected && rangeEnd ? available.findLast(row => row.day <= rangeEnd) : undefined;
+  const displayed = selected ?? reference;
   const endpoint = useMemo(() => historical ? selected : current?.complete ? {
     day: currentDay, amount: current.amount, groups: valuation.groups, rates: valuation.exchangeRateObservations,
   } : available.find(row => row.day === currentDay), [historical, selected, current, currentDay, valuation, available]);
-  const from = selection.from ?? (!selection.selectedDay ? custom?.startDay : undefined);
-  const start = endpoint && (from ? visible.find(row => row.day === from && from < endpoint.day)
-    : historical ? available.findLast(row => row.day < endpoint.day)
-    : visible.find(row => row.day < endpoint.day));
+  const from = selection.from ?? custom?.startDay;
+  const single = selectedDay && !dragRange;
+  const start = endpoint && (!historical ? visible.find(row => row.day < endpoint.day)
+    : single ? available.findLast(row => row.day < endpoint.day)
+    : visible.find(row => row.day === from && from < endpoint.day));
   const explanation = useMemo(() => showSensitiveInfo && start && endpoint
     ? explainChange(snapshots, start, endpoint, currency) : null, [showSensitiveInfo, start, endpoint, snapshots, currency]);
   const distributionChange = historical || current?.complete ? explanation : null;
   const interval = showSensitiveInfo ? explanation : start && endpoint ? changeBreakdown(start, endpoint) : null;
 
   const back = rangeParams(trendRange);
-  if (selection.selectedDay) back.set("day", selection.selectedDay);
-  if (selection.from) back.set("since", selection.from);
-  const periodLabel = historical && !from ? "较上次完整记录变化" : "区间变动";
+  const returnDay = dragRange?.endDay ?? selectedDay;
+  if (returnDay) back.set("day", returnDay);
+  if (dragRange) back.set("since", dragRange.startDay);
+  const readout = selection.dragLabel ?? (custom ? dateSpan(custom.startDay, custom.endDay) : selectedDay);
+  const periodLabel = single ? "较上次完整记录变化" : "区间变动";
   const insight = { start, end: endpoint, result: explanation, currency };
   const awaitingUpdate = !historical && currentValuationComplete && !current.complete && !endpoint;
   return (
     <div className="daily-overview" data-portfolio="" data-testid="portfolio-overview-workspace">
-      <WorkbenchPageHeader
-        actionsLabel="总览快捷操作"
-        title="总览"
-        actions={<PortfolioActions onCurrencyChange={selection.reset} />}
-      />
+      {inHeader ? <h1 className="portfolio-page-title">总览</h1> : (
+        <WorkbenchPageHeader actionsLabel="总览快捷操作" title="总览" actions={<PortfolioActions />} />
+      )}
 
       {/* 未接入来源时只显示接入入口，避免重复的缺数据分区。 */}
       {overviewEmpty ? (
@@ -150,10 +158,10 @@ export function DailyOverviewWorkspace({
           aria-labelledby="overview-getting-started-title"
           className="daily-overview__getting-started"
         >
-          <h2 id="overview-getting-started-title">添加资产来源</h2>
+          <h2 id="overview-getting-started-title">还没有账户</h2>
           <div className="daily-overview__getting-started-actions">
             <VibeLink href="/asset-sources/new" variant="primary">
-              新增资产来源
+              添加账户
             </VibeLink>
             <VibeLink href="/?mode=demo" variant="text">
               先看演示模式
@@ -167,8 +175,9 @@ export function DailyOverviewWorkspace({
           <section className="daily-overview__main" aria-label="资产概况">
             <div className="snapshot-header">
               {historical ? <div className="daily-overview__balance">
-                <h2>{from ? "期末资产" : "历史资产快照"} · {selected?.day ?? custom?.endDay}</h2>
-                <MetricValue useSymbol currency={currency} hidden={!showSensitiveInfo} value={selected?.amount ?? null} unavailableLabel="当日没有完整快照" />
+                <h2>{reference ? "参考资产" : from ? "期末资产" : "历史资产快照"}{displayed && " · " + displayed.day}</h2>
+                <MetricValue useSymbol currency={currency} hidden={!showSensitiveInfo} value={displayed?.amount ?? null}
+                  unavailableLabel="暂无完整快照" />
               </div> : <OverviewSummary
               currentDay={currentDay}
               currency={currency}
@@ -202,9 +211,10 @@ export function DailyOverviewWorkspace({
             <section className="daily-overview__trend" data-testid="overview-trend">
               <AssetTrendPanel
                 {...selection.chart}
-                selectionSummary={pending ? details?.historyStatus : selected && <span className="trend-readout">
-                  {from ? dateSpan(from, selected.day) : selected.day}
-                  {showSensitiveInfo && " · " + amount(selected.amount) + " " + currency}
+                selectionSummary={pending ? details?.historyStatus : readout && <span className="trend-readout">
+                  {readout}
+                  {displayed && rangeEnd && displayed.day !== rangeEnd && " · " + displayed.day + (reference ? " 参考快照" : " 快照")}
+                  {showSensitiveInfo && displayed && " · " + amount(displayed.amount) + " " + currency}
                 </span>}
                 expandedDetails={endpoint && showSensitiveInfo && <SnapshotBreakdown {...insight} />}
                 animateCurrencyChange
@@ -223,13 +233,16 @@ export function DailyOverviewWorkspace({
           </section>
 
           <div className="portfolio-source-summary">
-            {(!historical || selected) && <PortfolioDistribution
+            {(!historical || displayed) && <PortfolioDistribution
               from={"/?" + back} initialOthers={params.get("others") === "1"}
-              historicalDay={historical ? selected?.day : undefined} profitColorScheme={profitColorScheme}
-              currency={currency} endDay={endpoint?.day ?? currentDay}
-              explanation={distributionChange} changeLabel={!historical || from ? "区间变动" : "较上次"}
-              valuation={selected ? { ...valuation, amount: selected.amount, groups: selected.groups, incomplete: false, missingConversion: false } : valuation} sources={recordedSources} visible={showSensitiveInfo} demo={demoMode} />}
-            {historical && !selected && <p>当日没有完整快照</p>}
+              historicalDay={displayed?.day} profitColorScheme={profitColorScheme}
+              currency={currency} endDay={rangeEnd ?? endpoint?.day ?? currentDay}
+              explanation={distributionChange} changeLabel={single ? "较上次" : "区间变动"}
+              valuation={displayed ? { ...valuation, amount: displayed.amount, groups: displayed.groups, incomplete: false, missingConversion: false } : valuation} sources={recordedSources} visible={showSensitiveInfo} demo={demoMode} />}
+            {historical && !displayed && <section className="portfolio-distribution" id="distribution">
+              <h2>资产分布</h2>
+              <p>{available.length ? "首条完整快照在 " + available[0].day + "，请将结束日期移到该日或之后。" : "当前币种暂无完整快照"}</p>
+            </section>}
           </div>
           {showSensitiveInfo && !historical && review && reviewSource &&
             <BalanceReview record={review} name={assetSourceDisplayName(reviewSource)} link />}

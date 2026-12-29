@@ -4,6 +4,7 @@ import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetFinancialValue } from "../asset-financial-value";
 import { VibeButtonSurface } from "../vibe/vibe-button";
 import { VibeIcon } from "../vibe/vibe-icon";
+import { VibeTooltip } from "../vibe/vibe-tooltip";
 import { formatShanghaiShortDateTime } from "../shanghai-date-time";
 import { amount, changePercent } from "./presentation";
 import { signedAmount } from "../signed-amount";
@@ -17,11 +18,11 @@ type SnapshotProps = {
 };
 
 export function ChangeInsight({ label, ...props }: SnapshotProps & { label: string }) {
-  return <Popover openOnHover delay={100} closeDelay={160}>
+  return <Popover>
     <PopoverTrigger render={<VibeButtonSurface variant="text" size="compact" className="insight-trigger">
       {label}<VibeIcon name="chevron" still />
     </VibeButtonSurface>} />
-    <PopoverContent className="insight-panel" side="bottom" align="end" sideOffset={6} collisionPadding={16}>
+    <PopoverContent className="insight-panel" side="bottom" align="end" sideOffset={8} collisionPadding={16}>
       <PopoverTitle className="portfolio-page-title">区间变动详情</PopoverTitle>
       <SnapshotBreakdown {...props} />
     </PopoverContent>
@@ -36,11 +37,11 @@ export function SnapshotBreakdown({ start, end, result, currency }: SnapshotProp
   }
   return <div className="change-insight">
     <small>{start && start.day + " – "}{end?.day} {currency}</small>
-    {!result && <p>{start && end ? "来源范围有变化，暂不可比" : "缺少完整的期初或期末记录"}</p>}
+    {!result && <p>{start && end ? "账户范围有变化，暂不可比" : "缺少完整的期初或期末记录"}</p>}
     {effects.map(([name, value]) => {
       const matches = name === "未归因"
         ? result!.unmatched.map(row => [row.label, row.delta])
-        : result!.details.map(row => [row.name, name === "汇率影响" ? row.fx : name === "账本净流入" ? row.funding : row.profit]);
+        : result!.details.map(row => [row.name, name === "汇率影响" ? row.fx : name === "账本净流入" ? row.funding : name === "范围变更" ? row.scope : row.profit]);
       if (name === "未归因" && decimalCompare(result!.remainder, "0") !== 0) matches.push(["汇总差额", result!.remainder]);
       return <details key={name}>
         <summary>{name}<AssetFinancialValue>{signed(value)}</AssetFinancialValue></summary>
@@ -53,12 +54,13 @@ export function SnapshotBreakdown({ start, end, result, currency }: SnapshotProp
     <h3>参考汇率</h3>
     {!end?.rates.length ? <small>暂无当日汇率</small> : end.rates.map(rate => {
       const prior = start?.rates.find(x => x.baseCurrency === rate.baseCurrency && x.quoteCurrency === rate.quoteCurrency);
-      return <div className="insight-row" key={rate.baseCurrency + rate.quoteCurrency}
-        title={formatShanghaiShortDateTime(rate.observedAt)}>
-        <span>{rate.baseCurrency} / {rate.quoteCurrency}</span>
-        <span>{prior && decimalToFixed(prior.rate, 4) + " → "}{decimalToFixed(rate.rate, 4)}</span>
-        {prior && <span>{changePercent(decimalSubtract(rate.rate, prior.rate), prior.rate)}</span>}
-      </div>;
+      return <VibeTooltip key={rate.baseCurrency + rate.quoteCurrency} label={formatShanghaiShortDateTime(rate.observedAt)}>
+        <div className="insight-row">
+          <span>{rate.baseCurrency} / {rate.quoteCurrency}</span>
+          <span>{prior && decimalToFixed(prior.rate, 4) + " → "}{decimalToFixed(rate.rate, 4)}</span>
+          {prior && <span>{changePercent(decimalSubtract(rate.rate, prior.rate), prior.rate)}</span>}
+        </div>
+      </VibeTooltip>;
     })}
   </div>;
 }

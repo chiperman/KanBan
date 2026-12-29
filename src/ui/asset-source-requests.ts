@@ -12,7 +12,7 @@ export type AssetSourceSettingCommand =
   | {
     action: "evm-token-preference";
     assetKeys: string[];
-    status: "included" | "ignored" | "unrecognized";
+    status: "included" | "ignored";
   };
 
 export type AssetSourceCommand =
@@ -40,16 +40,16 @@ const COMMAND_FEEDBACK = {
     unconfirmed: "尚未确认资产范围是否保存。请先在新标签页核对当前设置，确认未保存后再重试。",
   },
   disconnect: {
-    rejected: "断开来源失败，请重试。",
-    unconfirmed: "尚未确认是否断开。请先在新标签页核对来源状态，确认未断开后再重新操作。",
+    rejected: "断开连接失败，请重试。",
+    unconfirmed: "尚未确认是否断开。请先在新标签页核对账户状态，确认未断开后再重新操作。",
   },
   restore: {
     rejected: "恢复连接失败，请重试。",
-    unconfirmed: "尚未确认是否恢复连接。请先在新标签页核对来源状态，确认未恢复后再重新操作。",
+    unconfirmed: "尚未确认是否恢复连接。请先在新标签页核对账户状态，确认未恢复后再重新操作。",
   },
   "delete-source-data": {
-    rejected: "删除来源数据失败，请重试。",
-    unconfirmed: "尚未确认来源是否删除。请先在新标签页核对来源列表，确认仍存在后再重新发起删除。",
+    rejected: "删除本地账户数据失败，请重试。",
+    unconfirmed: "尚未确认本地账户数据是否删除。请先在新标签页核对账户列表，确认仍存在后再重新发起删除。",
   },
   "delete-manual-record": {
     rejected: "删除记录失败，请重试。",

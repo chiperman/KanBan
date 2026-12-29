@@ -38,6 +38,7 @@ export function AssetSourceTrend({
   account?: {
     heading: ReactNode;
     latest?: string;
+    status?: ReactNode;
     conversion?: ReactNode;
     share?: string;
     records?: (interaction: RecordInteraction) => ReactNode;
@@ -61,18 +62,23 @@ export function AssetSourceTrend({
   ), [index, trendCurrency, preset, currentDay, firstDay, customRange]);
   const records = points.filter(point => point.observed && point.status === "complete" && point.amount != null);
   const selection = useTrendSelection(records.map(point => point.day), range, isManual || !account ? "all" : "1m");
-  const end = selection.selectedDay ?? customRange?.endDay ?? records.at(-1)?.day;
-  const single = selection.from ? undefined : selection.selectedDay;
-  const first = selection.from ?? (single ? records.findLast(row => row.day < single)?.day : customRange?.startDay ?? records[0]?.day);
+  const { dragRange, selectedDay } = selection;
+  const single = dragRange ? undefined : selectedDay;
+  const end = dragRange || single ? selectedDay : customRange?.endDay ?? records.at(-1)?.day;
+  const first = dragRange ? selection.from : single ? records.findLast(row => row.day < single)?.day
+    : customRange?.startDay ?? records[0]?.day;
   const balance = records.find(point => point.day === end)?.amount;
   const initial = records.find(point => point.day === first)?.amount;
   const { hoverDay, setHoverDay } = selection;
   const [view, setView] = useState<"holdings" | "records">("holdings");
-  const historical = !!(selection.selectedDay || customRange);
+  const historical = !!(dragRange || selectedDay || customRange);
   const primary = historical || !account ? balance : account.latest;
   const delta = balance != null && initial != null && first !== end ? decimalSubtract(balance, initial) : null;
+  const accountMetricCount = account
+    ? 1 + (!historyStatus ? 1 : 0) + (!historical && account.share ? 1 : 0)
+    : 0;
   const interaction = {
-    selectedDay: selection.selectedDay ?? customRange?.endDay, hoverDay, setHoverDay,
+    selectedDay: historical ? end : undefined, hoverDay, setHoverDay,
     select(day: string) {
       if (isManual && (day < points[0]?.day || day > points.at(-1)!.day) &&
           manualRecords?.some(record => record.day === day && record.currency === trendCurrency)) {
@@ -86,38 +92,61 @@ export function AssetSourceTrend({
       <AssetFinancialValue unit={trendCurrency}>{!showSensitiveInfo ? "••••••" :
         signed ? signedAmount(value, formatAmount) : formatAmount(value)}</AssetFinancialValue>;
   const readout = <div className="trend-readout">
-    {end && <span>{first ? dateSpan(first, end) : end}</span>}
+    {end && (!dragRange || first !== dragRange.startDay || end !== dragRange.endDay) &&
+      <span>{first ? dateSpan(first, end) : end}</span>}
     {display(balance)}
     {delta != null && <span>变动 {display(delta, true)}</span>}
   </div>;
   return <>
     {account && <>
-      <div className="ledger-heading">{account.heading}{!historyStatus && selection.controls}</div>
-      <div className="account-metrics">
-        <article><span>{historical ? "历史余额" : "账户余额"}</span><div>{display(primary)}</div>
-          {!historical && account.conversion}
-          {historical && <small>{end}</small>}
-        </article>
-        {!historyStatus && <article><span>{single ? "较上次变化" : "区间变动"}</span><div>{display(delta, true)}</div>
-          <small>{first && end ? dateSpan(first, end) : "需两条完整记录"}</small>
-        </article>}
-        {!historical && account.share && <article><span>资产占比</span><div><AssetFinancialValue>{account.share}</AssetFinancialValue></div></article>}
-      </div>
+      <section className="account-summary" aria-label={`${assetSourceDisplayName(source)}账户摘要`}>
+        <header className="account-summary__header">
+          <div className="ledger-heading">{account.heading}</div>
+          <div className="account-summary__context">
+            {!historyStatus && selection.controls}
+            {!historical && account.status && <div className="account-summary__status">{account.status}</div>}
+          </div>
+        </header>
+        <div className="account-metrics account-metrics--instrument" data-count={accountMetricCount}>
+          <article>
+            <div className="account-metric__heading">
+              <span>{historical ? "历史余额" : "账户余额"}</span>
+              {historical && <small>{end}</small>}
+            </div>
+            <div className="account-metric__value">{display(primary)}</div>
+            {!historical && account.conversion}
+          </article>
+          {!historyStatus && <article>
+            <div className="account-metric__heading">
+              <span>{single ? "较上次变化" : "区间变动"}</span>
+              <small>{first && end ? dateSpan(first, end) : "需两条完整记录"}</small>
+            </div>
+            <div className="account-metric__value">{display(delta, true)}</div>
+          </article>}
+          {!historical && account.share && <article>
+            <div className="account-metric__heading"><span>资产占比</span></div>
+            <div className="account-metric__value"><AssetFinancialValue>{account.share}</AssetFinancialValue></div>
+          </article>}
+        </div>
+      </section>
     </>}
     <section
       className="asset-trend source-trend"
       data-testid={`asset-source-trend-${source.id}`}
     >
       {historyStatus ?? <AssetTrendPanel
-        title={isManual && !account ? "手动记录 · 余额走势" : "余额走势"}
+        title={isManual && !account ? "手工账户 · 余额走势" : "余额走势"}
         {...selection.chart}
         onHoverDay={setHoverDay}
-        selectionSummary={!account && <div className="trend-readout">{readout}{selection.controls}</div>}
+        selectionSummary={<>
+          {dragRange && <span className="trend-readout">{selection.dragLabel}</span>}
+          {!account && <div className="trend-readout">{readout}{selection.controls}</div>}
+        </>}
         expandedDetails={account && readout}
         chartHeight={account ? 240 : undefined}
         animateCurrencyChange
         showLineGlow={false}
-        ariaLabel={`${assetSourceDisplayName(source)}来源总额趋势`}
+        ariaLabel={`${assetSourceDisplayName(source)}账户总额趋势`}
         currency={trendCurrency}
         formatAmount={formatAmount}
         isSensitiveHidden={!showSensitiveInfo}

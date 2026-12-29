@@ -246,24 +246,12 @@
 
 }
 @media (min-width: 640px) {
-  /* 桌面首帧就把工具留在顶栏，等待 portal 挂载时不占用正文行。 */
-  .workbench-shell[data-portfolio] :is(.slim-toolbar, .source-directory__utilities, .daily-overview > .workbench-page-header) {
-    display: none;
-  }
-  .workbench-shell .portfolio-actions:not(:empty) {
+  .workbench-shell .portfolio-actions {
     margin-inline-start:auto;
     display:flex;
     align-items:center;
     gap:var(--vibe-space-4);
   }
-  [data-portfolio] .portfolio-actions .workbench-page-header__actions {
-    display:flex;
-    align-items:center;
-    gap:var(--vibe-space-2);
-    width:auto;
-  }
-  [data-portfolio] .portfolio-actions .workbench-page-header__actions > * {width:auto;flex:none;}
-  [data-portfolio] .portfolio-actions .vibe-select__trigger {min-width:var(--vibe-space-24);}
 }
 
 .portfolio-source-summary {
@@ -366,8 +354,6 @@
 
 }
 @media (min-width:1200px) {
-  [data-portfolio] .portfolio-actions .asset-refresh-button > span {display:none;}
-  [data-portfolio] .portfolio-actions .asset-refresh-button {min-width:var(--vibe-control-height);padding:0;}
   .workbench-shell .workbench-sidebar .workbench-navigation-links {gap:var(--vibe-space-5);}
   [data-portfolio] .page {padding-block-start:var(--vibe-space-8);}
   /* Let the navigation take its actual height and stretch both columns below it. */
@@ -476,7 +462,7 @@
 
 [data-brand="bitget"] { --source-logo:url("../../../landing/assets/brands/bitget.png"); }
 [data-brand="bit"] { --source-logo:url("../../../landing/assets/brands/bit.png"); }
-.source-provider-button .portfolio-symbol {width:var(--vibe-space-8);height:var(--vibe-space-8);}
+
 
 .portfolio-distribution {
   min-width:0;
@@ -706,6 +692,99 @@
   flex-wrap: wrap;
   gap: var(--vibe-space-3) var(--vibe-space-8);
 }
+.account-summary {
+  display: grid;
+  min-width: 0;
+  padding-block: var(--vibe-space-3) var(--vibe-space-4);
+}
+.account-summary__header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vibe-space-3) var(--vibe-space-5);
+  padding-block-end: var(--vibe-space-3);
+}
+.account-summary__header .ledger-heading {
+  min-width: 0;
+  flex: 1 1 16rem;
+  gap: var(--vibe-space-3);
+}
+.account-summary__context {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--vibe-space-3);
+  margin-inline-start: auto;
+}
+.account-summary__status {
+  display: inline-flex;
+  align-items: center;
+}
+.account-summary__status small {
+  color: var(--secondary);
+  font: 400 var(--vibe-type-caption) var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.account-summary + .asset-trend {
+  margin-top: var(--vibe-space-3);
+  border-top: 0;
+}
+.account-metrics--instrument {
+  display: grid;
+  min-width: 0;
+  align-items: stretch;
+  gap: 0;
+}
+.account-metrics--instrument[data-count="3"] {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 0.72fr);
+}
+.account-metrics--instrument[data-count="2"] {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+}
+.account-metrics--instrument[data-count="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.account-metrics--instrument article {
+  display: grid;
+  align-content: space-between;
+  gap: var(--vibe-space-2);
+  min-width: 0;
+  padding: var(--vibe-space-3) var(--vibe-space-5) 0;
+}
+.account-metrics--instrument article:first-child {
+  padding-inline-start: 0;
+}
+.account-metrics--instrument article:last-child {
+  padding-inline-end: 0;
+}
+.account-metric__heading {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--vibe-space-3);
+}
+.account-metric__heading > span {
+  color: var(--secondary);
+  font: var(--vibe-type-body-sm) var(--f-ui);
+}
+.account-metric__heading small {
+  color: var(--secondary);
+  font: 400 var(--vibe-type-caption) var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.account-metric__value {
+  min-width: 0;
+  line-height: 1.25;
+}
+.account-metrics--instrument article:not(:first-child) .asset-financial-number {
+  font-size: var(--vibe-type-title);
+}
 .account-metrics article {display:grid; gap:var(--vibe-space-2);}
 .account-metrics article > span:first-child, .account-metrics small {
   color: var(--secondary);
@@ -719,6 +798,43 @@
 @media (max-width:639px) {
   [data-portfolio] .daily-overview__main { padding-inline: var(--vibe-space-3); }
   .snapshot-header, .account-metrics { column-gap: var(--vibe-space-4); }
+  .account-summary__header {
+    align-items: flex-start;
+  }
+  .account-summary__context {
+    width: 100%;
+    justify-content: flex-start;
+    margin-inline-start: 0;
+  }
+  .account-metrics--instrument,
+  .account-metrics--instrument[data-count="2"],
+  .account-metrics--instrument[data-count="3"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .account-metrics--instrument article,
+  .account-metrics--instrument article:first-child,
+  .account-metrics--instrument article:last-child {
+    padding: var(--vibe-space-3) 0 0;
+  }
+  .account-metrics--instrument article + article {
+    margin-top: var(--vibe-space-3);
+  }
+  .account-metrics--instrument[data-count="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--vibe-space-4);
+  }
+  .account-metrics--instrument[data-count="3"] article:first-child {
+    grid-column: 1 / -1;
+  }
+  .account-metrics--instrument[data-count="3"] article:nth-child(2) {
+    padding-inline-end: var(--vibe-space-3);
+    margin-top: 0;
+  }
+  .account-metrics--instrument[data-count="3"] article:nth-child(3) {
+    padding-inline-start: var(--vibe-space-3);
+    margin-top: 0;
+  }
 }
 .distribution-date {
   float: inline-end;

@@ -104,7 +104,7 @@ function commandCheck(sourceId: string, command: AssetSourceCommand) {
   const sourceHref = `/asset-sources/${encodeURIComponent(sourceId)}`;
   switch (command.action) {
     case "delete-source-data":
-      return { href: "/assets?picker=open", label: "核对来源列表", continueLabel: "确认未删除" };
+      return { href: "/assets?picker=open", label: "核对账户列表", continueLabel: "确认未删除" };
     case "delete-manual-record": {
       const { day } = command.previous;
       const query = new URLSearchParams({
@@ -116,7 +116,7 @@ function commandCheck(sourceId: string, command: AssetSourceCommand) {
     case "restore":
       return {
         href: `${sourceHref}?view=manage`,
-        label: "核对来源状态",
+        label: "核对账户状态",
         continueLabel: command.action === "disconnect" ? "确认未断开" : "确认未恢复",
       };
     default:

@@ -26,7 +26,7 @@ export default async function AssetSourcesPage({ searchParams }: { searchParams:
     readProfitColorScheme(),
   ]);
   const sources = stored.map(workbenchSource);
-  const scoped = scopeAssetObservations({ observations, sources, members: books.members, manualRecords });
+  const scoped = scopeAssetObservations({ observations, currentDay, sources, members: books.members, manualRecords });
   const history = prepareOverviewTrend(projectTotalAssetTrendObservations(scoped, imported), currentDay, books.members);
   return (
     <WorkbenchPage currentDay={currentDay} refreshEnabled refreshRegistration={assetRefreshRegistration(refresh, stored)}>

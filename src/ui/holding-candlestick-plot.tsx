@@ -9,6 +9,7 @@ import { longbridgeMarketTimeZone } from "@/domain/longbridge-symbols";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
+import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 
 const priceFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
 const percentFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
@@ -194,14 +195,16 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
         </div>
         <time className="holding-candlestick-chart__time" dateTime={showQuote ? new Date(quoteTime).toISOString() : latest.time}>{showQuote ? `${sessionLabel[quoteSession]} ${timeFormat.quote.format(quoteTime)}` : `最近K线 ${timeFormat.full.format(new Date(latest.time))}`}</time>
         <div className="holding-candlestick-chart__inspection">
-        <time dateTime={selected.time}>{timeFormat.full.format(new Date(selected.time))}</time>
-        {!isTrend ? (
-          <dl aria-label="常规盘开高低收和成交量" className="holding-candlestick-chart__ohlc" title="当前K线随已收到的报价更新；未取得当前周期成交量时显示 —，跨周期后补齐历史数据">
-            {[["开", priceFormat.format(selected.open!)], ["高", priceFormat.format(selected.high)], ["低", priceFormat.format(selected.low)], ["收", priceFormat.format(selected.close)], ["成交量", selected.volume === null ? "—" : volumeFormat.format(selected.volume)]].map(([label, value]) => (
-              <div key={label}><dt>{label}</dt><dd><AssetFinancialValue>{value}</AssetFinancialValue></dd></div>
-            ))}
-          </dl>
-        ) : <span><AssetFinancialValue>{priceFormat.format(selected.close)}</AssetFinancialValue></span>}
+          <time dateTime={selected.time}>{timeFormat.full.format(new Date(selected.time))}</time>
+          {!isTrend ? (
+            <VibeTooltip label="当前 K 线随报价更新。成交量暂缺时显示 —，跨周期后补齐历史数据。">
+              <dl aria-label="常规盘开高低收和成交量" className="holding-candlestick-chart__ohlc">
+                {[["开", priceFormat.format(selected.open!)], ["高", priceFormat.format(selected.high)], ["低", priceFormat.format(selected.low)], ["收", priceFormat.format(selected.close)], ["成交量", selected.volume === null ? "—" : volumeFormat.format(selected.volume)]].map(([label, value]) => (
+                  <div key={label}><dt>{label}</dt><dd><AssetFinancialValue>{value}</AssetFinancialValue></dd></div>
+                ))}
+              </dl>
+            </VibeTooltip>
+          ) : <span><AssetFinancialValue>{priceFormat.format(selected.close)}</AssetFinancialValue></span>}
         </div>
       </div>
       <div className="holding-candlestick-chart__frame" ref={frameRef}>
@@ -277,7 +280,6 @@ export function HoldingCandlestickPlot({ candles, currency, period, profitColorS
           tabIndex={0}
           viewBox={`0 0 ${size.width} ${size.height}`}
         >
-          <title>滚轮或双指缩放，拖动查看历史，双击重置视图</title>
           <g aria-hidden="true" className="holding-candlestick-chart__grid">
             {geometry.ticks.map((value, index) => <g key={index}><line x1={geometry.left} x2={geometry.left + geometry.width} y1={geometry.y(value)} y2={geometry.y(value)} /><text x={geometry.left + geometry.width + 10} y={geometry.y(value) + 4}>{priceFormat.format(value)}</text></g>)}
           </g>

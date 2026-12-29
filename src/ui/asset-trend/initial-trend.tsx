@@ -46,22 +46,24 @@ export function InitialTrend({ data, domain, formatValue, height, margin, type, 
               dominantBaseline="central" fill="var(--secondary)">{masked ? MASKED_TICK : formatValue(value)}</text>
           </g>
         ))}
-        {dots && <>
-          <defs>
-            <TrendDotPattern id={id} height={plotHeight} />
-            <clipPath id={id + "-area"} clipPathUnits="objectBoundingBox">
-              <Curve points={points} type={type} layout="horizontal" baseLine={plotHeight}
-                transform={`scale(0.001 ${1 / plotHeight})`} />
-            </clipPath>
-          </defs>
-          <rect width="100%" height="100%" clipPath={`url(#${id}-area)`} fill={`url(#${id})`} />
-        </>}
-        <svg viewBox={`0 0 1000 ${plotHeight}`} preserveAspectRatio="none" overflow="visible">
-          <Curve points={points} layout="horizontal" type={type} stroke="var(--trend-ink, var(--display))"
-            strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />
-        </svg>
-        {marker && <circle cx={`${last.x / 10}%`} cy={last.y} r={5}
-          fill="var(--surface)" stroke="var(--trend-ink, var(--display))" strokeWidth={2.4} />}
+        <g className="asset-trend-series">
+          {dots && <>
+            <defs>
+              <TrendDotPattern id={id} height={plotHeight} />
+              <clipPath id={id + "-area"} clipPathUnits="objectBoundingBox">
+                <Curve points={points} type={type} layout="horizontal" baseLine={plotHeight}
+                  transform={`scale(0.001 ${1 / plotHeight})`} />
+              </clipPath>
+            </defs>
+            <rect width="100%" height="100%" clipPath={`url(#${id}-area)`} fill={`url(#${id})`} />
+          </>}
+          <svg viewBox={`0 0 1000 ${plotHeight}`} preserveAspectRatio="none" overflow="visible">
+            <Curve points={points} layout="horizontal" type={type} stroke="var(--trend-ink, var(--display))"
+              strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />
+          </svg>
+          {marker && <circle cx={`${last.x / 10}%`} cy={last.y} r={5}
+            fill="var(--surface)" stroke="var(--trend-ink, var(--display))" strokeWidth={2.4} />}
+        </g>
       </svg>
     </div>
   );

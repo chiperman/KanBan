@@ -281,7 +281,7 @@ export function HoldingCandlestickChart({ holding, name, inline, onClose, onRetr
       className="holding-candlestick-dialog"
       description={description}
       headerActions={
-        <VibeButton aria-label="关闭K线" onClick={close} shape="square" size="compact" title="关闭" type="button" variant="text">
+        <VibeButton aria-label="关闭K线" onClick={close} shape="square" size="compact" type="button" variant="text">
           <VibeIcon name="close" />
         </VibeButton>
       }

@@ -68,7 +68,7 @@ function distributionSummary(shares: Shares) {
   const tail = shares.slice(4);
   const percent = tail.reduce((n, row) => n + row.percent, 0);
   return [...shares.slice(0, 4), {
-    key: OTHERS, label: "其他来源", amount: decimalAdd(...tail.map(item => item.amount)),
+    key: OTHERS, label: "其他账户", amount: decimalAdd(...tail.map(item => item.amount)),
     percent, labelPercent: percent > 0 && percent < .05 ? "<0.1%" : percent.toFixed(1) + "%", tone: "manual",
   }];
 }
@@ -131,12 +131,13 @@ export function PortfolioDistribution({
   }
   return <section className="portfolio-distribution" id="distribution">
     <header>
-      <h2>{otherMode ? "其他来源" : "资产分布"}</h2>
+      <h2>{otherMode ? "其他账户" : "资产分布"}</h2>
+      {historicalDay && historicalDay !== endDay && <small className="trend-readout">参考快照 · {historicalDay}</small>}
       {otherMode && <>
-        {group.length > 5 && <Input type="search" className="vibe-field__input" aria-label="搜索其他来源"
-          placeholder="搜索其他来源" value={query} onChange={event => setQuery(event.target.value)} />}
+        {group.length > 5 && <Input type="search" className="vibe-field__input" aria-label="搜索其他账户"
+          placeholder="搜索其他账户" value={query} onChange={event => setQuery(event.target.value)} />}
         <VibeButton type="button" variant="text" size="compact" onClick={() => toggleGroup(false)}>
-          <VibeIcon name="arrow-left" />返回全部来源
+          <VibeIcon name="arrow-left" />返回全部账户
         </VibeButton>
       </>}
     </header>
@@ -146,11 +147,11 @@ export function PortfolioDistribution({
         onHighlight={key => !otherMode && onHighlight(key)}
         onSelect={id => otherMode && id === OTHERS ? toggleGroup(false) : choose(id)}>
         <strong>{active?.labelPercent ?? (otherMode ? group.length : shares.length)}</strong>
-        <small>{active ? label(active) : otherMode ? "其他来源" : "资产来源"}</small>
+        <small>{active ? label(active) : otherMode ? "其他账户" : "账户"}</small>
       </VibeChart>}
       <div className="distribution-list">
         <div className="distribution-line distribution-labels">
-          <span>来源</span><span>余额</span><span>占比</span><span>{changeLabel}</span>
+          <span>账户</span><span>余额</span><span>占比</span><span>{changeLabel}</span>
         </div>
         <div ref={rows} className="distribution-scroll" onKeyDown={event => {
           if (event.key === "Escape" && otherMode) {
@@ -163,11 +164,11 @@ export function PortfolioDistribution({
             const { value } = row;
             const delta = visible ? changes.get(row.key) : undefined;
             return <VibeButton key={row.key} type="button" variant="text"
-              className="distribution-line" title={label(row)} data-others={row.key === OTHERS || undefined}
+              className="distribution-line" hint={label(row)} data-others={row.key === OTHERS || undefined}
               data-highlighted={active?.key === row.key || undefined} disabled={demo && !visible} onClick={() => choose(row.key)} {...handlers(row.key)}>
               <span className="distribution-name">
                 {value && <i data-source-tone={value.tone} />}{source && <SourceSymbol source={source} />}
-                <span>{label(row)}</span>
+                <span data-hint-overflow>{label(row)}</span>
                 {row.key === OTHERS && <>
                   <span className="source-stack">{shares.slice(4, 7).map(item => {
                     const itemSource = accounts.get(item.key);
@@ -185,13 +186,13 @@ export function PortfolioDistribution({
               <VibeIcon name="arrow-right" still />
             </VibeButton>;
           })}
-          {!items.length && <p>没有匹配的来源</p>}
+          {!items.length && <p>没有匹配的账户</p>}
         </div>
       </div>
       {demo && sampleRow && <VibeDialog title={sampleRow.label} titleId="distribution-detail"
         onClose={() => setSample(undefined)}
         actions={<VibeButton type="button" onClick={() => setSample(undefined)}>关闭</VibeButton>}>
-        <p>{endDay}　<AssetFinancialValue unit={currency}>{amount(sampleRow.amount)}</AssetFinancialValue></p>
+        <p>{historicalDay ?? endDay}　<AssetFinancialValue unit={currency}>{amount(sampleRow.amount)}</AssetFinancialValue></p>
         <p>资产占比　<AssetFinancialValue>{sampleRow.labelPercent}</AssetFinancialValue></p>
       </VibeDialog>}
     </>}

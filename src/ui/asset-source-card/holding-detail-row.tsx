@@ -72,7 +72,7 @@ function HoldingCurrentPrice({ holding, showSensitiveInfo, formatDisplayPrice }:
   return (
     <div className="holding-current-quote">
       {session ? (
-        <VibeStatusTag title={holdingQuoteSessionText(holding) ?? undefined}>
+        <VibeStatusTag hint={holdingQuoteSessionText(holding) ?? undefined}>
           {session}
         </VibeStatusTag>
       ) : null}

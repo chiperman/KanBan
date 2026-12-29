@@ -34,7 +34,7 @@ function latestSync(current: SourceSync | undefined, incoming: SourceSync): Sour
 }
 
 function resultMessage(state: AssetRefreshCoordinatorState) {
-  return state === "partial" ? "部分来源刷新失败" : state === "error" ? "刷新失败" : "";
+  return state === "partial" ? "部分账户刷新失败" : state === "error" ? "刷新失败" : "";
 }
 
 export interface AssetRefreshPlanInput {

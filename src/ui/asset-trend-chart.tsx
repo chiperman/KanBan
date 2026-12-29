@@ -106,10 +106,12 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
           )}
           {hit && <line className="recharts-tooltip-cursor" stroke="var(--secondary)" strokeDasharray="3 3"
             x1={hit.x} x2={hit.x} y1={bounds.top} y2={bounds.bottom} />}
-          <TrendLines values={plot.values} data={plot.data} bounds={bounds} type={lineType}
-            showEndMarker={marker} glow={glow} dots={showDotFill ? dots : undefined}
-            historical={plot.dataKey === "value" ? plot.historical : undefined}
-            comparisons={plot.dataKey === "assets" ? plot.lines : undefined} />
+          <g className="asset-trend-series">
+            <TrendLines values={plot.values} data={plot.data} bounds={bounds} type={lineType}
+              showEndMarker={marker} glow={glow} dots={showDotFill ? dots : undefined}
+              historical={plot.dataKey === "value" ? plot.historical : undefined}
+              comparisons={plot.dataKey === "assets" ? plot.lines : undefined} />
+          </g>
           {hit && active != null && !plot.data[hit.index].events?.length && (
             <circle cx={bounds.x(hit.index)} cy={bounds.y(active)} r={5}
               fill="var(--trend-ink, var(--display))" stroke="var(--surface)" strokeWidth={2} />

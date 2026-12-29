@@ -56,7 +56,6 @@ export function AssetSourceHoldings({
     cashBalances,
     compactProfitColumns,
     hiddenSmallHoldingCount,
-    includedAssetKeys,
     quoteUnavailableCount,
     showPlatformProfit,
     supportsProductCoverage,
@@ -144,7 +143,7 @@ export function AssetSourceHoldings({
           {visibleHoldings.length > 0 || hiddenSmallHoldingCount > 0 ? (
             <VibeSearchField
               fieldId={searchId}
-              label="搜索本来源持仓"
+              label="搜索此账户持仓"
               hideLabel
               placeholder="搜索名称、代码或产品"
               value={search}
@@ -178,7 +177,7 @@ export function AssetSourceHoldings({
                         <th>现价</th>
                         <th>持仓市值</th>
                         <th>成本价</th>
-                        {showPlatformProfit ? <th>平台盈亏（来源提供）</th> : null}
+                        {showPlatformProfit ? <th>平台盈亏</th> : null}
                         <th>浮动盈亏</th>
                         <th>盈亏率</th>
                       </>
@@ -220,7 +219,6 @@ export function AssetSourceHoldings({
       <UnreadableEvmAssets
         sourceId={source.id}
         tokens={unreadableEvmTokens}
-        includedAssetKeys={includedAssetKeys}
         assetScopeHref={assetScopeHref}
       />
       <div className="asset-source-footer">

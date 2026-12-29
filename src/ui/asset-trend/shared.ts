@@ -8,6 +8,7 @@ export type AssetTrendChartPoint = {
   amount: string | null;
   day: string;
   events?: AssetTrendEvent[];
+  estimateNotes?: string[];
   inferred?: boolean;
   manualRecordDay?: string;
   unavailableLabel?: string;

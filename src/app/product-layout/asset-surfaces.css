@@ -159,10 +159,6 @@ body {
   font-size: var(--vibe-type-caption);
 }
 
-.command-menu-trigger {
-  min-height: 44px;
-}
-
 .provision-primary {
   display: inline-flex;
   align-items: center;
@@ -210,39 +206,6 @@ body {
   border-top: 0.5px solid var(--line);
 }
 
-.formal-daily-settlement-note {
-  margin: 0;
-}
-
-.formal-daily-settlement-note {
-  color: var(--secondary);
-  font-size: var(--vibe-type-label);
-  line-height: 1.55;
-}
-
-/* 两段口径说明按标签分列，避免糊成一整段灰色文字墙。 */
-.formal-daily-settlement-notes {
-  display: grid;
-  gap: var(--vibe-space-3);
-  margin-top: var(--vibe-space-5);
-  padding-top: var(--vibe-space-4);
-  border-top: 0.5px solid var(--line);
-}
-
-.formal-daily-settlement-notes .formal-daily-settlement-note {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: var(--vibe-space-1) var(--vibe-space-4);
-  align-items: baseline;
-}
-
-.formal-daily-settlement-note__label {
-  color: var(--muted);
-  font-family: var(--f-mono);
-  font-size: var(--vibe-type-micro);
-  letter-spacing: 0.08em;
-}
-
 .asset-trend-initial {
   position: absolute;
   pointer-events: none;
@@ -259,6 +222,16 @@ body {
 .total-trend-chart-wrap > svg {
   display: block;
   touch-action: pan-y pinch-zoom;
+}
+
+.total-trend-chart-wrap > svg:focus:not(:focus-visible),
+.holding-candlestick-chart__svg:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.total-trend-chart-wrap > svg:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .total-trend-chart-wrap {
