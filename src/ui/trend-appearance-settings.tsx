@@ -12,13 +12,12 @@ const PREVIEW_CURVE = "M4 78 C24 78 28 64 48 64 S76 72 92 60 S116 40 136 44 S164
 export function TrendAppearanceSettings() {
   const { showTrendDots, setShowTrendDots, trendLine, setTrendLine } = useWorkbenchDisplayPreferences();
   return <>
-    <h2>走势图</h2>
-    <div className="preference-row"><span>线型</span>
+    <div className="settings-row"><span>走势线型</span>
       <VibeSegmentedControl label="走势线型" value={trendLine === "linear" ? "linear" : "monotone"}
         onValueChange={setTrendLine}
         options={[{ value: "monotone", label: "曲线" }, { value: "linear", label: "折线" }]} />
     </div>
-    <label className="preference-row">显示点阵
+    <label className="settings-row">显示点阵
       <Switch className="vibe-switch" checked={showTrendDots} onCheckedChange={setShowTrendDots}>
         <SwitchThumb className="vibe-switch__thumb" />
       </Switch>

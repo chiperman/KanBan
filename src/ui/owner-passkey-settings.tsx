@@ -3,6 +3,7 @@
 import { startRegistration } from "@simplewebauthn/browser";
 import { useEffect, useRef, useState } from "react";
 
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { RecoverySetup } from "@/ui/recovery-setup";
 import {
   requestPasskeyBinding,
@@ -39,6 +40,7 @@ export function OwnerPasskeySettings({
   const [noticeTone, setNoticeTone] = useState<"success" | "info">("success");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const busy = pending !== "idle";
+  const needsRecovery = configuredNow && !recoveryConfiguredNow;
 
   useEffect(() => { setConfiguredNow(configured); }, [configured]);
   useEffect(() => { setBoundAtNow(boundAt); }, [boundAt]);
@@ -126,9 +128,9 @@ export function OwnerPasskeySettings({
     if (pendingRef.current) return;
     pendingRef.current = true;
     setPending("checking");
-    setError("");
     try {
       const result = await requestPasskeyStatus();
+      setError("");
       setConfiguredNow(result.configured);
       setBoundAtNow(result.boundAt);
       setRecoveryConfiguredNow(result.recoveryConfigured);
@@ -145,65 +147,46 @@ export function OwnerPasskeySettings({
   }
 
   return (
-    <>
-      <dl className="security-settings__statuses">
+    <section aria-label="登录保护">
+      <div className="settings-row security-method">
         <div>
-          <dt>Passkey</dt>
-          <dd data-vibe-tone={needsCheck ? "warning" : configuredNow ? "success" : "warning"}>
-            {needsCheck ? `待核对（上次${configuredNow ? "已启用" : "尚未配置"}）` : configuredNow ? "已启用" : "尚未配置"}
-            {configuredNow && boundAtNow ? (
-              <span className="security-settings__bound-at">
-                {`，绑定于 ${boundAtNow.slice(0, 10)}`}
-              </span>
-            ) : null}
-          </dd>
+          <h2>Passkey</h2>
+          <p>
+            {needsCheck ? "绑定状态待核对" : configuredNow ? "已绑定" : "未绑定"}
+            {!needsCheck && configuredNow && boundAtNow && <>
+              {" · "}<time dateTime={boundAtNow}>{shanghaiDay(boundAtNow)}</time>
+            </>}
+          </p>
         </div>
-      </dl>
-      <div className="security-settings__actions">
-        <VibeButton
-          type="button"
-          disabled={busy || needsCheck}
-          onClick={() => void register()}
-          variant={configuredNow ? "outline" : "primary"}
-        >
-          {pending === "registering"
-            ? "等待 Passkey…"
-            : configuredNow
-              ? "重新绑定 Passkey"
-              : "绑定 Passkey"}
-        </VibeButton>
-        {configuredNow ? (
-          <VibeButton
-            type="button"
-            disabled={busy || needsCheck || !recoveryConfiguredNow}
+        <div className="security-method__actions">
+          {configuredNow && <VibeButton
+            type="button" size="compact" variant="text" tone="danger"
+            aria-label="移除 Passkey"
+            aria-describedby={needsRecovery ? "passkey-removal-note" : undefined}
+            disabled={busy || needsCheck || needsRecovery}
             onClick={() => { setError(""); setNotice(""); setConfirmRemove(true); }}
-            tone="danger"
-            variant="outline"
+          >移除</VibeButton>}
+          <VibeButton
+            type="button" variant="outline" size="compact"
+            aria-label={pending === "registering" ? "等待 Passkey…" : configuredNow ? "重新绑定 Passkey" : "绑定 Passkey"}
+            disabled={busy || needsCheck}
+            onClick={() => void register()}
           >
-            移除 Passkey
+            {pending === "registering" ? "等待 Passkey…" : configuredNow ? "重新绑定" : "绑定"}
           </VibeButton>
-        ) : null}
+        </div>
+        {needsRecovery && <p id="passkey-removal-note">移除 Passkey 前需先配置 TOTP 登录。</p>}
+        <div role="status">
+          {notice && <VibeNotice className="vibe-notice--compact" tone={noticeTone}>{notice}</VibeNotice>}
+        </div>
+        {error && !confirmRemove && <VibeNotice role="alert" tone="error"
+          actions={needsCheck && <VibeButton type="button" disabled={busy} size="compact"
+            onClick={() => void checkStatus()} variant="outline">
+            {pending === "checking" ? "正在读取…" : "重新读取 Passkey 状态"}
+          </VibeButton>}
+        >{error}</VibeNotice>}
       </div>
-      {configuredNow && !recoveryConfiguredNow ? (
-        <p className="security-settings__hint">
-          移除 Passkey 前需先配置 TOTP 登录，避免无法登录。
-        </p>
-      ) : null}
-      <div role="status">
-        {notice ? <VibeNotice className="vibe-notice--compact" tone={noticeTone}>{notice}</VibeNotice> : null}
-      </div>
-      {needsCheck && !confirmRemove ? <VibeButton type="button" disabled={busy} onClick={() => void checkStatus()} variant="outline">
-        {pending === "checking" ? "正在读取…" : "重新读取 Passkey 状态"}
-      </VibeButton> : null}
-      {error && !confirmRemove ? (
-        <VibeNotice className="login-error" role="alert" tone="error">
-          {error}
-        </VibeNotice>
-      ) : null}
-      <div className="security-settings__recovery">
-        <h3 id="recovery-settings-title">TOTP 登录</h3>
-        <RecoverySetup configured={recoveryConfiguredNow} onConfigured={() => setRecoveryConfiguredNow(true)} />
-      </div>
+      <RecoverySetup configured={recoveryConfiguredNow} onConfigured={() => setRecoveryConfiguredNow(true)} />
       {confirmRemove ? (
         <VibeDialog
           actions={
@@ -236,6 +219,6 @@ export function OwnerPasskeySettings({
           {error ? <VibeNotice role="alert" tone="error">{error}</VibeNotice> : null}
         </VibeDialog>
       ) : null}
-    </>
+    </section>
   );
 }

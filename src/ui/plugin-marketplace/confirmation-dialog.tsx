@@ -56,7 +56,10 @@ export function PluginConfirmationDialog({
       }}
       pending={pending}
       className="plugin-marketplace__dialog"
-      finalFocus={confirmation.action === "import" ? "#plugin-marketplace-local-import" : undefined}
+      finalFocus={confirmation.action === "import" ? "#plugin-install-trigger"
+        : confirmation.action === "uninstall"
+          ? () => document.getElementById(`plugin-uninstall-${confirmation.id}`) ?? document.getElementById("plugin-marketplace-search")
+          : undefined}
       description={
         confirmation.action === "uninstall"
           ? "移除插件后会停止此接入的读取，账户、凭证与历史仍然保留。"

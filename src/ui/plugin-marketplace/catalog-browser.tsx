@@ -1,32 +1,49 @@
-import type {
-  PluginCatalogStatus,
-  PluginManagementStatus,
-} from "@/domain/plugin-management";
+import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import type { PluginCatalogStatus, PluginManagementStatus } from "@/domain/plugin-management";
+import { serviceForPlugin } from "@/domain/plugin-services";
+import { useNarrowViewport } from "@/ui/vibe/use-narrow-viewport";
 import { VibeButton } from "@/ui/vibe/vibe-button";
-import { VibeSegmentedControl } from "@/ui/vibe/vibe-segmented-control";
-import { VibeSearchField } from "@/ui/vibe/vibe-field";
+import { VibeSearchField, VibeSelect } from "@/ui/vibe/vibe-field";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { useRef, useState, type ReactNode } from "react";
 
-import { PluginCard } from "./plugin-card";
+import { catalogEntries, PluginSignal, PluginSymbol, type CatalogEntry } from "./catalog-entry";
+import { PluginDetail } from "./plugin-detail";
 import type { Confirmation } from "./requests";
+import { useServiceStatus } from "./service-settings";
 
-type PluginFilter = "all" | "bundled" | "community" | "external" | "installed";
+const filters = [
+  { value: "all", label: "全部插件" },
+  { value: "bundled", label: "官方集成" },
+  { value: "community", label: "社区收录" },
+  { value: "external", label: "外部插件" },
+  { value: "installed", label: "已安装" },
+] as const;
+type PluginFilter = typeof filters[number]["value"];
+
+function matches(entry: CatalogEntry, filter: PluginFilter) {
+  if (filter === "all") return true;
+  if (filter === "installed") return !!entry.current;
+  if (filter === "external") return !entry.bundled && entry.plugin.channel !== "community";
+  return entry.plugin.channel === filter;
+}
+
+function PluginName({ entry }: { entry: CatalogEntry }) {
+  return <>
+    <PluginSymbol entry={entry} />
+    <span className="plugin-marketplace__name">{entry.name}</span>
+    <PluginSignal entry={entry} />
+  </>;
+}
 
 export function PluginCatalogBrowser({
-  status,
-  toolbarActions,
-  catalog,
-  catalogError,
-  checking,
-  pending,
-  blocked,
-  demoMode,
-  retry,
-  setConfirmation,
-  perform,
+  status, accountCounts, toolbarActions, catalog, catalogError, checking, pending, blocked, demoMode,
+  retry, setConfirmation, perform,
 }: {
   status: PluginManagementStatus;
+  accountCounts: Record<string, number>;
   toolbarActions: ReactNode;
   catalog: PluginCatalogStatus | null;
   catalogError: string;
@@ -40,36 +57,62 @@ export function PluginCatalogBrowser({
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<PluginFilter>("all");
+  const [selection, setSelection] = useState<string | null>(null);
+  const narrow = useNarrowViewport();
+  const services = useServiceStatus(!demoMode);
   const searchInput = useRef<HTMLInputElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const previous = useRef<string | null>(null);
   const search = query.trim().toLowerCase();
-  const hasFilters = Boolean(search) || filter !== "all";
-  const installedById = new Map(status.installed.map((p) => [p.id, p]));
-  const publishedById = new Map((catalog?.plugins ?? []).map((p) => [p.id, p]));
-  const entries = new Map(publishedById);
-  for (const p of status.installed) entries.set(p.id, p);
-  const visible = [...entries.values()].filter(
-    (p) =>
-      (filter === "all" || (filter === "installed" && installedById.has(p.id)) ||
-        (filter === "bundled" && p.channel === "bundled") ||
-        (filter === "community" && p.channel === "community") ||
-        (filter === "external" && p.channel !== "bundled" && p.channel !== "community")) &&
-      `${p.label} ${p.id} ${p.summary} ${p.publisher}`.toLowerCase().includes(search),
-  );
-  const loading = checking || (!catalog && !catalogError);
-  const resultCount = hasFilters ? `找到 ${visible.length} 个插件` : `共 ${visible.length} 个插件`;
-  let emptyMessage: string | null;
-  if (entries.size === 0) {
-    emptyMessage = loading
-      ? "正在获取插件目录…"
-      : catalogError
-        ? null
-        : "目录中暂无插件。";
-  } else if (filter === "installed") {
-    emptyMessage = status.installed.length === 0
-      ? "尚未安装插件。"
-      : "已安装插件中没有匹配项。";
-  } else {
-    emptyMessage = "没有符合条件的插件。";
+  const entries = catalogEntries(status.installed, catalog?.plugins ?? []);
+  const visible = entries.filter(entry => matches(entry, filter) && entry.searchable.includes(search));
+  const selected = visible.find(entry => entry.plugin.id === selection);
+  const active = selected ?? visible[0];
+  const mobileDetail = narrow && !!selected;
+
+  useEffect(() => {
+    function followLink() {
+      const hash = window.location.hash;
+      if (hash.startsWith("#plugin-") && !demoMode) {
+        const id = hash.slice("#plugin-".length);
+        if (!serviceForPlugin(id)) return;
+        setQuery("");
+        setFilter("all");
+        setSelection(id);
+      } else {
+        setSelection(hash.startsWith("#detail-") ? hash.slice("#detail-".length) : null);
+      }
+    }
+    followLink();
+    window.addEventListener("hashchange", followLink);
+    return () => window.removeEventListener("hashchange", followLink);
+  }, [demoMode]);
+
+  useEffect(() => {
+    if (!narrow) return;
+    if (mobileDetail) {
+      if (window.location.hash.startsWith("#detail-")) back.current?.focus();
+      previous.current = selection;
+    } else if (previous.current) {
+      (document.getElementById(`plugin-choice-${previous.current}`) ?? searchInput.current)?.focus();
+      previous.current = null;
+    }
+  }, [mobileDetail, selection, narrow]);
+
+  function openDetail(id: string) {
+    window.history.pushState({ pluginDetail: id }, "", `#detail-${id}`);
+    setSelection(id);
+  }
+
+  function returnToList() {
+    if (window.history.state?.pluginDetail === selection) {
+      window.history.back();
+      return;
+    }
+    if (window.location.hash) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+    setSelection(null);
   }
 
   function clearFilters() {
@@ -78,78 +121,52 @@ export function PluginCatalogBrowser({
     searchInput.current?.focus();
   }
 
-  return (
-    <>
-      {catalogError ? (
-        <VibeNotice tone="info" role="status">
-          {catalogError}{" "}
-          {catalog
-            ? "已保留上次目录，已安装插件仍可管理。"
-            : "已安装插件仍可管理，也可以从 GitHub 安装或导入本地插件包。"}
-          <VibeButton disabled={checking || demoMode} variant="text" onClick={retry}>
-            {checking ? "正在重试…" : "重新读取"}
-          </VibeButton>
-        </VibeNotice>
-      ) : null}
-      {catalog?.notice ? <VibeNotice tone="info" role="status">{catalog.notice}</VibeNotice> : null}
-      <div className="plugin-marketplace__toolbar">
-        <div className="plugin-marketplace__toolbar-row">
-          <VibeSearchField
-            ref={searchInput}
-            fieldId="plugin-marketplace-search"
-            label="搜索插件"
-            hideLabel
-            value={query}
-            onValueChange={setQuery}
-            placeholder="搜索插件名称、用途或开发者"
-          />
-          {toolbarActions}
-        </div>
-        <div className="plugin-marketplace__toolbar-row">
-          <VibeSegmentedControl<PluginFilter>
-            label="筛选插件"
-            value={filter}
-            onValueChange={setFilter}
-            options={[
-              { value: "all", label: "全部插件" },
-              { value: "bundled", label: "官方集成" },
-              { value: "community", label: "社区收录" },
-              { value: "external", label: "外部插件" },
-              { value: "installed", label: `已安装 ${status.installed.length}` },
-            ]}
-          />
-          {visible.length > 0 ? (
-            <p className="plugin-marketplace__result-count" role="status">
-              {checking ? "正在刷新目录" : resultCount}
-            </p>
-          ) : null}
-        </div>
+  return <>
+    {!mobileDetail && <div className="plugin-marketplace__toolbar">
+      <VibeSelect<PluginFilter>
+        fieldId="plugin-marketplace-filter" label="筛选插件" hideLabel variant="compact"
+        value={filter} options={filters} onValueChange={setFilter}
+      />
+      <VibeSearchField
+        ref={searchInput} fieldId="plugin-marketplace-search" label="搜索插件"
+        hideLabel value={query} onValueChange={setQuery} placeholder="搜索插件"
+      />
+      {toolbarActions}
+    </div>}
+    {catalogError && <VibeNotice tone="info" role="status">
+      {catalogError} {catalog ? "已保留上次目录。" : "仍可管理已安装插件或手动安装。"}
+      <VibeButton disabled={checking} variant="text" onClick={retry}>
+        {checking ? "正在重试…" : "重新读取"}
+      </VibeButton>
+    </VibeNotice>}
+    {catalog?.notice && <VibeNotice tone="info" role="status">{catalog.notice}</VibeNotice>}
+    {active ? (
+      <div className="plugin-marketplace__browser" aria-busy={pending || checking}>
+        {narrow ? !mobileDetail && <div className="plugin-marketplace__list">
+          {visible.map(entry => <VibeButton key={entry.plugin.id} id={`plugin-choice-${entry.plugin.id}`}
+            className="plugin-marketplace__choice" variant="text" wrap onClick={() => openDetail(entry.plugin.id)}>
+            <PluginName entry={entry} />
+            <VibeIcon name="chevron" still />
+          </VibeButton>)}
+        </div> : <Listbox aria-label="插件列表" className="plugin-marketplace__list"
+          value={active.plugin.id} onValueChange={id => { if (id) setSelection(id); }}>
+          {visible.map(entry => <ListboxItem key={entry.plugin.id} value={entry.plugin.id}
+            className="plugin-marketplace__choice">
+            <PluginName entry={entry} />
+          </ListboxItem>)}
+        </Listbox>}
+        {mobileDetail && <VibeButton ref={back} variant="text" className="plugin-marketplace__back"
+          onClick={returnToList}><VibeIcon name="chevron" still />返回</VibeButton>}
+        {(!narrow || mobileDetail) && <PluginDetail key={active.plugin.id}
+          accountCount={accountCounts[active.plugin.id] ?? 0}
+          entry={active} onOpenSettings={() => setSelection(active.plugin.id)} services={services} blocked={blocked || demoMode} demoMode={demoMode}
+          setConfirmation={setConfirmation} perform={perform} />}
       </div>
-      {visible.length > 0 ? (
-        <>
-          <div className="plugin-marketplace__grid" aria-busy={pending || checking}>
-            {visible.map((p) => (
-              <PluginCard
-                key={p.id}
-                p={p}
-                installed={installedById.get(p.id)}
-                published={publishedById.get(p.id)}
-                demoMode={demoMode}
-                blocked={blocked}
-                setConfirmation={setConfirmation}
-                perform={perform}
-              />
-            ))}
-          </div>
-        </>
-      ) : emptyMessage ? (
-        <div className="empty-state">
-          <p role="status">{emptyMessage}</p>
-          {hasFilters && entries.size > 0 ? (
-            <VibeButton onClick={clearFilters}>清除筛选</VibeButton>
-          ) : null}
-        </div>
-      ) : null}
-    </>
-  );
+    ) : checking ? <p role="status">正在读取插件目录…</p>
+      : (!catalogError || !!entries.length) && <div className="empty-state">
+        <p role="status">{search ? "没有找到匹配的插件。" : filter === "community" ? "暂无社区收录的插件。"
+          : filter === "external" ? "还没有外部插件。" : filter === "installed" ? "尚未安装插件。" : "暂无插件。"}</p>
+        {(search || filter !== "all") && <VibeButton onClick={clearFilters}>查看全部插件</VibeButton>}
+      </div>}
+  </>;
 }

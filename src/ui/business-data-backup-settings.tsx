@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import type { BackupRestorePreview, BackupSummary } from "@/server/backup/business-data-backup";
@@ -13,7 +13,8 @@ import {
   requestBackupRestore,
   type BackupExport,
 } from "@/ui/business-data-backup-requests";
-import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
+import { DataMaintenanceRow } from "@/ui/data-maintenance-row";
+import { formatShanghaiDateTime, formatShanghaiShortDateTime } from "@/ui/shanghai-date-time";
 import { VibeSelectField } from "@/ui/vibe/vibe-field";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { useAssetRefresh } from "@/ui/asset-refresh-provider";
@@ -27,10 +28,9 @@ interface BackupPreview extends BackupRestorePreview {
 type BackupOperation = "export" | "preview" | "restore" | "upload";
 
 function previewSummary(preview: BackupPreview) {
-  const range = preview.snapshotRange.from && preview.snapshotRange.to
-    ? `${preview.snapshotRange.from} 至 ${preview.snapshotRange.to}`
-    : "无历史观测";
-  return `将恢复 ${preview.sourceCount} 个来源、${preview.cardCount} 张卡片和 ${range} 的历史观测；当前 ${preview.replaces.sourceCount} 个来源、${preview.replaces.cardCount} 张卡片和 ${preview.replaces.snapshotCount} 条日初基准会被替换。`;
+  const { from, to } = preview.snapshotRange;
+  const range = from && to ? `日初基准覆盖 ${from} 至 ${to}。` : "备份中没有日初基准。";
+  return `备份含 ${preview.sourceCount} 个账户、${preview.cardCount} 张卡片。${range}将替换当前 ${preview.replaces.sourceCount} 个账户、${preview.replaces.cardCount} 张卡片和 ${preview.replaces.snapshotCount} 条日初基准。`;
 }
 
 const NO_BACKUP = "";
@@ -54,10 +54,10 @@ function omittedHistorySummary(history: NonNullable<BackupRestorePreview["omitte
   const counts = [
     [history.manualAssetRecords, "条手工记录"],
     [history.formalDailySettlements, "条正式日结"],
-    [history.importedAssetSourceHistoryObservations ?? 0, "条来源历史估值"],
-    [history.sourceInvestmentHistories ?? 0, "份来源投资历史"],
-    [history.sourceInvestmentRecords ?? 0, "条来源手工投资记录"],
-    [history.investmentBookRecords ?? 0, "条三本账记录或来源范围"],
+    [history.importedAssetSourceHistoryObservations ?? 0, "条账户历史估值"],
+    [history.sourceInvestmentHistories ?? 0, "份账户投资历史"],
+    [history.sourceInvestmentRecords ?? 0, "条账户手工投资记录"],
+    [history.investmentBookRecords ?? 0, "条三本账记录或账户范围"],
     [history.investmentCashflows ?? 0, "条旧资金记录"],
   ] as const;
   const discarded = counts.filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`);
@@ -79,6 +79,7 @@ export function BusinessDataBackupSettings() {
   const [listError, setListError] = useState("");
   const listRequestRef = useRef<AbortController | null>(null);
   const [fileName, setFileName] = useState(NO_BACKUP);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, setPending] = useState<BackupOperation | null>(null);
   const pendingRef = useRef<BackupOperation | null>(null);
@@ -127,6 +128,7 @@ export function BusinessDataBackupSettings() {
 
   function selectBackup(next: string) {
     if (pendingRef.current !== null) return;
+    setError("");
     setFileName(next);
     setPreview(null);
     setRestored(null);
@@ -136,9 +138,11 @@ export function BusinessDataBackupSettings() {
 
   async function exportBackup() {
     if (!beginOperation("export")) return;
+    setExported(null);
     try {
       const result = await requestBackupExport();
       setExported(result);
+      setFileName(result.fileName);
       setPreview(null);
       setRestored(null);
       await loadBackups();
@@ -170,8 +174,7 @@ export function BusinessDataBackupSettings() {
     }
   }
 
-  async function restore(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function restore() {
     if (pendingRef.current !== null) return;
     if (!preview || preview.fileName !== fileName) {
       setError("备份选择已变化，请重新预演恢复");
@@ -184,6 +187,7 @@ export function BusinessDataBackupSettings() {
       const restoredPreview = { ...result, fileName: candidate };
       setPreview(null);
       setRestored(restoredPreview);
+      setRestoreOpen(false);
       setConfirmOpen(false);
       setRestoreNeedsCheck(false);
       clearRefreshState();
@@ -198,191 +202,147 @@ export function BusinessDataBackupSettings() {
     }
   }
 
+  const latest = backups.reduce((time, backup) =>
+    backup.modifiedAt ? Math.max(time, Date.parse(backup.modifiedAt)) : time, -Infinity);
+  const summary = loadingBackups ? "正在读取…" : listError ? "读取失败"
+    : Number.isFinite(latest) ? `上次备份 ${formatShanghaiShortDateTime(new Date(latest))}`
+      : backups.length ? "备份时间未知" : "暂无备份";
+  const listFailure = listError && (
+    <VibeNotice
+      actions={<VibeButton disabled={pending !== null} onClick={() => void loadBackups()} variant="text">重试</VibeButton>}
+      role="alert" tone="error"
+    >{listError}</VibeNotice>
+  );
+  const failure = error && !uploadNeedsCheck && !restoreNeedsCheck && (
+    <VibeNotice role="alert" tone="error">{error}</VibeNotice>
+  );
+
   return (
-    <section
-      className="data-maintenance-section business-data-backup-settings"
-      aria-labelledby="business-data-backup-title"
+    <DataMaintenanceRow
+      id="business-data-backup-title" title="备份与恢复"
+      summary={summary} tone={listError ? "error" : undefined}
     >
-      <h2 id="business-data-backup-title">备份与恢复</h2>
-      <div className="data-maintenance-section__content">
-        <p className="settings-description">
-          备份业务数据与资金账本。恢复会替换当前数据；不含凭证、令牌和密钥。
-        </p>
-        {/* 导出与恢复方向相反：分成两组，避免把「备份文件名」误读成导出目标 */}
-        <div className="business-data-backup-settings__group">
-          <p className="business-data-backup-settings__group-label">导出</p>
-          <div className="business-data-backup-settings__actions">
-            <VibeButton
-              disabled={pending !== null}
-              onClick={() => void exportBackup()}
-              type="button"
-              variant="primary"
-            >
-              {pending === "export" ? "正在导出…" : "导出业务数据备份"}
-            </VibeButton>
-          </div>
-          {exported && !restored ? (
-            <VibeNotice role="status" tone="success">
-              已导出本机备份 {exported.fileName}。{exported.warning}
-            </VibeNotice>
-          ) : null}
-        </div>
-        <div className="business-data-backup-settings__group business-data-backup-settings__group--restore">
-          <p className="business-data-backup-settings__group-label">
-            从本机备份恢复
-            <span className="business-data-backup-settings__group-caveat">
-              会替换当前业务数据
-            </span>
-          </p>
-          <BusinessDataBackupDropzone
-            disabled={pending !== null || confirmOpen || uploadNeedsCheck}
-            onUploadStart={() => {
-              if (!beginOperation("upload")) return false;
-              setPreview(null);
-              setRestored(null);
-              setConfirmOpen(false);
-              return true;
-            }}
-            onUploadEnd={finishOperation}
-            onUploaded={(backup) => {
-              setFileName(backup.fileName);
-              setPreview(null);
-              setRestored(null);
-              void loadBackups();
-            }}
-            onError={(message, outcomeUnknown = false) => {
-              setError(message);
-              setUploadNeedsCheck(outcomeUnknown);
-            }}
-          />
-          {uploadNeedsCheck ? <VibeNotice
-            actions={(
-              <VibeButton
-                disabled={loadingBackups || pending !== null}
-                onClick={async () => {
-                  if (await loadBackups()) { setUploadNeedsCheck(false); setError(""); }
-                }}
-                type="button"
-                variant="text"
-              >{loadingBackups ? "正在读取…" : "重新读取备份列表"}</VibeButton>
-            )}
-            role="alert"
-            tone="warning"
-          >
-            {error || "尚未确认上传结果，请先核对备份列表中的文件名与时间。"}
-          </VibeNotice> : null}
-          {restoreNeedsCheck ? <VibeNotice role="alert" tone="warning">
-            {error || "未能确认恢复结果，请先核对当前数据，再重新预演恢复。"}
-          </VibeNotice> : null}
-          <div className="business-data-restore">
-            <VibeSelectField
-              disabled={pending !== null}
-              fieldId="business-data-backup-file-name"
-              label="选择备份"
-              onValueChange={selectBackup}
-              options={backupOptions(backups, fileName, loadingBackups, listError !== "")}
-              value={fileName}
-            />
-            <VibeButton
-              disabled={pending !== null}
-              onClick={() => void previewRestore()}
-              type="button"
-              variant="outline"
-            >
-              {pending === "preview" ? "正在预演…" : "预演恢复"}
-            </VibeButton>
-          </div>
-          {listError ? (
-            <VibeNotice
-              actions={(
-                <VibeButton
-                  disabled={loadingBackups || pending !== null}
-                  onClick={() => void loadBackups()}
-                  type="button"
-                  variant="text"
-                >
-                  重新加载备份
-                </VibeButton>
-              )}
-              role="alert"
-              tone="error"
-            >
-              读取备份列表失败：{listError}
-            </VibeNotice>
-          ) : null}
-          {preview ? (
-            <div className="business-data-restore__preview">
-              <p>{previewSummary(preview)}</p>
-              <VibeNotice tone="info">
-                {preview.warning}
-                {preview.omittedHistory ? omittedHistorySummary(preview.omittedHistory) : null}
-              </VibeNotice>
-              <VibeButton
-                disabled={pending !== null}
-                onClick={() => setConfirmOpen(true)}
-                type="button"
-                variant="outline"
-              >
-                恢复此业务数据备份
-              </VibeButton>
-            </div>
-          ) : null}
-          {restored ? (
-            <VibeNotice
-              actions={<VibeLink href="/assets?picker=open" variant="text">管理来源并重新授权</VibeLink>}
-              role="status"
-              tone="success"
-            >
-              已恢复。自动来源需重新授权。
-            </VibeNotice>
-          ) : null}
-        </div>
-        {error && !confirmOpen && !uploadNeedsCheck && !restoreNeedsCheck ? (
-          <VibeNotice role="alert" tone="error">
-            {error}
-          </VibeNotice>
-        ) : null}
-        {confirmOpen && preview ? (
-          <VibeDialog
-            alert
-            actions={
-              <>
-                <VibeButton
-                  disabled={pending === "restore"}
-                  onClick={() => setConfirmOpen(false)}
-                  type="button"
-                  variant="text"
-                >
-                  取消
-                </VibeButton>
-                <VibeButton
-                  disabled={pending === "restore"}
-                  type="submit"
-                  variant="primary"
-                >
-                  {pending === "restore" ? "正在恢复…" : "确认恢复"}
-                </VibeButton>
-              </>
-            }
-            description={
-              <>
-                将覆盖当前业务数据。自动来源需重新授权。
-                {preview.omittedHistory ? omittedHistorySummary(preview.omittedHistory) : null}
-              </>
-            }
-            onClose={() => setConfirmOpen(false)}
-            pending={pending === "restore"}
-            onSubmit={restore}
-            title="确认恢复业务数据"
-            titleId="business-data-restore-confirm-title"
-          >
-            <p className="business-data-restore__dialog-summary">
-              {previewSummary(preview)}
-            </p>
-            {error ? <VibeNotice role="alert" tone="error">{error}</VibeNotice> : null}
-          </VibeDialog>
-        ) : null}
+      <div className="business-data-backup-settings__actions">
+        <VibeButton
+          disabled={pending !== null}
+          onClick={() => void exportBackup()}
+          type="button" variant="outline" size="compact"
+        >{pending === "export" ? "正在导出…" : "导出备份"}</VibeButton>
+        <VibeButton
+          disabled={pending !== null}
+          onClick={() => {
+            setRestoreOpen(true);
+            setExported(null);
+            setRestored(null);
+            setError("");
+          }}
+          type="button" variant="outline" size="compact"
+        >恢复备份</VibeButton>
       </div>
-    </section>
+      {!restoreOpen && <>
+        {listFailure}
+        {failure}
+        {exported && <VibeNotice role="status" tone="success">
+          已导出本机备份 {exported.fileName}。{exported.warning}
+        </VibeNotice>}
+        {restored && <VibeNotice
+          actions={<VibeLink href="/assets?picker=open" variant="text">管理账户并重新授权</VibeLink>}
+          role="status" tone="success"
+        >已恢复。自动账户需重新授权。</VibeNotice>}
+      </>}
+      {restoreOpen && <VibeDialog
+        title="恢复备份"
+        titleId="business-data-restore-title"
+        className="business-data-restore"
+        description="恢复会替换当前业务数据。备份不含凭证、令牌和密钥。"
+        onClose={() => {
+          setRestoreOpen(false);
+          setPreview(null);
+          setError("");
+        }}
+        pending={pending !== null}
+        actions={requestClose => <>
+          <VibeButton type="button" variant="text" disabled={pending !== null} onClick={requestClose}>取消</VibeButton>
+          {preview ? <VibeButton
+            type="button" variant="primary" disabled={pending !== null} onClick={() => setConfirmOpen(true)}
+          >恢复此备份</VibeButton> : <VibeButton
+            type="button" variant="primary" disabled={pending !== null || !fileName || uploadNeedsCheck}
+            onClick={() => void previewRestore()}
+          >{pending === "preview" ? "正在预演…" : "预演恢复"}</VibeButton>}
+        </>}
+        confirmation={confirmOpen && preview ? {
+          title: "确认恢复备份？",
+          description: <>
+            {previewSummary(preview)}自动账户需重新授权。
+            {preview.omittedHistory ? omittedHistorySummary(preview.omittedHistory) : null}
+          </>,
+          onCancel: () => setConfirmOpen(false),
+          actions: <>
+            <VibeButton type="button" variant="text" disabled={pending !== null} onClick={() => setConfirmOpen(false)}>取消</VibeButton>
+            <VibeButton type="button" tone="danger" disabled={pending !== null} onClick={() => void restore()}>
+              {pending === "restore" ? "正在恢复…" : "确认恢复"}
+            </VibeButton>
+          </>,
+        } : undefined}
+      >
+        <VibeSelectField
+          disabled={pending !== null}
+          fieldId="business-data-backup-file-name"
+          label="选择备份"
+          onValueChange={selectBackup}
+          options={backupOptions(backups, fileName, loadingBackups, listError !== "")}
+          value={fileName}
+        />
+        {listFailure}
+        <BusinessDataBackupDropzone
+          disabled={pending !== null || uploadNeedsCheck}
+          onUploadStart={() => {
+            if (!beginOperation("upload")) return false;
+            setPreview(null);
+            setRestored(null);
+            setConfirmOpen(false);
+            return true;
+          }}
+          onUploadEnd={finishOperation}
+          onUploaded={(backup) => {
+            setFileName(backup.fileName);
+            setPreview(null);
+            setRestored(null);
+            void loadBackups();
+          }}
+          onError={(message, outcomeUnknown = false) => {
+            setError(message);
+            setUploadNeedsCheck(outcomeUnknown);
+          }}
+        />
+        {uploadNeedsCheck ? <VibeNotice
+          actions={(
+            <VibeButton
+              disabled={loadingBackups || pending !== null}
+              onClick={async () => {
+                if (await loadBackups()) { setUploadNeedsCheck(false); setError(""); }
+              }}
+              type="button"
+              variant="text"
+            >{loadingBackups ? "正在读取…" : "重新读取备份列表"}</VibeButton>
+          )}
+          role="alert"
+          tone="warning"
+        >
+          {error || "尚未确认上传结果，请先核对备份列表中的文件名与时间。"}
+        </VibeNotice> : null}
+        {restoreNeedsCheck ? <VibeNotice role="alert" tone="warning">
+          {error || "未能确认恢复结果，请先核对当前数据，再重新预演恢复。"}
+        </VibeNotice> : null}
+        {failure}
+        {preview && <div className="business-data-restore__preview">
+          <p>{previewSummary(preview)}</p>
+          <VibeNotice tone="warning">
+            {preview.warning}
+            {preview.omittedHistory ? omittedHistorySummary(preview.omittedHistory) : null}
+          </VibeNotice>
+        </div>}
+      </VibeDialog>}
+    </DataMaintenanceRow>
   );
 }

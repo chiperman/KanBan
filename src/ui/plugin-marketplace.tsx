@@ -1,16 +1,15 @@
 "use client";
 
-import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import type {
   PluginCatalogStatus,
   PluginManagementStatus,
 } from "@/domain/plugin-management";
-import { VibeButton, VibeLink, VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PluginCatalogBrowser } from "./plugin-marketplace/catalog-browser";
+import { PluginCatalogTools } from "./plugin-marketplace/catalog-tools";
 import { PluginCommandFeedback } from "./plugin-marketplace/command-feedback";
 import { PluginConfirmationDialog } from "./plugin-marketplace/confirmation-dialog";
 import { GitHubPluginInstallDialog } from "./plugin-marketplace/github-install-dialog";
@@ -25,9 +24,11 @@ import {
 
 export function PluginMarketplace({
   initialStatus,
+  accountCounts = {},
   demoMode = false,
 }: {
   initialStatus: PluginManagementStatus;
+  accountCounts?: Record<string, number>;
   demoMode?: boolean;
 }) {
   const [status, setStatus] = useState(initialStatus),
@@ -177,48 +178,24 @@ export function PluginMarketplace({
       focusRecoveryOnMount={!githubOpen && !confirmation}
     />
   );
-  const toolbarActions = (
-    <div className="plugin-marketplace__actions plugin-marketplace__toolbar-actions" role="group" aria-label="目录操作">
-      <VibeButton
-        disabled={demoMode || blocked}
-        variant="primary"
-        onClick={() => {
-          updateFailure(null);
-          setError("");
-          setMessage("");
-          setGithubOpen(true);
-        }}
-      >
-        从 GitHub 安装
-      </VibeButton>
-      <FileInput
-        accept=".tar.gz,application/gzip"
-        announcement={() => null}
-        className="plugin-marketplace__local-import"
-        disabled={demoMode || blocked}
-        onReject={() => setError("请选择 .tar.gz 格式的插件包")}
-        onValueChange={([file]) => {
-          if (file) void inspect(file);
-        }}
-      >
-        <FileInputTrigger id="plugin-marketplace-local-import" render={<VibeButtonSurface>导入本地插件包</VibeButtonSurface>} />
-      </FileInput>
-      <VibeButton
-        disabled={demoMode || checking || pending}
-        variant="text"
-        onClick={() => void checkCatalog(true)}
-      >
-        {checking ? "正在刷新…" : "刷新目录"}
-      </VibeButton>
-    </div>
+  const toolbarActions = !demoMode && (
+    <PluginCatalogTools
+      repository={status.repository}
+      blocked={blocked}
+      checking={checking || pending}
+      refresh={() => void checkCatalog(true)}
+      openGitHub={() => {
+        updateFailure(null);
+        setError("");
+        setMessage("");
+        setGithubOpen(true);
+      }}
+      inspect={inspect}
+      reject={() => { setMessage(""); setError("请选择 .tar.gz 格式的插件包"); }}
+    />
   );
   return (
-    <section
-      className="plugin-marketplace"
-      aria-label={demoMode ? "插件市场" : undefined}
-      aria-labelledby={demoMode ? undefined : "plugin-marketplace-title"}
-    >
-      {demoMode ? null : <h2 className="plugin-marketplace__title" id="plugin-marketplace-title">插件市场</h2>}
+    <section className="plugin-marketplace" aria-label="插件市场">
       {error ? (
         <VibeNotice tone="error" role="alert">
           {error}
@@ -232,6 +209,7 @@ export function PluginMarketplace({
       {!githubOpen && !confirmation ? feedback : null}
       <PluginCatalogBrowser
         status={status}
+        accountCounts={accountCounts}
         toolbarActions={toolbarActions}
         catalog={catalog}
         catalogError={catalogError}
@@ -243,30 +221,6 @@ export function PluginMarketplace({
         setConfirmation={changeConfirmation}
         perform={perform}
       />
-      <footer className="plugin-marketplace__footer">
-        <span>
-          插件目录 {status.repository}
-          {catalog?.release ? `，目录版本 ${catalog.release}` : ""}
-        </span>
-        <div className="plugin-marketplace__actions">
-          <VibeLink
-            href={`https://github.com/${status.repository}/blob/main/docs/operations/plugin-development.md#创建和验证`}
-            target="_blank"
-            rel="noreferrer"
-            variant="text"
-          >
-            开发与上架插件
-          </VibeLink>
-          <VibeLink
-            href={`https://github.com/${status.repository}/issues`}
-            target="_blank"
-            rel="noreferrer"
-            variant="text"
-          >
-            问题反馈
-          </VibeLink>
-        </div>
-      </footer>
       {githubOpen ? (
         <GitHubPluginInstallDialog
           pending={pending}

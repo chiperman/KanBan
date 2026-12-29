@@ -83,6 +83,7 @@ export function GitHubPluginInstallDialog({
   return (
     <VibeDialog
       titleId="github-plugin-install-title"
+      finalFocus="#plugin-install-trigger"
       title="从 GitHub 安装"
       onClose={close}
       className="plugin-marketplace__dialog"

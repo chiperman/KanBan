@@ -198,10 +198,10 @@ export function LongbridgeConnectionSummary({ sourceId, permissions, lastAttempt
   const { status, checkedAt, error, checking, reload } = useConnectionStatus(sourceId);
   const stale = Boolean(status && error);
   const cliIssue = status && status.mode !== "sdk"
-    ? status.cli.matches === false ? "CLI 与此来源账户不一致" : !status.cli.authorized ? status.cli.error ?? "CLI 未授权" : null
+    ? status.cli.matches === false ? "CLI 与当前账户不一致" : !status.cli.authorized ? status.cli.error ?? "CLI 未授权" : null
     : null;
   const sdkIssue = status && status.mode !== "cli"
-    ? status.sdk.matches === false ? "SDK 与此来源账户不一致" : !status.sdk.authorized ? status.sdk.error ?? "SDK 未授权" : null
+    ? status.sdk.matches === false ? "SDK 与当前账户不一致" : !status.sdk.authorized ? status.sdk.error ?? "SDK 未授权" : null
     : null;
   const issues = [cliIssue, sdkIssue].filter((issue): issue is string => issue !== null);
 
@@ -261,7 +261,7 @@ export function LongbridgeConnectionSettings({ sourceId, mode, onMode, onReady, 
     if (cliError) return cliError;
     if (error && !status) return "暂时无法检测 CLI";
     const label = status?.cli.matches === false
-      ? "CLI 账户与此来源不一致，请连接原账户。"
+      ? "CLI 登录的账户与原账户不一致，请切换后重试。"
       : status?.cli.authorized ? status.cli.account ?? "已授权" : status?.cli.error ?? "尚未检测到 CLI";
     return `${error && status ? "上次：" : ""}${label}`;
   })();
@@ -269,7 +269,7 @@ export function LongbridgeConnectionSettings({ sourceId, mode, onMode, onReady, 
     if (checking) return "正在检测 SDK…";
     if (error && !status) return "暂时无法检测 SDK";
     const label = status?.sdk.matches === false
-      ? "SDK 账户与此来源不一致，请重新授权原账户。"
+      ? "SDK 授权与原账户不符，请重新授权。"
       : status?.sdk.authorized ? status.sdk.account ?? "已授权" : status?.sdk.error ?? "SDK 尚未授权";
     return `${error && status ? "上次：" : ""}${label}`;
   })();
