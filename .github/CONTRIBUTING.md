@@ -14,9 +14,15 @@
 
 公开仓库只用 GitHub 托管的运行器。合并前更新分支、解决讨论，通过应用验证、[依赖审查](workflows/dependency-review.yml)、[CodeQL](workflows/codeql.yml) 和 [长桥 CLI 检查](workflows/native.yml)。不得引入高危及以上依赖或代码安全问题，管理员也不得绕过检查。
 
-[应用 CI](workflows/ci.yml)始终校验版本和日志。PR 仅修改根目录 Markdown、`LICENSE`、`docs/` 或独立介绍页时，跳过应用构建。涉及介绍页仍执行 `pnpm landing:build --check`。应用共用的 `landing/assets/brands/` 变更和推送到 `main` 都执行完整应用验证。长桥检查在 Linux 上确认已移除原生组件并离线验证 CLI 读取。为兼容 GitHub 的必需检查配置，任务暂沿用 `Rust native checks` 名称。
+[应用 CI](workflows/ci.yml) 始终校验版本和日志。只有 PR 可以缩小验证范围，规则见[范围判断脚本](../scripts/ci-scope.mjs)。
 
-[`pnpm ci:verify`](../scripts/ci-verify.mjs) 使用临时数据目录，锁定依赖安装后核对介绍页控件与许可证、生成路由类型、检查类型与设计规则、运行单测、构建应用，再用 `pnpm plugins:verify --built` 验证本次产物。
+- 仅修改根目录 Markdown、`LICENSE` 或 `docs/` 下的 Markdown 时，跳过依赖安装和应用验证。
+- 修改已列明的独立介绍页文件或 [控件生成脚本](../scripts/build-landing-tabs.mjs)，可同时修改上述文档，执行锁定依赖安装和 `pnpm landing:build --check`。
+- 其他改动（包括共享的 `landing/assets/brands/`、工作流和依赖）、空差异、范围判断失败、推送到 `main` 和手动运行都执行全量验证。改名同时检查新旧路径。
+
+长桥检查在 Linux 上确认已移除原生组件并离线验证 CLI 读取。为兼容 GitHub 的必需检查配置，任务暂沿用 `Rust native checks` 名称。
+
+[`pnpm ci:verify`](../scripts/ci-verify.mjs) 使用临时数据目录，锁定依赖安装后核对介绍页控件与许可证、生成路由类型、检查类型与设计规则、运行单测、构建应用，再用 `pnpm plugins:verify --built` 验证本次产物。Actions 直接用 Node 启动该脚本，将首次安装计入耗时。日志按阶段输出命令、结果和毫秒数，失败时保留子进程退出状态。
 
 `main` 保持线性历史。默认 Squash merge，要保留独立提交时用 Rebase merge。禁止 Merge Commit、强推或删除 `main`。单人维护不强制独立审批，外部贡献由维护者审阅。
 

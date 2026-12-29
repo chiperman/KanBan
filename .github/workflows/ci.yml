@@ -37,33 +37,35 @@ jobs:
 
       - name: Select verification scope
         id: scope
-        run: node scripts/ci-scope.mjs
+        run: |
+          if ! node scripts/ci-scope.mjs; then
+            echo "::warning::Scope selection failed, running full verification."
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup pnpm
-        if: steps.scope.outputs.app == 'true' || steps.scope.outputs.landingOnly == 'true'
+        if: steps.scope.outputs.app != 'false' || steps.scope.outputs.landingOnly == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.25.0
 
       - name: Setup Node.js
-        if: steps.scope.outputs.app == 'true' || steps.scope.outputs.landingOnly == 'true'
+        if: steps.scope.outputs.app != 'false' || steps.scope.outputs.landingOnly == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.15.0
           cache: pnpm
 
       - name: Verify and build application
-        if: steps.scope.outputs.app == 'true'
-        run: pnpm ci:verify
+        if: steps.scope.outputs.app != 'false'
+        run: node scripts/ci-verify.mjs
 
       - name: Verify standalone landing assets
-        if: steps.scope.outputs.landingOnly == 'true'
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm landing:build --check
+        if: steps.scope.outputs.app == 'false' && steps.scope.outputs.landingOnly == 'true'
+        run: node scripts/ci-verify.mjs --landing-only
 
       - name: Explain reduced verification
-        if: steps.scope.outputs.app != 'true'
+        if: steps.scope.outputs.app == 'false'
         run: echo "Only documentation or landing content changed; application verification is not required."
 
       - name: Write main build metadata
