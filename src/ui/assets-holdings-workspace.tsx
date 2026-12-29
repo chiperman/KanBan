@@ -123,22 +123,37 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
     [liveSources, manualRecords, currentDay, currency]);
   const validSelection = selected.filter(id => liveSources.some(row => row.id === id));
   if (validSelection.length !== selected.length) setSelected(validSelection);
-  const base = !directory && selected.length ? liveSources.filter(row => selected.includes(row.id)) : liveSources;
+  const base = useMemo(() => !directory && selected.length
+    ? liveSources.filter(row => selected.includes(row.id)) : liveSources, [directory, selected, liveSources]);
   if (category && !base.some(row => categoryOf(row) === category)) setCategory(null);
-  const eligible = !directory && category ? base.filter(row => categoryOf(row) === category) : base;
-  const distribution = !directory && selected.length ? buildTotalValuation(base, currency, "source", liveSources) : portfolio;
-  const filtered = !directory && category ? buildTotalValuation(eligible, currency, "source", liveSources) : distribution;
-  const scope = source ? [source] : eligible;
-  const ids = new Set(scope.map(row => row.id));
-  const search = source ? accountQuery : query;
-  const match = createHoldingSearch(search);
-  const subset = positions.filter(row => ids.has(row.source.id) && match(row.holding, row.source));
-  const groups = groupPositions(subset).filter(row => source || !visible || !small ||
-    row.value === null || decimalCompare(row.value.replace(/^-/, ""), "10") >= 0);
-  if (visible) groups.sort((a, b) => ascending && a.value !== null && b.value !== null
-    ? decimalCompare(a.value, b.value)
-    : compareNullableDecimalDescending(a.value, b.value));
+  const eligible = useMemo(() => !directory && category
+    ? base.filter(row => categoryOf(row) === category) : base, [directory, category, base]);
+  // 账户和类型分别决定分布与占比分母，汇率仍取自整个组合。
+  const distribution = useMemo(() => base === liveSources ? portfolio
+    : buildTotalValuation(base, currency, "source", liveSources), [base, liveSources, portfolio, currency]);
+  const filtered = useMemo(() => eligible === base ? distribution
+    : buildTotalValuation(eligible, currency, "source", liveSources), [eligible, base, distribution, currency, liveSources]);
   const allGroups = useMemo(() => groupPositions(positions), [positions]);
+  const scoped = useMemo(() => {
+    if (source) return positions.filter(row => row.source.id === source.id);
+    if (eligible === liveSources) return positions;
+    const ids = new Set(eligible.map(row => row.id));
+    return positions.filter(row => ids.has(row.source.id));
+  }, [positions, source, eligible, liveSources]);
+  const search = source ? accountQuery : query;
+  const matched = useMemo(() => {
+    const match = search.trim() ? createHoldingSearch(search) : null;
+    const subset = match ? scoped.filter(row => match(row.holding, row.source)) : scoped;
+    return subset.length === positions.length ? allGroups : groupPositions(subset);
+  }, [scoped, search, positions, allGroups]);
+  const groups = useMemo(() => {
+    if (!visible) return matched;
+    const rows = !source && small ? matched.filter(row =>
+      row.value === null || decimalCompare(row.value.replace(/^-/, ""), "10") >= 0) : [...matched];
+    return rows.sort((a, b) => ascending && a.value !== null && b.value !== null
+      ? decimalCompare(a.value, b.value)
+      : compareNullableDecimalDescending(a.value, b.value));
+  }, [matched, visible, source, small, ascending]);
   const entry = (!view?.source || source) && groups.find(row => row.key === view?.position);
   const position = entry && allGroups.find(row => row.key === entry.key);
   const portfolioTotal = portfolio.incomplete || portfolio.missingConversion ? null : portfolio.amount;
