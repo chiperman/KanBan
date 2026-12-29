@@ -77,6 +77,12 @@ export class InvestmentBookLedger {
     return this.store.read();
   }
 
+  readIfUnchanged(): InvestmentBookState | undefined {
+    const state = this.stored();
+    if (!state || this.reconcileStored(state, this.readModel.listBookMemberSourcesSync())) return undefined;
+    return state;
+  }
+
   read(): InvestmentBookState {
     return this.readWithSources().state;
   }
@@ -135,6 +141,16 @@ export class InvestmentBookLedger {
     if (reconcileMember(state, member, source.id, bookId, capturedAt)) this.write(state);
   }
 
+  private reconcileStored(state: InvestmentBookState, sources: BookMemberSource[]) {
+    const members = new Map(state.members.map(member => [member.sourceId, member]));
+    let changed = false;
+    for (const source of sources) {
+      if (reconcileMember(state, members.get(source.id), source.id, sourceBookId(source), source.snapshot.syncedAt)) changed = true;
+    }
+    if (reconcileManualScope(state, this.readModel, sources)) changed = true;
+    return changed;
+  }
+
   private readWithSources(persist = true) {
     const state = this.stored();
     const sources = this.readModel.listBookMemberSourcesSync();
@@ -144,12 +160,7 @@ export class InvestmentBookLedger {
       if (persist) this.write(migrated);
       return { state: migrated, sources };
     }
-    const members = new Map(state.members.map(member => [member.sourceId, member]));
-    let changed = false;
-    for (const source of sources) {
-      if (reconcileMember(state, members.get(source.id), source.id, sourceBookId(source), source.snapshot.syncedAt)) changed = true;
-    }
-    if (reconcileManualScope(state, this.readModel, sources)) changed = true;
+    const changed = this.reconcileStored(state, sources);
     if (changed && persist) this.write(state);
     return { state, sources };
   }
