@@ -56,7 +56,13 @@ export function PluginConfirmationDialog({
       }}
       pending={pending}
       className="plugin-marketplace__dialog"
-      finalFocus={confirmation.action === "import" ? "#plugin-marketplace-local-import" : undefined}
+      finalFocus={confirmation.action === "import"
+        ? "#plugin-marketplace-local-import"
+        : confirmation.action === "uninstall"
+          ? () => document.getElementById(`plugin-uninstall-${confirmation.id}`)
+            ?? document.querySelector<HTMLElement>(".plugin-marketplace__grid[data-detail-open] .plugin-marketplace__back")
+            ?? document.getElementById("plugin-marketplace-search")
+          : undefined}
       description={
         confirmation.action === "uninstall"
           ? "移除插件后会停止此接入的读取，账户、凭证与历史仍然保留。"
@@ -73,7 +79,11 @@ export function PluginConfirmationDialog({
           <VibeButton disabled={pending} variant="text" onClick={() => setConfirmation(null)}>
             取消
           </VibeButton>
-          <VibeButton disabled={pending || blocked} onClick={() => void perform(confirmation)}>
+          <VibeButton
+            disabled={pending || blocked}
+            data-agent-confirm={`${actionLabel(confirmation.action)} ${confirmation.action === "import" ? confirmation.info.label : confirmation.label}`}
+            onClick={() => void perform(confirmation)}
+          >
             {pending ? "正在处理…" : actionLabel(confirmation.action)}
           </VibeButton>
         </>

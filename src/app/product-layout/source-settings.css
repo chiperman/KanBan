@@ -585,25 +585,12 @@
   gap: var(--vibe-space-6);
 }
 
-.data-maintenance-section__content > section + section {
-  padding-block-start: var(--vibe-space-6);
-  border-block-start: 0.5px solid var(--line);
-}
-
 .data-maintenance-section__content h3 {
   margin: 0;
   color: var(--primary);
   font-family: var(--f-head);
   font-size: var(--vibe-type-body);
   font-weight: 600;
-}
-
-.data-maintenance-subheading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--vibe-space-3);
 }
 
 .data-maintenance-section__content > .settings-description,
@@ -809,7 +796,6 @@
   font-size: var(--vibe-type-heading);
 }
 
-.background-collection__header,
 .background-collection__source-name {
   display: flex;
   flex-wrap: wrap;
@@ -818,23 +804,11 @@
   gap: var(--vibe-space-3);
 }
 
-.background-collection__header h3 {
-  margin: 0;
-  color: var(--primary);
-  font-family: var(--f-head);
-  font-size: var(--vibe-type-body);
-  font-weight: 600;
-}
-
 .background-collection__hint,
 .background-collection__empty {
   color: var(--secondary);
   font-size: var(--vibe-type-caption);
   line-height: 1.6;
-}
-
-.background-collection > .vibe-notice {
-  margin-top: var(--vibe-space-5);
 }
 
 .background-collection__overview,
@@ -874,7 +848,7 @@
   overflow-wrap: anywhere;
 }
 
-.background-collection :is(.background-collection__next, .background-collection__coverage) {
+.background-collection .background-collection__next {
   font-size: var(--vibe-type-body);
 }
 
@@ -892,14 +866,6 @@
   font-size: var(--vibe-type-caption);
 }
 
-.background-collection__batch strong {
-  color: var(--primary);
-  font-size: var(--vibe-type-body-sm);
-  font-weight: 500;
-}
-
-.background-collection__batch > [data-failed="true"],
-.background-collection__batch > [data-failed="true"] strong,
 .background-collection__source-error {
   color: var(--error);
 }
@@ -911,10 +877,6 @@
 .background-collection__attention {
   margin-inline-start: var(--vibe-space-2);
   color: var(--warning);
-}
-
-.background-collection__records {
-  border-top: 0.5px solid var(--line);
 }
 
 .background-collection__source-list {

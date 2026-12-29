@@ -4,7 +4,8 @@ import { AssetRefreshReset } from "@/ui/asset-refresh-provider";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
 import { PluginMarketplace } from "@/ui/plugin-marketplace";
 import "../product-layout/plugin-marketplace.css";
-import { BackgroundCollectionSettings } from "@/ui/background-collection-settings";
+import "./settings.css";
+import { BackgroundCollectionSettings, CollectionSources } from "@/ui/background-collection-settings";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { AutomaticDailySettlementSettings } from "@/ui/automatic-daily-settlement-settings";
 import { redirect } from "next/navigation";
@@ -23,7 +24,9 @@ import { BusinessDataBackupSettings } from "@/ui/business-data-backup-settings";
 import { OwnerPasskeySettings } from "@/ui/owner-passkey-settings";
 import { DisplayPreferences } from "@/ui/display-preferences";
 import { ExternalServiceSettings } from "@/ui/external-service-settings";
-import { SETTINGS_SECTIONS } from "@/ui/workbench-navigation";
+import { SettingsNavigation } from "@/ui/settings-navigation";
+import { SettingsDisclosure } from "@/ui/settings-disclosure";
+import { settingsView } from "@/ui/workbench-navigation";
 import { WorkbenchPage } from "@/ui/workbench-page";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { VibeLink } from "@/ui/vibe/vibe-button";
@@ -38,7 +41,7 @@ export default async function SettingsPage({
   await redirectLoopbackIpToLocalhost("/settings", searchParams);
 
   const query = await searchParams;
-  const view = query?.view === "plugins" ? "plugins" : query?.view === "security" ? "security" : query?.view === "data" ? "data" : "preferences";
+  const view = settingsView(query?.view);
   if (view === "plugins" && query.mode === "demo") {
     const demo = createDemoOfficialIntegrationsData();
     return (
@@ -75,7 +78,7 @@ export default async function SettingsPage({
     view === "data" ? services.formalSettlementExecutions.latest() : null,
     view === "data" ? services.formalSettlementScheduler.read() : null,
     view === "data" ? readSettingsAssets(services, now) : null,
-    view === "data" ? services.externalServices.status() : null,
+    view === "plugins" ? services.externalServices.status().catch(() => null) : null,
   ]);
 
   const { storedSources = [], observations = [], fullRefreshState, collection = null } = assets ?? {};
@@ -98,30 +101,36 @@ export default async function SettingsPage({
         <h1>设置</h1>
         <VibeLink variant="text" shape="square" aria-label="关闭设置" href={from}><VibeIcon name="close" /></VibeLink>
       </header>
-      <nav className="settings-sections" aria-label="设置分类">
-        {[{ href: "/settings", label: "偏好" }, ...SETTINGS_SECTIONS].map(({ href, label }, index) => {
-          const active = href === (view === "preferences" ? "/settings" : "/settings?view=" + view);
-          return <VibeLink key={href} variant="tab" aria-current={active ? "page" : undefined}
-            href={from === "/" ? href : href + (index ? "&" : "?") + "from=" + encodeURIComponent(from)}>
-            <VibeIcon name={(["sliders", "security", "database", "plugin"] as const)[index]} />{label}
-          </VibeLink>;
-        })}
-      </nav>
-      {view === "preferences" ? <>
-        <DisplayPreferences initialScheme={initialProfitColorScheme} />
-      </> : view === "security" ? <>
-      <section
-        className="settings-section security-settings"
-        aria-labelledby="owner-security-title"
-      >
-        <h2 id="owner-security-title">登录保护</h2>
-        <OwnerPasskeySettings
-          boundAt={ownerPasskeyBoundAt}
-          configured={ownerPasskeyConfigured}
-          recoveryConfigured={recoveryConfigured}
-        />
-      </section>
-      </> : view === "plugins" ? (services.pluginManagement ? <PluginMarketplace initialStatus={services.pluginManagement.status()} /> : <p>当前运行环境不支持插件管理。</p>) : <div className="data-maintenance-panel">
+      <SettingsNavigation view={view} from={from} />
+      {view === "preferences" && <DisplayPreferences initialScheme={initialProfitColorScheme} />}
+      {view === "security" && (
+        <section
+          className="settings-section security-settings"
+          aria-labelledby="owner-security-title"
+        >
+          <h2 id="owner-security-title">登录保护</h2>
+          <OwnerPasskeySettings
+            boundAt={ownerPasskeyBoundAt}
+            configured={ownerPasskeyConfigured}
+            recoveryConfigured={recoveryConfigured}
+          />
+        </section>
+      )}
+      {view === "plugins" && <>
+        {!externalServiceStatus && (
+          <p id="external-services" role="alert">无法读取行情与链上服务配置，请刷新页面重试。</p>
+        )}
+        {services.pluginManagement ? (
+          <PluginMarketplace
+            initialStatus={services.pluginManagement.status()}
+            externalServiceStatus={externalServiceStatus}
+          />
+        ) : <>
+          <p>当前运行环境不支持插件管理。</p>
+          {externalServiceStatus && <ExternalServiceSettings initialStatus={externalServiceStatus} />}
+        </>}
+      </>}
+      {view === "data" && <div className="data-maintenance-panel">
         <section className="data-maintenance-section" aria-labelledby="collection-settlement-title">
           <h2 id="collection-settlement-title">自动采集与日结</h2>
           <div className="data-maintenance-section__content">
@@ -138,16 +147,23 @@ export default async function SettingsPage({
               observations, sources: storedSources, currentDay, members: books?.members, manualRecords,
             }), imported)}
             sources={storedSources.map(({ credentialReference: _credential, ...source }) => source)}
-          />
+          >
+            {collection && <CollectionSources status={collection} />}
+          </DataChecksSettings>
         </section>
-        {externalServiceStatus ? <ExternalServiceSettings initialStatus={externalServiceStatus} /> : null}
-        {services.cryptoHistory && <section className="data-maintenance-section" aria-labelledby="crypto-history-title">
-          <h2 id="crypto-history-title">虚拟货币历史</h2>
+        <section className="data-maintenance-section" aria-labelledby="data-maintenance-title">
+          <h2 id="data-maintenance-title">数据维护</h2>
           <div className="data-maintenance-section__content">
-            <VibeLink href="/settings/crypto-history" variant="outline" prefetch={false}>导入与核对历史</VibeLink>
+            {services.cryptoHistory && (
+              <SettingsDisclosure id="crypto-history-title" title="历史导入与核对">
+                <VibeLink href="/settings/crypto-history" variant="outline" prefetch={false}>导入与核对虚拟货币历史</VibeLink>
+              </SettingsDisclosure>
+            )}
+            <SettingsDisclosure id="business-data-backup-title" title="备份与恢复">
+              <BusinessDataBackupSettings />
+            </SettingsDisclosure>
           </div>
-        </section>}
-        <BusinessDataBackupSettings />
+        </section>
       </div>}
     </WorkbenchPage>
   );

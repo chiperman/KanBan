@@ -200,10 +200,9 @@ export function BusinessDataBackupSettings() {
 
   return (
     <section
-      className="data-maintenance-section business-data-backup-settings"
+      className="business-data-backup-settings"
       aria-labelledby="business-data-backup-title"
     >
-      <h2 id="business-data-backup-title">备份与恢复</h2>
       <div className="data-maintenance-section__content">
         <p className="settings-description">
           备份业务数据与资金账本。恢复会替换当前数据；不含凭证、令牌和密钥。

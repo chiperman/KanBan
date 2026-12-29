@@ -1,3 +1,4 @@
+import { SettingsDisclosure } from "./settings-disclosure";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import type { FormalSettlementExecution, FormalSettlementSchedulerStatus } from "@/server/ports";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
@@ -9,11 +10,27 @@ export function AutomaticDailySettlementSettings({ execution, scheduler, backgro
   backgroundActive?: boolean;
   scheduler: FormalSettlementSchedulerStatus;
 }) {
+  const schedule = backgroundActive ? "后台每 15 分钟检查" : settlementSchedulerLabel[scheduler.state];
+  const scheduleError = !backgroundActive && (scheduler.state === "not-loaded" || scheduler.state === "query-failed");
+  const qualityIssue = execution?.settlementStatus && execution.settlementStatus !== "complete"
+    ? settlementQualityLabel[execution.settlementStatus] : null;
   return (
-    <section id="automatic-daily-settlement" className="automatic-daily-settlement" aria-labelledby="automatic-daily-settlement-title">
-      <h3 id="automatic-daily-settlement-title">正式日结</h3>
+    <SettingsDisclosure
+      id="automatic-daily-settlement"
+      title="自动日结"
+      className="automatic-daily-settlement"
+      summary={<>
+        <span id="automatic-daily-settlement-title">
+          {scheduleError ? <VibeStatusTag tone="error">{schedule}</VibeStatusTag> : schedule}
+        </span>
+        {execution?.outcome === "error" ? <VibeStatusTag tone="error">执行失败</VibeStatusTag>
+          : qualityIssue ? <VibeStatusTag tone="error">{qualityIssue}</VibeStatusTag>
+          : execution?.outcome === "waiting" ? <VibeStatusTag tone="warning">等待行情</VibeStatusTag> : null}
+      </>}
+    >
+      <h3>正式日结</h3>
       <dl className="security-settings__statuses">
-        <div><dt>本机调度</dt><dd><VibeStatusTag tone={backgroundActive || scheduler.state === "loaded" ? "success" : scheduler.state === "not-loaded" || scheduler.state === "query-failed" ? "error" : "muted"}>{backgroundActive ? "由后台采集每十五分钟检查" : settlementSchedulerLabel[scheduler.state]}</VibeStatusTag></dd></div>
+        <div><dt>本机调度</dt><dd><VibeStatusTag tone={backgroundActive || scheduler.state === "loaded" ? "success" : scheduleError ? "error" : "muted"}>{schedule}</VibeStatusTag></dd></div>
         <div><dt>检查时间</dt><dd>{formatShanghaiDateTime(scheduler.checkedAt)}（上海时间）</dd></div>
         <div><dt>最近执行</dt><dd>{execution ? formatShanghaiDateTime(execution.startedAt) + "（上海时间）" : "暂无执行记录"}</dd></div>
         {execution ? <>
@@ -38,6 +55,6 @@ export function AutomaticDailySettlementSettings({ execution, scheduler, backgro
           </p>
         </div>
       </VibeDisclosure>
-    </section>
+    </SettingsDisclosure>
   );
 }

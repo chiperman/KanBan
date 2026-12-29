@@ -98,7 +98,11 @@ export function GitHubPluginInstallDialog({
             取消
           </VibeButton>
           {catalog ? (
-            <VibeButton disabled={pending || blocked || !selected} type="submit">
+            <VibeButton
+              disabled={pending || blocked || !selected}
+              type="submit"
+              data-agent-confirm={`安装 ${selected?.label}（${catalog.repository} / ${catalog.release}）`}
+            >
               {installing ? "正在安装…" : "确认安装"}
             </VibeButton>
           ) : null}
