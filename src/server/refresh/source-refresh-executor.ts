@@ -5,6 +5,7 @@ import {
   abortableSyncDelay,
   abortableSyncOperation,
   AssetRequestError,
+  AssetSourcePluginExecutionError,
   assetSyncErrorMessage,
   diagnoseAssetSyncError,
   withManagedAssetRetry,
@@ -146,8 +147,9 @@ export class SourceRefreshExecutor {
         }, "failure");
         if (!saved) return "superseded";
         if (!diagnostic!.retryable || attempt === 3 || controller.signal.aborted) return "failure";
-        const delay = Math.max(500 * 2 ** (attempt - 1),
-          failure instanceof AssetRequestError ? failure.retryAfterMs ?? 0 : 0);
+        const retryAfterMs = failure instanceof AssetRequestError || failure instanceof AssetSourcePluginExecutionError
+          ? failure.retryAfterMs : null;
+        const delay = Math.max(500 * 2 ** (attempt - 1), retryAfterMs ?? 0);
         const remaining = this.sourceTimeoutMs - (performance.now() - startedAt);
         if (delay >= remaining) return "failure";
         try { await abortableSyncDelay(delay, controller.signal); }

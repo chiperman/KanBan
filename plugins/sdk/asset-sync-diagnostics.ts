@@ -42,7 +42,9 @@ export class AssetRequestError extends Error {
 }
 
 export class AssetSourcePluginExecutionError extends Error {
-  constructor(readonly diagnostic: AssetSyncDiagnostic) { super(assetSyncErrorMessage(diagnostic)); }
+  constructor(readonly diagnostic: AssetSyncDiagnostic, readonly retryAfterMs: number | null = null) {
+    super(assetSyncErrorMessage(diagnostic));
+  }
 }
 
 /** 由主程序产生的固定错误，不接受插件或供应商原始文本。 */

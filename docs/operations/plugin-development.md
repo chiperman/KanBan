@@ -50,6 +50,8 @@
 
 [插件管理器](../../src/server/asset-source-plugins/manager.ts)通过[宿主](../../src/server/asset-source-plugins/stdio-host.ts)逐行交换 JSON-RPC 2.0 消息。先 `initialize` 核对清单，再按声明调用 `authorization.preview`、`authorization.revalidate`、`assets.read` 或 `extension.call`。stdout 只写协议消息，调试信息走 stderr，均不得包含凭证或账户正文。
 
+插件可在错误响应的 `error.data.retryAfterMs` 传递服务端要求的最短等待毫秒数。宿主只接受非负安全整数，按退避和该值中较长的时间等待，超过剩余预算则停止重试。该值只用于本次调度，不写入诊断记录。
+
 - [来源目录](../../src/app/api/asset-sources/plugins/route.ts)要求所有者登录，按可用性返回表单描述。[接入流程](../../src/server/asset-source-onboarding.ts)临时加密预览材料，对前端隐藏凭证正文和持仓明细。确认时重验账户、权限、范围与初始归属，已有来源重新授权保留原身份。手工来源另按[类别与纳入范围](../../CONTEXT.md#手工余额与账本归属)处理。
 - 普通操作用独立进程，默认预算 60 秒，响应缓冲上限 8 MiB，每个普通请求最多反向调用 16 次。超时或取消清理子进程。长桥复用进程保留 CLI 登录流程和行情流，空闲 11 分钟回收，取消订阅不结束其他请求。
 - 凭证通过 stdin 传递，禁止写入命令行或日志。只传允许的语言、时区及代理变量。仅长桥额外获得 `PATH`、`HOME` 和[本机配置](../deployment.md#本机配置)中的长桥 CLI 变量。应用加密密钥、数据库连接和 Node 预加载选项不得交给集成。

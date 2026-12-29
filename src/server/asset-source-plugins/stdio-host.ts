@@ -110,8 +110,12 @@ export class PluginSession {
     const p = this.pending.get(id); if (!p) throw new Error();
     this.pending.delete(id); p.cleanup();
     if (value.error) {
-      const diagnostic = normalizeAssetSyncDiagnostic((value.error as { data?: unknown }).data);
-      p.reject(diagnostic ? new AssetSourcePluginExecutionError(diagnostic) : new Error("插件读取或只读授权校验失败"));
+      const { data } = value.error as { data?: { retryAfterMs?: unknown } };
+      const diagnostic = normalizeAssetSyncDiagnostic(data);
+      // 等待时间仅供本轮调度使用，不进入持久化诊断。
+      const delay = data?.retryAfterMs;
+      const retryAfterMs = typeof delay === "number" && Number.isSafeInteger(delay) && delay >= 0 ? delay : null;
+      p.reject(diagnostic ? new AssetSourcePluginExecutionError(diagnostic, retryAfterMs) : new Error("插件读取或只读授权校验失败"));
     } else if (!this.pkg.available()) p.reject(new AssetSourcePluginUnavailableError());
     else p.resolve(value.result);
     this.releaseIdle();

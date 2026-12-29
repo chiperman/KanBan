@@ -124,13 +124,14 @@ export function mapBinanceSnapshot(input: {
 
 async function collectEarnPages(
   kind: "flexible" | "locked",
+  firstPage: unknown,
   fetchPage: (current: number) => Promise<unknown>,
 ): Promise<unknown[]> {
   const pages: unknown[] = [];
   let collected = 0;
   let expectedTotal: number | null = null;
   for (let current = 1; current <= 100; current += 1) {
-    const page = record(await fetchPage(current), `Binance ${kind} Earn 分页`);
+    const page = record(current === 1 ? firstPage : await fetchPage(current), `Binance ${kind} Earn 分页`);
     const total = integer(page.total, "total");
     if (expectedTotal === null) expectedTotal = total;
     if (total !== expectedTotal) {
@@ -196,14 +197,16 @@ async function readFullSnapshot(input: {
 }): Promise<{ snapshot: AssetSnapshot; account: JsonRecord }> {
   await input.client.syncTime();
   validateBinanceReadOnlyPermissions(await input.client.permissions());
-  const spotAccount = await input.client.spotAccount();
-  const fundingAssets = await input.client.fundingAssets();
+  const [spotAccount, fundingAssets] = await input.client.accountBalances();
+  const [flexibleFirst, lockedFirst] = await input.client.earnFirstPages();
   const flexiblePages = await collectEarnPages(
     "flexible",
+    flexibleFirst,
     (page) => input.client.flexiblePage(page),
   );
   const lockedPages = await collectEarnPages(
     "locked",
+    lockedFirst,
     (page) => input.client.lockedPage(page),
   );
   const walletBalances = await input.client.walletBalances();
