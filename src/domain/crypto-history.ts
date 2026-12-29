@@ -1,6 +1,5 @@
 import type { CryptoHistoryBasis, CryptoHistoryEvidence, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
-import { shanghaiDay, sourceTrendClassTotals, withDailyConversions } from "@/domain/daily-asset-snapshots";
-import type { ScopedObservations } from "@/domain/total-asset-trend";
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { decimalAdd, decimalSubtract } from "@/domain/decimal";
 import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
 
@@ -19,16 +18,6 @@ export function usableCryptoObservation(day: string, row?: DailyAssetSourceSnaps
   return !!row?.complete && (row.status ?? "complete") === "complete" && row.total.USD != null &&
     Number.isFinite(Date.parse(row.capturedAt)) && shanghaiDay(row.capturedAt) === day;
 }
-
-export function preferSourceHistory(row: ImportedAssetSourceHistoryObservation, observed?: DailyAssetSourceSnapshot): DailyAssetSourceSnapshot | undefined {
-  const { day, cryptoHistory, ...snapshot } = row;
-  if (!cryptoHistory) return row.kind === "longbridge" ? snapshot : observed;
-  if (observed && (observed.sourceId !== row.sourceId || observed.kind !== row.kind)) return observed;
-  if (!verifiedCryptoBasis(cryptoHistory.basis) && usableCryptoObservation(day, observed)) return observed;
-  return { ...snapshot, historyBasis: cryptoHistory.basis };
-}
-
-export type CryptoHistoryByDay = Map<string, Map<string, DailyAssetSourceSnapshot>>;
 
 export function needsCryptoHistoryStart(member: BookMember) {
   return member.bookId === "crypto" && member.confirmed && member.fromDay === null;
@@ -52,30 +41,6 @@ export function cryptoHistoryMembers(members: BookMember[], history: ImportedAss
     if (!needsCryptoHistoryStart(member) || !fromDay) return member;
     return { ...member, fromDay };
   });
-}
-
-// 组合只校准实际观测要求的分项。账本还可在独立日期逐项核对，不向总览补造快照。
-export function projectCryptoHistory(
-  scoped: ScopedObservations, history: readonly ImportedAssetSourceHistoryObservation[], mode: "portfolio" | "book",
-) {
-  const byDay: CryptoHistoryByDay = new Map();
-  const observations = new Map(scoped.map(row => [row.observation.day, row]));
-  for (const item of history) {
-    if (!item.cryptoHistory) continue;
-    const { day, sourceId } = item;
-    const existing = observations.get(day);
-    if (mode === "portfolio" && (!existing?.expected.has(sourceId) || !item.complete)) continue;
-    const observed = existing?.byId.get(sourceId);
-    const selected = preferSourceHistory(item, observed);
-    if (!selected || selected === observed) continue;
-    let sources = byDay.get(day);
-    if (!sources) byDay.set(day, sources = new Map(existing?.byId));
-    const value = existing ? withDailyConversions(selected, existing.observation) : selected;
-    sources.set(sourceId, mode === "portfolio" ? {
-      ...value, assetClassTotals: sourceTrendClassTotals({ kind: item.kind, investmentBookId: "crypto" }, value),
-    } : value);
-  }
-  return byDay;
 }
 
 export type CryptoHistorySource = {

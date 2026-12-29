@@ -1,3 +1,4 @@
+import { after } from "next/server.js";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
@@ -67,7 +68,8 @@ export const POST = ownerWrite(async (services, request) => {
   });
   if (!report.skipped && report.sourceResults?.some(result =>
     result.outcome !== "superseded" && sources.get(result.sourceId) === "longbridge")) {
-    await services.longbridgeDailyAssets?.run();
+    const history = services.longbridgeDailyAssets;
+    if (history) after(() => history.run());
   }
   return Response.json(report);
 });

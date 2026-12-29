@@ -77,11 +77,17 @@ Lido 排队中的未领取申请用申请量，可领取时用检查点和 `getC
 
 ### 长桥逐日资产
 
-[逐日读取](../../src/server/asset-sources/longbridge-daily-assets.ts)只对显式启用的来源生效，绑定真实账户和首日。按已结束的上海自然日读取 `/v1/portfolio/profit-analysis-summary` 的美元 `ending_asset_value`。当前日沿用实时观测，不用 `invest_amount`、平台收益或今日汇率补历史本金。
+[长桥集成](../../plugins/longbridge/src/market-close.ts)使用当前已绑定的 CLI 只读查询美港交易日历、JSON 日结单和常规时段不复权日线。读取前后都核对账户。SDK 单独连接、加密 PDF、无法确认归属的结单不参与校准。仅支持单一港元汇总、结单内有唯一美元兑港元汇率且现金与市值能核对净值的整户结单。美元按单内汇率折至美分，港币用结单原额，人民币只用对应趋势保存的历史汇率。平台收益分析、成交额和持仓明细均不参与净值加总。
 
-网页和后台共用租约。每轮跨来源最多请求七日，失败也计数，总预算 45 秒。请求串行，失败来源至少等待五分钟。成功逐日保存，恢复后从缺失日继续。
+复用[正式日结时刻](../../src/domain/formal-settlement-schedule.ts)，按纽约当地交易日和半日市判断收盘。香港出单日须落在该场美股结束后、下一场结束前对应的香港交易日内。美股成交日期必须一致，无成交时用结单美股收盘价与常规日线唯一匹配，无法区分的交易日保留原记录并标待结算。交收日只供核对。休市不生成收盘估值。
 
-[落库](../../src/server/persistence/sqlite-longbridge-daily-assets.ts)在事务内替换同日美股估值和来源历史，保留本金与其他账本。只校准已有组合观测中的长桥分量，缺少历史折算依据时保留缺失，不创建整套组合历史或正式日结。原始响应按账户和日期保存在实例数据目录的 `provider-history/longbridge/`。重试覆盖同日文件，不额外保留旧估值副本。
+在已构建的副本中设置绝对路径 `KANBAN_DATA_DIR`，先备份并在隔离副本核对。运行 [管理命令](../../scripts/longbridge-market-close.ts) 时要求实例只有一个长桥来源。
+
+- `pnpm longbridge:close enable YYYY-MM-DD` 核对 CLI 和已确认的美股成员后启用。实际范围受首日、账本期初与唯一已确认来源的计入区间共同限制。
+- `pnpm longbridge:close run` 执行一轮。网页刷新响应后和后台共用[补取任务](../../src/server/asset-sources/longbridge-daily-assets.ts)，每轮最多七日，限时 45 秒。读取失败五分钟后重试，近七日未出单每十五分钟重查、已确认每六小时复核。较早缺口每周重查，较早日结每三十天复核。
+- `pnpm longbridge:close status` 查看启用状态、已确认范围、待结算日期和下批计划。`pnpm longbridge:close disable` 撤销在途写入并恢复原读数，保留归档。
+
+[写事务](../../src/server/persistence/sqlite-longbridge-daily-assets.ts)复核租约、连接与计入区间。按来源和交易日在 SQLite 独立保存结单摘要、日期证据、金额、汇率和历次修订，不存文件键或成交明细。首次基准、原趋势、导入原件、资金和组合正式日结均不改写。只在读取时校准历史，不为缺少组合观测的日期补造组合快照。结单归档随 SQLite 备份，业务 JSON 备份不含本机日结，恢复后需重新启用。永久删除来源时清除归档。
 
 ## 排查接入失败
 

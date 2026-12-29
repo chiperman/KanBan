@@ -43,7 +43,9 @@ export function snapshotHistory(observations: DailyAssetTrendObservation[], ledg
     // 历史明细展示所有报价，折算依赖同一货币对的首条报价。
     rates: (row.exchangeRates ?? []).map(({ baseCurrency, quoteCurrency, rate, source, observedAt }) =>
       [baseCurrency, quoteCurrency, rate, source, observedAt] as const),
-    sources: row.sources.map(({ sourceId, label, total }) => ({ key: sourceId, label, total })),
+    sources: row.sources.map(({ sourceId, label, total, marketClose }) => ({
+      key: sourceId, label: marketClose === "pending" ? label + " · 待结算" : label, total,
+    })),
   })).filter(row => row.total.USD != null || row.total.CNY != null || row.total.HKD != null)
     .sort((a, b) => a.day.localeCompare(b.day) || compareObservationTimes(a.capturedAt, b.capturedAt));
   return { rows, ledgers, since };

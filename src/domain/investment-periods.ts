@@ -1,3 +1,4 @@
+import { offsetDay } from "./calendar-day";
 import { indexScopeChanges, investmentGain, performanceBasis } from "./valuation-scope";
 import { decimalAdd, decimalMultiply, decimalSubtract } from "./decimal";
 import { createDailyCashflowTotals, modifiedDietzReturn } from "./investment-cashflows";
@@ -26,9 +27,7 @@ function sum(values: (string | null)[]) {
   return values.length && values.every(value => value !== null) ? decimalAdd(...values) : null;
 }
 
-export function offsetDay(day: string, offset: number) {
-  return new Date(Date.parse(day) + offset * 86400000).toISOString().slice(0, 10);
-}
+export { offsetDay };
 
 // 将同一个前缀和用于日、月、年和走势图，避免每个格子重新遍历全部资金记录。
 function indexFunding(records: BookRecord[], start: string) {

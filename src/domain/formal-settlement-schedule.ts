@@ -121,7 +121,7 @@ export function settlementMarketForSymbol(
     : null;
 }
 
-function marketClose(
+export function marketClose(
   day: string,
   market: SecuritiesMarket,
   calendar: MarketTradingDays,

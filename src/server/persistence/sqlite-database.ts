@@ -16,7 +16,8 @@ import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { manualAssetRecordChange } from "@/domain/manual-asset-records";
 import { SqliteLongbridgeDailyAssets } from "./sqlite-longbridge-daily-assets";
 import { sourceRefreshLeaseKey } from "./sqlite-refresh-state-store";
-import type { LongbridgeDailyAsset, LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
+import type { MarketCloseResult } from "../../../plugins/sdk/longbridge-market-close";
+import type { LongbridgeDailyAssetsConfig } from "@/server/asset-sources/longbridge-daily-assets";
 
 import { type BusinessDataState } from "@/server/backup/business-data-backup";
 import type { InvestmentCashflowStore } from "@/server/investment-cashflows";
@@ -45,7 +46,7 @@ export class SqliteDashboardDatabase
     const { readModel, transactions, observations, investmentBooks } = this.stores;
     const plan = () => planCryptoHistory(today, {
       accounts: readModel.listSourcesSync(),
-      history: readModel.listImportedSourceHistoryObservationsSync(),
+      history: readModel.listImportedSourceHistoryObservationsSync(false),
       observations: readModel.listDailyAssetTrendObservationsSync(),
       state: investmentBooks.preview(),
       manualRecords: readModel.listManualAssetRecordsSync(),
@@ -68,17 +69,13 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.sourceConnections.detachLongbridgeArchive(cleanupId, account, detach));
   }
   async claimLongbridgeDailyAssets(token: string, now: string) { return this.transaction(() => this.longbridgeDailyAssets.claim(token, now)); }
-  async ownsLongbridgeDailyAssets(token: string, now: string) { return this.longbridgeDailyAssets.owns(token, now); }
+  longbridgeMarketCloseEnabled(id: string) { return this.longbridgeDailyAssets.enabled(id); }
   async releaseLongbridgeDailyAssets(token: string) { this.transaction(() => this.longbridgeDailyAssets.release(token)); }
-  async saveLongbridgeDailyAssets(
-    config: LongbridgeDailyAssetsConfig, rows: LongbridgeDailyAsset[], now: string, token?: string,
-    publishArchive?: () => undefined,
-  ) {
-    return this.transaction(() => {
-      const result = this.longbridgeDailyAssets.save(config, rows, now, token);
-      publishArchive?.();
-      return result;
-    });
+  configureLongbridgeMarketClose(sourceId: string, fromDay: string, enabled: boolean) {
+    this.transaction(() => this.longbridgeDailyAssets.configure(sourceId, fromDay, enabled));
+  }
+  async saveLongbridgeDailyAssets(config: LongbridgeDailyAssetsConfig, rows: MarketCloseResult[], now: string, token: string) {
+    this.transaction(() => this.longbridgeDailyAssets.save(config, rows, now, token));
   }
 
   longbridgeAccount(sourceId: string): LongbridgeAccountIdentity | null {
@@ -310,7 +307,7 @@ export class SqliteDashboardDatabase
   async listImportedSourceHistoryObservations(): Promise<
     ImportedAssetSourceHistoryObservation[]
   > {
-    return this.stores.readModel.listImportedSourceHistoryObservationsSync();
+    return this.stores.transactions.read(() => this.stores.readModel.listImportedSourceHistoryObservationsSync());
   }
 
   async listManualAssetRecords(): Promise<ManualAssetRecord[]> {
@@ -391,7 +388,7 @@ export class SqliteDashboardDatabase
       assetSources: this.stores.readModel.listSourcesSync(),
       dailyAssetSnapshots: this.stores.readModel.listDailyAssetSnapshotsSync(),
       dailyAssetTrendObservations: this.stores.readModel.listDailyAssetTrendObservationsSync(),
-      importedAssetSourceHistoryObservations: this.stores.readModel.listImportedSourceHistoryObservationsSync(),
+      importedAssetSourceHistoryObservations: this.stores.readModel.listImportedSourceHistoryObservationsSync(false),
       investmentCashflows: this.stores.readModel.listInvestmentCashflowsSync(),
       manualAssetRecords: this.stores.readModel.listManualAssetRecordsSync(),
       formalDailySettlements: this.stores.readModel.listFormalDailySettlementsSync(),
@@ -419,7 +416,7 @@ export class SqliteDashboardDatabase
     refreshState.clear();
     for (const { key } of metadata.listByPrefix(sourceRefreshLeaseKey(""))) refreshState.revokeLease(key);
     refreshState.revokeLease("background_collection_lease");
-    this.longbridgeDailyAssets.revoke();
+    this.longbridgeDailyAssets.resetAfterRestore();
     const previous = this.collectionState();
     if (previous) metadata.set("background_collection_state", JSON.stringify(initialCollectionState(previous.checkedAt, previous)));
   }

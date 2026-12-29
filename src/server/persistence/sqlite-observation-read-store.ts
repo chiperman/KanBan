@@ -1,4 +1,5 @@
-import { preferSourceHistory } from "@/domain/crypto-history";
+import { marketCloseHistory } from "./sqlite-longbridge-daily-assets";
+import { preferSourceHistory } from "@/domain/source-history-projection";
 import type { AssetExchangeRate } from "@/domain/assets";
 import { hasAllDailyAmounts, hasDailyAmount } from "@/domain/daily-asset-snapshots";
 import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
@@ -70,16 +71,19 @@ export class SqliteObservationReadStore {
     return this.listDailyObservationsSync("daily_asset_trend_observations", "daily_asset_source_trend_observations", day);
   }
 
-  listImportedSourceHistoryObservationsSync(query?: AssetSourceDetailQuery): ImportedAssetSourceHistoryObservation[] {
+  listImportedSourceHistoryObservationsSync(query?: AssetSourceDetailQuery, includeCloses = true): ImportedAssetSourceHistoryObservation[] {
     const { where, args } = observationFilters(query);
     const rows = this.database.prepare(`
       SELECT * FROM imported_asset_source_history_observations
       ${where} ${query ? "AND (kind = 'longbridge' OR crypto_history_json IS NOT NULL)" : ""}
       ORDER BY day, source_id
     `).all(...args) as SqliteRow[];
-    return rows.map(row => ({ day: row.day as string, ...sourceFields(row),
+    const history = rows.map(row => ({ day: row.day as string, ...sourceFields(row),
       ...(row.crypto_history_json && { cryptoHistory: JSON.parse(row.crypto_history_json as string) }),
     }));
+    if (!includeCloses) return history;
+    return [...history, ...marketCloseHistory(this.database, query?.sourceId).filter(r =>
+      (!query?.from || r.day >= query.from) && (!query?.to || r.day <= query.to))];
   }
 
   sourceTrend(query: AssetSourceDetailQuery, records: ManualAssetRecord[]) {
@@ -135,7 +139,8 @@ export class SqliteObservationReadStore {
         WHERE source_id = ? AND (kind = 'longbridge' OR crypto_history_json IS NOT NULL)
       )
     `).get(sourceId, sourceId);
-    return typeof row?.day === "string" ? row.day : undefined;
+    const first = marketCloseHistory(this.database, sourceId).find(r => r.complete)?.day;
+    return typeof row?.day === "string" && (!first || row.day < first) ? row.day : first;
   }
 
   private listDailyObservationsSync(

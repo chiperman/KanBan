@@ -65,7 +65,7 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
    checkCli: sourceId => call("checkCli", [sourceId]),
    sdkAuthorizationExpiry: () => call("sdkAuthorizationExpiry", []),
    renewSdkAuthorization: () => call("renewSdkAuthorization", []),
-   readDailyAsset: (source, account, day, signal) => call("dailyAsset", [source, account, day], signal),
+   readDailyAsset: (source, account, days, signal) => call("dailyAsset", [source, account, days], signal),
    holdingCandlesticks: { readCandlesticks: input => call("holdingCandlesticks", [input]), readFiveDayTrend: input => call("holdingTrend", [input]) },
    benchmarkCandlesticks: { readDailyCandlesticks: input => call("benchmarkCandlesticks", [input]) },
    settlementCandles: { readDailyCandles: input => call("settlementCandles", [input]) },
