@@ -96,7 +96,7 @@ pnpm deploy:manual "$sha" --check
 
 ### 旧数据与历史导入
 
-旧 JSON 不在启动时自动导入。[`pnpm migrate:json-to-sqlite <dashboard.sqlite> <dashboard.json> <cards.json>`](../scripts/migrate-json-to-sqlite.ts)要求目标库为空，并备份原文件。
+旧 JSON 不在启动时自动导入。[`pnpm migrate:json-to-sqlite <dashboard.sqlite> <dashboard.json> <cards.json>`](../scripts/migrate-json-to-sqlite.ts)要求目标库为空，并备份原文件。备份前和取得目标库写锁后各检查一次。若发现业务记录、日结执行记录或结构版本以外的元数据，迁移会拒绝覆盖，请指定新的空库。
 
 日常历史导入使用收益页的「管理记录」。[来源历史导入脚本](../scripts/import-source-investment-history.ts)只支持尚未初始化三本账的旧库中的手工来源和长桥账户。以下命令默认只读分析，追加 `--apply` 才会备份并导入。结果中可能含账户信息，不要公开转发。
 
