@@ -1,11 +1,13 @@
 import { startTransition, useEffect, useState } from "react";
 import { preload } from "react-dom";
 import type { PortfolioData, RelatedViews } from "@/server/portfolio";
+import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { useAssetRefreshLifecycle } from "./asset-refresh-provider";
 import { preloadWorkspaces } from "./portfolio-views";
 import { lockOnUnauthorizedResponse } from "./owner-request-lock";
 
 const PERFORMANCE_URL = "/api/portfolio?view=performance";
+const NOTICE_BATCH_MS = 100;
 const REVALIDATE_AFTER_HIDDEN_MS = 60_000;
 
 type Snapshot = {
@@ -76,7 +78,26 @@ export function usePortfolioData(initial: PortfolioData) {
     const lifetime = new AbortController();
     const scriptsQueued = preloadWorkspaces(!initial.overview && !initial.performance, lifetime.signal);
 
+    let invalidated = false;
+    let noticeTimer: number | undefined;
+
+    function cancelNoticeTimer() {
+      window.clearTimeout(noticeTimer);
+      noticeTimer = undefined;
+    }
+
+    function flushInvalidation() {
+      cancelNoticeTimer();
+      if (invalidated && document.visibilityState === "visible" && refreshingSince === undefined) {
+        void load(true);
+      }
+    }
+
     async function load(refresh: boolean) {
+      if (refresh) {
+        invalidated = false;
+        cancelNoticeTimer();
+      }
       pending?.abort();
       const controller = new AbortController();
       pending = controller;
@@ -99,7 +120,8 @@ export function usePortfolioData(initial: PortfolioData) {
           const result: PortfolioData | RelatedViews = await response.json();
           if (controller.signal.aborted) return;
           if (!refresh && result.revision !== initial.revision) {
-            void load(true);
+            // 预取版本不匹配也只标记失效，交给 finally 或切回前台时统一补读。
+            invalidated = true;
             return;
           }
           if (refresh !== ("sources" in result)) throw new Error();
@@ -112,31 +134,49 @@ export function usePortfolioData(initial: PortfolioData) {
       } catch {
         if (!controller.signal.aborted) setSnapshot({ initial, data, error: refresh ? "refresh" : "preload" });
       } finally {
-        if (pending === controller) refreshingSince = undefined;
+        if (pending === controller) {
+          pending = undefined;
+          refreshingSince = undefined;
+          // 读取开始后才收到的变更仍需补读，连续通知不打断在途刷新。
+          if (invalidated && noticeTimer === undefined) flushInvalidation();
+        }
       }
     }
-    const unbind = bindReload(options => {
-      // 跨日恢复时 pageshow、focus 和 visibilitychange 可能先后抵达。
-      if (options && refreshingSince !== undefined && refreshingSince >= options.since) return;
-      void load(true);
+    const unbind = bindReload({
+      reload(options) {
+        // 跨日恢复时 pageshow、focus 和 visibilitychange 可能先后抵达。
+        if (options && refreshingSince !== undefined && refreshingSince >= options.since) return;
+        void load(true);
+      },
+      invalidate() {
+        invalidated = true;
+        if (document.visibilityState === "visible" && noticeTimer === undefined) {
+          noticeTimer = window.setTimeout(flushInvalidation, NOTICE_BATCH_MS);
+        }
+      },
     });
     let hiddenAt: number | undefined;
     function foreground() {
       if (document.visibilityState !== "visible") hiddenAt = Date.now();
       else {
         // 长时间离开后核对后台采集和其他设备的写入，不在三个页签之间重复读取。
-        if (hiddenAt !== undefined && Date.now() - hiddenAt >= REVALIDATE_AFTER_HIDDEN_MS) reload({ since: hiddenAt });
+        if (invalidated) flushInvalidation();
+        else if (hiddenAt !== undefined && Date.now() - hiddenAt >= REVALIDATE_AFTER_HIDDEN_MS) reload({ since: hiddenAt });
         hiddenAt = undefined;
       }
     }
     document.addEventListener("visibilitychange", foreground, { signal: lifetime.signal });
     // 总览文档已开始预载收益。挂载后直接消费响应，避免排在图表的布局和首次点击之后。
     void load(false);
-    return () => {
+    function dispose() {
       lifetime.abort();
       unbind();
+      cancelNoticeTimer();
+      invalidated = false;
       pending?.abort();
-    };
+    }
+    window.addEventListener(OWNER_LOCK_EVENT, dispose, { signal: lifetime.signal });
+    return dispose;
   }, [initial, bindReload, reload]);
   const result = snapshot.initial === initial ? snapshot : { data: initial, error: undefined };
   return { data: result.data, error: result.error, reload: () => reload() };
