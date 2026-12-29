@@ -34,13 +34,17 @@ export function prepareBookBalances(
         carried: amount !== null && record && record.day !== day ? record.day : undefined,
       };
     });
-    if (!visible) {
-      const counts = new Map<string, number>();
-      for (const row of rows) {
-        const ordinal = (counts.get(row.label) ?? 0) + 1;
-        counts.set(row.label, ordinal);
-        if (ordinal > 1) row.label += " " + ordinal;
+    // 金额排序前按成员顺序区分同名账户，避开已有的自定义名称。
+    const names = new Set(rows.map(row => row.label));
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const label = row.label;
+      let ordinal = (counts.get(label) ?? 0) + 1;
+      if (ordinal > 1) {
+        while (names.has(label + " " + ordinal)) ordinal++;
+        row.label = label + " " + ordinal;
       }
+      counts.set(label, ordinal);
     }
     const available = rows.filter((row): row is typeof row & { amount: string } => row.amount !== null);
     const incomplete = available.length !== active.length;
