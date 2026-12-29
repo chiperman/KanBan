@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef } from "react";
+import { memo, useMemo } from "react";
 import { Curve } from "recharts";
 
 import { TrendDotPattern } from "@/ui/trend-dot-pattern";
@@ -51,7 +51,6 @@ export const TrendLines = memo(function TrendLines({
   historical?: TrendLine | null;
   comparisons?: TrendLine[];
 }) {
-  const path = useRef<SVGPathElement>(null);
   const funded = useMemo(() => data.some(point => point.events?.length), [data]);
   const { points, aligned } = useLinePoints(bounds, values, funded ? data : undefined);
   const end = points.at(-1);
@@ -63,7 +62,7 @@ export const TrendLines = memo(function TrendLines({
           layout="horizontal" fill={`url(#${dots})`} stroke="none" />
       )}
       {points.length > 1 && (
-        <Curve pathRef={path} className="recharts-line-curve" points={points} type={type}
+        <Curve className="recharts-line-curve" points={points} type={type}
           layout="horizontal" fill="none" stroke={ink} strokeWidth={2}
           filter={glow ? `url(#${glow})` : undefined} strokeLinecap="round" strokeLinejoin="round" />
       )}
@@ -71,7 +70,7 @@ export const TrendLines = memo(function TrendLines({
         cx={end.x} cy={end.y} r={5} fill="var(--surface)" stroke={ink} strokeWidth={2.4} />}
       {comparisons?.map(line => <ComparisonLine key={line.stroke} line={line} bounds={bounds} />)}
       {funded && aligned && (
-        <FundingEventOverlay points={data} vertices={points} bounds={bounds} pathRef={path} type={type} />
+        <FundingEventOverlay points={data} vertices={points} bounds={bounds} type={type} />
       )}
     </>
   );

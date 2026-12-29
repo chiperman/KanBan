@@ -26,10 +26,10 @@ const { outputFiles } = await build({
           ".SPX.US": String(i / 40), ".NDX.US": String(i / 3),
         })),
       };
-      // 双指数仅覆盖后半段，原先缺估值的资金日成为对比起点。
+      // 双指数起算日后移，首个资金日不再覆盖，缺估值日仍在曲线内。
       const later = {
-        ...comparison, baselineDay: points[3].day,
-        points: comparison.points.slice(3).map((point, i) => i ? point : { ...point, assets: "0" }),
+        ...comparison, baselineDay: points[2].day,
+        points: comparison.points.slice(2).map((point, i) => i ? point : { ...point, assets: "0" }),
       };
       window.duration = TREND_CHART_ANIMATION_DURATION;
       window.draw = (enabledSymbols, loading = false) => flushSync(() => root.render(
