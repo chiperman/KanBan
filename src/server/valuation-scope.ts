@@ -154,19 +154,26 @@ export function reconcileManualScope(state: InvestmentBookState, facts: Investme
   for (const member of state.members) {
     const { sourceId, bookId, fromDay, toDay } = member;
     if (!member.confirmed || !manual.has(sourceId) || (fromDay && fromDay === toDay)) continue;
-    const opening = activeBookRecords(state, bookId).find(row => row.kind === "opening");
-    if (reconcileManualJoin(state, facts, member, changes, opening?.day)) changed = true;
+    const opening = openingDay(state, member);
+    if (reconcileManualJoin(state, facts, member, changes, opening)) changed = true;
     if (!toDay) continue;
-    let exit = changes.find(row => row.reason === "exit" && row.sourceId === sourceId && row.day === toDay);
+    const exit = changes.find(row => row.reason === "exit" && row.sourceId === sourceId && row.day === toDay);
     if (!exit) {
-      if (!opening || toDay < opening.day) continue;
-      // 旧账先退出后补期初时两端均可能缺失。只在能证明是历史退出时取前日原件。
-      const valuationDay = toDay < shanghaiDay(opening.recordedAt) ? offsetDay(toDay, -1) : null;
-      exit = { reason: "exit", sourceId, bookId, day: toDay, valuationDay, requiresExactBalance: true, amount: null };
-      changes.push(exit);
+      if (!opening || toDay < opening) continue;
+      // 补录期初的时间不能区分实时退出和回溯退出。没有退出证据时只恢复范围。
+      changes.push({ reason: "exit", sourceId, bookId, day: toDay, valuationDay: null, amount: null });
       changed = true;
+      continue;
     }
     if (exit.reason !== "exit") continue;
+    if (exit.requiresExactBalance) {
+      // 旧推断标记表示估值日来自期初录入时间，派生的金额也不能再用来反证日期。
+      delete exit.requiresExactBalance;
+      exit.valuationDay = null;
+      exit.amount = null;
+      changed = true;
+      continue;
+    }
     if (exit.valuationDay === undefined) {
       const candidates = matchingExitDays(facts, member, exit.day, exit.amount);
       // 两日同额时保留已知金额，不在任一端变动后改认另一天。
@@ -180,7 +187,7 @@ export function reconcileManualScope(state: InvestmentBookState, facts: Investme
       }
       continue;
     }
-    const value = manualValue(facts, member, exit.valuationDay, exit.requiresExactBalance);
+    const value = manualValue(facts, member, exit.valuationDay);
     const amount = value === null ? null : decimalSubtract("0", value);
     if (exit.amount !== amount) {
       exit.amount = amount;
