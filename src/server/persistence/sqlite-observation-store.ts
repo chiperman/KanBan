@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { buildDailyAssetSnapshot, dailyTotals, manualDailySource, mergeDailyTrendObservation } from "@/domain/daily-asset-snapshots";
+import { buildDailyAssetSnapshot, sourceSnapshot, dailyTotals, manualDailySource, mergeDailyTrendObservation } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import type { SqliteDashboardReadModel } from "@/server/persistence/sqlite-read-model";
 import type { AssetSourceSummary, DailyAssetSnapshot, DailyAssetSourceSnapshot, DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation } from "@/server/ports";
@@ -168,6 +168,17 @@ export class SqliteObservationStore {
   recordSource(sourceId: string, capturedAt: string) {
     const sources = this.readModel.listSourcesSync(sourceId);
     this.record(buildDailyAssetSnapshot(sources, capturedAt, new Set([sourceId])), true);
+  }
+
+  revalueWallet(source: AssetSourceSummary, day: string) {
+    const rates = this.trendRates(day);
+    if (!rates || !this.database.prepare(
+      "SELECT 1 FROM daily_asset_source_trend_observations WHERE day = ? AND source_id = ?",
+    ).get(day, source.id)) return;
+    // 关注范围变化后，旧范围的完整金额不能继续覆盖新范围的缺价状态。
+    const observation = sourceSnapshot(source, day, rates);
+    this.writeSources("trend", day, [observation]);
+    this.recalculateTrend(day);
   }
 
   updateManualTrend(source: AssetSourceSummary, { day, record }: ManualTrendChange) {

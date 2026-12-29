@@ -155,7 +155,7 @@ function revalueSecurities(
     );
     if (sourceMarketValue === null ||
         (!rebuildReportedTotal && holding.sourceMarketValue === null)) {
-      diagnostics.push(`${holding.symbol} 缺少收盘价折算所需汇率或来源估值`);
+      diagnostics.push(`${holding.symbol} 缺少收盘价折算所需汇率或账户估值`);
       return {
         ...holding,
         currentPrice: price,
@@ -271,14 +271,14 @@ export class ReadOnlyFormalSettlementSourceCapture
     const guard = this.assetSources?.refreshGuard;
     const token = randomUUID();
     const lease = () => ({ sourceId: input.source.id, token, now: this.clock.now().toISOString() });
-    if (guard && !await guard.claim({ ...lease(), leaseMs: this.timeoutMs + 5_000 })) throw new Error("来源正在刷新，等待下次日结检查");
+    if (guard && !await guard.claim({ ...lease(), leaseMs: this.timeoutMs + 5_000 })) throw new Error("账户正在刷新，等待下次日结检查");
     const controller = new AbortController();
     const assertCurrent = async () => {
       controller.signal.throwIfAborted();
       if (this.assetSources) {
         const current = await readRefreshSource(this.assetSources, input.source, lease);
-        if (current === "lease-lost") throw new Error("来源读取租约失效");
-        if (current === "source-changed") throw new Error("来源连接已变化");
+        if (current === "lease-lost") throw new Error("账户读取租约失效");
+        if (current === "source-changed") throw new Error("账户连接已变化");
         controller.signal.throwIfAborted();
       }
     };
@@ -310,7 +310,7 @@ export class ReadOnlyFormalSettlementSourceCapture
           new Promise<never>((_, reject) => {
             timeout = setTimeout(() => {
               controller.abort();
-              reject(new Error(`日结来源读取超时（${this.timeoutMs}ms）`));
+              reject(new Error(`日结账户读取超时（${this.timeoutMs}ms）`));
             }, this.timeoutMs);
           }),
         ]);
@@ -405,7 +405,7 @@ export class MarketCloseFormalDailySettlement
           return {
             source,
             snapshot: null,
-            diagnostic: "日结来源读取失败",
+            diagnostic: "日结账户读取失败",
           };
         }
       }),
@@ -513,7 +513,7 @@ export class MarketCloseFormalDailySettlement
 
     const captureErrors = captures.flatMap((capture) =>
       capture.snapshot === null
-        ? [`${capture.source.label}：${capture.diagnostic ?? "日结来源读取失败"}`]
+        ? [`${capture.source.label}：${capture.diagnostic ?? "日结账户读取失败"}`]
         : [],
     );
     if (captureErrors.length > 0) return { outcome: "error", reason: "source-read-failed" };
@@ -574,7 +574,7 @@ export class MarketCloseFormalDailySettlement
     const status = complete ? "complete" : "incomplete";
     const diagnostics = formatDiagnostics([
       ...valuationDiagnostics,
-      ...(status === "complete" ? [] : ["存在未完整折算或来源证据"]),
+      ...(status === "complete" ? [] : ["存在未完整折算或账户记录"]),
     ]);
     return this.recordIfAbsent({
       anchor,
@@ -626,7 +626,7 @@ export class MarketCloseFormalDailySettlement
       anchor,
       capturedAt,
       status: "incomplete",
-      diagnostic: "存在不能取得官方日 K 常规盘收盘的证券来源",
+      diagnostic: "存在不能取得官方日 K 常规盘收盘的证券账户",
       total: { USD: null, CNY: null, HKD: null },
       exchangeRates: [],
       sources: [],

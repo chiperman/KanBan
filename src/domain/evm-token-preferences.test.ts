@@ -69,28 +69,21 @@ function source(): AssetSourceSummary {
   };
 }
 
-test("EVM 观察钱包可忽略已估值 ERC-20 和原生币，但仍保留来源总额", () => {
-  const initial = source();
-  const token = "evm:1:0x6051c1354ccc51b4d561e43b02735deae64768b8";
-  const tokenIgnored = updateEvmTokenPreferences(initial, [token], "ignored");
-  assert.deepEqual(tokenIgnored.ignoredAssetKeys, [token]);
-
-  const nativeIgnored = updateEvmTokenPreferences(
-    { ...initial, ignoredAssetKeys: tokenIgnored.ignoredAssetKeys },
-    ["evm:1:native"],
-    "ignored",
-  );
-  assert.deepEqual(nativeIgnored.ignoredAssetKeys, [
-    token,
-    "evm:1:native",
-  ].sort());
-  assert.deepEqual(
-    portfolioSourceTotal({
-      ...initial,
-      ignoredAssetKeys: nativeIgnored.ignoredAssetKeys,
-    }),
-    { amount: "5519", currency: "USD" },
-  );
+test("原生币默认计入，已报价的同名合约只有明确关注后才计入钱包与组合", () => {
+  const wallet = source();
+  const token = wallet.snapshot.holdings[1]!.sourceAsset!;
+  wallet.snapshot.holdings[1]!.symbol = "ETH";
+  assert.equal(portfolioSourceTotal(wallet).amount, "5000");
+  assert.equal(buildTotalValuation([wallet], "USD", "source").amount, "5000");
+  Object.assign(wallet, updateEvmTokenPreferences(wallet, [token], "included"));
+  assert.equal(portfolioSourceTotal(wallet).amount, "19763.31798662999");
+  Object.assign(wallet, updateEvmTokenPreferences(wallet, ["evm:1:native"], "ignored"));
+  assert.equal(portfolioSourceTotal(wallet).amount, "14763.31798662999");
+  Object.assign(wallet, updateEvmTokenPreferences(wallet, [token], "ignored"));
+  assert.equal(portfolioSourceTotal(wallet).amount, "0");
+  Object.assign(wallet, updateEvmTokenPreferences(wallet, ["evm:1:native"], "included"));
+  assert.equal(portfolioSourceTotal(wallet).amount, "5000");
+  assert.throws(() => updateEvmTokenPreferences(wallet, [token.replace("evm:1:", "evm:56:")], "included"));
 });
 
 test("忽略列表不接受协议仓位标识", () => {

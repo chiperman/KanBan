@@ -1,8 +1,9 @@
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
-import { manualDailySource, withDailyConversions } from "@/domain/daily-asset-snapshots";
+import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
+import { manualDailySource, sourceSnapshot, shanghaiDay, withDailyConversions } from "@/domain/daily-asset-snapshots";
 import { hasManualAssetRecord, indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import { bookScopeChangeDays, isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
-import type { ReportingCurrency } from "@/domain/valuation";
+import type { ReportingCurrency, ValuationSource } from "@/domain/valuation";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import { compareObservationTimes, type DailyAssetTrendObservation, type ImportedAssetSourceHistoryObservation } from "@/domain/asset-history";
 
@@ -17,7 +18,8 @@ type TrendSource = Pick<AssetSourceSummary,
  */
 export function scopeAssetObservations(input: {
   observations: DailyAssetTrendObservation[];
-  sources: TrendSource[];
+  sources: (TrendSource | ValuationSource)[];
+  currentDay?: string;
   manualRecords: ManualAssetRecord[];
   members?: BookMember[];
 }) {
@@ -46,6 +48,12 @@ export function scopeAssetObservations(input: {
     for (const sourceId of expected) {
       let row = byId.get(sourceId);
       const known = sourcesById.get(sourceId);
+      // 既有钱包当天的同一笔观测可能仍包含自动收录的代币。只按原快照重算，不回写历史。
+      if (row && observation.day === input.currentDay && known && "snapshot" in known &&
+          isEvmWatchSourceKind(known.kind) && row.capturedAt === known.snapshot.syncedAt &&
+          shanghaiDay(row.capturedAt) === observation.day) {
+        row = sourceSnapshot(known, observation.day, observation.exchangeRates ?? []);
+      }
       const source = known ?? row;
       if (source?.kind === "manual") {
         const recordOn = manualBySource.get(sourceId);

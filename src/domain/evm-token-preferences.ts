@@ -1,3 +1,5 @@
+import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
+import { decimalAdd } from "@/domain/decimal";
 import type { AssetHolding, AssetSnapshotCoverage, EvmUnrecognizedToken } from "@/domain/assets";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 
@@ -10,7 +12,15 @@ type SourceWithEvmTokenPreferences = Pick<
   "kind" | "ignoredAssetKeys" | "includedAssetKeys" | "snapshot"
 >;
 
-export class InvalidEvmTokenPreferenceError extends Error {}
+const rejection = Symbol.for("kanban.wallet-selection-rejection");
+
+export class InvalidEvmTokenPreferenceError extends Error {
+  readonly [rejection] = true;
+
+  static is(error: unknown): error is InvalidEvmTokenPreferenceError {
+    return error instanceof Error && rejection in error && error[rejection] === true;
+  }
+}
 
 export function isEvmTokenAssetKey(value: string): boolean {
   return EVM_TOKEN_ASSET_KEY_PATTERN.test(value);
@@ -33,47 +43,48 @@ export function isEvmTokenHolding(
   holding: AssetHolding,
 ): boolean {
   return (
-    sourceKind.startsWith("evm-watch-") &&
+    isEvmWatchSourceKind(sourceKind) &&
     typeof holding.sourceAsset === "string" &&
     isEvmTokenAssetKey(holding.sourceAsset)
   );
 }
 
-export function isEvmManagedHolding(
-  sourceKind: string,
-  holding: AssetHolding,
-): boolean {
-  return (
-    sourceKind.startsWith("evm-watch-") &&
-    typeof holding.sourceAsset === "string" &&
-    isEvmManagedAssetKey(holding.sourceAsset)
-  );
+export type EvmPreferences = Pick<AssetSourceSummary, "ignoredAssetKeys" | "includedAssetKeys">;
+
+export function evmAssetFilter(preferences: EvmPreferences) {
+  const ignored = ignoredAssetKeySet(preferences);
+  const included = includedAssetKeySet(preferences);
+  return (key: string) => !ignored.has(key) &&
+    (EVM_NATIVE_ASSET_KEY_PATTERN.test(key) || included.has(key));
 }
 
-export function evmHoldingPreferences(source: SourceWithEvmTokenPreferences) {
-  const ignored = ignoredAssetKeySet(source);
-  const included = includedAssetKeySet(source);
+function walletPrefix(kind: string) {
+  return kind === "evm-watch-ethereum" ? "evm:1:" : "evm:56:";
+}
 
-  function isUnrecognized(holding: AssetHolding): boolean {
-    return holding.valuation.status === "unvalued" &&
-      holding.sourceAsset !== undefined &&
-      isEvmTokenHolding(source.kind, holding) &&
-      !ignored.has(holding.sourceAsset) &&
-      !included.has(holding.sourceAsset);
-  }
+export function evmNativeKey(kind: string) {
+  return walletPrefix(kind) + "native";
+}
 
+function matchesWallet(kind: string, key: string) {
+  return isEvmManagedAssetKey(key) && key.startsWith(walletPrefix(kind));
+}
+
+function evmHoldingPreferences(source: SourceWithEvmTokenPreferences) {
+  const followed = evmAssetFilter(source);
   function isActive(holding: AssetHolding): boolean {
-    return (holding.sourceAsset === undefined || !ignored.has(holding.sourceAsset)) &&
-      !isUnrecognized(holding);
+    // 专用适配器识别的协议头寸不属于普通代币。
+    const key = holding.sourceAsset;
+    if (!key || !isEvmManagedAssetKey(key)) return !!holding.providerPositionId;
+    return matchesWallet(source.kind, key) && followed(key);
   }
-
-  return { ignored, included, isUnrecognized, isActive };
+  return { isActive, followed };
 }
 
 function candidateFromHolding(holding: AssetHolding): EvmUnrecognizedToken | null {
   if (
     holding.sourceAsset === undefined ||
-    holding.valuation.status !== "unvalued"
+    holding.valuation.status !== "unvalued" || holding.valuation.missingPriceService
   ) {
     return null;
   }
@@ -89,7 +100,7 @@ function candidateFromHolding(holding: AssetHolding): EvmUnrecognizedToken | nul
 export function unrecognizedEvmTokenCandidates(
   source: SourceWithEvmTokenPreferences,
 ): EvmUnrecognizedToken[] {
-  if (!source.kind.startsWith("evm-watch-")) return [];
+  if (!isEvmWatchSourceKind(source.kind)) return [];
   const candidates = new Map<string, EvmUnrecognizedToken>();
   for (const token of source.snapshot.unrecognizedEvmTokens ?? []) {
     if (isEvmTokenAssetKey(token.sourceAsset)) {
@@ -113,13 +124,13 @@ export function unrecognizedEvmTokenCandidates(
   );
 }
 
-export function ignoredAssetKeySet(
+function ignoredAssetKeySet(
   source: Pick<AssetSourceSummary, "ignoredAssetKeys">,
 ): Set<string> {
   return new Set(source.ignoredAssetKeys ?? []);
 }
 
-export function includedAssetKeySet(
+function includedAssetKeySet(
   source: Pick<AssetSourceSummary, "includedAssetKeys">,
 ): Set<string> {
   return new Set(source.includedAssetKeys ?? []);
@@ -129,7 +140,7 @@ export function effectiveEvmSnapshotCoverage(
   source: SourceWithEvmTokenPreferences,
 ): AssetSnapshotCoverage | undefined {
   const coverage = source.snapshot.coverage;
-  if (!source.kind.startsWith("evm-watch-") || coverage === undefined) {
+  if (!isEvmWatchSourceKind(source.kind) || coverage === undefined) {
     return coverage;
   }
   const products = coverage.products.filter(
@@ -149,12 +160,12 @@ export function effectiveEvmSnapshotCoverage(
   if (effectiveCoverage.products.some(({ capability }) => capability === "unknown")) {
     return effectiveCoverage;
   }
-  const { ignored, included, isActive } = evmHoldingPreferences(source);
+  const { followed, isActive } = evmHoldingPreferences(source);
   const activeUnvaluedHolding = source.snapshot.holdings.some(
     holding => holding.valuation.status === "unvalued" && isActive(holding),
   );
   const includedUnrecognizedToken = unrecognizedEvmTokenCandidates(source).some(
-    ({ sourceAsset }) => included.has(sourceAsset) && !ignored.has(sourceAsset),
+    ({ sourceAsset }) => followed(sourceAsset),
   );
   if (activeUnvaluedHolding || includedUnrecognizedToken) {
     return effectiveCoverage.status === "complete"
@@ -167,30 +178,49 @@ export function effectiveEvmSnapshotCoverage(
     : { ...effectiveCoverage, status: "complete" };
 }
 
-export function withEffectiveEvmSnapshotCoverage<T extends SourceWithEvmTokenPreferences>(
+export function withEffectiveEvmSnapshot<T extends SourceWithEvmTokenPreferences>(
   source: T,
 ): T {
+  if (!isEvmWatchSourceKind(source.kind)) return source;
   const coverage = effectiveEvmSnapshotCoverage(source);
-  if (coverage === source.snapshot.coverage) return source;
-  const { coverage: _coverage, ...snapshotWithoutCoverage } = source.snapshot;
-  return {
-    ...source,
-    snapshot: coverage === undefined
-      ? snapshotWithoutCoverage
-      : { ...snapshotWithoutCoverage, coverage },
-  } as T;
+  const total = portfolioSourceTotal(source);
+  if (coverage === source.snapshot.coverage && total.amount === source.snapshot.total.amount) return source;
+  return { ...source, snapshot: { ...source.snapshot, total, ...(coverage && { coverage }) } };
 }
 
 export function activeSourceHoldings(
   source: SourceWithEvmTokenPreferences,
 ): AssetHolding[] {
-  return source.snapshot.holdings.filter(evmHoldingPreferences(source).isActive);
+  return isEvmWatchSourceKind(source.kind)
+    ? source.snapshot.holdings.filter(evmHoldingPreferences(source).isActive)
+    : source.snapshot.holdings;
 }
 
 export function portfolioSourceTotal(
   source: SourceWithEvmTokenPreferences,
+  holdings?: readonly AssetHolding[],
 ): AssetSourceSummary["snapshot"]["total"] {
-  return source.snapshot.total;
+  const { total } = source.snapshot;
+  if (!isEvmWatchSourceKind(source.kind)) return total;
+  // 旧快照或刚切换关注时，插件传回的合计可能仍含范围外资产。
+  const amount = (holdings ?? activeSourceHoldings(source)).reduce((sum, holding) =>
+    holding.valuation.status === "valued" && holding.marketValue !== null
+      ? decimalAdd(sum, holding.marketValue) : sum, "0");
+  return { ...total, amount };
+}
+
+/** 仅有数量或存在未读到余额的关注项时，不能把已估值部分的空和展示为零。 */
+export function availableSourceTotal(
+  source: SourceWithEvmTokenPreferences,
+  holdings?: readonly AssetHolding[],
+) {
+  if (!isEvmWatchSourceKind(source.kind)) return source.snapshot.total;
+  const active = holdings ?? activeSourceHoldings(source);
+  if (!active.some(holding => holding.valuation.status === "valued" && holding.marketValue !== null) &&
+      (active.length || effectiveEvmSnapshotCoverage(source)?.status === "partial")) {
+    return null;
+  }
+  return portfolioSourceTotal(source, active);
 }
 
 export function normalizeIgnoredAssetKeys(value: unknown): string[] {
@@ -205,40 +235,43 @@ export function normalizeIgnoredAssetKeys(value: unknown): string[] {
   ].sort();
 }
 
+export interface EvmAssetChoice {
+  sourceAsset: string;
+  symbol: string | null;
+  followed: boolean;
+}
+
+export function walletAssetChoices(source: SourceWithEvmTokenPreferences): EvmAssetChoice[] {
+  if (!isEvmWatchSourceKind(source.kind)) return [];
+  const native = evmNativeKey(source.kind);
+  const choices = new Map<string, string | null>([[native, source.kind === "evm-watch-ethereum" ? "ETH" : "BNB"]]);
+  for (const { sourceAsset, symbol } of [...source.snapshot.holdings, ...(source.snapshot.unrecognizedEvmTokens ?? [])]) {
+    if (sourceAsset && matchesWallet(source.kind, sourceAsset) && !choices.has(sourceAsset)) choices.set(sourceAsset, symbol);
+  }
+  const followed = evmAssetFilter(source);
+  // 余额归零后保留已关注的合约，用户仍可取消关注。
+  for (const key of source.includedAssetKeys ?? []) {
+    if (matchesWallet(source.kind, key) && !choices.has(key)) choices.set(key, null);
+  }
+  return [...choices].map(([sourceAsset, symbol]) => ({ sourceAsset, symbol, followed: followed(sourceAsset) }));
+}
+
 export function updateEvmTokenPreferences(
   source: SourceWithEvmTokenPreferences,
   assetKeys: string[],
-  status: "included" | "ignored" | "unrecognized",
+  status: "included" | "ignored",
 ): {
   ignoredAssetKeys: string[];
   includedAssetKeys: string[];
 } {
-  if (!source.kind.startsWith("evm-watch-")) {
-    throw new InvalidEvmTokenPreferenceError("只有 EVM 观察钱包可以忽略代币");
+  if (!isEvmWatchSourceKind(source.kind)) {
+    throw new InvalidEvmTokenPreferenceError("只有 EVM 观察钱包可以设置资产关注范围");
   }
   if (assetKeys.length === 0) {
     throw new InvalidEvmTokenPreferenceError("请至少选择一个代币");
   }
-  const available = new Set([
-    ...source.snapshot.holdings.flatMap((holding) =>
-      isEvmManagedHolding(source.kind, holding) &&
-      holding.sourceAsset
-        ? [holding.sourceAsset]
-        : [],
-    ),
-    ...unrecognizedEvmTokenCandidates(source).map(
-      ({ sourceAsset }) => sourceAsset,
-    ),
-    ...(source.ignoredAssetKeys ?? []),
-    ...(source.includedAssetKeys ?? []),
-  ]);
-  if (
-    assetKeys.some(
-      (assetKey) =>
-        !isEvmManagedAssetKey(assetKey) ||
-        !available.has(assetKey),
-    )
-  ) {
+  const available = new Set(walletAssetChoices(source).map(item => item.sourceAsset));
+  if (assetKeys.some(key => !available.has(key))) {
     throw new InvalidEvmTokenPreferenceError("资产不属于该观察钱包");
   }
   const ignored = ignoredAssetKeySet(source);
@@ -246,8 +279,8 @@ export function updateEvmTokenPreferences(
   for (const assetKey of assetKeys) {
     ignored.delete(assetKey);
     included.delete(assetKey);
-    if (status === "ignored") ignored.add(assetKey);
-    if (status === "included") included.add(assetKey);
+    if (status === "ignored" && EVM_NATIVE_ASSET_KEY_PATTERN.test(assetKey)) ignored.add(assetKey);
+    if (status === "included" && isEvmTokenAssetKey(assetKey)) included.add(assetKey);
   }
   return {
     ignoredAssetKeys: [...ignored].sort(),

@@ -8,8 +8,9 @@ import {
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import {
   activeSourceHoldings,
-  includedAssetKeySet,
-  portfolioSourceTotal,
+  effectiveEvmSnapshotCoverage,
+  evmAssetFilter,
+  availableSourceTotal,
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
@@ -248,7 +249,7 @@ export function buildSnapshotFromPositions(input: {
         sourceMarketValue: null,
         valuation: {
           status: "unvalued",
-          reason: unvaluedReason ?? "来源没有可靠价格",
+          reason: unvaluedReason ?? "平台未提供可靠价格",
         },
       };
     }
@@ -285,7 +286,7 @@ export function buildSnapshotFromPositions(input: {
       },
       valuation: {
         status: "valued",
-        priceSource: priceSource ?? "来源原生行情",
+        priceSource: priceSource ?? "平台原生行情",
         pricedAt: pricedAt ?? input.syncedAt,
       },
     };
@@ -332,7 +333,7 @@ export function reportingRateObservations(reportingRates: AssetExchangeRate[]): 
 
 export function sourceValuationInputs(source: ValuationSource, reportingRates: AssetExchangeRate[]) {
   const holdings = activeSourceHoldings(source);
-  const { coverage } = source.snapshot;
+  const coverage = effectiveEvmSnapshotCoverage(source);
   const gap = coverage && coverage.status !== "complete" && coverageHasKnownValueGap(coverage)
     ? coverage.status : null;
   let unvaluedCount = 0;
@@ -341,19 +342,19 @@ export function sourceValuationInputs(source: ValuationSource, reportingRates: A
       if (holdingMakesTotalIncomplete(holding)) unvaluedCount++;
     }
     if (source.includedAssetKeys?.length) {
-      const included = includedAssetKeySet(source);
+      const followed = evmAssetFilter(source);
       const active = new Set(holdings.map(holding => holding.sourceAsset));
       for (const { sourceAsset } of unrecognizedEvmTokenCandidates(source)) {
-        if (included.has(sourceAsset) && !active.has(sourceAsset)) unvaluedCount++;
+        if (followed(sourceAsset) && !active.has(sourceAsset)) unvaluedCount++;
       }
     }
   }
   const rates = sourceReportingConversionRates(source, reportingRates);
-  const total = portfolioSourceTotal(source);
+  const total = availableSourceTotal(source, holdings);
   const amountIn = (currency: ReportingCurrency, conversionRates = rates) =>
-    convertCurrencyAmount(total.amount, total.currency, currency, conversionRates);
+    total ? convertCurrencyAmount(total.amount, total.currency, currency, conversionRates) : null;
   const hasValueGap = gap !== null || unvaluedCount > 0;
-  return { holdings, rates, gap, unvaluedCount, hasValueGap, amountIn };
+  return { holdings, rates, gap, unvaluedCount, hasValueGap, amountIn, hasAmount: total !== null };
 }
 
 export function valueSourceSnapshot(source: ValuationSource, reportingRates: AssetExchangeRate[]) {
@@ -422,7 +423,7 @@ export function buildTotalValuation(
 
   for (const source of sources) {
     if (!hasManualAssetRecord(source)) continue;
-    const { holdings, rates, gap, unvaluedCount: missing, amountIn } = sourceValuationInputs(source, reportingRates);
+    const { holdings, rates, gap, unvaluedCount: missing, amountIn, hasAmount } = sourceValuationInputs(source, reportingRates);
     if (source.sync.status === "expired") expiredCount++;
     if (source.snapshot.coverage?.products.some(({ capability, freshness }) =>
       capability === "aggregate-only" && freshness === "current")) {
@@ -433,7 +434,7 @@ export function buildTotalValuation(
     }
     unvaluedCount += missing;
     const total = amountIn(currency);
-    if (total === null) missingConversion = true;
+    if (total === null) missingConversion ||= hasAmount;
     else totalInReportingCurrency = decimalAdd(totalInReportingCurrency ?? "0", total);
 
     let quoteUnavailableCount = 0;
