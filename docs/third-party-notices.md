@@ -127,6 +127,20 @@ The marks belong to their respective owners. Their use does not imply endorsemen
 - License: Apache-2.0
 - Usage: React components in the dashboard and [bundled Web Components](../scripts/build-landing-tabs.mjs) for the standalone landing page. The [bundled license](../landing/assets/ui-sdk-LICENSE.txt) accompanies the script.
 
+## Asset assistant
+
+The installed packages include their license files. The MIT permission and warranty terms below apply to each MIT package in this table.
+
+| Package | License and attribution | Usage |
+| --- | --- | --- |
+| [AI SDK](https://github.com/vercel/ai) (`ai`, `@ai-sdk/react`, `@ai-sdk/openai-compatible`) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), Copyright 2023 Vercel, Inc. | Agent execution, streaming and chat transport |
+| [Zod](https://github.com/colinhacks/zod) | MIT, Copyright (c) 2025 Colin McDonnell | Request and tool input validation |
+| [Undici](https://github.com/nodejs/undici) | MIT, Copyright (c) Matteo Collina and Undici contributors | Model service requests |
+| [ipaddr.js](https://github.com/whitequark/ipaddr.js) | MIT, Copyright (C) 2011-2017 whitequark | Address validation |
+| [react-markdown](https://github.com/remarkjs/react-markdown) | MIT, Copyright (c) Espen Hovlandsdal | Rendering assistant replies |
+| [remark-gfm](https://github.com/remarkjs/remark-gfm) | MIT, Copyright (c) Titus Wormer | Markdown tables and formatting |
+| [remend](https://github.com/vercel/streamdown/tree/main/packages/remend) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), Copyright 2023 Vercel, Inc. | Rendering incomplete Markdown during streaming |
+
 ## Radix Colors
 
 - Source: <https://github.com/radix-ui/colors>

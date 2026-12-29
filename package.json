@@ -39,17 +39,26 @@
     "deploy:manual": "node scripts/manual-deploy.mjs"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.112",
+    "@ai-sdk/react": "4.0.216",
     "@radix-ui/colors": "^3.0.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.1.0",
     "@ui-sdk/core": "0.1.0-beta.23",
     "@ui-sdk/react": "0.1.0-beta.23",
+    "ai": "7.1.20",
+    "ipaddr.js": "^2.5.0",
     "kubai-icons-react": "0.21.1",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-is": "19.3.1",
-    "recharts": "3.11.3"
+    "react-markdown": "^10.1.0",
+    "recharts": "3.11.3",
+    "remark-gfm": "^4.0.1",
+    "remend": "1.5.3",
+    "undici": "^8.14.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
