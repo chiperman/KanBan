@@ -22,9 +22,11 @@
     <title>KanBan — 资产，一眼看全。</title>
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="demo-settings.css" />
     <script defer src="assets/ui-sdk-controls.js"></script>
     <script defer src="demo-data.js"></script>
     <script defer src="demo-chart.js"></script>
+    <script defer src="demo-settings.js"></script>
     <script defer src="demo.js"></script>
     <script defer src="observatory.js"></script>
     <script defer src="script.js"></script>
@@ -59,6 +61,19 @@
       <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
       <symbol id="i-assets" viewBox="0 0 24 24">
         <rect x="2" y="4" width="20" height="16" rx="3" /><path d="M13 4v6a4 4 0 0 0 4 4h5m-5-5h.1" />
+      </symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24">
+        <path d="m10 2-.6 2.4-2 .9-2.2-1.1-2.1 3.6 1.8 1.8v4.8l-1.8 1.8 2.1 3.6 2.2-1.1 2 .9L10 22h4l.6-2.4 2-.9 2.2 1.1 2.1-3.6-1.8-1.8V9.6l1.8-1.8-2.1-3.6-2.2 1.1-2-.9L14 2Z"/>
+        <circle cx="12" cy="12" r="3.5"/>
+      </symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h10m4 0h4M3 17h4m4 0h10"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+      <symbol id="i-security" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5ZM9 12l2 2 4-5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></symbol>
+      <symbol id="i-plugin" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M5 8h14v4a7 7 0 0 1-14 0ZM12 19v3"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24">
+        <path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13" />
       </symbol>
       <symbol id="i-book" viewBox="0 0 24 24">
         <path
@@ -244,7 +259,7 @@
           ></a
         >
         <nav class="site-nav" aria-label="页面导航">
-          <a href="#features">功能</a><a href="#sources">资产来源</a
+          <a href="#features">功能</a><a href="#sources">支持平台</a
           ><a href="#start">本地部署</a>
         </nav>
         <a
@@ -395,30 +410,50 @@
                         </svg>
                       </button>
                     </ui-select-trigger>
-                    <ui-select-content class="demo-currency-options" side-offset="4" hidden>
+                    <ui-select-content class="demo-currency-options" side-offset="8" hidden>
                       <ui-select-item value="USD">USD</ui-select-item>
                       <ui-select-item value="CNY">CNY</ui-select-item>
                       <ui-select-item value="HKD">HKD</ui-select-item>
                     </ui-select-content>
                   </ui-select>
-                  <ui-toggle id="privacy-toggle" disabled>
-                    <button
-                      class="icon-button"
-                      type="button"
-                      aria-label="隐藏演示金额"
-                      aria-pressed="false"
-                      disabled
-                    >
-                      <svg class="icon" aria-hidden="true">
-                        <use href="#i-eye" />
-                      </svg>
-                    </button>
-                  </ui-toggle>
-                  <ui-dialog-trigger for="demo-search-dialog" disabled>
-                    <button type="button" class="command-trigger" aria-label="搜索演示页面和资产" disabled>
-                      <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg><span>搜索</span><kbd>⌘K</kbd>
-                    </button>
-                  </ui-dialog-trigger>
+                  <ui-tooltip-trigger for="demo-hint" payload="隐藏演示金额">
+                    <ui-toggle id="privacy-toggle" disabled>
+                      <button
+                        class="icon-button"
+                        type="button"
+                        aria-label="隐藏演示金额"
+                        aria-pressed="false"
+                        disabled
+                      >
+                        <svg class="icon" aria-hidden="true">
+                          <use href="#i-eye" />
+                        </svg>
+                      </button>
+                    </ui-toggle>
+                  </ui-tooltip-trigger>
+                  <ui-tooltip-trigger for="demo-search-hint">
+                    <ui-dialog-trigger for="demo-search-dialog" disabled>
+                      <button type="button" class="command-trigger" aria-label="搜索演示页面和资产" disabled>
+                        <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg><span>搜索</span><kbd>⌘K</kbd>
+                      </button>
+                    </ui-dialog-trigger>
+                  </ui-tooltip-trigger>
+                  <ui-tooltip-trigger for="demo-hint" payload="切换为浅色">
+                    <ui-button><button class="icon-button" id="preview-theme" type="button" aria-label="切换为浅色">
+                      <svg class="icon" aria-hidden="true"><use href="#i-sun" /></svg>
+                    </button></ui-button>
+                  </ui-tooltip-trigger>
+                  <ui-popover id="settings-menu">
+                    <ui-tooltip-trigger for="demo-hint" payload="设置">
+                      <ui-popover-trigger><button class="icon-button" type="button" id="settings-trigger" aria-label="设置菜单">
+                        <svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>
+                      </button></ui-popover-trigger>
+                    </ui-tooltip-trigger>
+                    <ui-popover-content class="preview-menu" aria-label="演示菜单" align="end" side-offset="8" keep-mounted hidden>
+                      <button id="open-settings" type="button"><svg class="icon small" aria-hidden="true"><use href="#i-settings"/></svg>设置</button>
+                      <button id="return-overview" type="button"><svg class="icon small" aria-hidden="true"><use href="#i-back"/></svg>返回总览</button>
+                    </ui-popover-content>
+                  </ui-popover>
                 </div>
                 <div class="preview-workspace" hidden>
                   <ui-tabs-panel id="panel-overview" value="overview" keep-mounted role="tabpanel" aria-labelledby="tab-overview">
@@ -448,9 +483,9 @@
                     </div>
                     <div class="distribution">
                       <div id="source-wheel"></div>
-                      <div class="table-scroll" tabindex="0" role="region" aria-label="来源余额与占比">
+                      <div class="table-scroll" tabindex="0" role="region" aria-label="账户余额与占比">
                         <table>
-                          <thead><tr><th>来源</th><th>余额</th><th>占比</th><th>区间变动</th></tr></thead>
+                          <thead><tr><th>账户</th><th>余额</th><th>占比</th><th>区间变动</th></tr></thead>
                           <tbody id="source-rows"></tbody>
                         </table>
                       </div>
@@ -465,15 +500,15 @@
                       <h3>资产</h3>
                       <div class="demo-tools">
                         <ui-select class="currency-picker" id="source-picker" multiple virtual-focus disabled>
-                          <ui-select-label class="sr-only">筛选资产来源</ui-select-label>
+                          <ui-select-label class="sr-only">筛选账户</ui-select-label>
                           <ui-select-trigger>
                             <button type="button" disabled>
-                              <svg class="icon small" aria-hidden="true"><use href="#i-assets" /></svg><ui-select-value>全部来源</ui-select-value><svg class="icon small" aria-hidden="true"><use href="#i-down" /></svg>
+                              <svg class="icon small" aria-hidden="true"><use href="#i-assets" /></svg><ui-select-value>全部账户</ui-select-value><svg class="icon small" aria-hidden="true"><use href="#i-down" /></svg>
                             </button>
                           </ui-select-trigger>
-                          <ui-select-content class="demo-currency-options source-options" side-offset="4" hidden></ui-select-content>
+                          <ui-select-content class="demo-currency-options source-options" side-offset="8" hidden></ui-select-content>
                         </ui-select>
-                        <a class="demo-action" href="#sources"><svg class="icon small" aria-hidden="true"><use href="#i-portfolio" /></svg> 查看接入</a>
+                        <a class="demo-action" href="#sources"><svg class="icon small" aria-hidden="true"><use href="#i-portfolio" /></svg> 添加账户</a>
                       </div>
                     </div>
                     <div class="asset-summary">
@@ -485,16 +520,18 @@
                       <div class="demo-tools">
                         <ui-input class="demo-search">
                           <svg class="icon small" aria-hidden="true"><use href="#i-search" /></svg>
-                          <input type="search" id="holding-search" placeholder="搜索代码、名称或来源" aria-label="搜索代码、名称或来源" autocomplete="off" disabled />
+                          <input type="search" id="holding-search" placeholder="搜索代码、名称或账户" aria-label="搜索代码、名称或账户" autocomplete="off" disabled />
                         </ui-input>
-                        <ui-toggle id="hide-small" disabled>
-                          <button type="button" class="demo-button" aria-pressed="false" disabled>隐藏小额</button>
-                        </ui-toggle>
+                        <ui-tooltip-trigger for="demo-hint" payload="隐藏小额">
+                          <ui-toggle id="hide-small" disabled>
+                            <button type="button" class="demo-button" aria-pressed="false" disabled>隐藏小额</button>
+                          </ui-toggle>
+                        </ui-tooltip-trigger>
                       </div>
                     </div>
                     <div class="table-scroll" tabindex="0" role="region" aria-label="持仓明细">
                       <table class="holdings-table">
-                        <thead><tr><th>资产</th><th>分布来源</th><th>数量</th><th>单价</th><th>市值 · <span data-unit></span></th><th>占比</th></tr></thead>
+                        <thead><tr><th>资产</th><th>所属账户</th><th>数量</th><th>单价</th><th>市值 · <span data-unit></span></th><th>占比</th></tr></thead>
                         <tbody id="holding-rows"></tbody>
                       </table>
                     </div>
@@ -512,10 +549,16 @@
                       </ui-radio-group>
                       <div class="demo-tools">
                         <ui-radio-group id="book-view" class="segments" aria-label="收益视图" default-value="performance" disabled>
-                          <ui-radio value="performance" data-checked aria-label="收益分析" title="收益分析"><svg class="icon" aria-hidden="true"><use href="#i-trend" /></svg><span class="sr-only">收益分析</span></ui-radio>
-                          <ui-radio value="calendar" aria-label="每日记录" title="每日记录"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg><span class="sr-only">每日记录</span></ui-radio>
+                          <ui-tooltip-trigger for="demo-hint" payload="收益分析">
+                            <ui-radio value="performance" data-checked aria-label="收益分析"><svg class="icon" aria-hidden="true"><use href="#i-trend" /></svg><span class="sr-only">收益分析</span></ui-radio>
+                          </ui-tooltip-trigger>
+                          <ui-tooltip-trigger for="demo-hint" payload="每日记录">
+                            <ui-radio value="calendar" aria-label="每日记录"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg><span class="sr-only">每日记录</span></ui-radio>
+                          </ui-tooltip-trigger>
+                          <ui-tooltip-trigger for="demo-hint" payload="管理记录">
+                            <ui-radio value="records" aria-label="管理记录"><svg class="icon" aria-hidden="true"><use href="#i-list" /></svg><span class="sr-only">管理记录</span></ui-radio>
+                          </ui-tooltip-trigger>
                         </ui-radio-group>
-                        <ui-button><button class="demo-action" id="manage-records" type="button" disabled><svg class="icon small" aria-hidden="true"><use href="#i-book" /></svg> 管理记录</button></ui-button>
                       </div>
                     </div>
                     <div id="book-performance">
@@ -572,9 +615,13 @@
                             <ui-radio value="flow">流水</ui-radio>
                           </ui-radio-group>
                           <div id="month-switch">
-                            <ui-button><button type="button" class="icon-button" id="prev-month" aria-label="上个月"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg></button></ui-button>
+                            <ui-tooltip-trigger for="demo-hint" payload="上个月">
+                              <ui-button><button type="button" class="icon-button" id="prev-month" aria-label="上个月"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg></button></ui-button>
+                            </ui-tooltip-trigger>
                             <span id="month-label"></span>
-                            <ui-button><button type="button" class="icon-button" id="next-month" aria-label="下个月"><svg class="icon small" aria-hidden="true"><use href="#i-arrow" /></svg></button></ui-button>
+                            <ui-tooltip-trigger for="demo-hint" payload="下个月">
+                              <ui-button><button type="button" class="icon-button" id="next-month" aria-label="下个月"><svg class="icon small" aria-hidden="true"><use href="#i-arrow" /></svg></button></ui-button>
+                            </ui-tooltip-trigger>
                           </div>
                           <ui-radio-group id="calendar-view" class="segments" aria-label="日历视图" default-value="month" disabled>
                             <ui-radio value="month" data-checked>月</ui-radio>
@@ -612,6 +659,98 @@
                     </div>
                   </ui-tabs-panel>
                 </div>
+                <section id="demo-settings" class="preview-workspace" aria-labelledby="settings-title" hidden>
+                  <h3 id="settings-title" tabindex="-1">设置</h3>
+                  <ui-tabs id="settings-tabs" default-value="preferences">
+                    <ui-tabs-list aria-label="设置分类">
+                      <ui-tabs-tab value="preferences"><button type="button"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>偏好</button></ui-tabs-tab>
+                      <ui-tabs-tab value="security"><button type="button"><svg class="icon" aria-hidden="true"><use href="#i-security"/></svg>安全</button></ui-tabs-tab>
+                      <ui-tabs-tab value="data"><button type="button"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg>数据与维护</button></ui-tabs-tab>
+                      <ui-tabs-tab value="plugins"><button type="button"><svg class="icon" aria-hidden="true"><use href="#i-plugin"/></svg>插件市场</button></ui-tabs-tab>
+                    </ui-tabs-list>
+                    <ui-tabs-panel value="preferences" keep-mounted>
+                      <div class="demo-preferences">
+                        <div>
+                          <div class="setting-row">外观
+                            <ui-radio-group class="segments" id="appearance" aria-label="外观" default-value="dark">
+                              <ui-radio value="system">跟随系统</ui-radio><ui-radio value="light">浅色</ui-radio><ui-radio value="dark">深色</ui-radio>
+                            </ui-radio-group>
+                          </div>
+                          <div class="setting-row">涨跌颜色
+                            <ui-radio-group class="segments" id="profit-colors" aria-label="涨跌颜色" default-value="red">
+                              <ui-radio value="red">红涨绿跌</ui-radio><ui-radio value="green">绿涨红跌</ui-radio>
+                            </ui-radio-group>
+                          </div>
+                          <div class="setting-row">走势线型
+                            <ui-radio-group class="segments" id="trend-line" aria-label="走势线型" default-value="curve">
+                              <ui-radio value="curve">曲线</ui-radio><ui-radio value="linear">折线</ui-radio>
+                            </ui-radio-group>
+                          </div>
+                          <label class="setting-row">显示点阵<ui-switch id="trend-dots" aria-label="显示点阵" default-checked><ui-switch-thumb></ui-switch-thumb></ui-switch></label>
+                        </div>
+                        <aside aria-label="效果预览">效果预览
+                          <div class="preview-returns">
+                            <div>今日收益<strong class="positive">+12.34%</strong></div>
+                            <div>昨日收益<strong class="negative">−5.67%</strong></div>
+                          </div>
+                          <svg id="sample-trend" aria-hidden="true" viewBox="0 0 320 104">
+                            <defs><pattern id="sample-dots" width="8" height="104" patternUnits="userSpaceOnUse"></pattern></defs>
+                            <path fill="url(#sample-dots)"/>
+                            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <circle cx="316" cy="12" r="3" fill="var(--surface)" stroke="currentColor" stroke-width="2"/>
+                          </svg>
+                        </aside>
+                      </div>
+                    </ui-tabs-panel>
+                    <ui-tabs-panel value="security" keep-mounted hidden>
+                      <div class="setting-row">
+                        <div>Passkey<small id="passkey-state">已绑定 · 2026-10-01 09:30</small></div>
+                        <div class="demo-tools">
+                          <button type="button" class="text-action" id="remove-key">移除</button>
+                          <button type="button" class="demo-button" id="bind-key">重新绑定</button>
+                        </div>
+                      </div>
+                      <div class="setting-row">
+                        <div>TOTP 登录<small id="totp-state">已配置</small></div>
+                        <button type="button" class="demo-button" id="update-totp">更新</button>
+                      </div>
+                    </ui-tabs-panel>
+                    <ui-tabs-panel value="data" keep-mounted hidden>
+                      <details><summary>账户同步<span>正常</span></summary>
+                        <p id="source-health"></p>
+                      </details>
+                      <details><summary>历史记录<span>完整</span></summary>
+                        <div class="setting-row"><small>近 30 天已有记录完整。</small>
+                          <button type="button" class="demo-button" id="show-history">查看记录</button></div>
+                      </details>
+                      <details><summary>备份与恢复<span id="backup-state">上次备份 10-30 18:00</span></summary>
+                        <div class="demo-tools">
+                          <button type="button" class="demo-button" id="export-example">导出备份</button>
+                          <button type="button" class="demo-button" id="restore-example">恢复备份</button>
+                        </div>
+                      </details>
+                    </ui-tabs-panel>
+                    <ui-tabs-panel value="plugins" keep-mounted hidden>
+                      <div class="catalog-tools">
+                        <select id="catalog-filter" aria-label="插件来源">
+                          <option value="all">全部插件</option><option value="official">官方集成</option>
+                          <option value="community">社区收录</option><option value="installed">已安装</option>
+                        </select>
+                        <ui-input class="demo-search">
+                          <svg class="icon small" aria-hidden="true"><use href="#i-search"/></svg>
+                          <input id="catalog-search" type="search" placeholder="搜索插件" aria-label="搜索插件" autocomplete="off"/>
+                        </ui-input>
+                        <button class="demo-button" id="install-example" type="button">安装插件</button>
+                      </div>
+                      <div class="demo-catalog">
+                        <div id="catalog-list" aria-label="插件列表" role="group"></div>
+                        <div id="catalog-detail"></div>
+                      </div>
+                      <div id="empty-catalog" hidden><span></span> <button class="text-action" type="button">查看全部插件</button></div>
+                    </ui-tabs-panel>
+                  </ui-tabs>
+                  <p id="settings-result" role="status"></p>
+                </section>
               </ui-tabs>
             </div>
             <div class="preview-caption">
@@ -636,7 +775,7 @@
             ></p>
           </div>
           <div class="source-strip" aria-label="支持证券账户、交易所与观察钱包">
-            <span>连接你的资产来源</span>
+            <span>连接你的账户</span>
             <div>
               <strong>Longbridge</strong><strong>BINANCE</strong
               ><strong>OKX</strong><strong>Bitget</strong
@@ -681,7 +820,7 @@
               </div>
             </div>
             <h3>美股</h3>
-              <p>扣除出入金，算清区间收益。<br />再和标普 500、纳斯达克 100 对比。</p>
+              <p>分清资金进出与投资盈亏。<br />再和标普 500、纳斯达克 100 对比。</p>
             <div class="story-foot">
                 <span>投资收益率</span><span>指数对比</span>
             </div>
@@ -725,7 +864,7 @@
               </div>
             </div>
             <h3>虚拟货币</h3>
-              <p>汇总交易所与观察钱包，<br />按来源筛选，查清每项资产放在哪里。</p>
+              <p>汇总交易所和钱包里关注的资产。<br />增减关注时，范围变更与盈亏分开算。</p>
             <div class="story-foot">
               <span>账户汇总</span><span>持仓明细</span>
             </div>
@@ -832,85 +971,127 @@
         <div class="section-heading">
           <h2 id="sources-title">各有来路。<br /><span>在此汇合。</span></h2>
           <p>
-            官方集成随应用提供。<br />在「设置」的插件市场里，还能安装第三方插件。
+            在「资产」中添加平台账户、观察钱包或手工账户。<br />在「设置 → 插件市场」安装插件、配置行情和节点。
           </p>
         </div>
-        <div class="source-directory">
-          <div class="source-group">
-            <h3>证券与数字货币账户</h3>
-            <ul>
-              <li>
-                <img
-                  class="brand-symbol"
-                  src="assets/brands/longbridge.png"
-                  alt=""
-                />
-                <strong>长桥 <span>Longbridge</span></strong><span>证券</span>
-              </li>
-              <li>
-                <img
-                  class="brand-symbol"
-                  src="assets/brands/binance.svg"
-                  alt=""
-                />
-                <strong>Binance</strong><span>数字货币</span>
-              </li>
-              <li>
-                <img
-                  class="brand-symbol"
-                  src="assets/brands/okx.svg"
-                  alt=""
-                />
-                <strong>OKX</strong><span>数字货币</span>
-              </li>
-              <li>
+        <ui-tabs class="source-directory" default-value="evm-watch-ethereum" orientation="vertical">
+          <ui-tabs-list aria-label="官方集成">
+            <ui-tabs-tab value="longbridge">
+              <button type="button">
+                <img class="brand-symbol" src="assets/brands/longbridge.png" alt="" />
+                <strong>长桥 Longbridge</strong><span>证券</span>
+              </button>
+            </ui-tabs-tab>
+            <ui-tabs-tab value="binance">
+              <button type="button">
+                <img class="brand-symbol" src="assets/brands/binance.svg" alt="" />
+                <strong>Binance</strong><span>交易所</span>
+              </button>
+            </ui-tabs-tab>
+            <ui-tabs-tab value="okx">
+              <button type="button">
+                <img class="brand-symbol" src="assets/brands/okx.svg" alt="" />
+                <strong>OKX</strong><span>交易所</span>
+              </button>
+            </ui-tabs-tab>
+            <ui-tabs-tab value="bitget">
+              <button type="button">
                 <img class="brand-symbol brand-tile" src="assets/brands/bitget.png" alt="" />
-                <strong>Bitget</strong><span>数字货币</span>
-              </li>
-              <li>
+                <strong>Bitget</strong><span>交易所</span>
+              </button>
+            </ui-tabs-tab>
+            <ui-tabs-tab value="bit">
+              <button type="button">
                 <img class="brand-symbol brand-tile" src="assets/brands/bit.png" alt="" />
-                <strong>BIT / Matrixport</strong><span>数字货币</span>
-              </li>
-            </ul>
-          </div>
-          <div class="source-group">
-            <h3>观察与记录</h3>
-            <ul>
-              <li>
-                <img
-                  class="brand-symbol"
-                  src="assets/brands/ethereum.svg"
-                  alt=""
-                />
+                <strong>BIT / Matrixport</strong><span>交易所</span>
+              </button>
+            </ui-tabs-tab>
+            <ui-tabs-tab value="evm-watch-ethereum">
+              <button type="button">
+                <img class="brand-symbol" src="assets/brands/ethereum.svg" alt="" />
                 <strong>Ethereum</strong><span>观察钱包</span>
-              </li>
-              <li>
-                <img
-                  class="brand-symbol"
-                  src="assets/brands/bnbchain.svg"
-                  alt=""
-                />
+              </button>
+            </ui-tabs-tab>
+            <ui-tabs-tab value="evm-watch-bsc">
+              <button type="button">
+                <img class="brand-symbol" src="assets/brands/bnbchain.svg" alt="" />
                 <strong>BNB Smart Chain</strong><span>观察钱包</span>
-              </li>
-              <li>
-                <svg class="icon source-symbol" aria-hidden="true">
-                  <use href="#i-book" /></svg
-                ><strong>手工资产</strong><span>自主记录</span>
-              </li>
-            </ul>
-            <p class="source-note">
-              钱包只需公开地址，账户只授予读取权限。CoinGecko 提供参考价格，无需添加账户。
-            </p>
-            <a
-              class="text-link"
-              href="https://github.com/chiperman/KanBan/blob/main/docs/operations/plugin-development.md#接入资产来源"
-              target="_blank"
-              rel="noreferrer"
-              >查看接入说明<svg class="icon small" aria-hidden="true">
-                <use href="#i-external" /></svg
-            ></a>
-          </div>
-        </div>
+              </button>
+            </ui-tabs-tab>
+            <ui-tabs-tab value="plugin:coingecko">
+              <button type="button">
+                <svg class="icon source-symbol" aria-hidden="true"><use href="#i-trend" /></svg>
+                <strong>CoinGecko</strong><span>参考行情</span>
+              </button>
+            </ui-tabs-tab>
+          </ui-tabs-list>
+          <ui-tabs-panel value="longbridge" keep-mounted>
+            <h3>长桥 Longbridge</h3>
+            <p>查看证券持仓、可用资金和历史资产。行情连接和账户同步分别显示状态。</p>
+            <dl>
+              <div><dt>连接方式</dt><dd>长桥 CLI</dd></div>
+              <div><dt>行情</dt><dd>证券报价与 K 线</dd></div>
+            </dl>
+          </ui-tabs-panel>
+          <ui-tabs-panel value="binance" keep-mounted>
+            <h3>Binance</h3>
+            <p>汇总现货、资金账户和 Simple Earn 持仓，按资产查看分布。</p>
+            <dl>
+              <div><dt>接入方式</dt><dd>只读 API 凭证</dd></div>
+              <div><dt>USDT 换算</dt><dd>优先使用 Binance 现货报价</dd></div>
+            </dl>
+          </ui-tabs-panel>
+          <ui-tabs-panel value="okx" keep-mounted>
+            <h3>OKX</h3>
+            <p>按账户注册地区接入，核对平台总额和各项持仓。</p>
+            <dl>
+              <div><dt>接入方式</dt><dd>只读 API 凭证</dd></div>
+              <div><dt>资产范围</dt><dd>现货、资金、简单赚币与链上赚币</dd></div>
+            </dl>
+          </ui-tabs-panel>
+          <ui-tabs-panel value="bitget" keep-mounted>
+            <h3>Bitget</h3>
+            <p>选择经典账户或统一账户，查看现货、资金与理财持仓。</p>
+            <dl>
+              <div><dt>接入方式</dt><dd>只读 API 凭证</dd></div>
+              <div><dt>USDT 换算</dt><dd>优先使用 Bitget 现货报价</dd></div>
+            </dl>
+          </ui-tabs-panel>
+          <ui-tabs-panel value="bit" keep-mounted>
+            <h3>BIT / Matrixport</h3>
+            <p>查看 Wallet、Balance+ 和双币投资。双币投资按美元总头寸计入，订单用于核对明细。</p>
+            <dl>
+              <div><dt>接入方式</dt><dd>只读 API 凭证与用户 ID</dd></div>
+              <div><dt>参考行情</dt><dd>CoinGecko 提供 BTC、USDT 报价</dd></div>
+            </dl>
+          </ui-tabs-panel>
+          <ui-tabs-panel value="evm-watch-ethereum" keep-mounted>
+            <h3>Ethereum</h3>
+            <p>配置 Ethereum RPC 节点后，用公开地址读取余额，无需私钥或签名。未配置 CoinGecko 时仍可查看数量。</p>
+            <dl>
+              <div><dt>默认关注</dt><dd>ETH</dd></div>
+              <div><dt>手动关注</dt><dd>按合约地址选择 ERC-20 代币</dd></div>
+            </dl>
+          </ui-tabs-panel>
+          <ui-tabs-panel value="evm-watch-bsc" keep-mounted>
+            <h3>BNB Smart Chain</h3>
+            <p>只用 BNB Smart Chain 时，填写公开地址并配置这条链的 RPC 节点即可。未配置 CoinGecko 时仍可查看数量。</p>
+            <dl>
+              <div><dt>默认关注</dt><dd>BNB</dd></div>
+              <div><dt>手动关注</dt><dd>按合约地址选择 BEP-20 代币</dd></div>
+            </dl>
+          </ui-tabs-panel>
+          <ui-tabs-panel value="plugin:coingecko" keep-mounted>
+            <h3>CoinGecko</h3>
+            <p>两个观察钱包共用一份行情配置。未配置时仍能查看数量，缺少报价的资产显示为未估值。</p>
+            <dl>
+              <div><dt>按需配置</dt><dd>Demo API 密钥</dd></div>
+              <div><dt>交易所</dt><dd>平台缺少 USDT/USD 报价时提供参考价</dd></div>
+            </dl>
+          </ui-tabs-panel>
+        </ui-tabs>
+        <a class="text-link" href="https://github.com/chiperman/KanBan/blob/main/docs/operations/plugin-development.md#接入资产来源"
+          target="_blank" rel="noreferrer">查看添加说明<svg class="icon small" aria-hidden="true"><use href="#i-external" /></svg></a>
       </section>
 
       <section
@@ -978,7 +1159,7 @@
               <use href="#i-lock" />
             </svg>
             <p>
-              首次访问 <code>localhost:3000/setup</code> 注册 Passkey。<br />使用长桥原生 SDK 需先用 Rust 构建，使用长桥 CLI 无需编译。
+              首次访问 <code>localhost:3000/setup</code> 注册 Passkey。<br />接入长桥时，请在运行 KanBan 的设备上安装并登录长桥 CLI。
             </p>
           </div>
           <p
@@ -999,7 +1180,7 @@
             </summary>
             <p>
               这里是独立的产品介绍页，演示全部使用固定虚构数据，不会连接你的账户。先在自己的设备启动
-              KanBan，再通过本机服务登录并接入资产来源。
+              KanBan，再通过本机服务登录并添加账户。
             </p>
           </details>
           <details>
@@ -1068,16 +1249,30 @@
         <div class="tooltip-benchmarks"></div>
       </div>
     </template>
+    <ui-dialog id="settings-dialog" modal>
+      <ui-dialog-backdrop class="demo-range-backdrop" hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="demo-range-dialog" keep-mounted hidden>
+        <header><ui-dialog-title></ui-dialog-title><ui-dialog-close><button class="icon-button" aria-label="关闭" type="button">×</button></ui-dialog-close></header>
+        <ui-dialog-description></ui-dialog-description>
+        <div id="settings-example"></div>
+        <footer>
+          <ui-dialog-close><button type="button">取消</button></ui-dialog-close>
+          <button type="button" class="demo-action" id="settings-confirm"></button>
+        </footer>
+      </ui-dialog-content>
+    </ui-dialog>
     <ui-dialog id="demo-search-dialog" modal>
       <ui-dialog-backdrop class="demo-range-backdrop" hidden></ui-dialog-backdrop>
       <ui-dialog-content class="demo-range-dialog" initial-focus="#demo-search" keep-mounted hidden>
         <header>
           <ui-dialog-title>搜索</ui-dialog-title>
-          <ui-dialog-close><button type="button" class="icon-button" aria-label="关闭搜索">×</button></ui-dialog-close>
+          <ui-tooltip-trigger for="demo-hint" payload="关闭搜索">
+            <ui-dialog-close><button type="button" class="icon-button" aria-label="关闭搜索">×</button></ui-dialog-close>
+          </ui-tooltip-trigger>
         </header>
         <ui-input class="demo-search">
           <svg class="icon small" aria-hidden="true"><use href="#i-search" /></svg>
-          <input type="search" id="demo-search" placeholder="搜索页面、来源或持仓" aria-label="搜索页面、来源或持仓" autocomplete="off" />
+          <input type="search" id="demo-search" placeholder="搜索页面、账户或持仓" aria-label="搜索页面、账户或持仓" autocomplete="off" />
         </ui-input>
         <div id="demo-matches"></div>
       </ui-dialog-content>
@@ -1087,7 +1282,9 @@
       <ui-dialog-content class="demo-range-dialog" keep-mounted hidden>
         <header>
           <ui-dialog-title>持仓明细</ui-dialog-title>
-          <ui-dialog-close><button type="button" class="icon-button" aria-label="关闭持仓明细">×</button></ui-dialog-close>
+          <ui-tooltip-trigger for="demo-hint" payload="关闭持仓明细">
+            <ui-dialog-close><button type="button" class="icon-button" aria-label="关闭持仓明细">×</button></ui-dialog-close>
+          </ui-tooltip-trigger>
         </header>
         <div id="holding-detail"></div>
       </ui-dialog-content>
@@ -1098,9 +1295,11 @@
         <form id="demo-range-form">
           <header>
             <ui-dialog-title>自定义分析区间</ui-dialog-title>
-            <ui-dialog-close>
-              <button class="icon-button" type="button" aria-label="关闭日期选择">×</button>
-            </ui-dialog-close>
+            <ui-tooltip-trigger for="demo-hint" payload="关闭日期选择">
+              <ui-dialog-close>
+                <button class="icon-button" type="button" aria-label="关闭日期选择">×</button>
+              </ui-dialog-close>
+            </ui-tooltip-trigger>
           </header>
           <ui-dialog-description>演示可选日期：2026-08-01 至 2026-10-31。</ui-dialog-description>
           <div class="demo-range-fields">
@@ -1125,6 +1324,12 @@
         </form>
       </ui-dialog-content>
     </ui-dialog>
+    <ui-tooltip id="demo-hint" delay="400" type="description">
+      <ui-tooltip-content class="demo-hint" side="bottom" side-offset="8" hidden></ui-tooltip-content>
+    </ui-tooltip>
+    <ui-tooltip id="demo-search-hint" delay="400" type="description">
+      <ui-tooltip-content class="demo-hint" side="bottom" side-offset="8" hidden>搜索</ui-tooltip-content>
+    </ui-tooltip>
     <footer class="site-footer shell">
       <div class="footer-top">
         <a class="brand" href="#top"

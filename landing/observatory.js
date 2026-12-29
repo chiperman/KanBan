@@ -112,11 +112,9 @@
   let spin = 0;
   let lastFrameTime = null;
   let lastPaintTime = null;
-  const style = getComputedStyle(root);
-  const color = style.getPropertyValue("--ink").trim();
-  const background = style.getPropertyValue("--bg").trim();
-  const revolutionMs =
-    parseFloat(style.getPropertyValue("--sculpture-duration")) * 1000;
+  let color;
+  let background;
+  let revolutionMs;
   const canPaint = () =>
     visible && !document.hidden && contextAvailable && size > 0;
   const isRunning = () => canPaint() && !reduce.matches;
@@ -203,6 +201,12 @@
     if (frame === null && canPaint()) frame = requestAnimationFrame(paint);
   };
   new ResizeObserver(([entry]) => {
+    // WebKit can run deferred scripts before imported CSS variables resolve.
+    const style = getComputedStyle(root);
+    color = style.getPropertyValue("--ink").trim();
+    background = style.getPropertyValue("--bg").trim();
+    revolutionMs =
+      parseFloat(style.getPropertyValue("--sculpture-duration")) * 1000;
     size = entry.contentRect.width;
     pixelRatio = Math.min(devicePixelRatio || 1, 2);
     if (canvas) {

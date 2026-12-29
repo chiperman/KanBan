@@ -1,12 +1,20 @@
 @layer ui-sdk;
 
+@import "assets/radix/gray.css";
 @import "assets/radix/gray-dark.css";
+@import "assets/radix/teal.css";
+@import "assets/radix/teal-dark.css";
+@import "assets/radix/red.css";
 @import "assets/radix/red-dark.css";
+@import "assets/radix/green.css";
 @import "assets/radix/green-dark.css";
+@import "assets/radix/blue.css";
 @import "assets/radix/blue-dark.css";
+@import "assets/radix/iris.css";
 @import "assets/radix/iris-dark.css";
-@import "assets/radix/violet-dark.css";
-@import "assets/radix/sand-dark.css";
+@import "assets/radix/pink.css";
+@import "assets/radix/pink-dark.css";
+@import "assets/radix/amber.css";
 @import "assets/radix/amber-dark.css";
 @import "assets/radix/black-alpha.css";
 @import "assets/radix/white-alpha.css";
@@ -62,6 +70,7 @@
   --type-wordmark: calc((min(100vw, var(--shell)) - var(--gutter) * 2) / 3.3);
   --radius: 8px;
   --radius-small: 4px;
+  --radius-pill: 999px;
   --duration: 250ms;
   --sculpture-duration: 72s;
   --ease: ease-out;
@@ -623,6 +632,7 @@ svg {
   display: block;
 }
 .product-preview :is(button, ui-radio, .table-scroll):focus-visible,
+.trend-chart > svg:focus-visible,
 .demo-range-dialog button:focus-visible {
   outline: 1px solid var(--ink);
   outline-offset: -2px;
@@ -630,6 +640,19 @@ svg {
 .product-preview button:disabled,
 .demo-range-dialog button:disabled {
   opacity: 0.45;
+}
+ui-tooltip-trigger {
+  display: contents;
+}
+.demo-hint {
+  width: max-content;
+  max-width: min(240px, calc(100vw - 16px));
+  padding: 7px 12px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 0.5px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  font: var(--type-small)/1.3 var(--mono);
 }
 .icon-button {
   display: inline-grid;
@@ -640,9 +663,20 @@ svg {
   background: transparent;
   color: var(--muted);
 }
-.icon-button:hover {
+.icon-button,
+.change-trigger {
+  border-radius: var(--radius-small);
+}
+:is(.currency-picker button, .change-trigger)[data-open],
+:is(.currency-picker button, .change-trigger, .icon-button):focus-visible {
   color: var(--ink);
-  background: var(--surface);
+  background: var(--raised);
+}
+@media (hover: hover) {
+  :is(.icon-button, .currency-picker button, .change-trigger):enabled:hover {
+    color: var(--ink);
+    background: var(--raised);
+  }
 }
 .icon-button[data-pressed] .icon {
   opacity: 0.55;
@@ -655,14 +689,11 @@ svg {
   min-width: 96px;
   min-height: 44px;
   padding: 8px 12px;
-  border: 0.5px solid var(--line-strong);
-  background: var(--bg);
+  border: 0.5px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
   font-family: var(--mono);
   font-size: var(--type-label);
-}
-.currency-picker button:enabled:hover,
-.currency-picker button[data-open] {
-  border-color: var(--muted);
 }
 .currency-picker button .icon {
   color: var(--muted);
@@ -670,19 +701,24 @@ svg {
 .currency-picker button[data-open] .icon {
   transform: rotate(180deg);
 }
+.demo-currency-options,
+.change-insight {
+  background: var(--surface);
+  color: var(--ink);
+  border: 0.5px solid var(--line-strong);
+  border-radius: var(--radius);
+}
 .demo-currency-options {
   width: var(--anchor-width);
   max-height: var(--available-height);
   padding: 4px;
   overflow: auto;
-  border: 0.5px solid var(--line-strong);
-  border-radius: var(--radius-small);
-  color: var(--ink);
-  background: var(--bg);
+  z-index: 30;
   font-family: var(--mono);
   font-size: var(--type-label);
 }
 .demo-currency-options ui-select-item {
+  border-radius: var(--radius-small);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -699,18 +735,9 @@ svg {
   height: 6px;
   background: var(--ink);
 }
-.demo-currency-options {
-  z-index: 30;
-  background: var(--surface);
-}
 .source-options {
   width: max(192px, var(--anchor-width));
   font-family: var(--font);
-}
-.preview-tools .currency-picker button {
-  background: var(--surface);
-  border-color: var(--line);
-  border-radius: var(--radius);
 }
 .preview-tools .currency-picker button::before {
   content: "";
@@ -921,20 +948,15 @@ svg {
   padding: 0;
   background: transparent;
 }
-.change-trigger:hover,
-.change-trigger[data-open] {
-  color: var(--ink);
+.change-trigger[data-open] .icon {
+  transform: rotate(180deg);
 }
 .change-insight {
   width: min(344px, calc(100vw - 32px));
   max-height: var(--available-height);
   overflow: auto;
   padding: 16px;
-  background: var(--surface);
-  color: var(--ink);
   text-align: left;
-  border: 0.5px solid var(--line-strong);
-  border-radius: var(--radius);
   z-index: 32;
 }
 .change-insight > small {
@@ -1042,6 +1064,9 @@ svg {
   overflow: visible;
   touch-action: pan-y;
 }
+.trend-chart > svg:focus:not(:focus-visible) {
+  outline: none;
+}
 .chart-grid path {
   stroke: var(--line);
   stroke-width: 0.5;
@@ -1080,6 +1105,7 @@ svg {
   vector-effect: non-scaling-stroke;
 }
 .chart-tooltip {
+  border-radius: var(--radius);
   position: absolute;
   top: 0;
   left: 0;
@@ -1087,7 +1113,7 @@ svg {
   display: grid;
   width: max-content;
   max-width: 100%;
-  gap: 4px;
+  gap: 8px;
   padding: 12px;
   border: 0.5px solid var(--line-strong);
   background: var(--surface);
@@ -1188,7 +1214,9 @@ svg {
 .benchmark-swatch.benchmark--ndx {
   border-top-style: dotted;
 }
+.distribution > .chart-tooltip { color: var(--ink); }
 .distribution {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(176px, 25%) minmax(0, 1fr);
   align-items: center;
@@ -1226,10 +1254,14 @@ svg {
   color: var(--muted);
   pointer-events: none;
 }
+[data-type="证券"],
 [data-source="broker"] { --source-ink: var(--blue-11); }
-[data-source="manual"] { --source-ink: var(--muted); }
-[data-source="binance"] { --source-ink: var(--violet-11); }
-[data-source="okx"] { --source-ink: var(--sand-11); }
+[data-type="手工"],
+[data-source="manual"] { --source-ink: var(--pink-11); }
+[data-type="交易所"],
+[data-source="binance"] { --source-ink: var(--amber-11); }
+[data-source="okx"] { --source-ink: var(--teal-11); }
+[data-type="钱包"],
 [data-source="wallet"] { --source-ink: var(--iris-11); }
 .table-scroll {
   overflow-x: auto;
@@ -1374,10 +1406,6 @@ svg {
   text-decoration: underline;
   text-underline-offset: 6px;
 }
-[data-type="证券"] { --source-ink: var(--ink); }
-[data-type="交易所"] { --source-ink: var(--muted); }
-[data-type="钱包"] { --source-ink: var(--gray-10); }
-[data-type="手工"] { --source-ink: var(--line-strong); }
 .table-foot {
   padding-top: 16px;
   flex-wrap: wrap;
@@ -1668,7 +1696,7 @@ svg {
   font-family: var(--mono);
   font-size: var(--type-small);
 }
-.demo-range-dialog button[type="submit"] {
+.demo-range-dialog :is(button[type="submit"], #settings-confirm) {
   background: var(--ink);
   color: var(--bg);
 }
@@ -1730,6 +1758,12 @@ svg {
   .command-trigger {
     min-width: 44px;
     padding-inline: 8px;
+    background: transparent;
+    border-color: transparent;
+  }
+  .command-trigger:is(:hover, :focus-visible) {
+    background: var(--raised);
+    border-color: transparent;
   }
   .command-trigger :is(span, kbd) {
     display: none;
@@ -2312,28 +2346,71 @@ h2 {
 }
 .source-directory {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 80px;
+  align-items: start;
+  margin-bottom: 24px;
 }
-.source-group h3 {
-  font-size: var(--type-small);
-  font-weight: 400;
+.source-directory ui-tabs-list {
+  display: grid;
+  gap: 4px;
+}
+.source-directory button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 12px 16px;
+  text-align: left;
+  background: transparent;
+  border-radius: var(--radius);
+}
+.source-directory button:hover {
+  background: var(--surface);
+}
+.source-directory button[aria-selected="true"] {
+  background: var(--raised);
+}
+.source-directory strong {
+  min-width: 0;
+  flex: 1;
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+.source-directory button span {
   color: var(--muted);
-  padding-bottom: 20px;
-  border-bottom: 0.5px solid var(--line-strong);
+  font-size: var(--type-small);
 }
-.source-group ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.source-directory ui-tabs-panel:not([hidden]) {
+  display: block;
+  padding-block: 12px;
 }
-.source-group li {
+.source-directory h3 {
+  font-size: var(--type-heading);
+  font-weight: 600;
+}
+.source-directory p {
+  margin-block: 16px 32px;
+  max-width: 32em;
+  font-size: var(--type-body);
+  color: var(--muted);
+}
+.source-directory dl > div {
   display: flex;
   justify-content: space-between;
-  align-items: center;
   gap: 16px;
-  padding-block: 20px;
-  border-bottom: 0.5px solid var(--line);
+  padding-block: 16px;
+  border-top: 0.5px solid var(--line);
+}
+.source-directory dt {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.source-directory dd {
+  text-align: right;
+}
+.source-directory:not(:defined) ui-tabs-list {
+  display: none;
 }
 .brand-symbol,
 .source-symbol {
@@ -2348,33 +2425,6 @@ h2 {
 }
 .brand-tile {
   filter: grayscale(1);
-}
-.source-group strong {
-  min-width: 0;
-  flex: 1;
-  font-size: var(--type-heading);
-  font-weight: 600;
-  line-height: 1.4;
-}
-.source-group strong span {
-  color: var(--muted);
-  margin-left: 8px;
-  font-weight: 400;
-}
-.source-group li > span {
-  color: var(--muted);
-  font-size: var(--type-small);
-  text-align: right;
-  flex-shrink: 0;
-}
-.source-note {
-  margin-top: 28px;
-  max-width: 360px;
-  font-size: var(--type-label);
-  color: var(--muted);
-}
-.source-group .text-link {
-  margin-top: 12px;
 }
 .start-section {
   display: grid;
@@ -2729,7 +2779,8 @@ h2 {
     display: none;
   }
   .source-directory {
-    gap: 40px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 32px;
   }
   .start-section,
   .faq {
@@ -2741,6 +2792,33 @@ h2 {
   }
 }
 @media (max-width: 767px) {
+  .source-directory {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .source-directory ui-tabs-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+  }
+  .source-directory button {
+    height: 100%;
+    min-height: 44px;
+    gap: 8px;
+    padding: 8px;
+  }
+  .source-directory strong {
+    font-size: var(--type-label);
+    overflow-wrap: anywhere;
+  }
+  .source-directory button span {
+    display: none;
+  }
+  .source-directory :is(.brand-symbol, .source-symbol) {
+    width: 20px;
+    height: 20px;
+    flex-basis: 20px;
+  }
   .orbit-label-us {
     transform: translate(var(--leader), -50%);
   }
@@ -2841,19 +2919,6 @@ h2 {
   .demo-range-dialog {
     padding: 16px;
   }
-  .source-group li {
-    gap: 12px;
-  }
-  .source-group .brand-symbol,
-  .source-group .source-symbol {
-    width: 24px;
-    height: 24px;
-    flex-basis: 24px;
-  }
-  .source-group strong span {
-    display: block;
-    margin-left: 0;
-  }
   .source-strip {
     padding-block: 24px;
     gap: 20px;
@@ -2865,9 +2930,6 @@ h2 {
   }
   .source-strip strong {
     font-size: var(--type-label);
-  }
-  .source-group strong {
-    font-size: var(--type-body);
   }
   .section {
     padding-block: 64px;
@@ -2937,20 +2999,6 @@ h2 {
   }
   .instrument-foot {
     text-align: left;
-  }
-  .source-directory {
-    grid-template-columns: 1fr;
-    gap: 40px;
-  }
-  .source-group li {
-    padding-block: 20px;
-  }
-  .source-group strong {
-    font-size: var(--type-label);
-  }
-  .source-group strong span {
-    display: block;
-    margin: 0;
   }
   .start-copy > p {
     max-width: 28ch;

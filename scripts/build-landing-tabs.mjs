@@ -16,8 +16,10 @@ const { outputFiles: [output] } = await build({
       import "@ui-sdk/web/popover";
       import "@ui-sdk/web/radio";
       import "@ui-sdk/web/select";
+      import "@ui-sdk/web/switch";
       import "@ui-sdk/web/tabs";
       import "@ui-sdk/web/toggle";
+      import "@ui-sdk/web/tooltip";
     `,
     resolveDir: fileURLToPath(root),
   },
