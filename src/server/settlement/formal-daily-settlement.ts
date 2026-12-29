@@ -1,3 +1,4 @@
+import { withQuoteRound } from "@/server/refresh/reference-quote-round";
 import { randomUUID } from "node:crypto";
 import { readRefreshSource } from "@/server/refresh/asset-refresh-state";
 import { compareObservationTimes } from "@/domain/asset-history";
@@ -387,7 +388,7 @@ export class MarketCloseFormalDailySettlement
       return this.recordUnsupportedSecurities(anchor, attemptedAt);
     }
 
-    const captures = await Promise.all(
+    const captures = await withQuoteRound(() => Promise.all(
       sources.map(async (source): Promise<CapturedSource> => {
         if (source.kind === "manual") {
           return {
@@ -410,7 +411,7 @@ export class MarketCloseFormalDailySettlement
           };
         }
       }),
-    );
+    ));
     const captureFinishedAt = this.clock.now().getTime();
 
     const capturedBySourceId = new Map(

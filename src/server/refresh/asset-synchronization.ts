@@ -1,3 +1,4 @@
+import { withQuoteRound } from "@/server/refresh/reference-quote-round";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import type {
   AssetFullRefreshState,
@@ -122,9 +123,9 @@ export class SourceIsolatedAssetSynchronization
     ));
     const attemptedAt = input.attemptedAt ?? this.clock.now().toISOString();
 
-    const results = await Promise.allSettled(
+    const results = await withQuoteRound(() => Promise.allSettled(
       sources.map((source) => this.refreshSource(source, input.mode, attemptedAt)),
-    );
+    ));
     const outcomes = results.map(result => result.status === "fulfilled" ? result.value : "failure");
     if (!this.sources.refreshGuard && input.mode === "all" && sources.length > 0) {
       await this.observationRecorder.record(sources, outcomes, attemptedAt);

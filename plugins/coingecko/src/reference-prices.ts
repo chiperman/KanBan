@@ -22,7 +22,7 @@ export class CoinGeckoUsdtUsdPrices implements Prices {
     return (await this.quotes()).get(normalized) ?? null;
   }
 
-  private quotes(): Promise<ReadonlyMap<string, PriceQuote>> {
+  quotes(): Promise<ReadonlyMap<string, PriceQuote>> {
     if (this.inFlightQuotes !== null) return this.inFlightQuotes;
     const current = this.readQuotes();
     this.inFlightQuotes = current;

@@ -1,24 +1,49 @@
-import type { ExternalServiceConfiguration, Prices, PriceQuote } from "@/server/ports";
+import { currentQuoteRound } from "@/server/refresh/reference-quote-round";
+import { isIsoInstant, isRecord } from "@/shared/guards";
+import type { ExternalServiceConfiguration, Prices } from "@/server/ports";
 import type { ExternalServiceVerifier } from "@/server/credentials/external-service-store";
 import { AssetSourcePluginUnavailableError } from "@/server/asset-sync-diagnostics";
 import { invokePlugin, type PluginPackage } from "./stdio-host";
 type Packages = PluginPackage[] | (() => PluginPackage[]);
 const current = (p: Packages) => typeof p === "function" ? p() : p;
 const context = () => ({ signal: AbortSignal.timeout(60_000), persistCredentials: async () => { throw new Error("服务插件不能保存来源凭证"); } });
+
 export function pluginReferencePrices(packages: Packages, services: ExternalServiceConfiguration): Prices {
- return { async quote(symbol) {
-   const pkg = current(packages).find(p => p.manifest.id === "plugin:coingecko");
-   if (!["USDT", "BTC"].includes(symbol.toUpperCase()) || !pkg?.available()) return null;
-   // Requests for different symbols remain independent; the plugin owns vendor batching.
-   return invokePlugin(pkg, "extension.call", { method: "quote", input: { symbol } }, context(), undefined, 60_000, services).then(raw => {
-     if (raw === null) return null;
-     const q = raw as PriceQuote;
-     const date = new Date(q.quotedAt);
-     if (q.symbol !== symbol.toUpperCase() || q.currency !== "USD" || !/^\d+(\.\d+)?$/.test(q.price) || Number(q.price) <= 0 || !Number.isFinite(date.getTime())) throw new SyntaxError("参考行情插件返回无效报价");
-     return { symbol: q.symbol, currency: q.currency, price: q.price, quotedAt: date };
-   });
- } };
+  // 仅共享公开报价。不同服务实例、插件版本、采集轮次不共享任何结果。
+  const batches = new WeakMap<object, { pkg: PluginPackage; request: Promise<unknown> }>();
+  const unscoped = {};
+  return { async quote(symbol) {
+    const id = symbol.toUpperCase();
+    if (id !== "BTC" && id !== "USDT") return null;
+    const pkg = current(packages).find(p => p.manifest.id === "plugin:coingecko");
+    if (!pkg?.available()) return null;
+
+    const key = currentQuoteRound() ?? unscoped;
+    let batch = batches.get(key);
+    if (batch?.pkg !== pkg) {
+      const request = invokePlugin(pkg, "extension.call", { method: "quotes" }, context(), undefined, 60_000, services);
+      batch = { pkg, request };
+      batches.set(key, batch);
+    }
+    let reusable = false;
+    try {
+      const quotes = await batch.request;
+      if (!isRecord(quotes)) throw new SyntaxError("参考行情插件返回无效报价");
+      const q = quotes[id];
+      if (q == null) return null;
+      if (!isRecord(q) || q.symbol !== id || q.currency !== "USD" || !isIsoInstant(q.quotedAt) ||
+          typeof q.price !== "string" || !/^\d+(\.\d+)?$/.test(q.price) || Number(q.price) <= 0) {
+        throw new SyntaxError("参考行情插件返回无效报价");
+      }
+      // 缺价和失败允许下一次重试。预览等轮次外的操作仅合并在途请求。
+      reusable = key !== unscoped && !!quotes.BTC && !!quotes.USDT;
+      return { symbol: id, currency: q.currency, price: q.price, quotedAt: new Date(q.quotedAt) };
+    } finally {
+      if (!reusable && batches.get(key) === batch) batches.delete(key);
+    }
+  } };
 }
+
 export function pluginConfigurationVerifier(packages: Packages): ExternalServiceVerifier {
  return async input => {
    for (const [id, params] of [
