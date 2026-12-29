@@ -42,12 +42,13 @@ export class PluginSession {
     const timer = setTimeout(() => kill("SIGKILL"), 1000); timer.unref();
   }
 
-  private start(context: AssetSourcePluginContext, timeoutMs: number): Promise<unknown> {
+  private start(signal: AbortSignal | undefined, timeoutMs: number): Promise<unknown> {
     if (this.initializing) return this.initializing;
     const initializing = pluginEnvironment(this.pkg).then(env => {
       if (this.initializing !== initializing) throw new Error("来源插件进程已关闭");
-      context.signal.throwIfAborted();
-      return this.launch(context, timeoutMs, env);
+      signal?.throwIfAborted();
+      const deadline = AbortSignal.timeout(timeoutMs);
+      return this.launch(signal ? AbortSignal.any([signal, deadline]) : deadline, env);
     }).catch(error => {
       if (this.initializing === initializing) this.close(error);
       throw error;
@@ -56,7 +57,7 @@ export class PluginSession {
     return initializing;
   }
 
-  private launch(context: AssetSourcePluginContext, timeoutMs: number, env: NodeJS.ProcessEnv): Promise<unknown> {
+  private launch(signal: AbortSignal, env: NodeJS.ProcessEnv): Promise<unknown> {
     if (!this.pkg.available()) throw new AssetSourcePluginUnavailableError();
     const child = spawn(process.execPath, [path.join(this.pkg.directory, this.pkg.manifest.entry)], {
       cwd: this.pkg.directory, env, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"],
@@ -78,7 +79,7 @@ export class PluginSession {
         try { this.receive(JSON.parse(line)); } catch { this.close(new SyntaxError("来源插件协议响应无效")); }
       }
     });
-    return this.request("initialize", { protocolVersion: 1 }, { signal: AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs)]), persistCredentials: async () => { throw new Error(); } }).then(value => {
+    return this.request("initialize", { protocolVersion: 1 }, { signal, persistCredentials: async () => { throw new Error(); } }).then(value => {
       if (!isDeepStrictEqual(value, this.pkg.manifest)) throw new SyntaxError("插件握手清单不匹配");
       return value;
     });
@@ -168,7 +169,8 @@ export class PluginSession {
     const required = method === "assets.read" || method === "authorization.preview" || method === "authorization.revalidate" || method === "extension.call" ? method : null;
     if (required && !this.pkg.manifest.capabilities.includes(required)) throw new Error("插件未声明请求的能力");
     if (!this.pkg.available()) { this.close(); throw new AssetSourcePluginUnavailableError(); }
-    const initialized = await this.start(context, timeoutMs);
+    // 多个订阅共用握手。首个页面离开只取消自己的请求，握手仍受超时和进程关闭约束。
+    const initialized = await this.start(event ? undefined : context.signal, timeoutMs);
     if (method === "initialize") return initialized;
     return this.request(method, params, context, timeoutMs, event);
   }

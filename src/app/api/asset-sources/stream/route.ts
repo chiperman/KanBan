@@ -1,5 +1,5 @@
 import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
-import { longbridgeQuoteSymbols } from "@/domain/longbridge-symbols";
+import { longbridgeQuoteSymbols, quoteSelector } from "@/domain/longbridge-symbols";
 import { getServices } from "@/server/composition";
 import { readCookie } from "@/server/auth/cookies";
 import { lookupSession, onSessionInvalidated, SESSION_COOKIE } from "@/server/auth/session";
@@ -21,16 +21,23 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ error: "需要所有者身份" }, { status: 401 });
   }
 
+  const scope = new URL(request.url).searchParams.get("scope");
+  if (!scope) return Response.json({ error: "缺少行情范围" }, { status: 400 });
+  const requested = new Set(scope.split("."));
   const connections = (await services.assetSources.listConnections()).filter(source =>
     source.kind === "longbridge" && isRefreshableAssetSource(source),
   );
   const sources = (await Promise.all(connections.map(async connection => {
     const source = await services.assetSources.get(connection.id);
-    return source && matchesSourceConnection(source, connection) ? source : undefined;
+    return source && source.permissions.includes("market-data") && matchesSourceConnection(source, connection) ? source : undefined;
   }))).filter(source => source !== undefined);
-  const targets = sources.map(source => ({ source, symbols: longbridgeQuoteSymbols(source.snapshot.holdings) }))
-    .filter(target => target.symbols.length > 0);
-  const symbols = [...new Set(targets.flatMap(target => target.symbols))];
+  const targets = await Promise.all(sources.map(async source => {
+    const held = longbridgeQuoteSymbols(source.snapshot.holdings);
+    const keys = await Promise.all(held.map(symbol => quoteSelector(source.id, source.accountId, symbol)));
+    return { source, symbols: new Set(held.filter((_, index) => requested.has(keys[index]))) };
+  }));
+  const symbols = [...new Set(targets.flatMap(target => [...target.symbols]))];
+  if (!symbols.length) return Response.json({ error: "行情范围已改变" }, { status: 409 });
 
   const encoder = new TextEncoder();
   let subscription: { close(): void } | null = null;
@@ -66,30 +73,31 @@ export async function GET(request: Request): Promise<Response> {
         symbols,
         mode: "configured",
       }));
-      if (symbols.length > 0) {
-        const send = (name: string, value: unknown) => {
-          if (!sessionValid()) return;
-          try {
-            controller.enqueue(event(encoder, name, value));
-          } catch {
-            close();
-          }
-        };
-        const subscriptions: { close(): void }[] = [];
-        for (const target of targets) {
-          if (closed) break;
-          try {
-            const item = services.longbridgeConnections?.subscribeQuotes(target.source, target.symbols,
-              quote => send("quote", quote), status => send("stream-status", status));
-            if (item) subscriptions.push(item);
-          } catch {
-            send("stream-status", { state: "error", code: "unavailable" });
-          }
+      const send = (name: string, value: unknown) => {
+        if (!sessionValid()) return;
+        try {
+          controller.enqueue(event(encoder, name, value));
+        } catch {
+          close();
         }
-        const created = { close: () => { for (const item of subscriptions) item?.close(); } };
-        // subscribe can synchronously replay quotes and invoke a close callback.
-        if (closed) created.close(); else subscription = created;
+      };
+      const subscriptions: { close(): void }[] = [];
+      for (const target of targets) {
+        if (closed) break;
+        if (!target.symbols.size) continue;
+        const sourceId = target.source.id;
+        try {
+          const item = services.longbridgeConnections?.subscribeQuotes(target.source, [...target.symbols],
+            quote => { if (target.symbols.has(quote.symbol)) send("quote", { sourceId, quote }); },
+            status => send("stream-status", { sourceId, ...status }));
+          if (item) subscriptions.push(item);
+        } catch {
+          send("stream-status", { sourceId, state: "error", code: "unavailable" });
+        }
       }
+      const created = { close: () => { for (const item of subscriptions) item?.close(); } };
+      // subscribe can synchronously replay quotes and invoke a close callback.
+      if (closed) created.close(); else subscription = created;
       if (closed) return;
       keepAlive = setInterval(() => {
         if (!sessionValid()) return;

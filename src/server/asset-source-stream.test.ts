@@ -4,6 +4,7 @@ import type { AppServices } from "./composition";
 import { getTestServices, resetTestServices } from "./testing/composition";
 import { clearAllSessions, createSession, destroySession, lookupSession, SESSION_COOKIE } from "./auth/session";
 import { SESSION_IDLE_TIMEOUT_MS } from "@/shared/session-policy";
+import { quoteSelector } from "@/domain/longbridge-symbols";
 import { GET } from "@/app/api/asset-sources/stream/route";
 import type { LongbridgeServeQuote } from "./asset-sources/longbridge-serve-client";
 import type { AssetSourceSummary } from "./ports";
@@ -20,8 +21,8 @@ for (const cause of ["logout", "timeout-push", "timeout-heartbeat", "abort", "ca
     services.auth = { currentSession: async () => lookupSession(token, now) };
     const active = {
       id: "active", accountId: "account",
-      kind: "longbridge", lifecycle: "connected", credentialReference: "synthetic-reference",
-      snapshot: { holdings: [{ symbol: "AUDIT.US" }] },
+      kind: "longbridge", permissions: ["market-data"], lifecycle: "connected", credentialReference: "synthetic-reference",
+      snapshot: { holdings: [{ symbol: "AUDIT.US" }, { symbol: "OTHER.US" }] },
     } as AssetSourceSummary;
     await services.assetSources.replaceAll([
       active,
@@ -36,12 +37,14 @@ for (const cause of ["logout", "timeout-push", "timeout-heartbeat", "abort", "ca
     let send!: (quote: LongbridgeServeQuote) => void;
     let closed = 0;
     services.longbridgeConnections = { subscribeQuotes(_source: AssetSourceSummary, _symbols: string[], callback: typeof send) {
+      assert.deepEqual(_symbols, ["AUDIT.US"]);
       send = callback;
       return { close() { closed++; } };
     } } as unknown as NonNullable<AppServices["longbridgeConnections"]>;
     const abort = new AbortController();
     if (cause === "timeout-heartbeat") t.mock.timers.enable({ apis: ["setInterval"] });
-    const response = await GET(new Request("http://localhost/api/asset-sources/stream", {
+    const scope = await quoteSelector(active.id, active.accountId, "AUDIT.US");
+    const response = await GET(new Request("http://localhost/api/asset-sources/stream?scope=" + scope, {
       headers: { cookie: `${SESSION_COOKIE}=${token}` }, signal: abort.signal,
     }));
     const reader = response.body!.getReader();

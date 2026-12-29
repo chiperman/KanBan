@@ -1,4 +1,5 @@
 import { originalAccount, verifyNewAccount, verifyReconnect } from "../../sdk/longbridge-binding";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
@@ -9,7 +10,7 @@ import { connectionReference, parseConnection, requireSourceConnection, type Lon
 import { ServeLongbridgeHoldingCandlestickReader, ServeLongbridgeBenchmarkCandlestickReader, ServeLongbridgeFormalSettlementCandleReader } from "./longbridge";
 import { ServeLongbridgeSourceRefresher } from "./longbridge-serve-assets";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
-import { LongbridgeServeQuoteHub, type LongbridgeServeQuote, type LongbridgeServeStatus } from "./longbridge-serve-client";
+import { LongbridgeServeError, LongbridgeServeQuoteHub, type LongbridgeServeErrorCode, type LongbridgeServeQuote, type LongbridgeServeStatus } from "./longbridge-serve-client";
 import { LongbridgeTradingCalendar } from "./longbridge-trading-calendar";
 import { readMarketCloses } from "./market-close";
 
@@ -24,6 +25,7 @@ const label = (account: LongbridgeAccountIdentity) => `长桥账户 · ${account
 
 export class LongbridgeConnections implements LongbridgeCli, AssetSourceRefresher {
   private loginPending = false;
+  private quoteFeed: { account: LongbridgeAccountIdentity; hub: LongbridgeServeQuoteHub } | null = null;
   private cliMarket: { reference: string; reader: LongbridgeServeMarketData } | null = null;
   constructor(private readonly store: ConnectionStore) {}
 
@@ -168,55 +170,70 @@ export class LongbridgeConnections implements LongbridgeCli, AssetSourceRefreshe
     return rows;
   }
 
-  /** CLI 推送。只更新页面，不逐 tick 写历史。 */
+  // 一个 CLI 只有一个当前身份。切换登录后先清掉旧进程和缓存，不能让新账户接收旧报价。
+  private async verifyQuoteAccount(expected: LongbridgeAccountIdentity, signal: AbortSignal) {
+    const actual = await cliIdentity(signal);
+    signal.throwIfAborted();
+    const feed = this.quoteFeed;
+    if (feed && (feed.account.memberId !== actual.memberId || feed.account.accountChannel !== actual.accountChannel)) {
+      this.quoteFeed = null;
+      feed.hub.invalidate();
+    }
+    try { sameAccount(expected, actual); }
+    catch { throw new LongbridgeServeError("authentication-required"); }
+  }
+
+  /** 页面各自核验来源绑定，只有已验证的同一 CLI 账户共享订阅和行情缓存。 */
   subscribeQuotes(source: AssetSourceSummary, symbols: string[], listener: (quote: LongbridgeServeQuote) => void, status: (value: LongbridgeServeStatus) => void) {
     const bound = this.binding(source);
     const controller = new AbortController();
-    let closed = false;
-    let subscription: { close(): void } | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let lastCliAttempt = 0;
+    let subscription: { close(): void } | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const close = () => {
-      closed = true;
       controller.abort();
+      clearTimeout(timer);
       subscription?.close();
-      subscription = null;
-      if (timer) clearTimeout(timer);
+      subscription = undefined;
     };
-    const current = async () => {
-      const found = (await this.store.listSources()).find(item => item.id === source.id);
-      if (!found || found.bindingInvalid || found.kind !== "longbridge" || found.accountId !== bound.accountId || found.lifecycle === "disconnected" || found.credentialReference !== source.credentialReference) {
-        close(); status({ state: "error", code: "authentication-required" });
-        throw new Error("长桥连接已改变，请重新连接行情");
-      }
+    const fail = (code: LongbridgeServeErrorCode) => {
+      if (controller.signal.aborted) return;
+      close();
+      status({ state: "error", code });
     };
-    const cliStart = async () => {
-      lastCliAttempt = Date.now();
-      await this.check(bound, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
-      await current();
-      if (closed) return;
-      const created = new LongbridgeServeQuoteHub().subscribe(symbols, quote => { if (!closed) listener(quote); }, value => {
-        if (closed) return;
-        if (value.state === "error") {
-          subscription?.close();
-          subscription = null;
-          status(value);
-        } else {
-          if (value.state === "ready") this.store.recordLongbridgeTransport(source.credentialReference!, { transport: "cli", at: new Date().toISOString() });
-          status(value);
-        }
-      });
-      if (closed) created.close(); else subscription = created;
+    const join = () => {
+      const account = bound.account;
+      const feed = this.quoteFeed ??= {
+        account,
+        // 包括断线重连。新 serve 初始化后再次核验，核验完成前不发订阅、不转发推送。
+        hub: new LongbridgeServeQuoteHub(undefined, () => this.verifyQuoteAccount(account, AbortSignal.timeout(15_000))),
+      };
+      sameAccount(feed.account, account);
+      const sub = feed.hub.subscribe(symbols, listener, AsyncLocalStorage.bind((value: LongbridgeServeStatus) => {
+        if (controller.signal.aborted) return;
+        if (value.state === "error" && value.code !== "unavailable") return fail(value.code);
+        if (value.state === "ready") this.store.recordLongbridgeTransport(source.credentialReference!, { transport: "cli", at: new Date().toISOString() });
+        status(value);
+      }));
+      subscription = { close: () => {
+        sub.close();
+        if (this.quoteFeed === feed && !feed.hub.hasSubscribers) this.quoteFeed = null;
+      } };
     };
     const cycle = async () => {
       try {
-        await current();
-        if (subscription) await this.check(bound, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
-        else if (Date.now() - lastCliAttempt >= 60_000) await cliStart();
-      } catch {
-        subscription?.close(); subscription = null;
-        if (!closed) status({ state: "error", code: "unavailable" });
-      } finally { if (!closed) timer = setTimeout(() => { void cycle(); }, 15_000); }
+        if (!subscription) await this.verifyQuoteAccount(bound.account, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+        const found = (await this.store.listSources()).find(item => item.id === source.id);
+        if (controller.signal.aborted) return;
+        if (!found || found.bindingInvalid || found.kind !== "longbridge" || found.accountId !== bound.accountId ||
+            found.lifecycle === "disconnected" || found.credentialReference !== source.credentialReference) {
+          return fail("authentication-required");
+        }
+        try { this.binding(found); } catch { return fail("authentication-required"); }
+        if (!subscription) join();
+        timer = setTimeout(() => { void cycle(); }, 15_000);
+      } catch (error) {
+        fail(error instanceof LongbridgeServeError ? error.code : "unavailable");
+      }
     };
     status({ state: "connecting" });
     void cycle();
