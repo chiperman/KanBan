@@ -32,6 +32,8 @@ export function PeriodNotice({ result, actions, children }: {
       const name = row.book.name;
       switch (row.issue) {
         case "unassigned": return "请先核对上方的旧资金归属";
+        case "erased": return name + "已删除来源的历史估值无法核对";
+        case "scope": return name + "范围变更缺少估值，请更新来源或核对纳入日期";
         case "funding-rate": return name + "缺少结单汇率";
         case "opening": return name + "未设置期初本金";
         case "before-opening": return "区间起点早于" + name + "期初本金日";

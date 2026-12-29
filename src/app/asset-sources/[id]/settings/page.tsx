@@ -1,12 +1,14 @@
 import { redirect, notFound } from "next/navigation";
 
+import { walletAssetChoices } from "@/domain/evm-token-preferences";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import {
   redirectLoopbackIpToLocalhost,
   type PageSearchParams,
 } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
-import { evmPreferenceGroups } from "@/ui/evm-token-preference-model";
+import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
+import { assetRefreshRegistration } from "@/server/workbench-pages";
 import { EvmTokenPreferenceSettings } from "@/ui/evm-token-preference-settings";
 import { VibeLink } from "@/ui/vibe/vibe-button";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
@@ -29,13 +31,16 @@ export default async function AssetSourceSettingsPage({
 
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
-  const source = await services.assetSources.get(id);
+  const [source, refresh] = await Promise.all([
+    services.assetSources.get(id),
+    readAssetRefreshState(services),
+  ]);
   if (!source || !source.kind.startsWith("evm-watch-")) notFound();
 
   const name = assetSourceDisplayName(source);
 
   return (
-    <WorkbenchPage>
+    <WorkbenchPage refreshRegistration={assetRefreshRegistration(refresh, [source])}>
       <WorkbenchPageHeader
         actions={(
           <VibeLink
@@ -51,8 +56,7 @@ export default async function AssetSourceSettingsPage({
         key={source.id}
         sourceId={source.id}
         name={name}
-        network={source.kind === "evm-watch-bsc" ? "BSC" : "ETH"}
-        assets={evmPreferenceGroups(source)}
+        assets={walletAssetChoices(source)}
       />
     </WorkbenchPage>
   );

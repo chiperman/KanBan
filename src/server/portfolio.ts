@@ -35,12 +35,12 @@ async function readInputs(services: AppServices, entry: Entry | "both", completi
   ]);
   const sources = stored.map(workbenchSource);
   const { members, records, historyThroughDay, unassignedLegacyIds } = books;
-  const state = { members, records, historyThroughDay, unassignedLegacyIds };
+  const state = { members, records, historyThroughDay, unassignedLegacyIds, scopeChanges: books.scopeChanges };
   // 预取按首屏读过的输入核对版本，跨请求补齐的快照还依赖导入校准记录。
   const sharedHistory = entry === "overview" || entry === "performance" ? [observations, imported] : undefined;
   const revision = createHash("sha256")
     .update(JSON.stringify([currentDay, sources, manualRecords, state, sharedHistory])).digest("base64url");
-  const scoped = scopeAssetObservations({ observations, sources, members, manualRecords });
+  const scoped = scopeAssetObservations({ observations, sources, currentDay, members, manualRecords });
   const cryptoDays = projectCryptoHistory(scoped, imported, "book");
   const valuationMembers = cryptoHistoryMembers(members, imported, observations);
   return { now, currentDay, stored, sources, manualRecords, books, state, revision, scoped, imported, cryptoDays, valuationMembers };
@@ -56,12 +56,13 @@ function overviewData({ now, currentDay, sources, state, manualRecords, scoped, 
   const days = new Set([currentDay, ...projected.map(row => row.day)]);
   // 总览只比较实际观测端点。收益图还需要缺口、沿用值和当日同步时间。
   const ledgers = INVESTMENT_BOOKS.map(({ id }) => {
-    const { book, members: roster, points } = analyzeInvestmentBook({
+    const { book, members: roster, points, scopeChanges } = analyzeInvestmentBook({
       state, bookId: id, sources, manualRecords, currentDay,
       automaticValues: automaticBookValues(id, valuationMembers, scoped, undefined, records, cryptoDays),
     });
     return {
       book, members: roster,
+      scopeChanges: scopeChanges.map(({ day, amount }) => ({ day, amount })),
       points: points.filter(point => days.has(point.day)).map(({ day, total, netInvestment }) => ({ day, total, netInvestment })),
     };
   });

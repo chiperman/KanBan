@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
-import { portfolioSourceTotal } from "@/domain/evm-token-preferences";
+import { availableSourceTotal } from "@/domain/evm-token-preferences";
 import {
   convertCurrencyAmount,
   sourceReportingConversionRates,
@@ -96,11 +96,10 @@ export function AssetSourceCard({
       ? null
       : formatAssetUnitPrice(converted, assetClass);
   };
-  const effectiveSourceTotal = portfolioSourceTotal(source);
-  const sourceTotal = formatDisplayMoney(
-    effectiveSourceTotal.amount,
-    effectiveSourceTotal.currency,
-  );
+  const effectiveSourceTotal = availableSourceTotal(source);
+  const sourceTotal = effectiveSourceTotal
+    ? formatDisplayMoney(effectiveSourceTotal.amount, effectiveSourceTotal.currency)
+    : "未估值";
   return (
     <>
       <div

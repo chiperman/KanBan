@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { isLongbridgeExternalReference } from "@/server/asset-sources/longbridge-connection";
 import { SystemClock } from "@/server/clock";
 import type { LongbridgeAccountIdentity } from "@/server/asset-sources/longbridge-keychain-sdk";
@@ -45,20 +44,9 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
   async setEvmTokenPreference(
     sourceId: string,
     assetKeys: string[],
-    status: "included" | "ignored" | "unrecognized",
+    status: "included" | "ignored",
   ): Promise<void> {
-    const source = await this.database.readAssetSource(sourceId);
-    if (!source) throw new Error("资产来源不存在");
-    const preferences = updateEvmTokenPreferences(
-      source,
-      assetKeys,
-      status,
-    );
-    await this.database.setAssetSourceEvmTokenPreferences(
-      sourceId,
-      preferences.ignoredAssetKeys,
-      preferences.includedAssetKeys,
-    );
+    await this.database.changeEvmTokenPreference(sourceId, assetKeys, status);
   }
 
   async disconnect(sourceId: string): Promise<void> {

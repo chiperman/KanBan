@@ -1,7 +1,8 @@
 import { decimalCompare } from "@/domain/decimal";
 import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
 import {
-  evmHoldingPreferences,
+  activeSourceHoldings,
+  evmAssetFilter,
   unrecognizedEvmTokenCandidates,
 } from "@/domain/evm-token-preferences";
 import { compareNullableDecimalDescending } from "@/domain/valuation";
@@ -22,7 +23,7 @@ export function assetSourceHoldingsModel({
   const supportsSmallHoldingFilter = metadata?.supportsSmallHoldingFilter ?? false;
   const supportsEvmTokenPreferences = metadata?.supportsEvmTokenPreferences ?? false;
   const supportsProductCoverage = metadata?.supportsProductCoverage ?? false;
-  const orderedHoldings = source.snapshot.holdings.toSorted((left, right) =>
+  const orderedHoldings = activeSourceHoldings(source).toSorted((left, right) =>
     compareNullableDecimalDescending(
       left.sourceMarketValue?.amount ?? null,
       right.sourceMarketValue?.amount ?? null,
@@ -34,29 +35,12 @@ export function assetSourceHoldingsModel({
   const positionHoldings = orderedHoldings.filter(
     ({ assetClass }) => assetClass !== "cash",
   );
-  const { ignored, included, isUnrecognized } = evmHoldingPreferences(source);
-  const activePositionHoldings = positionHoldings.filter(
-    (holding) =>
-      holding.sourceAsset === undefined ||
-      !ignored.has(holding.sourceAsset),
-  );
-  const unrecognizedHoldings = supportsEvmTokenPreferences
-    ? activePositionHoldings.filter(isUnrecognized)
-    : [];
-  const unrecognizedAssetKeys = new Set(
-    unrecognizedHoldings.flatMap((holding) =>
-      holding.sourceAsset ? [holding.sourceAsset] : [],
-    ),
-  );
-  const reviewedPositionHoldings = activePositionHoldings.filter(
-    (holding) =>
-      holding.sourceAsset === undefined ||
-      !unrecognizedAssetKeys.has(holding.sourceAsset),
-  );
+  const reviewedPositionHoldings = positionHoldings;
+  const followed = evmAssetFilter(source);
   const unreadableEvmTokens = supportsEvmTokenPreferences
     ? unrecognizedEvmTokenCandidates(source).filter(
       (token) =>
-        token.quantity === null && !ignored.has(token.sourceAsset),
+        token.quantity === null && followed(token.sourceAsset),
     )
     : [];
   const cashBalances = cashHoldings.flatMap((holding) =>
@@ -96,7 +80,6 @@ export function assetSourceHoldingsModel({
     cashBalances,
     compactProfitColumns: source.kind === "longbridge",
     hiddenSmallHoldingCount,
-    includedAssetKeys: included,
     quoteUnavailableCount,
     showPlatformProfit: visibleHoldings.some(
       (holding) => holding.platformProfit !== null,

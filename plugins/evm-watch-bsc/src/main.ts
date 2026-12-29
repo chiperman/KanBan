@@ -14,6 +14,6 @@ serveAssetSourcePlugin((_prices, runtime) => {
   },
   read: (request, context) => refresher.refresh({ ...request, ...context }),
   authorize: async (input, observedAt) => ({ ...await authorization.preview({ chain: "bsc", addresses: Array.isArray(input.addresses) ? input.addresses as string[] : String(input.addresses ?? "").split(/\r?\n/).map(s => s.trim()).filter(Boolean), observedAt }), investmentBookId: "crypto" }),
-  revalidate: async (previous, observedAt) => ({ ...await authorization.revalidate({ credentials: previous.credentials, observedAt }), investmentBookId: "crypto" }),
+  revalidate: async (previous, observedAt) => ({ ...await authorization.revalidate({ credentials: previous.credentials, observedAt, preferences: previous.evmPreferences }), investmentBookId: "crypto" }),
  };
 });

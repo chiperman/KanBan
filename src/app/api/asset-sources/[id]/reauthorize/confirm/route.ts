@@ -14,11 +14,16 @@ export const POST = sourceWrite(async (services, request, source) => {
     return Response.json({ error: "授权预览无效" }, { status: 400 });
   }
   try {
+    const wallet = provider === "ethereum" || provider === "bsc"
+      ? await services.assetSources.get(source.id)
+      : null;
     await services.assetSourceOnboarding.confirm(
       provider,
       body.id,
       services.clock.now().toISOString(),
       source.id,
+      undefined,
+      wallet ? { existing: { includedAssetKeys: wallet.includedAssetKeys, ignoredAssetKeys: wallet.ignoredAssetKeys } } : undefined,
     );
     return Response.json({ ok: true });
   } catch (error) {

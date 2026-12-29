@@ -90,6 +90,10 @@ export function buildConnectedSource(
       permissions: result.permissions,
       credentialReference,
       snapshot: result.snapshot,
+      ...(details.kind.startsWith("evm-watch-") && "evmPreferences" in result && result.evmPreferences && {
+        includedAssetKeys: result.evmPreferences.includedAssetKeys,
+        ignoredAssetKeys: result.evmPreferences.ignoredAssetKeys,
+      }),
       sync: {
         status: "current",
         lastSuccessfulAt: result.snapshot.syncedAt,

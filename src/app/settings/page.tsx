@@ -136,7 +136,7 @@ export default async function SettingsPage({
             currentDay={currentDay}
             members={books?.members ?? []}
             history={projectTotalAssetTrendObservations(scopeAssetObservations({
-              observations, sources: storedSources, members: books?.members, manualRecords,
+              observations, sources: storedSources, currentDay, members: books?.members, manualRecords,
             }), imported)}
             sources={storedSources.map(({ credentialReference: _credential, ...source }) => source)}
           />

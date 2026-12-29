@@ -12,7 +12,7 @@ export type AssetSourceSettingCommand =
   | {
     action: "evm-token-preference";
     assetKeys: string[];
-    status: "included" | "ignored" | "unrecognized";
+    status: "included" | "ignored";
   };
 
 export type AssetSourceCommand =

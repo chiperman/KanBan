@@ -5,6 +5,8 @@ import {
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
+import { changeMemberScope, changeWalletScope, removeScopeSource, resolveScopeValues } from "./valuation-scope";
+import type { EvmPreferences } from "@/domain/evm-token-preferences";
 import { isBookMemberOnDay, isSourceEnrollment, type SourceEnrollment, type BookMember } from "@/domain/source-investment-book";
 import type { ManualAssetClass } from "@/domain/assets";
 import { isCalendarDay, isIsoInstant } from "@/shared/guards";
@@ -89,7 +91,7 @@ export class InvestmentBookLedger {
     };
   }
 
-  registerSource(source: BookMemberSource, capturedAt: string, enrollment?: SourceEnrollment): void {
+  registerSource(source: BookSource, capturedAt: string, enrollment?: SourceEnrollment): void {
     const bookId = sourceBookId(source);
     if (enrollment) {
       if (!isSourceEnrollment(enrollment, shanghaiDay(capturedAt)) || enrollment.bookId !== bookId) {
@@ -100,7 +102,9 @@ export class InvestmentBookLedger {
       if (state.members.some(row => row.sourceId === source.id)) {
         throw new InvestmentBookCommandError("该来源已有账本范围，请在来源设置中核对");
       }
-      state.members.push({ sourceId: source.id, bookId, fromDay: enrollment.fromDay, toDay: null, confirmed: true });
+      const member = { sourceId: source.id, bookId, fromDay: enrollment.fromDay, toDay: null, confirmed: true };
+      state.members.push(member);
+      changeMemberScope(state, this.readModel, member, undefined, source, shanghaiDay(capturedAt));
       this.writeCommand(state);
     } else if (bookId) this.prepareMembership(source, bookId, capturedAt);
   }
@@ -146,8 +150,21 @@ export class InvestmentBookLedger {
     return { state, sources };
   }
 
-  removeSourceData(sourceId: string, sourceRecordIds?: readonly string[]): void {
+  changeWalletScope(source: BookSource, preferences: EvmPreferences, keys: string[], day: string) {
     const state = this.read();
+    changeWalletScope(state, source, preferences, keys, day);
+    this.write(state);
+  }
+
+  resolveScopeValues(source: BookSource) {
+    const state = this.stored();
+    if (state && resolveScopeValues(state, this.readModel, source)) this.write(state);
+  }
+
+  removeSourceData(sourceId: string, sourceRecordIds?: readonly string[], source?: BookSource): void {
+    // 尚未初始化的账本没有需要清理的成员，删除前不能强制迁移未分类的旧原件。
+    const state = this.stored();
+    if (!state) return;
     const removedSourceRecordKeys = new Set(
       (sourceRecordIds ?? this.readModel.listSourceInvestmentRecordsSync()
         .filter(record => record.sourceId === sourceId)
@@ -180,6 +197,7 @@ export class InvestmentBookLedger {
       state.imports.some(history => history.sourceId === sourceId) || removedRecordIds.size > 0;
     if (!hasSourceData) return;
 
+    removeScopeSource(state, this.readModel, sourceId, source);
     state.members = state.members.filter(member => member.sourceId !== sourceId);
     state.imports = state.imports.filter(history => history.sourceId !== sourceId);
     state.records = state.records.filter(record => !removedRecordIds.has(record.id));
@@ -228,7 +246,7 @@ export class InvestmentBookLedger {
     const observations = this.readModel.listDailyAssetTrendObservationsSync(needsStart ? undefined : days);
     const members = cryptoHistoryMembers(state.members, history, observations);
     const scoped = scopeAssetObservations({ observations: observations.filter(row => requested.has(row.day)),
-      members, sources, manualRecords });
+      currentDay: shanghaiDay(capturedAt), members, sources, manualRecords });
     const settlements = bookId === "us-stocks"
       ? state.records.filter(row => row.origin === "provider" && requested.has(row.day)) : [];
     const ledger = projectInvestmentBook({
@@ -433,9 +451,18 @@ export class InvestmentBookLedger {
     }
     const source = sources.find(row => row.id === sourceId);
     if (toDay === null && (!source || sourceBookId(source) !== member.bookId)) throw new InvestmentBookCommandError("来源已删除或类别已改变，请填写退出日期");
+    const prior = { ...member };
     member.fromDay = fromDay;
     member.toDay = toDay;
     member.confirmed = true;
+    changeMemberScope(
+      state,
+      this.readModel,
+      member,
+      prior,
+      this.readModel.listSourcesSync().find(row => row.id === sourceId),
+      currentDay,
+    );
     this.writeCommand(state);
   }
   resolveLegacy(bookId: InvestmentBookId, cashflowId: string, recordId: string | null, previous: unknown): void {

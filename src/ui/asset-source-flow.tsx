@@ -90,6 +90,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
   const [longbridgeMode, setLongbridgeMode] = useState<LongbridgeConnectionMode>("cli");
   const [longbridgeReady, setLongbridgeReady] = useState(false);
   const [fields, setFields] = useState(initialAssetSourceFields);
+  const [previewAddresses, setPreviewAddresses] = useState<string | null>(null);
   const [manualLabel, setManualLabel] = useState("");
   const [manualClass, setManualClass] = useState<ManualAssetClass | "">("");
   const [fromDay, setFromDay] = useState(currentDay ?? "");
@@ -303,6 +304,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
         return;
       }
       setFields(initialAssetSourceFields());
+      setPreviewAddresses(addresses.join("\n"));
       setPreviews(successful);
       setStep("preview");
     } catch {
@@ -381,7 +383,14 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: current.id, provider: current.provider, enrollment }),
+          body: JSON.stringify({
+            id: current.id,
+            provider: current.provider,
+            enrollment,
+            walletSelection: current.walletAssets
+              ?.filter(asset => asset.followed)
+              .map(asset => asset.sourceAsset),
+          }),
           signal,
         },
       );
@@ -584,7 +593,13 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
           providerId={providerId}
           savedProviders={savedProviders}
           manualLabel={manualLabel}
+          walletAddresses={isEvm ? previewAddresses ?? undefined : undefined}
           previews={previews}
+          onWalletToggle={(id, key) => setPreviews(current => current.map(item => item.id === id ? {
+            ...item,
+            walletAssets: item.walletAssets?.map(asset => asset.sourceAsset === key
+              ? { ...asset, followed: !asset.followed } : asset),
+          } : item))}
           descriptionFor={descriptionFor}
           recovery={recovery}
           uncertainId={uncertainId}

@@ -133,7 +133,7 @@ function bookTotals(today: string, inputs: ReviewInputs, series: CryptoHistoryRe
   saved: Imported[], selected: Imported[], preview: boolean) {
   const { accounts: sources, state, manualRecords, observations } = inputs;
   const { members, records } = state;
-  const scoped = scopeAssetObservations({ observations, sources, members, manualRecords });
+  const scoped = scopeAssetObservations({ observations, sources, currentDay: today, members, manualRecords });
   function project(history: Imported[]) {
     const days = projectCryptoHistory(scoped, history, "book");
     const roster = cryptoHistoryMembers(members, history, observations);

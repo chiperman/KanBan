@@ -1,8 +1,12 @@
 import { shanghaiDay, sourceTrendClassTotals } from "@/domain/daily-asset-snapshots";
-import { sourceInvestmentBookId } from "@/domain/source-investment-book";
+import { decimalSubtract } from "@/domain/decimal";
+import { legacyAutoIncludedEvmAssets } from "@/domain/evm-token-preferences";
+import { validateInvestmentBookState } from "@/domain/investment-books";
+import { isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import type { SqliteRow } from "@/server/persistence/contracts";
 import { SQLITE_SCHEMA_VERSION } from "@/server/persistence/contracts";
 import type { DailyAssetSourceSnapshot, ManualAssetClass } from "@/server/ports";
+import type { AssetHolding } from "@/domain/assets";
 import type { DatabaseSync } from "node:sqlite";
 
 type Transaction = <T>(operation: () => T) => T;
@@ -166,9 +170,77 @@ export class SqliteSchemaMigrationStore {
       });
       schemaVersion = "27";
     }
+    if (schemaVersion === "27") {
+      this.transaction(() => {
+        this.recordLegacyEvmScopeChanges();
+        this.database.prepare("UPDATE schema_metadata SET value = '28' WHERE key = 'schema_version'").run();
+      });
+      schemaVersion = "28";
+    }
     if (schemaVersion !== String(SQLITE_SCHEMA_VERSION)) {
       throw new Error(`不支持的 SQLite schema 版本: ${schemaVersion}`);
     }
+  }
+
+  private recordLegacyEvmScopeChanges(): void {
+    const payload = this.database
+      .prepare("SELECT payload_json FROM investment_book_state WHERE id = 1")
+      .get() as { payload_json: string } | undefined;
+    if (!payload) return;
+    const state = validateInvestmentBookState(JSON.parse(payload.payload_json));
+    const changes = state.scopeChanges ?? [];
+    const day = shanghaiDay(new Date());
+    const sources = this.database.prepare(`
+      SELECT source.id, source.kind, source.ignored_asset_keys_json, source.included_asset_keys_json,
+        snapshot.holdings_json
+      FROM asset_sources AS source
+      JOIN asset_source_snapshots AS snapshot ON snapshot.source_id = source.id
+      WHERE source.kind IN ('evm-watch-ethereum', 'evm-watch-bsc')
+        AND (source.lifecycle IS NULL OR source.lifecycle = 'connected')
+    `).all() as Array<{
+      id: string;
+      kind: string;
+      ignored_asset_keys_json: string;
+      included_asset_keys_json: string;
+      holdings_json: string;
+    }>;
+    let added = false;
+    for (const source of sources) {
+      if (source.kind !== "evm-watch-ethereum" && source.kind !== "evm-watch-bsc") continue;
+      const member = state.members.find(row => row.sourceId === source.id);
+      if (!member?.confirmed || !isBookMemberOnDay(member, day)) continue;
+      const ignored = JSON.parse(source.ignored_asset_keys_json) as unknown;
+      const included = JSON.parse(source.included_asset_keys_json) as unknown;
+      const holdings = JSON.parse(source.holdings_json) as unknown;
+      if (!Array.isArray(ignored) || !Array.isArray(included) || !Array.isArray(holdings)) {
+        throw new Error("EVM 默认关注范围迁移数据无效");
+      }
+      const assets = legacyAutoIncludedEvmAssets({
+        kind: source.kind,
+        ignoredAssetKeys: ignored as string[],
+        includedAssetKeys: included as string[],
+        snapshot: { holdings: holdings as AssetHolding[] },
+      });
+      for (const { assetKey, amount } of assets) {
+        if (changes.some(row =>
+          (row.reason === "follow" || row.reason === "unfollow") &&
+          row.sourceId === source.id && row.assetKey === assetKey)) continue;
+        changes.push({
+          bookId: member.bookId,
+          sourceId: source.id,
+          assetKey,
+          day,
+          reason: "unfollow",
+          amount: decimalSubtract("0", amount),
+        });
+        added = true;
+      }
+    }
+    if (!added) return;
+    state.scopeChanges = changes;
+    this.database
+      .prepare("UPDATE investment_book_state SET payload_json = ? WHERE id = 1")
+      .run(JSON.stringify(validateInvestmentBookState(state)));
   }
 
   private createInvestmentCashflowSchema(): void {

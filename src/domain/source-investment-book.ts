@@ -29,9 +29,9 @@ export function bookScopeChangeDays(members: readonly BookMember[]) {
 }
 
 /** 整账金额只能沿用到首次范围变化之前。即使成员后来退出，也不恢复之前的整账金额。 */
-export function createBookCarryLimit(members: readonly BookMember[]) {
+export function createBookCarryLimit(members: readonly BookMember[], adjustments: readonly { day: string }[] = []) {
   if (members.some(member => !member.confirmed)) return (day: string) => day;
-  const changes = bookScopeChangeDays(members);
+  const changes = [...bookScopeChangeDays(members), ...adjustments.map(row => row.day)].sort();
   return (day: string) => changes.find(change => change > day);
 }
 

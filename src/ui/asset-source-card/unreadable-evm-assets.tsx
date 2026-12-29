@@ -7,12 +7,10 @@ import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 export function UnreadableEvmAssets({
   sourceId,
   tokens: unreadableEvmTokens,
-  includedAssetKeys,
   assetScopeHref,
 }: {
   sourceId: string;
   tokens: readonly EvmUnrecognizedToken[];
-  includedAssetKeys: ReadonlySet<string>;
   assetScopeHref?: string;
 }) {
   return (
@@ -37,7 +35,6 @@ export function UnreadableEvmAssets({
           </div>
           <ol>
             {unreadableEvmTokens.map((token) => {
-              const isIncluded = includedAssetKeys.has(token.sourceAsset);
               const displayName = token.name ?? token.symbol ?? "未识别代币";
               return (
                 <li key={token.sourceAsset}>
@@ -49,8 +46,8 @@ export function UnreadableEvmAssets({
                     <small>{token.sourceAsset}</small>
                   </div>
                   <div className="evm-unreadable-assets__status">
-                    <VibeStatusTag tone={isIncluded ? "error" : "warning"}>
-                      {isIncluded ? "已关注，数量无法读取" : "待确认，数量无法读取"}
+                    <VibeStatusTag tone="error">
+                      已关注，数量无法读取
                     </VibeStatusTag>
                     <p>{token.reason}</p>
                   </div>

@@ -263,6 +263,7 @@ export function createAssetSourceProviderAdapters({
             ...(await evm.revalidate({
               credentials: authorization.credentials,
               observedAt,
+              preferences: authorization.evmPreferences,
             })),
           };
         },
