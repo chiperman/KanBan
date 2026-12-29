@@ -1,5 +1,5 @@
 import path from "node:path";
-import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type {
   PluginInstallOrigin,
@@ -58,9 +58,15 @@ function validRegistration(id: string, value: unknown): value is PluginRegistrat
     Object.entries(value.versions).every(([version, release]) => validRelease(version, release));
 }
 
-function readManifest(file: string): InstalledPluginManifest {
-  if (!statSync(file).isFile()) throw new Error("插件清单文件无效");
-  const manifest: unknown = JSON.parse(readFileSync(file, "utf8"));
+function readManifestBytes(file: string): Buffer {
+  if (!lstatSync(file).isFile()) throw new Error("插件清单文件无效");
+  return readFileSync(file);
+}
+
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function parseManifest(bytes: Buffer): InstalledPluginManifest {
+  const manifest: unknown = JSON.parse(utf8.decode(bytes));
   assertPluginManifest(manifest);
   return manifest;
 }
@@ -73,34 +79,31 @@ function checkedEntry(directory: string, entry: string): string {
 }
 
 export function readInstalledManifest(directory: string): InstalledPluginManifest {
-  const manifest = readManifest(path.join(directory, "manifest.json"));
+  const manifest = parseManifest(readManifestBytes(path.join(directory, "manifest.json")));
   checkedEntry(directory, manifest.entry);
   return manifest;
 }
 
-// Directory membership and manifest contents change independently. Never use
-// these stamps for registry revisions, entry containment or authorization.
-function fileStamp(file: string) {
-  const { dev, ino, size, mtimeNs, ctimeNs } = statSync(file, { bigint: true });
+// Only directory discovery uses metadata. Identical timestamps cannot prove
+// that a manifest is still readable or that its contents are unchanged.
+function directoryStamp(root: string) {
+  const { dev, ino, size, mtimeNs, ctimeNs } = statSync(root, { bigint: true });
   return [dev, ino, size, mtimeNs, ctimeNs].join(":");
 }
 
 function packageFilesAvailable(directory: string, manifest: InstalledPluginManifest) {
   const file = path.join(directory, "manifest.json");
-  let verified: { stamp: string; manifest: InstalledPluginManifest } | undefined;
+  let parsed: { bytes: Buffer; manifest: InstalledPluginManifest } | undefined;
   return () => {
     try {
-      const stamp = fileStamp(file);
-      accessSync(file, constants.R_OK);
-      if (verified?.stamp !== stamp) {
-        const current = readManifest(file);
-        if (fileStamp(file) !== stamp) return false;
-        verified = { stamp, manifest: current };
+      const bytes = readManifestBytes(file);
+      if (!parsed?.bytes.equals(bytes)) {
+        parsed = { bytes, manifest: parseManifest(bytes) };
       }
-      return isDeepStrictEqual(verified.manifest, manifest) &&
+      return isDeepStrictEqual(parsed.manifest, manifest) &&
         statSync(checkedEntry(directory, manifest.entry)).isFile();
     } catch {
-      verified = undefined;
+      parsed = undefined;
       return false;
     }
   };
@@ -220,7 +223,7 @@ export function bundledPluginPackageLoader(root: string): () => LoadedPluginPack
   let packages: LoadedPluginPackage[] = [];
   return () => {
     try {
-      const next = fileStamp(root);
+      const next = directoryStamp(root);
       // A build can create the directory before its manifest or entry exists.
       if (next === stamp && packages.length === directories.length) return packages;
       if (next !== stamp) directories = bundledDirectories(root);
