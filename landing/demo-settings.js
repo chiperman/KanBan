@@ -82,10 +82,17 @@ function createDemoSettings(preview, { sources, redraw, goHome }) {
   });
 
   const dialog = $("#settings-dialog");
-  function confirmExample(title, description, action, apply, example = "") {
+  function confirmExample(title, description, action, apply, rows = []) {
     dialog.querySelector("ui-dialog-title").textContent = title;
     dialog.querySelector("ui-dialog-description").textContent = description;
-    $("#settings-example").innerHTML = example;
+    $("#settings-example").replaceChildren(...rows.map(([label, value]) => {
+      const row = document.createElement("div");
+      row.className = "setting-row";
+      const detail = document.createElement("small");
+      detail.textContent = value;
+      row.append(label, detail);
+      return row;
+    }));
     const confirm = $("#settings-confirm");
     confirm.textContent = action;
     confirm.onclick = () => {
@@ -112,7 +119,7 @@ function createDemoSettings(preview, { sources, redraw, goHome }) {
   });
   $("#source-health").textContent = sources.filter(source => source.plugin).length + " 个账户同步正常。";
   $("#show-history").onclick = () => confirmExample("历史记录", "最近 30 天 · 日初基准", "完成", () => {},
-    sources.map(({ name }) => `<div class="setting-row">${name}<small>30 / 30 天</small></div>`).join(""));
+    sources.map(({ name }) => [name, "30 / 30 天"]));
   $("#export-example").onclick = () => {
     $("#backup-state").textContent = "上次备份 10-31 13:00";
     result.textContent = "演示备份已生成，未写入本机文件。";
@@ -123,7 +130,7 @@ function createDemoSettings(preview, { sources, redraw, goHome }) {
       confirmExample("确认恢复备份？", `将用 ${backup} 的演示备份替换 ${sources.length} 个账户及历史记录。不会更改本机数据。`, "恢复此备份", () => {
         result.textContent = "演示恢复完成。实际恢复后，自动账户需重新授权。";
       });
-    }, `<div class="setting-row">选择备份<small>${backup} · 演示备份</small></div>`);
+    }, [["选择备份", `${backup} · 演示备份`]]);
   };
 
   // Reuse the public directory's labels, assets and summaries.
@@ -143,7 +150,7 @@ function createDemoSettings(preview, { sources, redraw, goHome }) {
     const id = tab.getAttribute("value");
     const panel = directory.querySelector(`ui-tabs-panel[value="${id}"]`);
     const name = id === "longbridge" ? "长桥" : tab.querySelector("strong").textContent;
-    const icon = tab.querySelector("img,svg").outerHTML;
+    const icon = tab.querySelector("img,svg");
     const service = services[id];
     const title = panel.querySelector("h3").textContent + (id.startsWith("evm-") ? " 观察钱包" : "");
     const summary = panel.querySelector("p").textContent;
@@ -160,10 +167,14 @@ function createDemoSettings(preview, { sources, redraw, goHome }) {
     const account = id.startsWith("evm-") ? "仅需公开地址" : id === "longbridge" ? "长桥只读授权" : "使用只读 API 凭证";
     detail.innerHTML = `
       <button type="button" class="text-action catalog-back">← 返回列表</button>
-      <header>${icon}<div><h4>${title}</h4><small>${summary}</small></div></header>
+      <header><div><h4></h4><small></small></div></header>
       ${service ? `<div class="setting-row"><div>${service}<small>${configured.has(id) ? "已验证" : "未配置"}</small></div><button class="text-action" type="button" id="service-config">设置</button></div>` : ""}
       ${id === "plugin:coingecko" ? "" : `<div class="setting-row"><div>${count ? `已连接 ${count} 个账户` : "未连接账户"}</div><button class="text-action" type="button" id="example-account">添加账户 →</button></div>`}
       <details><summary>插件信息</summary><dl><div><dt>来源</dt><dd>官方集成</dd></div><div><dt>状态</dt><dd>已启用</dd></div></dl></details>`;
+    const header = detail.querySelector("header");
+    header.prepend(icon.cloneNode(true));
+    header.querySelector("h4").textContent = title;
+    header.querySelector("small").textContent = summary;
     detail.querySelector(".catalog-back").onclick = () => {
       catalog.classList.remove("show-detail");
       list.querySelector('[aria-pressed="true"]').focus();
@@ -172,7 +183,7 @@ function createDemoSettings(preview, { sources, redraw, goHome }) {
       configured.add(id);
       select(entry);
       $("#service-config").focus();
-    }, `<div class="setting-row">${service}<small>${id === "plugin:coingecko" ? "••••••••" : "https://rpc.example.invalid"}</small></div>`);
+    }, [[service, id === "plugin:coingecko" ? "••••••••" : "https://rpc.example.invalid"]]);
     if ($("#example-account")) $("#example-account").onclick = () => confirmExample("添加账户", title + " · " + account + "。请在本机打开「资产 → 添加账户」。演示不会连接真实账户。", "查看支持平台", () => {
       document.querySelector("#sources").scrollIntoView();
     });
@@ -188,7 +199,7 @@ function createDemoSettings(preview, { sources, redraw, goHome }) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.id = entry.id;
-      button.innerHTML = entry.icon + entry.name;
+      button.append(entry.icon.cloneNode(true), entry.name);
       button.onclick = () => {
         select(entry);
         if (compact()) {
