@@ -4,6 +4,10 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { indexInvestmentBook } from "@/domain/investment-periods";
+import { analyzeInvestmentBook } from "@/domain/investment-books";
+import { createTestServices } from "../testing/fakes";
+import { DatabaseAssetSources, DatabaseDailyAssetSnapshots, DatabaseManualAssetRecords } from "./adapters";
 import { SqliteDashboardDatabase } from "./sqlite-database";
 import { CredentialFreeBusinessDataBackup } from "../backup/business-data-backup";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
@@ -139,3 +143,139 @@ test("永久删除来源同步清理账本中的来源引用与导入原件", as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+const today = "2026-10-18";
+const bookId = "a-shares";
+const currency = "CNY";
+const opening = (day: string, amount: string) => ({ id: "opening", day, kind: "opening", amount, currency });
+
+for (const adapter of ["SQLite", "fake"]) {
+  async function fixture(t: test.TestContext) {
+    const fake = createTestServices();
+    fake.clock.set(at);
+    const root = adapter === "SQLite" ? await mkdtemp(path.join(tmpdir(), "kanban-manual-scope-")) : null;
+    const db = root ? new SqliteDashboardDatabase(path.join(root, "test.sqlite")) : null;
+    t.after(async () => {
+      db?.close();
+      if (root) await rm(root, { recursive: true, force: true });
+    });
+    const books = db ?? fake.investmentBooks;
+    const manual = db ? new DatabaseManualAssetRecords(db, fake.clock) : fake.manualAssetRecords;
+    const sources = db ? new DatabaseAssetSources(db) : fake.assetSources;
+    const snapshots = db ? new DatabaseDailyAssetSnapshots(db) : fake.dailyAssetSnapshots;
+    async function add(fromDay: string) {
+      await manual.create({ label: "证券", manualAssetClass: "securities", enrollment: { bookId, fromDay } });
+      return (await sources.list()).at(-1)!.id;
+    }
+    async function check(total: string, capital: string, profit: string | null, amounts: (string | null)[]) {
+      const state = await books.readInvestmentBooks();
+      const result = analyzeInvestmentBook({ state, bookId, currentDay: today, sources: await sources.list(),
+        manualRecords: await manual.list(), automaticValues: [] });
+      assert.deepEqual({
+        total: result.current?.total, capital: result.current?.netInvestment, profit: result.current?.profit,
+        amounts: result.scopeChanges.map(row => row.amount),
+      }, { total, capital, profit, amounts });
+      const period = indexInvestmentBook(result, false).read({
+        start: result.opening!.day, end: today, includeStart: true,
+      });
+      assert.equal(period.profit, profit);
+      assert.equal(period.scope, amounts.includes(null) ? null : String(amounts.reduce<number>((sum, n) => sum + Number(n), 0)));
+      assert.equal(period.net, String(Number(capital) - Number(result.opening!.amount)));
+      return result.current;
+    }
+    return { books, manual, sources, snapshots, add, check };
+  }
+
+  test(`${adapter} 明确零期初与零余额可计算零盈亏，收益率留空`, async t => {
+    const { books, manual, add, check } = await fixture(t);
+    await books.saveBookRecord(bookId, opening(today, "0"), at);
+    await manual.record(await add(today), { day: today, amount: "0", currency });
+    assert.equal((await check("0", "0", "0", []))?.returnRatio, null);
+  });
+
+  test(`${adapter} 更正期初日期后，只有期初之后的纳入才调整收益`, async t => {
+    const { books, manual, add, check } = await fixture(t);
+    const id = await add(today);
+    await manual.record(id, { day: today, amount: "110", currency });
+    await books.saveBookRecord(bookId, opening(today, "100"), at);
+    await check("110", "100", "10", []);
+    const original = (await books.readInvestmentBooks()).records[0];
+    await books.saveBookRecord(bookId, { ...opening("2026-10-10", "0"), id: "earlier",
+      replacesId: original.id, previous: original }, at);
+    await check("110", "0", "0", ["110"]);
+    const earlier = (await books.readInvestmentBooks()).records.find(row => row.id === "earlier")!;
+    await books.saveBookRecord(bookId, { ...opening(today, "100"), id: "later",
+      replacesId: earlier.id, previous: earlier }, at);
+    await check("110", "100", "10", []);
+  });
+
+  test(`${adapter} 历史退出只重算退出前一日的有效手工余额`, async t => {
+    const { books, manual, add, check } = await fixture(t);
+    const fromDay = "2026-10-11";
+    const lastDay = "2026-10-14";
+    const toDay = "2026-10-15";
+    await books.saveBookRecord(bookId, opening(fromDay, "100"), at);
+    const id = await add(fromDay);
+    for (const [day, amount] of [[fromDay, "100"], [lastDay, "108"], [toDay, "200"]]) {
+      await manual.record(id, { day, amount, currency });
+    }
+    const [previous] = (await books.readInvestmentBooks()).members;
+    await books.confirmBookMember({ ...previous, previous, toDay }, at);
+    await check("0", "100", "8", ["-108"]);
+    const last = async () => (await manual.list()).find(row => row.day === lastDay)!;
+    await manual.record(id, { day: lastDay, amount: "112", currency }, await last());
+    await check("0", "100", "12", ["-112"]);
+    await manual.delete(id, lastDay, await last());
+    await check("0", "100", "0", ["-100"]);
+  });
+
+  for (const first of ["期初", "来源"]) {
+    for (const principal of ["100", "0"]) {
+      test(`${adapter} 先存${first}，同日纳入不重复扣减期初 ${principal} 和首次入金`, async t => {
+        const { books, manual, add, check, snapshots } = await fixture(t);
+        const save = () => books.saveBookRecord(bookId, opening(today, principal), at);
+        if (first === "期初") await save();
+        const id = await add(today);
+        await manual.record(id, { day: today, amount: "100", currency });
+        if (first === "来源") await save();
+        if (principal === "0") {
+          await books.saveBookRecord(bookId, { id: "in", day: today, kind: "deposit", amount: "100", currency }, at);
+        }
+        assert.equal((await snapshots.readTrendObservation(today))?.total.CNY, "100");
+        assert.equal((await check("100", "100", "0", []))?.returnRatio, "0");
+      });
+    }
+
+    test(`${adapter} 先存${first}，期初后纳入按手工余额更正、删除与补录重算`, async t => {
+      const { books, manual, sources, snapshots, add, check } = await fixture(t);
+      const save = () => books.saveBookRecord(bookId, opening("2026-10-10", "0"), at);
+      if (first === "期初") await save();
+      const day = "2026-10-12";
+      const id = await add(day);
+      const record = async (date: string) => (await manual.list()).find(row => row.day === date)!;
+      await manual.record(id, { day, amount: "100", currency });
+      if (first === "来源") await save();
+      await manual.record(id, { day: today, amount: "130", currency });
+      await check("130", "0", "30", ["100"]);
+      await books.saveManualAsset({ entry: "book", sourceId: id, capturedAt: at,
+        value: { day, amount: "110", currency }, previous: await record(day) });
+      assert.equal((await snapshots.readTrendObservation(day))?.total.CNY, "110");
+      await check("130", "0", "20", ["110"]);
+      await manual.delete(id, day, await record(day));
+      assert.equal((await snapshots.readTrendObservation(day))?.sources.length ?? 0, 0);
+      await check("130", "0", null, [null]);
+      await manual.record(id, { day, amount: "120", currency });
+      await check("130", "0", "10", ["120"]);
+      const [previous] = (await books.readInvestmentBooks()).members;
+      await books.confirmBookMember({ ...previous, previous, toDay: today }, at);
+      await check("0", "0", "10", ["120", "-130"]);
+      await manual.record(id, { day: today, amount: "140", currency }, await record(today));
+      assert.equal((await sources.get(id))?.snapshot.total.amount, "140");
+      assert.equal((await snapshots.readTrendObservation(today))?.total.CNY, "140");
+      await check("0", "0", "20", ["120", "-140"]);
+      await manual.delete(id, today, await record(today));
+      assert.equal((await snapshots.readTrendObservation(today))?.total.CNY, "120");
+      await check("0", "0", "0", ["120", "-120"]);
+    });
+  }
+}

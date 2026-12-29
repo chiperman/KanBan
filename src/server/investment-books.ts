@@ -6,7 +6,7 @@ import {
   type BookMemberSource, type BookSource, type BookRecord, type BookValuationConflict, type InvestmentBookId, type InvestmentBookState,
   type BookMemberChange, type ManualAssetWrite,
 } from "@/domain/investment-books";
-import { changeMemberScope, changeWalletScope, removeScopeSource, resolveScopeValues } from "./valuation-scope";
+import { changeMemberScope, changeWalletScope, reconcileOpeningScope, removeScopeSource, resolveScopeValues } from "./valuation-scope";
 import type { EvmPreferences } from "@/domain/evm-token-preferences";
 import { isBookMemberOnDay, isSourceEnrollment, type SourceEnrollment, type BookMember } from "@/domain/source-investment-book";
 import type { ManualAssetClass } from "@/domain/assets";
@@ -328,6 +328,7 @@ export class InvestmentBookLedger {
       originKey: `manual:${input.id}`, ...(replacedId && { replacesId: replacedId }),
       ...(valuationSource !== undefined && { valuationSource }),
     });
+    if (input.kind === "opening") reconcileOpeningScope(state, this.readModel, bookId);
     this.writeCommand(state);
   }
   /** 只返回需要写入的余额。来源未变化时仍可核对并更正账本总额。 */
@@ -434,6 +435,7 @@ export class InvestmentBookLedger {
     }
     state.records.push(...additions);
     state.imports.push(history);
+    reconcileOpeningScope(state, this.readModel, bookId);
     state.historyThroughDay[bookId] = [state.historyThroughDay[bookId] ?? "", history.reconciliation.asOf].sort().at(-1)!;
     this.writeCommand(state);
   }

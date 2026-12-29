@@ -17,6 +17,7 @@ export class SqliteInvestmentBookStore extends InvestmentBookLedger {
   }
 
   override resolveScopeValues(source: BookSource) {
+    if (source.kind === "manual") return super.resolveScopeValues(source);
     // 常规同步不需要反序列化和校验整本账。
     const pending = this.database.prepare(`SELECT 1 FROM investment_book_state,
       json_each(payload_json, '$.scopeChanges') AS change

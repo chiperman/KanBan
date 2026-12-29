@@ -1,4 +1,5 @@
 import { type SourceHistoryByDay } from "@/domain/source-history-projection";
+import { offsetDay } from "./calendar-day";
 import { isEvmManagedAssetKey } from "./evm-token-preferences";
 import { effectiveScopeChanges, indexScopeChanges, investmentGain, performanceBasis, type ScopeChange } from "./valuation-scope";
 import { isCalendarDay, isIsoInstant, isRecord } from "@/shared/guards";
@@ -385,6 +386,22 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
       if (!isRecord(change)) throw new InvalidInvestmentBookError("估值范围记录无效");
       investmentBook(change.bookId);
       assertDay(change.day);
+      if (change.reason === "exit" && change.valuationDay !== undefined) {
+        assertDay(change.valuationDay);
+        if (change.valuationDay !== change.day && change.valuationDay !== offsetDay(change.day, -1)) {
+          throw new InvalidInvestmentBookError("退出估值日期无效");
+        }
+      }
+      const prices = change.pendingPrices;
+      if (prices !== undefined && (change.amount !== null || change.bookId !== "crypto" ||
+          change.reason === "removed" || change.reason === "follow" || !isRecord(prices) ||
+          !isConflictAmount(prices.valued) || decimalCompare(prices.valued, "0") < 0 ||
+          !Array.isArray(prices.positions) ||
+          prices.positions.some(row => !isRecord(row) || typeof row.assetKey !== "string" ||
+            !isEvmManagedAssetKey(row.assetKey) || !isConflictAmount(row.quantity) ||
+            decimalCompare(row.quantity, "0") < 0 || (change.reason === "unfollow" && row.assetKey !== change.assetKey)))) {
+        throw new InvalidInvestmentBookError("待补价持仓无效");
+      }
       if (change.reason === "removed" && change.erasedFrom !== undefined) assertDay(change.erasedFrom);
       if (!["join", "exit", "follow", "unfollow", "removed"].includes(change.reason) ||
           (change.reason !== "removed" && !state.members.some(member =>

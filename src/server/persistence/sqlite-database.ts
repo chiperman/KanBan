@@ -1,4 +1,4 @@
-import { updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
+import { applyEvmPreferences, updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
 import { verifyReconnect } from "../../../plugins/sdk/longbridge-binding";
 import { requireLongbridgeCli, sameAccount, type LongbridgeAccountIdentity, type LongbridgeTransportStatus } from "@/server/asset-sources/longbridge-connection";
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
@@ -525,10 +525,12 @@ export class SqliteDashboardDatabase
       const preferences = updateEvmTokenPreferences(source, assetKeys, status);
       this.revokeSourceRequests(sourceId);
       this.stores.sourceData.setEvmTokenPreferences(sourceId, preferences.ignoredAssetKeys, preferences.includedAssetKeys);
+      const updated = applyEvmPreferences(source, preferences);
+      this.stores.sourceData.writeSnapshotAndSync(updated);
       const today = shanghaiDay(new Date());
       this.stores.investmentBooks.changeWalletScope(source, preferences, assetKeys, today);
       if (source.lifecycle !== "disconnected" && shanghaiDay(source.snapshot.syncedAt) === today) {
-        this.stores.observations.revalueWallet({ ...source, ...preferences }, today);
+        this.stores.observations.revalueWallet(updated, today);
       }
     });
   }
@@ -556,6 +558,10 @@ export class SqliteDashboardDatabase
 
   private recordManualChange(sourceId: string, change: ManualAssetRecordInput, capturedAt: string) {
     this.stores.manualSources.recordManual(sourceId, change, capturedAt);
+    this.refreshManualScope(sourceId);
+  }
+
+  private refreshManualScope(sourceId: string) {
     const source = this.stores.readModel.sourceById(sourceId);
     if (source) this.stores.investmentBooks.resolveScopeValues(source);
   }
@@ -566,7 +572,10 @@ export class SqliteDashboardDatabase
     previous: unknown,
     capturedAt: string,
   ): Promise<void> {
-    this.transaction(() => this.stores.manualSources.deleteManualRecord(sourceId, day, previous, capturedAt));
+    this.transaction(() => {
+      this.stores.manualSources.deleteManualRecord(sourceId, day, previous, capturedAt);
+      this.refreshManualScope(sourceId);
+    });
   }
 
   private revokeSourceRequests(sourceId: string): void {

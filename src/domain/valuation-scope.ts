@@ -7,8 +7,11 @@ export type ScopeChange = {
   bookId: InvestmentBookId;
   day: string;
   amount: string | null;
+  /** 缺价时冻结边界持仓，补齐后只留调整金额。 */
+  pendingPrices?: { valued: string; positions: { assetKey: string; quantity: string }[] };
 } & (
-  | { reason: "join" | "exit"; sourceId: string }
+  | { reason: "join"; sourceId: string }
+  | { reason: "exit"; sourceId: string; valuationDay?: string }
   | { reason: "follow" | "unfollow"; sourceId: string; assetKey: string }
   | { reason: "removed"; erasedFrom?: string }
 );
@@ -17,6 +20,8 @@ export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], memb
   bookId: InvestmentBookId, openingDay?: string) {
   return changes.filter(change => {
     if (change.bookId !== bookId || !openingDay || change.day < openingDay) return false;
+    // 期初日已在账内的来源属于起始组合，本金和当日出入金已单独入账。
+    if (change.reason === "join" && change.day === openingDay) return false;
     if (change.reason === "removed") return true;
     const member = members.find(row => row.sourceId === change.sourceId && row.bookId === bookId);
     return member?.confirmed && (change.reason === "exit" ? member.toDay === change.day :

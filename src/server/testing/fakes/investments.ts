@@ -1,5 +1,5 @@
 import type { BookMemberChange, BookMemberSource, BookSource, InvestmentBookId, InvestmentBookState, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import type { InMemoryDailyAssetSnapshots, InMemoryManualAssetRecords } from "./stores";
 import { preferSourceHistory } from "@/domain/source-history-projection";
 import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
 import type { AssetExchangeRate, ManualAssetClass } from "@/domain/assets";
@@ -84,16 +84,16 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     private readonly sources: AssetSources,
     private readonly cashflows: InvestmentCashflows,
     private readonly details: AssetSourceDetails,
-    private readonly manualRecords: ManualAssetRecords,
-    private readonly snapshots: DailyAssetSnapshots,
+    private readonly manualRecords: InMemoryManualAssetRecords,
+    private readonly snapshots: InMemoryDailyAssetSnapshots,
   ) {}
 
   private run<T>(operation: (ledger: InvestmentBookLedger) => T | Promise<T>): Promise<T> {
     const result = this.pending.then(async () => {
-      const [sources, cashflows, histories, sourceRecords, manualRecords, observations, imported] = await Promise.all([
+      const [sources, cashflows, histories, sourceRecords, imported] = await Promise.all([
         this.sources.list(), this.cashflows.list(),
         this.details.listSourceInvestmentHistories(), this.details.listSourceInvestmentRecords(),
-        this.manualRecords.list(), this.snapshots.listTrendObservations(), this.snapshots.listImportedSourceHistoryObservations(),
+        this.snapshots.listImportedSourceHistoryObservations(),
       ]);
       let state = structuredClone(this.state);
       const ledger = new InvestmentBookLedger({
@@ -105,10 +105,11 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
         listInvestmentCashflowsSync: () => cashflows,
         listSourceInvestmentHistories: () => histories,
         listSourceInvestmentRecordsSync: () => sourceRecords,
-        listManualAssetRecordsSync: () => manualRecords,
-        manualRecord: (id, day) => manualRecords.find(record => record.sourceId === id && record.day === day),
+        listManualAssetRecordsSync: () => this.manualRecords.listSync(),
+        manualRecord: (id, day) => this.manualRecords.listSync().find(record => record.sourceId === id && record.day === day),
         listImportedSourceHistoryObservationsSync: () => imported,
         listDailyAssetTrendObservationsSync: day => {
+          const observations = this.snapshots.listTrendObservationsSync();
           if (day === undefined) return observations;
           const days = new Set(typeof day === "string" ? [day] : day);
           return observations.filter(row => days.has(row.day));
@@ -128,11 +129,11 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     return structuredClone(this.state);
   }
   readInvestmentBooks() { return this.run(ledger => ledger.read()); }
-  changeWalletScope(source: BookSource, preferences: import("@/domain/evm-token-preferences").EvmPreferences, keys: string[]) {
-    return this.run(ledger => {
-      ledger.changeWalletScope(source, preferences, keys, shanghaiDay(source.snapshot.syncedAt));
-      ledger.resolveScopeValues({ ...source, ...preferences });
-    });
+  changeWalletScope(source: BookSource, preferences: import("@/domain/evm-token-preferences").EvmPreferences, keys: string[], day: string) {
+    return this.run(ledger => ledger.changeWalletScope(source, preferences, keys, day));
+  }
+  resolveScopeValues(source: BookSource) {
+    return this.run(ledger => ledger.resolveScopeValues(source));
   }
   registerSource(source: BookSource, capturedAt: string, enrollment?: import("@/domain/source-investment-book").SourceEnrollment) {
     return this.run(ledger => ledger.registerSource(source, capturedAt, enrollment));
@@ -146,7 +147,8 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
   saveManualAsset(command: ManualAssetWrite) {
     return this.run(async ledger => {
       const input = ledger.saveAsset(command);
-      if (input) await this.manualRecords.record(command.sourceId, input, command.previous);
+      if (input) await this.manualRecords.record(command.sourceId, input, command.previous,
+        source => ledger.resolveScopeValues(source));
     });
   }
   voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string) {
