@@ -1,4 +1,4 @@
-import { isRefreshableAssetSource } from "@/domain/asset-sources";
+import { canReadLongbridgeQuotes } from "@/domain/asset-sources";
 import { isRecord } from "@/shared/guards";
 import { ownerWrite } from "@/server/http/owner-route";
 import { supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
@@ -42,9 +42,10 @@ export const POST = ownerWrite(async (services, request) => {
     return Response.json({ error: "K 线周期无效" }, { status: 400 });
   }
   let provider = source;
+  let local: { signal: AbortSignal; expiresAt: number } | undefined;
   if (source.kind === "longbridge") {
-    if (!isRefreshableAssetSource(source)) {
-      return Response.json({ error: "长桥来源已断开或凭据不可用，无法读取 K 线" }, { status: 409 });
+    if (!canReadLongbridgeQuotes(source)) {
+      return Response.json({ error: "长桥连接或行情权限不可用，请检查长桥账户设置。" }, { status: 409 });
     }
     if (!source.snapshot.holdings.some(item => item.symbol === symbol && item.assetClass === "securities")) {
       return Response.json({ error: "该标的不在当前长桥持仓中" }, { status: 404 });
@@ -60,16 +61,20 @@ export const POST = ownerWrite(async (services, request) => {
       return Response.json({ error: "请先在长桥连接设置中启用 CLI 行情。" }, { status: 409 });
     }
     provider = data.provider;
+    local = { signal: data.signal, expiresAt: data.expiresAt };
   } else {
     return Response.json({ error: "该来源不支持查看 K 线" }, { status: 400 });
   }
 
+  const expired = () => local && (local.signal.aborted || local.expiresAt <= Date.now());
+  if (expired()) return new Response(null, { status: 409 });
   try {
     if (period === "five-day") {
       const trend = await services.longbridgeHoldingCandlesticks.readFiveDayTrend({
         source: provider,
         symbol,
       });
+      if (expired()) return new Response(null, { status: 409 });
       return Response.json(
         { symbol, period, trend },
         { headers: { "Cache-Control": "no-store" } },
@@ -80,6 +85,7 @@ export const POST = ownerWrite(async (services, request) => {
       symbol,
       period,
     });
+    if (expired()) return new Response(null, { status: 409 });
     return Response.json(
       { symbol, period, candles },
       { headers: { "Cache-Control": "no-store" } },

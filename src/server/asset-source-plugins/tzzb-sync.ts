@@ -1,6 +1,6 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { tzzbPriorDay } from "@/domain/tzzb-holdings";
+import { tzzbExpiresAt, tzzbPriorDay } from "@/domain/tzzb-holdings";
 import { isRecord } from "@/shared/guards";
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
 import type { TzzbAuthorization, TzzbConsent, TzzbEvent, TzzbIssue, TzzbSnapshot, TzzbStatus } from "@/shared/tzzb-preview";
@@ -57,6 +57,7 @@ function nextCheck(now: number, grant: Grant, failed: boolean) {
 class LocalRuntime {
   readonly store: FileEncryptedSecretStore;
   state = empty();
+  market?: { controller: AbortController; expiresAt: number };
   timer?: ReturnType<typeof setTimeout>;
   pending?: Promise<void>;
   ready?: Promise<void>;
@@ -117,6 +118,18 @@ class LocalTzzbSync {
     return status;
   }
 
+  marketWindow() {
+    const market = this.runtime.market;
+    if (!market || market.expiresAt <= Date.now() || this.state.issue || this.state.running === "disconnect") return null;
+    return { signal: market.controller.signal, expiresAt: market.expiresAt };
+  }
+
+  private stopMarket() {
+    const market = this.runtime.market;
+    this.runtime.market = undefined;
+    market?.controller.abort();
+  }
+
   private stopTimer() {
     clearTimeout(this.runtime.timer);
     this.runtime.timer = undefined;
@@ -143,7 +156,8 @@ class LocalTzzbSync {
     return !!at && (!snapshot.syncedAt || snapshot.syncedAt < at);
   }
 
-  private accept(snapshot: TzzbSnapshot) {
+  private accept(snapshot: TzzbSnapshot, credentials: TzzbCredentials) {
+    this.stopMarket();
     if (this.isOlder(snapshot)) {
       this.state.issue = "older";
       return;
@@ -153,6 +167,10 @@ class LocalTzzbSync {
     this.state.lastSuccessfulAt = now;
     this.state.issue = snapshot.holdingsCheck.status === "unverified" ? "holdingMismatch" :
       tzzbPriorDay(snapshot, now) ? "stale" : null;
+    if (!this.state.issue) {
+      const expiresAt = Math.min(tzzbExpiresAt(snapshot), credentials.refreshUntil ?? credentials.validUntil);
+      this.runtime.market = { controller: new AbortController(), expiresAt };
+    }
   }
 
   async connect(signal: AbortSignal, send: (event: TzzbEvent) => void, action: TzzbAuthorization,
@@ -183,7 +201,7 @@ class LocalTzzbSync {
         await this.commit(stored, grant);
         saved = grant;
         this.stopTimer();
-        this.accept(snapshot);
+        this.accept(snapshot, credentials);
       });
       if (!saved) {
         if (failure?.issue === "revokeLocal") {
@@ -229,6 +247,7 @@ class LocalTzzbSync {
     }).finally(() => {
       this.state.running = null;
       this.runtime.pending = undefined;
+      if (this.state.issue || !this.state.connected) this.stopMarket();
     });
     return this.runtime.pending;
   }
@@ -258,8 +277,9 @@ class LocalTzzbSync {
           credentials.clientId !== saved.credentials.clientId || credentials.auth !== saved.credentials.auth) throw new Error();
         await replace({ ...current, credentials, renewedAt: Date.now(), phase: "active" });
       });
-      if (result.phase === "result") this.accept(result.snapshot);
+      if (result.phase === "result") this.accept(result.snapshot, current.credentials);
       else {
+        this.stopMarket();
         this.state.issue = result.issue;
         if (result.issue === "reauthorize" || result.issue === "mismatch") await replace({ ...current, phase: result.issue });
       }
@@ -277,6 +297,7 @@ class LocalTzzbSync {
     if (this.state.running) return "busy";
     this.stopTimer();
     this.state.running = "disconnect";
+    this.stopMarket();
     try {
       const saved = await this.load();
       if (!saved) { this.runtime.state = empty(); return null; }

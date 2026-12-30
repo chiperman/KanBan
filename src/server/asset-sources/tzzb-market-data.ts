@@ -1,5 +1,5 @@
-import { isRefreshableAssetSource } from "@/domain/asset-sources";
-import { tzzbExpiresAt, tzzbQuoteSymbols, tzzbTarget } from "@/domain/tzzb-holdings";
+import { canReadLongbridgeQuotes } from "@/domain/asset-sources";
+import { tzzbQuoteSymbols, tzzbTarget } from "@/domain/tzzb-holdings";
 import { localPreviewEnabled } from "@/server/asset-source-plugins/tzzb-client";
 import type { AssetSourceDirectory } from "@/server/ports";
 import { parseConnection } from "./longbridge-connection";
@@ -14,15 +14,15 @@ export async function tzzbMarketData(directory: AssetSourceDirectory) {
   const sources = await directory.list();
   const target = tzzbTarget(sources);
   if (!target) return null;
-  const provider = sources.find(source => {
-    if (source.kind !== "longbridge" || !isRefreshableAssetSource(source)) return false;
-    return source.permissions.includes("market-data") && parseConnection(source.credentialReference)?.accountId === source.accountId;
-  });
+  const provider = sources.find(source =>
+    canReadLongbridgeQuotes(source) && parseConnection(source.credentialReference)?.accountId === source.accountId,
+  );
   const { localTzzbSync } = await import("@/server/asset-source-plugins/tzzb-sync");
   const connection = localTzzbSync();
   await connection.ready;
   const status = connection.status();
-  if (!status.connected || !status.lastSuccessfulAt || !status.snapshot?.syncedAt || status.issue ||
+  const window = connection.marketWindow();
+  if (!window || !status.connected || !status.lastSuccessfulAt || !status.snapshot?.syncedAt || status.issue ||
       status.snapshot.holdingsCheck.status !== "verified") return null;
-  return { targetId: target.id, accountId: target.accountId, provider, expiresAt: tzzbExpiresAt(status.snapshot), symbols: tzzbQuoteSymbols(status.snapshot) };
+  return { targetId: target.id, accountId: target.accountId, provider, ...window, symbols: tzzbQuoteSymbols(status.snapshot) };
 }
