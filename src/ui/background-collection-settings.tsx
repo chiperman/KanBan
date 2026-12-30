@@ -1,10 +1,13 @@
 import { accountHref } from "./portfolio-navigation";
+import { SettingsDisclosure } from "./settings-disclosure";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import type { CollectionStatus } from "@/server/background-collection";
+import { FULL_REFRESH_INTERVAL_MS } from "@/shared/asset-refresh-policy";
 import { sourceSyncFailureReason } from "@/ui/asset-source-status";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
+import { VibeLink } from "./vibe/vibe-button";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 
 const time = (value: string | null) => value && Number.isFinite(Date.parse(value))
@@ -24,12 +27,6 @@ function collectionSourceState(source: CollectionStatus["sources"][number]) {
 }
 
 export function BackgroundCollectionSettings({ status }: { status: CollectionStatus | null }) {
-  const sources = (status?.sources ?? [])
-    .map(source => ({ source, state: collectionSourceState(source) }))
-    .sort((left, right) => right.state.priority - left.state.priority);
-  const observed = sources.filter(({ source }) => source.observedAt !== null).length;
-  const total = sources.length;
-  const attentionCount = sources.filter(({ state }) => state.priority > 0).length;
   const report = status?.state?.report;
   const running = status?.health === "running";
   const timestamps = [
@@ -39,45 +36,80 @@ export function BackgroundCollectionSettings({ status }: { status: CollectionSta
     { label: "今日首次完整覆盖", value: status?.firstCompleteAt },
   ].filter(({ value }) => Boolean(value));
 
+  const failure = status?.state?.error || status?.health === "stopped";
   return (
-    <section className="background-collection" aria-labelledby="background-collection-title">
-      <header className="background-collection__header">
-        <h3 id="background-collection-title">后台采集</h3>
-        <VibeStatusTag tone={status?.state?.error || status?.health === "stopped" ? "error" : running ? "success" : "muted"}>
-          {status?.state?.error ? "最近执行失败" : running ? "近期有检查" : status?.health === "stopped" ? "检查已中断" : "暂无运行记录"}
-        </VibeStatusTag>
-      </header>
-
-      {status?.state?.error ? (
-        <VibeNotice tone="error">最近执行未完成，请检查来源状态与本机后台日志。</VibeNotice>
-      ) : null}
-
-      <dl className="background-collection__overview">
-        <div>
-          <dt>下次采集计划</dt>
-          <dd className="background-collection__next">
-            {status?.nextCollectionAt ? time(status.nextCollectionAt) : "暂无自动来源"}
-            <span className="background-collection__hint">{running ? "每分钟检查到期任务" : "计划执行需后台保持运行"}</span>
-          </dd>
+    <>
+      <div className="settings-row" id="background-collection-title">
+        <span>自动采集</span>
+        <span className="settings-row__value">
+          {failure ? <VibeStatusTag tone="error">{status?.state?.error ? "最近执行失败" : "检查已中断"}</VibeStatusTag>
+            : !status ? "当前环境不可用" : running ? "近期有检查" : "暂无运行记录"}
+        </span>
+      </div>
+      {status && <>
+        <div className="settings-row">
+          <span>采集频率</span>
+          <span className="settings-row__value">每 {FULL_REFRESH_INTERVAL_MS / 60_000} 分钟全量采集</span>
         </div>
-        <div>
-          <dt>采集状态</dt>
-          <dd className="background-collection__batch">
-            <span>{total ? `今日覆盖 ${observed} / ${total}` : "暂无自动来源"}</span>
-            {report && <>
-              <span>最近批次成功 {report.successCount}</span>
-              {report.failureCount > 0 && <span data-failed>失败 {report.failureCount}</span>}
-              {!!report.supersededCount && <span>占用或已丢弃 {report.supersededCount}</span>}
-            </>}
-            <VibeEntityLink href="#source-checks-title">数据检查</VibeEntityLink>
-          </dd>
-        </div>
-      </dl>
+        <SettingsDisclosure
+          className="background-collection"
+          id="collection-records"
+          title="最近采集"
+          summary={<>
+            {time(status.state?.reportAt ?? null)}
+            {!!report?.failureCount && <VibeStatusTag tone="error">失败 {report.failureCount}</VibeStatusTag>}
+            {!!report?.supersededCount && <VibeStatusTag tone="warning">占用或已丢弃 {report.supersededCount}</VibeStatusTag>}
+          </>}
+        >
+          {failure && <VibeNotice tone="error">请检查来源状态与本机后台日志。</VibeNotice>}
+          <dl className="background-collection__overview">
+            <div>
+              <dt>下次采集计划</dt>
+              <dd className="background-collection__next">
+                {status.nextCollectionAt ? time(status.nextCollectionAt) : "暂无自动来源"}
+                <span className="background-collection__hint">{running ? "每分钟检查到期任务" : "计划执行需后台保持运行"}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>最近批次</dt>
+              <dd className="background-collection__batch">
+                {report ? <span>成功 {report.successCount}</span> : "暂无记录"}
+                <VibeLink href="#source-checks-title" variant="text" size="compact">数据检查</VibeLink>
+              </dd>
+            </div>
+          </dl>
+          {timestamps.length > 0 ? (
+            <dl className="background-collection__timestamps">
+              {timestamps.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{time(value ?? null)}</dd></div>)}
+              {!status.firstCompleteAt && status.sources.length > 0 ? <div><dt>今日首次完整覆盖</dt><dd>尚未形成完整基准</dd></div> : null}
+            </dl>
+          ) : <p className="background-collection__empty">暂无后台采集记录。</p>}
+          <VibeDisclosure className="background-collection__rules" summary="采集规则与数据口径">
+            <div className="background-collection__rule-list">
+              <p><strong>运行与补试</strong><span>每分钟检查到期任务。失败来源在本轮开始后第 5、15 分钟补试。最近三分钟内有检查仅表示后台近期运行，不代表采集成功。</span></p>
+              <p><strong>后台运行</strong><span>关闭网页或网页登录过期不影响采集；来源授权失效仍需重新授权。睡眠或关机期间不采集，恢复后检查到期任务，不补造过去数据。</span></p>
+              <p><strong>数据口径</strong><span>同日各来源累计保留最新有效观测，各来源的观测时间可能不同，后续失败不撤销已有观测。正式日结继续使用独立收盘口径。以上时间均为上海时间。</span></p>
+            </div>
+          </VibeDisclosure>
+        </SettingsDisclosure>
+      </>}
+    </>
+  );
+}
 
+export function CollectionSources({ status }: { status: CollectionStatus }) {
+  const sources = status.sources
+    .map(source => ({ source, state: collectionSourceState(source) }))
+    .sort((left, right) => right.state.priority - left.state.priority);
+  const observed = sources.filter(({ source }) => source.observedAt !== null).length;
+  const total = sources.length;
+  const attentionCount = sources.filter(({ state }) => state.priority > 0).length;
+  return (
+    <div className="background-collection">
       <VibeDisclosure className="data-maintenance-disclosure"
         summary={(
           <>
-            来源采集状态
+            来源采集状态 · 今日覆盖 {observed} / {total}
             {attentionCount > 0 ? <span className="background-collection__attention">{attentionCount} 个来源需检查</span> : null}
           </>
         )}
@@ -99,22 +131,6 @@ export function BackgroundCollectionSettings({ status }: { status: CollectionSta
         </ul> : <p className="background-collection__empty">暂无自动来源。</p>}
       </VibeDisclosure>
 
-      <VibeDisclosure className="data-maintenance-disclosure background-collection__records" summary="后台采集记录">
-        {timestamps.length > 0 ? (
-          <dl className="background-collection__timestamps">
-            {timestamps.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{time(value ?? null)}</dd></div>)}
-            {!status?.firstCompleteAt && total > 0 ? <div><dt>今日首次完整覆盖</dt><dd>尚未形成完整基准</dd></div> : null}
-          </dl>
-        ) : <p className="background-collection__empty">暂无后台采集记录。</p>}
-      </VibeDisclosure>
-
-      <VibeDisclosure className="background-collection__rules" summary="采集规则与数据口径">
-        <div className="background-collection__rule-list">
-          <p><strong>运行与补试</strong><span>每分钟检查，到期后每小时全量采集；失败来源在本轮开始后第 5、15 分钟补试。最近三分钟内有检查仅表示后台近期运行，不代表采集成功。</span></p>
-          <p><strong>后台运行</strong><span>关闭网页或网页登录过期不影响采集；来源授权失效仍需重新授权。睡眠或关机期间不采集，恢复后检查到期任务，不补造过去数据。</span></p>
-          <p><strong>数据口径</strong><span>同日各来源累计保留最新有效观测，各来源的观测时间可能不同，后续失败不撤销已有观测。正式日结继续使用独立收盘口径。以上时间均为上海时间。</span></p>
-        </div>
-      </VibeDisclosure>
-    </section>
+    </div>
   );
 }

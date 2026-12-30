@@ -10,7 +10,7 @@ KanBan 由 Next.js 工作台、本机服务和独立的来源插件组成。网�
 | [资产](../src/app/assets/page.tsx) `/assets` | `source` 指定来源，`day` 定位历史日期。历史视图不拿当前持仓填缺口 |
 | [收益](../src/app/performance/page.tsx) `/performance` | 默认全部账本。`view=records` 查看每日记录，`view=manage` 跨日期核对、导入、更正或作废生效记录 |
 | [来源](../src/app/asset-sources/page.tsx) `/asset-sources` | 对账、[新增](../src/app/asset-sources/new/page.tsx)、[重新授权](../src/app/asset-sources/[id]/reauthorize/page.tsx)与[来源设置](../src/app/asset-sources/[id]/page.tsx)分开。钱包另有[代币范围](../src/app/asset-sources/[id]/settings/page.tsx) |
-| [设置](../src/app/settings/page.tsx) `/settings` | 默认显示偏好。`view=security`、`view=data`、`view=plugins` 分别读取安全、数据与维护、插件市场所需信息。[历史覆盖旧入口](../src/app/data-health/page.tsx)登录后跳转到 `/settings?view=data#history-coverage` |
+| [设置](../src/app/settings/page.tsx) `/settings` | 默认在「通用」显示偏好。`view=security`、`view=plugins`、`view=data` 分别读取安全、插件市场、数据与维护所需信息。仅登录后的插件市场读取行情与链上服务配置状态。旧 `view=data#external-services` 在浏览器跳转至 `view=plugins#external-services` 并保留已校验的返回目标。[历史覆盖旧入口](../src/app/data-health/page.tsx)登录后跳转到 `/settings?view=data#history-coverage` |
 
 [工作台导航](../src/ui/workbench-navigation.ts)定义主要入口和快捷命令。`/?mode=demo` 与 `/settings?view=plugins&mode=demo` 在读取所有者服务前返回虚构示例。独立[介绍页](../landing/index.html)使用自己的静态数据。三者都不能以演示参数绕过真实接口的鉴权。
 

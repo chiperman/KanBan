@@ -1,3 +1,4 @@
+import { SettingsDisclosure } from "./settings-disclosure";
 import { accountHref } from "./portfolio-navigation";
 import { SourceSymbol } from "./source-symbol";
 import type { DailyAssetTrendObservation } from "@/server/ports";
@@ -9,7 +10,8 @@ import { VibeEntityLink } from "@/ui/vibe/vibe-entity-link";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { AssetSourceRecoveryAction } from "@/ui/asset-source-recovery";
 
-export function DataChecksSettings({ currentDay, history, members, sources }: {
+export function DataChecksSettings({ currentDay, history, members, sources, children }: {
+  children: React.ReactNode;
   currentDay: string;
   history: DailyAssetTrendObservation[];
   members: BookMember[];
@@ -18,25 +20,25 @@ export function DataChecksSettings({ currentDay, history, members, sources }: {
   const attention = diagnoseSources(sources);
   const disconnected = sources.filter(source => source.lifecycle === "disconnected").length;
   const active = sources.length - disconnected;
-  const summary = !sources.length ? "暂无来源" : attention.length ? `${attention.length} 个来源需关注`
-    : [active && `${active} 个来源正常`, disconnected && `${disconnected} 个来源已断开`].filter(Boolean).join("，");
+  const summary = !sources.length ? "暂无来源" : [
+    attention.length ? `${attention.length} 个来源需关注` : active && `${active} 个来源正常`,
+    disconnected && `${disconnected} 个来源已断开`,
+  ].filter(Boolean).join("，");
   const reasons = attention.flatMap(({ reasons }) => reasons);
   const tone = reasons.some(reason => reason.tone === "error")
     ? "error"
     : reasons.some(reason => reason.tone === "warning")
       ? "warning"
-      : attention.length || !active || disconnected ? "muted" : "success";
+      : "muted";
 
   return (
     <div className="data-maintenance-section__content data-checks">
-      <section aria-labelledby="source-checks-title">
-        <header className="data-maintenance-subheading">
-          <h3 id="source-checks-title">同步与估值</h3>
-          <VibeEntityLink href="/assets?picker=open">全部账户</VibeEntityLink>
-          <VibeStatusTag tone={tone}>
-            {summary}
-          </VibeStatusTag>
-        </header>
+      <SettingsDisclosure
+        id="source-checks-title"
+        title="同步与估值"
+        summary={attention.length ? <VibeStatusTag tone={tone}>{summary}</VibeStatusTag> : summary}
+      >
+        <VibeEntityLink href="/assets?picker=open">全部账户</VibeEntityLink>
         {attention.length > 0 ? (
           <ul className="data-checks__issues" aria-label="数据异常">
             {attention.map(({ name, reasons, source }) => (
@@ -58,7 +60,8 @@ export function DataChecksSettings({ currentDay, history, members, sources }: {
             ))}
           </ul>
         ) : null}
-      </section>
+        {children}
+      </SettingsDisclosure>
       <DataHealthDiagnostics
         currentDay={currentDay}
         coverage={buildHistoryCoverage(history, sources, members)}

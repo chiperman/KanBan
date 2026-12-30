@@ -1,13 +1,13 @@
 "use client";
 
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { SettingsDisclosure } from "./settings-disclosure";
+import { useMemo, useState } from "react";
 
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { daysForTrendRange, type TrendRange } from "@/domain/daily-trend-observations";
 import type { DataHealthSource, HistoryCoverage, HistoryState } from "@/ui/data-checks-model";
-import { VibeButton, VibeButtonSurface } from "@/ui/vibe/vibe-button";
+import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeSelect } from "@/ui/vibe/vibe-field";
 import { useAssetSourceFilter } from "@/ui/use-asset-source-filter";
@@ -104,22 +104,6 @@ export function DataHealthDiagnostics({
   coverage: HistoryCoverage;
   sources: HistorySource[];
 }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    function followHistoryLink() {
-      if (window.location.hash !== "#history-coverage") return;
-      if (window.history.state === null) {
-        window.history.replaceState(null, "", window.location.href);
-      }
-      setOpen(true);
-      trigger.current?.focus({ preventScroll: true });
-    }
-    followHistoryLink();
-    window.addEventListener("hashchange", followHistoryLink);
-    return () => window.removeEventListener("hashchange", followHistoryLink);
-  }, []);
-
   const [range, setRange] = useState<TimeRange>("30d");
   const { sourceId, setSourceId, selectedSource, sourceOptions } = useAssetSourceFilter(sources);
   const [status, setStatus] = useState<HistoryFilter>("issues");
@@ -147,92 +131,81 @@ export function DataHealthDiagnostics({
       : "观测完整";
 
   return (
-    <Collapsible
-      render={<section />}
-      aria-label="历史观测"
+    <SettingsDisclosure
       className="data-health-history"
       data-testid="data-health-history"
       id="history-coverage"
-      open={open}
-      onOpenChange={next => {
-        setOpen(next);
-        if (!next && window.location.hash === "#history-coverage") {
-          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-        }
-      }}
+      title="历史覆盖"
+      summary={<>
+        {selectedSource ? assetSourceDisplayName(selectedSource) + " · " : ""}{rangeLabel}
+        {entries.length === 0 ? " · 暂无历史观测" : null}
+        {gapCount > 0 && <VibeStatusTag tone="warning">缺口 {gapCount} 天</VibeStatusTag>}
+        {incompleteCount > 0 && <VibeStatusTag tone="warning">不完整 {incompleteCount} 天</VibeStatusTag>}
+        {expiredCount > 0 && <VibeStatusTag tone="warning">过期 {expiredCount} 天</VibeStatusTag>}
+      </>}
     >
-      <header className="data-maintenance-subheading">
-        <h3>历史覆盖</h3>
-        <CollapsibleTrigger ref={trigger} render={props => (
-          <VibeButtonSurface {...props} variant="outline" aria-label={open ? "收起历史覆盖" : "查看历史覆盖"}>
-            {open ? "收起" : "查看"}
-          </VibeButtonSurface>
-        )} />
-      </header>
       <p className="data-health-history__summary">
         {selectedSource ? `${assetSourceDisplayName(selectedSource)}，` : ""}
         <span>{rangeLabel}</span>，{coverageSummary}
         {expiredCount > 0 ? <>，<span>完整但过期 {expiredCount} 天</span></> : null}
       </p>
-      <CollapsiblePanel id="history-coverage-details">
-        <div className="data-health-filters">
-          <VibeSelect
-            fieldId="data-health-source"
-            label="来源"
-            onValueChange={setSourceId}
-            options={sourceOptions}
-            value={sourceId}
-            variant="wide"
-          />
-          <VibeSelect<TimeRange>
-            fieldId="data-health-range"
-            label="时间范围"
-            onValueChange={setRange}
-            options={TIME_RANGE_OPTIONS}
-            value={range}
-            variant="wide"
-          />
-          <VibeSelect<HistoryFilter>
-            fieldId="data-health-status"
-            label="观测状态"
-            onValueChange={setStatus}
-            options={STATUS_OPTIONS}
-            value={status}
-            variant="wide"
-          />
+      <div className="data-health-filters">
+        <VibeSelect
+          fieldId="data-health-source"
+          label="来源"
+          onValueChange={setSourceId}
+          options={sourceOptions}
+          value={sourceId}
+          variant="wide"
+        />
+        <VibeSelect<TimeRange>
+          fieldId="data-health-range"
+          label="时间范围"
+          onValueChange={setRange}
+          options={TIME_RANGE_OPTIONS}
+          value={range}
+          variant="wide"
+        />
+        <VibeSelect<HistoryFilter>
+          fieldId="data-health-status"
+          label="观测状态"
+          onValueChange={setStatus}
+          options={STATUS_OPTIONS}
+          value={status}
+          variant="wide"
+        />
+      </div>
+      {gapCount > 0 && matchesStatus("gap", status) ? (
+        <p className="data-health-history__hint">缺口表示当天没有观测，与当前同步状态无关。</p>
+      ) : null}
+      {filteredEntries.length === 0 ? (
+        <div className="empty-state" role="status">
+          <p className="empty-title">
+            {!entries.length ? "暂无历史观测" : status === "issues"
+              ? "无数据缺口或不完整记录"
+              : "无匹配记录"}
+          </p>
+          {entries.length > 0 ? (
+            <VibeButton variant="text" onClick={() => {
+              setStatus("all");
+              document.getElementById("data-health-status")?.focus();
+            }}>
+              查看全部状态
+            </VibeButton>
+          ) : null}
         </div>
-        {gapCount > 0 && matchesStatus("gap", status) ? (
-          <p className="data-health-history__hint">缺口表示当天没有观测，与当前同步状态无关。</p>
-        ) : null}
-        {filteredEntries.length === 0 ? (
-          <div className="empty-state" role="status">
-            <p className="empty-title">
-              {!entries.length ? "暂无历史观测" : status === "issues"
-                ? "无数据缺口或不完整记录"
-                : "无匹配记录"}
-            </p>
-            {entries.length > 0 ? (
-              <VibeButton variant="text" onClick={() => {
-                setStatus("all");
-                document.getElementById("data-health-status")?.focus();
-              }}>
-                查看全部状态
-              </VibeButton>
-            ) : null}
-          </div>
-        ) : (
-          <ol className="data-health-history__list" {...pagination.listProps}>
-            {pagination.visibleItems.map(({ day, state }) => (
-              <li data-state={state} key={day}>
-                <time dateTime={day}>{day}</time>
-                <VibeStatusTag tone={HISTORY_STATUS[state].tone}>{HISTORY_STATUS[state].label}</VibeStatusTag>
-                <p>{historyDetail(state, selectedSource)}</p>
-              </li>
-            ))}
-          </ol>
-        )}
-        <VibeTablePagination label="历史覆盖分页" pagination={pagination.controls} />
-      </CollapsiblePanel>
-    </Collapsible>
+      ) : (
+        <ol className="data-health-history__list" {...pagination.listProps}>
+          {pagination.visibleItems.map(({ day, state }) => (
+            <li data-state={state} key={day}>
+              <time dateTime={day}>{day}</time>
+              <VibeStatusTag tone={HISTORY_STATUS[state].tone}>{HISTORY_STATUS[state].label}</VibeStatusTag>
+              <p>{historyDetail(state, selectedSource)}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+      <VibeTablePagination label="历史覆盖分页" pagination={pagination.controls} />
+    </SettingsDisclosure>
   );
 }

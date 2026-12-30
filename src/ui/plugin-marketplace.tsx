@@ -1,10 +1,14 @@
 "use client";
 
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import type {
   PluginCatalogStatus,
   PluginManagementStatus,
 } from "@/domain/plugin-management";
+import type { ExternalServiceConfigurationStatus } from "@/server/ports";
+import { ExternalServiceSettings } from "@/ui/external-service-settings";
+import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeButton, VibeLink, VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { useRouter } from "next/navigation";
@@ -26,10 +30,28 @@ import {
 export function PluginMarketplace({
   initialStatus,
   demoMode = false,
+  externalServiceStatus,
 }: {
   initialStatus: PluginManagementStatus;
   demoMode?: boolean;
+  externalServiceStatus?: ExternalServiceConfigurationStatus | null;
 }) {
+  const services = demoMode ? null : externalServiceStatus;
+  const [servicesOpen, setServicesOpen] = useState(false);
+  const servicesTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!services) return;
+    function followServicesLink() {
+      if (window.location.hash !== "#external-services") return;
+      setServicesOpen(true);
+      servicesTrigger.current?.focus({ preventScroll: true });
+      servicesTrigger.current?.scrollIntoView({ block: "start" });
+    }
+    followServicesLink();
+    window.addEventListener("hashchange", followServicesLink);
+    return () => window.removeEventListener("hashchange", followServicesLink);
+  }, [services]);
+
   const [status, setStatus] = useState(initialStatus),
     [catalog, setCatalog] = useState<PluginCatalogStatus | null>(null);
   const [catalogError, setCatalogError] = useState(""),
@@ -178,10 +200,17 @@ export function PluginMarketplace({
     />
   );
   const toolbarActions = (
-    <div className="plugin-marketplace__actions plugin-marketplace__toolbar-actions" role="group" aria-label="目录操作">
+    <div className="plugin-marketplace__actions" role="group" aria-label="目录操作">
+      {services && (
+        <CollapsibleTrigger
+          ref={servicesTrigger}
+          render={<VibeButtonSurface variant="text">
+            行情与链上服务<VibeIcon name="chevron" still />
+          </VibeButtonSurface>}
+        />
+      )}
       <VibeButton
         disabled={demoMode || blocked}
-        variant="primary"
         onClick={() => {
           updateFailure(null);
           setError("");
@@ -189,7 +218,7 @@ export function PluginMarketplace({
           setGithubOpen(true);
         }}
       >
-        从 GitHub 安装
+        <VibeIcon name="plus" />从 GitHub 安装
       </VibeButton>
       <FileInput
         accept=".tar.gz,application/gzip"
@@ -218,7 +247,28 @@ export function PluginMarketplace({
       aria-label={demoMode ? "插件市场" : undefined}
       aria-labelledby={demoMode ? undefined : "plugin-marketplace-title"}
     >
-      {demoMode ? null : <h2 className="plugin-marketplace__title" id="plugin-marketplace-title">插件市场</h2>}
+      <Collapsible
+        className="plugin-marketplace__toolbar"
+        open={servicesOpen}
+        onOpenChange={(open) => {
+          setServicesOpen(open);
+          if (!open && window.location.hash === "#external-services") {
+            window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+          }
+        }}
+      >
+        <header className="plugin-marketplace__toolbar-row">
+          {demoMode ? <span>演示模式 · 仅供浏览</span> : (
+            <h2 className="plugin-marketplace__title" id="plugin-marketplace-title">插件市场</h2>
+          )}
+          {toolbarActions}
+        </header>
+        {services && (
+          <CollapsiblePanel keepMounted>
+            <ExternalServiceSettings initialStatus={services} />
+          </CollapsiblePanel>
+        )}
+      </Collapsible>
       {error ? (
         <VibeNotice tone="error" role="alert">
           {error}
@@ -232,7 +282,6 @@ export function PluginMarketplace({
       {!githubOpen && !confirmation ? feedback : null}
       <PluginCatalogBrowser
         status={status}
-        toolbarActions={toolbarActions}
         catalog={catalog}
         catalogError={catalogError}
         checking={checking}

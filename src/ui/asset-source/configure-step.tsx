@@ -1,3 +1,4 @@
+import { externalServicesHref } from "@/ui/workbench-navigation";
 import { VibeCheckbox } from "@/ui/vibe/vibe-choice-control";
 import { LongbridgeConnectionSettings } from "@/ui/longbridge-connection-settings";
 
@@ -113,7 +114,7 @@ export function SourceConfigureStep({
             !evmServiceStatus.bscRpc.configured) ? (
             <VibeNotice
               actions={(
-                <VibeLink href="/settings?view=data#external-services" variant="text">
+                <VibeLink href={externalServicesHref} prefetch={false} variant="text">
                   配置行情与链上服务
                 </VibeLink>
               )}

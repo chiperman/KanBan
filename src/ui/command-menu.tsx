@@ -7,7 +7,8 @@ import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
-import { QUICK_COMMANDS, COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
+import { portfolioReturn } from "./portfolio-navigation";
+import { revisitAnchoredSettings, settingsHref, QUICK_COMMANDS, COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { type AssetRefreshRegistration, useAssetRefresh } from "@/ui/asset-refresh-provider";
@@ -25,6 +26,9 @@ interface WorkbenchCommand {
 
 function commandHref(href: string) {
   const destination = new URL(href, window.location.origin);
+  if (destination.pathname === "/settings" && window.location.pathname === "/settings") {
+    return settingsHref(href, portfolioReturn(new URLSearchParams(window.location.search).get("from"), "/"));
+  }
   if (destination.pathname !== "/performance" || window.location.pathname !== destination.pathname) return href;
   const params = new URLSearchParams(window.location.search);
   for (const key of ["book"]) {
@@ -85,11 +89,11 @@ export function CommandMenu({
         keywords: `前往${label} ${keywords} 跳转 导航 工作台`,
         action() {
           close(false);
-          if (href.startsWith(window.location.pathname + window.location.search + "#")) {
-            window.location.assign(href);
-          } else {
-            const target = commandHref(href);
-            if (!navigate?.(target)) router.push(target);
+          const target = commandHref(href);
+          if (target.startsWith(window.location.pathname + window.location.search + "#") || revisitAnchoredSettings(target)) {
+            window.location.assign(target);
+          } else if (!navigate?.(target)) {
+            router.push(target);
           }
         },
       };
