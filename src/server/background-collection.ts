@@ -37,6 +37,7 @@ export function initialCollectionState(checkedAt: string, previous?: CollectionS
 }
 
 export interface BackgroundCollectionStore {
+  hasSettledRefreshCycle(attemptedAt: string): Promise<boolean>;
   readCollectionState(): Promise<CollectionState | null>;
   saveCollectionState(state: CollectionState, token: string, now: string): Promise<boolean>;
   claimCollection(token: string, now: string): Promise<boolean>;
@@ -108,6 +109,13 @@ export class BackgroundAssetCollection {
     };
   }
 
+  private async sourcesIdle(state: CollectionState): Promise<boolean> {
+    // 仅跳过已建立补试计划且无需补试的同一轮。网页可在两次检查之间改变周期。
+    if (!state.cycleAt || !state.retryPrepared || state.nextRetryAt !== null) return false;
+    if (!await this.store.hasSettledRefreshCycle(state.cycleAt)) return false;
+    return this.clock.now().getTime() - Date.parse(state.cycleAt) < FULL_REFRESH_INTERVAL_MS;
+  }
+
   async run(): Promise<void> {
     const token = randomUUID();
     const now = this.clock.now().toISOString();
@@ -118,43 +126,45 @@ export class BackgroundAssetCollection {
       const previous = await this.store.readCollectionState();
       state = { ...state, ...previous, checkedAt: now, error: null };
       if (!await save()) return;
-      const report = await this.synchronization.request({ intent: { reason: "interval" } });
-      const cycle = await this.refreshState.read();
-      if (state.cycleAt !== cycle.attemptedAt) {
-        state = { ...state, cycleAt: cycle.attemptedAt, retryRound: 0, retryPrepared: false, retrySourceIds: [], nextRetryAt: null };
-      }
-      const batchActive = cycle.inProgressAt !== null &&
-        Date.parse(now) - Date.parse(cycle.inProgressAt) < fullRefreshLeaseMs();
-      // 网页批次完成后再建立补试计划；过期的在途标记也不能永久阻止补试。
-      if (cycle.attemptedAt && !batchActive && !state.retryPrepared) {
-        state.retryPrepared = true;
-        state.retrySourceIds = (await this.sources.list()).filter(source =>
-          sourceNeedsRetry(source, cycle.attemptedAt!)).map(source => source.id);
-        if (state.retrySourceIds.length) state.nextRetryAt = new Date(Date.parse(cycle.attemptedAt) + RETRY_OFFSETS[0]).toISOString();
-      }
-      if (!report.skipped) {
-        state.report = report;
-        state.reportAt = this.clock.now().toISOString();
-        if (report.successCount > 0 && report.failureCount === 0 && !report.supersededCount) state.lastFullSuccessAt = this.clock.now().toISOString();
-      } else if (report.skipped === "not-due" && state.nextRetryAt && state.nextRetryAt <= now && state.retrySourceIds.length) {
-        const unresolved = new Set((await this.sources.list()).filter(source =>
-          sourceNeedsRetry(source, cycle.attemptedAt!)).map(source => source.id));
-        const retryIds = state.retrySourceIds.filter(id => unresolved.has(id));
-        const retryAt = this.clock.now().toISOString();
-        state.retryRound++;
-        state.retrySourceIds = retryIds;
-        state.nextRetryAt = retryIds.length && state.retryRound < RETRY_OFFSETS.length && state.cycleAt
-          ? new Date(Date.parse(state.cycleAt) + RETRY_OFFSETS[state.retryRound]).toISOString() : null;
-        // 先占用本次补试机会；进程中断后仍按剩余计划执行，不反复重放本轮。
-        if (!await save()) return;
-        if (retryIds.length) {
-          state.report = await this.synchronization.request({
-            intent: { reason: "manual-source", sourceId: retryIds[0] }, sourceIds: retryIds,
-          });
+      if (!await this.sourcesIdle(state)) {
+        const report = await this.synchronization.request({ intent: { reason: "interval" } });
+        const cycle = await this.refreshState.read();
+        if (state.cycleAt !== cycle.attemptedAt) {
+          state = { ...state, cycleAt: cycle.attemptedAt, retryRound: 0, retryPrepared: false, retrySourceIds: [], nextRetryAt: null };
+        }
+        const batchActive = cycle.inProgressAt !== null &&
+          Date.parse(now) - Date.parse(cycle.inProgressAt) < fullRefreshLeaseMs();
+        // 网页批次完成后再建立补试计划；过期的在途标记也不能永久阻止补试。
+        if (cycle.attemptedAt && !batchActive && !state.retryPrepared) {
+          state.retryPrepared = true;
+          state.retrySourceIds = (await this.sources.list()).filter(source =>
+            sourceNeedsRetry(source, cycle.attemptedAt!)).map(source => source.id);
+          if (state.retrySourceIds.length) state.nextRetryAt = new Date(Date.parse(cycle.attemptedAt) + RETRY_OFFSETS[0]).toISOString();
+        }
+        if (!report.skipped) {
+          state.report = report;
           state.reportAt = this.clock.now().toISOString();
-          state.retrySourceIds = (await this.sources.list()).filter(source => retryIds.includes(source.id) &&
-            sourceNeedsRetry(source, retryAt)).map(source => source.id);
-          if (state.retrySourceIds.length === 0) state.nextRetryAt = null;
+          if (report.successCount > 0 && report.failureCount === 0 && !report.supersededCount) state.lastFullSuccessAt = this.clock.now().toISOString();
+        } else if (report.skipped === "not-due" && state.nextRetryAt && state.nextRetryAt <= now && state.retrySourceIds.length) {
+          const unresolved = new Set((await this.sources.list()).filter(source =>
+            sourceNeedsRetry(source, cycle.attemptedAt!)).map(source => source.id));
+          const retryIds = state.retrySourceIds.filter(id => unresolved.has(id));
+          const retryAt = this.clock.now().toISOString();
+          state.retryRound++;
+          state.retrySourceIds = retryIds;
+          state.nextRetryAt = retryIds.length && state.retryRound < RETRY_OFFSETS.length && state.cycleAt
+            ? new Date(Date.parse(state.cycleAt) + RETRY_OFFSETS[state.retryRound]).toISOString() : null;
+          // 先占用本次补试机会；进程中断后仍按剩余计划执行，不反复重放本轮。
+          if (!await save()) return;
+          if (retryIds.length) {
+            state.report = await this.synchronization.request({
+              intent: { reason: "manual-source", sourceId: retryIds[0] }, sourceIds: retryIds,
+            });
+            state.reportAt = this.clock.now().toISOString();
+            state.retrySourceIds = (await this.sources.list()).filter(source => retryIds.includes(source.id) &&
+              sourceNeedsRetry(source, retryAt)).map(source => source.id);
+            if (state.retrySourceIds.length === 0) state.nextRetryAt = null;
+          }
         }
       }
       if (!await save()) return;

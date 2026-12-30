@@ -140,6 +140,15 @@ export class SqliteDashboardDatabase
     ))),
   };
 
+  async hasSettledRefreshCycle(attemptedAt: string): Promise<boolean> {
+    // 同一快照内核对周期和连接。最后一个来源断开时仍由同步服务清空周期。
+    return this.stores.transactions.read(() => {
+      const cycle = this.stores.refreshState.read();
+      return cycle.attemptedAt === attemptedAt && cycle.inProgressAt === null &&
+        this.stores.readModel.listSourceConnections().some(isRefreshableAssetSource);
+    });
+  }
+
   async readCollectionState(): Promise<CollectionState | null> {
     return this.collectionState();
   }
