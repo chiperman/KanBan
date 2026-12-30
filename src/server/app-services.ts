@@ -55,6 +55,7 @@ export interface AssetObservationServices {
   assetSynchronization: AssetSynchronization;
   assetFullRefreshState: AssetFullRefreshState;
   dailyAssetSnapshots: DailyAssetSnapshots;
+  portfolioHistory?: import("@/server/portfolio-inputs").PortfolioHistoryCache;
   formalDailySettlements: FormalDailySettlements;
   formalDailySettlementRunner: FormalDailySettlementRunner;
   formalSettlementExecutions: FormalSettlementExecutions;

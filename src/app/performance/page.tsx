@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function PerformancePage({ searchParams }: { searchParams: PageSearchParams }) {
   await redirectLoopbackIpToLocalhost("/performance", searchParams);
   const services = getServices();
-  if ((await services.auth.currentSession()) === null) redirect("/");
-  return <PortfolioWorkspace data={await readPortfolio(services, "performance", await searchParams)} />;
+  const session = await services.auth.currentSession();
+  if (session === null) redirect("/");
+  return <PortfolioWorkspace data={await readPortfolio(services, session, "performance", await searchParams)} />;
 }

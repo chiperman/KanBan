@@ -306,6 +306,12 @@ export class SqliteDashboardDatabase
     this.transaction(() => this.stores.sourceData.update(source));
   }
 
+  // 版本只在本连接内比较。data_version 感知其他连接提交，total_changes 覆盖本连接写入。
+  dataVersion(): string {
+    const row = this.database.prepare("SELECT data_version, total_changes() AS writes FROM pragma_data_version").get()!;
+    return `${row.data_version}:${row.writes}`;
+  }
+
   async listDailyAssetSnapshots(): Promise<DailyAssetSnapshot[]> {
     return this.stores.transactions.read(() => this.stores.readModel.listDailyAssetSnapshotsSync());
   }
