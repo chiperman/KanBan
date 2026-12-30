@@ -1,6 +1,7 @@
 import manifest from "../manifest.json" with { type: "json" };
 import type { AssetSourcePluginManifest } from "../../sdk/protocol";
 import { serveAssetSourcePlugin } from "../../sdk/stdio-server";
+import { isRecord } from "@/shared/guards";
 import { credentialsFrom } from "@/shared/tzzb-credentials";
 import { revokeGrant, syncGrant, type Observation, type SaveGrant } from "./oauth";
 import { preview } from "./preview";
@@ -26,7 +27,7 @@ serveAssetSourcePlugin((_prices, host) => {
           : { phase: "error", issue: result.issue };
       }
       const connecting = method === "connect" || method === "connectManual";
-      if (input != null && (!connecting || typeof input !== "string" || !input || input.length > 512)) {
+      if (!connecting && input != null) {
         throw new Error("同花顺连接参数无效");
       }
       if (method === "check" && observation) return observation.check(context.signal);
@@ -36,11 +37,15 @@ serveAssetSourcePlugin((_prices, host) => {
       used = true;
       if (method === "preview") return preview(context.signal, context.notify);
       if (connecting) {
+        if (!isRecord(input) || typeof input.confirmedUnnamed !== "boolean" ||
+            !(input.expectedAccount === null || (typeof input.expectedAccount === "string" &&
+              input.expectedAccount.length > 0 && input.expectedAccount.length <= 512))) throw new Error("连接确认无效");
         web = new AbortController();
         try {
           const result = await preview(AbortSignal.any([web.signal, context.signal]), context.notify, {
             manualOnly: method === "connectManual",
-            expectedAccount: input ?? undefined,
+            expectedAccount: input.expectedAccount ?? undefined,
+            confirmedUnnamed: input.confirmedUnnamed,
             save: async (credentials, snapshot) => { await host.host("tzzb.save", { credentials, snapshot }); },
           });
           return result.ok

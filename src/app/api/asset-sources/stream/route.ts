@@ -39,6 +39,7 @@ export async function GET(request: Request): Promise<Response> {
     source, sourceId: source.id,
     symbols: await selected(source.id, source.accountId, longbridgeQuoteSymbols(source.snapshot.holdings)),
   })));
+  let expiresAt: number | undefined;
   if (new URL(request.url).searchParams.get("tzzb") === "1") {
     const { localTzzbMarketRequest, tzzbMarketData } = await import("@/server/asset-sources/tzzb-market-data");
     if (!localTzzbMarketRequest(request)) return new Response(null, { status: 404 });
@@ -48,6 +49,7 @@ export async function GET(request: Request): Promise<Response> {
     if (source && data) {
       const symbols = await selected(data.targetId, data.accountId, data.symbols);
       targets.push({ source, sourceId: data.targetId, symbols });
+      if (symbols.size) expiresAt = data.expiresAt;
     }
   }
   const symbols = [...new Set(targets.flatMap(target => [...target.symbols]))];
@@ -60,10 +62,12 @@ export async function GET(request: Request): Promise<Response> {
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       let closed = false;
+      let expiry: ReturnType<typeof setTimeout> | undefined;
       let unwatchSession = () => undefined as void;
       close = () => {
         if (closed) return;
         closed = true;
+        clearTimeout(expiry);
         subscription?.close();
         subscription = null;
         if (keepAlive !== null) clearInterval(keepAlive);
@@ -74,7 +78,7 @@ export async function GET(request: Request): Promise<Response> {
       };
       const sessionValid = () => {
         if (closed) return false;
-        if (lookupSession(token, services.clock.now()) !== null) return true;
+        if ((!expiresAt || Date.now() < expiresAt) && lookupSession(token, services.clock.now()) !== null) return true;
         close();
         return false;
       };
@@ -82,6 +86,8 @@ export async function GET(request: Request): Promise<Response> {
       unwatchSession = onSessionInvalidated(token, close);
       if (request.signal.aborted) close();
       if (!sessionValid()) return;
+      // Reconnect without yesterday's local symbols even if the browser is asleep.
+      if (expiresAt) expiry = setTimeout(close, expiresAt - Date.now());
       controller.enqueue(event(encoder, "ready", {
         provider: "longbridge",
         symbols,

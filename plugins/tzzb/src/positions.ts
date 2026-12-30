@@ -1,4 +1,5 @@
-import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
+import { reconcileTzzb } from "@/domain/tzzb-reconciliation";
+import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { isCalendarDay, isRecord, type RecordValue } from "@/shared/guards";
 import type { TzzbDiagnostic, TzzbHoldingsIssue, TzzbIssue, TzzbSnapshot } from "@/shared/tzzb-preview";
 
@@ -42,7 +43,7 @@ export function issueForError(error: unknown): TzzbIssue | null {
   return null;
 }
 
-export function selectBroker(data: RecordValue) {
+export function selectBroker(data: RecordValue, confirmedUnnamed = false) {
   const accounts = data.fund_key;
   if (!Array.isArray(accounts) || !accounts.length) {
     throw new AccountError("电脑端未返回普通股票账户。请在手机投资账本中选择「电脑查看 → 上传数据」，再重新读取。");
@@ -58,7 +59,7 @@ export function selectBroker(data: RecordValue) {
   if (named.length === 1) return { ...named[0], named: true };
   // Only after the owner has confirmed the single ordinary account at launch.
   const only = ordinary[0];
-  if (ordinary.length !== 1 || !/^(?:(?:普通)?(?:股票|证券|券商|资金|A股)?账[户号][\s*＊·\d()（）_-]*|[\d*＊\s-]{4,25})$/u.test(only.name)) {
+  if (!confirmedUnnamed || ordinary.length !== 1 || !/^(?:(?:普通)?(?:股票|证券|券商|资金|A股)?账[户号][\s*＊·\d()（）_-]*|[\d*＊\s-]{4,25})$/u.test(only.name)) {
     throw new AccountError("不能唯一识别华林普通账户，未读取任何账户的持仓。");
   }
   return { ...only, named: false };
@@ -145,7 +146,6 @@ export function inspectPositions(data: RecordValue, account: ReturnType<typeof s
       ? "存在与总资产相符的余额候选" : "余额候选与总资产不符");
   }
   const active: RecordValue[] = [];
-  const codes = new Set<string>();
   const issues = new Set<TzzbHoldingsIssue>();
   const holdings: TzzbSnapshot["holdings"] = [];
   for (const row of rows) {
@@ -153,7 +153,7 @@ export function inspectPositions(data: RecordValue, account: ReturnType<typeof s
     const value = amount(row.marketValue);
     const code = String(row.stockCode ?? "").trim();
     if (quantity === null || decimalCompare(quantity, "0") < 0 ||
-        !fieldPresent("stockCode", row.stockCode) || codes.has(code) || value === null) {
+        !fieldPresent("stockCode", row.stockCode) || value === null) {
       issues.add("invalid-row");
       continue;
     }
@@ -161,7 +161,6 @@ export function inspectPositions(data: RecordValue, account: ReturnType<typeof s
       if (decimalCompare(value, "0") !== 0) issues.add("invalid-row");
       continue;
     }
-    codes.add(code);
     active.push(row);
     holdings.push({
       name: fieldPresent("stockName", row.stockName) ? String(row.stockName).trim() : null,
@@ -176,18 +175,10 @@ export function inspectPositions(data: RecordValue, account: ReturnType<typeof s
     const count = fields.filter(row => fieldPresent(key, row[key])).length;
     lines.push(label + " " + key + "　" + count + "/" + fields.length + " 行可读");
   }
-  if (issues.has("invalid-row")) lines.push("部分持仓行字段不完整、代码重复或数量异常，未纳入明细核对");
-  const sum = decimalAdd(...holdings.map(row => row.value!));
-  const matches = market !== null && decimalCompare(sum, market) === 0;
-  if (market === null) issues.add("market-missing");
-  else if (!matches) issues.add("market-total");
-  const prices = holdings.every(row => {
-    const px = row.price;
-    if (px === null || decimalCompare(px, "0") <= 0 || row.value === null) return false;
-    const delta = decimalSubtract(decimalMultiply(px, row.quantity), row.value);
-    return decimalCompare(delta, "-0.01") >= 0 && decimalCompare(delta, "0.01") <= 0;
-  });
-  if (!prices) issues.add("price-value");
+  const holdingsCheck = reconcileTzzb(holdings, market, rows.length, issues);
+  const matches = market !== null && !holdingsCheck.issues.includes("market-total");
+  const prices = !holdingsCheck.issues.includes("price-value");
+  if (holdingsCheck.issues.includes("invalid-row")) lines.push("持仓字段不完整、代码重复或数量异常，明细待核");
   lines.push(!active.length && market !== null && decimalCompare(market, "0") === 0
     ? "持仓列表为空，总市值为 0，按空仓核对"
     : matches ? "逐项市值之和与总市值一致" : "逐项市值之和与总市值待核",
@@ -200,11 +191,6 @@ export function inspectPositions(data: RecordValue, account: ReturnType<typeof s
     positions: new Map(holdings.map(row => [row.code, {
       quantity: row.quantity, price: row.price, cost: row.cost, profit: row.profit,
     }])),
-  };
-  const holdingsCheck: TzzbSnapshot["holdingsCheck"] = {
-    status: issues.size ? "unverified" : "verified",
-    issues: [...issues],
-    reportedRows: rows.length,
   };
   if (asset === null || syncedAt === null) return { lines, complete: false, sample };
   const snapshot: TzzbSnapshot = {

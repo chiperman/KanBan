@@ -1,7 +1,7 @@
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
-import { withOwner } from "@/server/http/owner-route";
+import { isRecord } from "@/shared/guards";
+import { ownerWrite } from "@/server/http/owner-route";
 import { supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
-import { AssetSourcePluginExecutionError } from "@/server/asset-sync-diagnostics";
 import type { LongbridgeHoldingCandlePeriod } from "@/server/ports";
 
 export const dynamic = "force-dynamic";
@@ -21,19 +21,21 @@ function candlePeriod(value: string | null): LongbridgeHoldingCandlePeriod | nul
     : null;
 }
 
-export const GET = withOwner(async (
-  services,
-  request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) => {
-  const { id } = await params;
+export const POST = ownerWrite(async (services, request) => {
+  if (new URL(request.url).search || request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+    return new Response(null, { status: 400 });
+  }
+  const body: unknown = await request.json().catch(() => null);
+  if (!isRecord(body) || typeof body.sourceId !== "string" || !body.sourceId || body.sourceId.length > 512 ||
+      typeof body.symbol !== "string" || body.symbol.length > 64 || typeof body.period !== "string") {
+    return Response.json({ error: "行情请求无效" }, { status: 400 });
+  }
+  const { sourceId: id, symbol } = body;
   const source = await services.assetSources.get(id);
   if (!source) return Response.json({ error: "资产来源不存在" }, { status: 404 });
 
-  const url = new URL(request.url);
-  const symbol = url.searchParams.get("symbol");
-  const period = candlePeriod(url.searchParams.get("period"));
-  if (symbol === null || !supportsLongbridgeCandlesticks(symbol)) {
+  const period = candlePeriod(body.period);
+  if (!supportsLongbridgeCandlesticks(symbol)) {
     return Response.json({ error: "该标的不支持查看 K 线" }, { status: 400 });
   }
   if (period === null) {
@@ -82,9 +84,7 @@ export const GET = withOwner(async (
       { symbol, period, candles },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch (error) {
-    const message = error instanceof AssetSourcePluginExecutionError || (source.kind === "longbridge" && error instanceof Error)
-      ? error.message : "长桥暂时无法读取行情，请稍后重试。";
-    return Response.json({ error: message }, { status: 500 });
+  } catch {
+    return Response.json({ error: "长桥暂时无法读取行情，请稍后重试。" }, { status: 500 });
   }
 });

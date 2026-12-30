@@ -85,7 +85,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     if (request.headers.host !== host) return reject(403);
     if (!web && request.method === "GET" && route === "/" && !started) {
       return page(response, retain ? "华林证券跨日只读核对" : "华林证券持仓核对", [
-        "只查询账户列表和华林证券的普通持仓。若只返回一个未注明券商的普通账户，继续即确认它是你的华林账户。",
+        "先查询账户列表。仅核对明确标注华林证券的普通账户，未标注券商时停止，不查询持仓。",
         "只同意 tools.read。若出现交易或转账权限，请取消。",
         "官方连接名称　" + name,
         ...(retain ? [

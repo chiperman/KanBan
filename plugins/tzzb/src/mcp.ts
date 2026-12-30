@@ -47,7 +47,7 @@ function objectResult(name: string, result: Awaited<ReturnType<Client["callTool"
 type QueryStage = "tools" | "accounts" | "positions";
 
 async function queryPositions(client: Client, signal: AbortSignal, expectedAccount: string | undefined,
-  enter: (stage: QueryStage) => void) {
+  enter: (stage: QueryStage) => void, confirmedUnnamed: boolean) {
   const options = { signal, timeout: 20000 };
   const { tools } = await client.listTools({}, options);
   const parameters = queryContract(tools, accounts);
@@ -57,7 +57,7 @@ async function queryPositions(client: Client, signal: AbortSignal, expectedAccou
   requirePreview(scope, "普通股票账户查询范围未确认。");
   enter("accounts");
   const listing = objectResult(accounts, await client.callTool({ name: accounts, arguments: { scope } }, options));
-  const account = selectBroker(listing);
+  const account = selectBroker(listing, confirmedUnnamed);
   if (expectedAccount && account.id !== expectedAccount) throw new AccountError("普通账户身份发生变化，已停止读取持仓。");
   enter("positions");
   const data = objectResult(positions, await client.callTool({
@@ -67,7 +67,7 @@ async function queryPositions(client: Client, signal: AbortSignal, expectedAccou
 }
 
 export async function readPreview(accessToken: string, signal: AbortSignal, expectedAccount?: string,
-  onStage?: (stage: QueryStage) => void) {
+  onStage?: (stage: QueryStage) => void, confirmedUnnamed = !!expectedAccount) {
   let stage: QueryStage = "tools";
   const enter = (next: QueryStage) => { stage = next; onStage?.(next); };
   let networkFailure = false;
@@ -102,7 +102,7 @@ export async function readPreview(accessToken: string, signal: AbortSignal, expe
   const client = new Client({ name: "KanBan TZZB", version: manifest.version }, { listMaxPages: 5 });
   try {
     await client.connect(transport, { signal: querySignal, timeout: 20000 });
-    return await queryPositions(client, querySignal, expectedAccount, enter);
+    return await queryPositions(client, querySignal, expectedAccount, enter, confirmedUnnamed);
   } catch (e) {
     if (e instanceof PreviewError) throw e;
     if (timeout.signal.aborted || requestTimeout.signal.aborted ||

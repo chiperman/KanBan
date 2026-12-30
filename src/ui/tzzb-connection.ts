@@ -1,27 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { tzzbExpiresAt } from "@/domain/tzzb-holdings";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
-import { isPreviewLaunchUrl, type TzzbAuthorization, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
+import { isPreviewLaunchUrl, type TzzbAuthorization, type TzzbConsent, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
 import { lockOnUnauthorizedResponse } from "./owner-request-lock";
 
 type State = Extract<TzzbEvent, { phase: "connected" | "error" }> | { phase: "loading" } | { phase: "idle" };
 type Progress = { phase: "opening" } | { phase: "waiting"; link?: string } | { phase: "finishing" };
-type Authorization = Progress | { phase: "error"; issue: TzzbIssue } |
-  { phase: "updated"; previousRevocationUnconfirmed?: boolean };
+type Authorization = Progress | Extract<TzzbEvent, { phase: "error" }> |
+  { phase: "updated" };
 type Attempt = { controller: AbortController; popup: Window | null };
 type Action = "status" | "sync" | "disconnect";
 
-function request(action: Action | TzzbAuthorization, signal: AbortSignal) {
+function request(action: Action | TzzbAuthorization, signal: AbortSignal, consent?: TzzbConsent) {
+  const headers = new Headers({ "x-kanban-tzzb": action });
+  if (consent) {
+    headers.set("x-kanban-mode", consent.manualOnly ? "manual" : "automatic");
+    headers.set("x-kanban-broker", consent.confirmedUnnamed ? "confirmed" : "named");
+  }
   return fetch("/api/asset-sources/tzzb", {
-    method: "POST", headers: { "x-kanban-tzzb": action },
+    method: "POST", headers,
     signal, cache: "no-store", redirect: "error",
   });
 }
 
-async function authorize(action: TzzbAuthorization, attempt: Attempt, update: (state: Progress) => void) {
+async function authorize(action: TzzbAuthorization, attempt: Attempt, consent: TzzbConsent, update: (state: Progress) => void) {
   const { controller } = attempt;
-  const response = await request(action, controller.signal);
+  const response = await request(action, controller.signal, consent);
+  if (response.status === 409) return { phase: "error", issue: "consent" } as const;
   if (lockOnUnauthorizedResponse(response)) return;
   if (!response.ok || !response.body) throw new Error();
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -117,6 +124,16 @@ export function useTzzbConnection(initial?: TzzbStatus) {
     };
   }, [cancel, clear, perform]);
 
+  const snapshot = state.phase === "connected" && !state.status.issue ? state.status.snapshot : null;
+  useEffect(() => {
+    if (!snapshot?.syncedAt) return;
+    const timer = window.setTimeout(() => {
+      setState(previous => previous.phase === "connected" && !previous.status.issue && previous.status.snapshot === snapshot
+        ? { ...previous, status: { ...previous.status, issue: "stale" } } : previous);
+    }, Math.max(0, tzzbExpiresAt(snapshot) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [snapshot]);
+
   // The backend schedules reads. This tab only picks up the in-memory result.
   useEffect(() => {
     if (window.location.origin !== "http://localhost:3000" || pending || progress ||
@@ -140,7 +157,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
     if (state.phase === "connected") void perform("status");
   }
 
-  function start() {
+  function start(consent: TzzbConsent) {
     if (active.current) return;
     const replacing = state.phase === "connected";
     const popup = window.open("about:blank", "_blank");
@@ -154,7 +171,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
     if (!replacing) setState({ phase: "idle" });
     setAuthorization({ phase: "opening" });
     let finishing = false;
-    void authorize(replacing ? "reauthorize" : "connect", attempt, next => {
+    void authorize(replacing ? "reauthorize" : "connect", attempt, consent, next => {
       finishing = next.phase === "finishing";
       if (active.current === attempt) setAuthorization(next);
     }).then(result => {
@@ -165,7 +182,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
       }
       setState(result);
       setAuthorization(replacing && result.phase === "connected"
-        ? { phase: "updated", previousRevocationUnconfirmed: result.previousRevocationUnconfirmed } : null);
+        ? { phase: "updated" } : null);
     }).catch(() => {
       if (active.current !== attempt) return;
       const failure = { phase: "error", issue: finishing ? "revokeLocal" : "connection",

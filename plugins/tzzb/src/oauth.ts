@@ -154,6 +154,7 @@ export type SaveGrant = (credentials: TzzbCredentials) => Promise<void>;
 export type PreviewMode = {
   expectedAccount?: string;
   manualOnly: boolean;
+  confirmedUnnamed: boolean;
   save: (credentials: TzzbCredentials, snapshot: TzzbSnapshot) => Promise<void>;
 } | ((observation: Observation) => void);
 export type Observation = {
@@ -191,6 +192,7 @@ export class ReadSession implements Observation {
   private active?: boolean;
   private refreshInfo?: { active: true; expiry: number };
   private refreshSpent = false;
+  private issuanceUnknown = false;
   // Binding needs a validated identity, observation additionally needs reconciled details.
   private boundAccount?: string;
   stage: TzzbDiagnostic["stage"] = "exchange";
@@ -247,10 +249,26 @@ export class ReadSession implements Observation {
       ? this.now() + ttl * 1000 : undefined;
   }
 
+  // Register each recognizable value before validating the pair. A rejected
+  // SDK response may still contain a live grant that needs to be revoked.
+  private rememberIssued(raw: unknown) {
+    if (!isRecord(raw) || (!Object.hasOwn(raw, "access_token") && !Object.hasOwn(raw, "refresh_token"))) return;
+    const access = raw.access_token;
+    const refresh = raw.refresh_token;
+    if (typeof access === "string" && access) this.access = access;
+    if (typeof refresh === "string" && refresh) this.refresh = refresh;
+    this.issuanceUnknown = typeof access !== "string" || !access ||
+      (refresh !== undefined && (typeof refresh !== "string" || !refresh));
+    this.active = undefined;
+    this.refreshInfo = undefined;
+    this.validUntil = 0;
+  }
+
   private async accept(tokens: Record<string, unknown>, lines: string[], renewed: boolean) {
     const previous = this.refresh;
     const priorExpiry = this.refreshInfo?.expiry;
     const oldAccess = this.access;
+    this.rememberIssued(tokens);
     const access = typeof tokens.access_token === "string" ? tokens.access_token : "";
     if (!access || access === oldAccess) {
       throw new AuthorizationError("connection", "未获得新的访问令牌，未查询账户。");
@@ -259,12 +277,6 @@ export class ReadSession implements Observation {
         (typeof tokens.refresh_token !== "string" || tokens.refresh_token.length === 0)) {
       throw new AuthorizationError("connection", "同花顺返回了无法识别的刷新令牌，未查询账户。");
     }
-    // Retain issued tokens for revocation if a later check rejects the grant.
-    this.access = access;
-    if (typeof tokens.refresh_token === "string" && tokens.refresh_token) this.refresh = tokens.refresh_token;
-    this.active = undefined;
-    this.refreshInfo = undefined;
-    this.validUntil = 0;
     const tokenScope = tokens.scope;
     if (!exactScope(tokenScope) && !(renewed && tokenScope === undefined)) {
       this.stage = "access";
@@ -294,19 +306,22 @@ export class ReadSession implements Observation {
       (shift === null ? "" : shift === 0 ? "，与上次相同" : shift > 0 ? "，比上次延后" : "，比上次提前"));
   }
 
-  async open(grant: Grant, code: string, signal: AbortSignal, lines: string[], binding?: { expectedAccount?: string; manualOnly: boolean }) {
+  async open(grant: Grant, code: string, signal: AbortSignal, lines: string[], binding?: { expectedAccount?: string; manualOnly: boolean; confirmedUnnamed: boolean }) {
     const body = prepareAuthorizationCodeRequest(code, grant.codeVerifier, grant.redirectUri);
     body.set("resource", resource);
     signal.throwIfAborted();
     // Once sent, finish the exchange even if the tab closes. We need the
     // issued token to revoke it. The subsequent read remains cancellable.
     let response: Response;
+    this.issuanceUnknown = true;
     try {
       response = await post("token", this.auth, body, AbortSignal.timeout(20000), this.fetcher);
     } catch (error) {
       throw new AuthorizationError("connection", "同花顺未完成授权码兑换，请检查网络后重试。", transportCategory(error));
     }
     if (!response.ok) {
+      this.issuanceUnknown = ![400, 401, 403].includes(response.status);
+      this.rememberIssued(await response.json().catch(() => null));
       throw new AuthorizationError(response.status === 400 || response.status === 401 || response.status === 403
         ? "reauthorize" : "connection",
       "同花顺未完成授权码兑换。", response.status >= 500 ? "unavailable" : "denied");
@@ -325,7 +340,7 @@ export class ReadSession implements Observation {
     }
     const expectedAccount = binding?.expectedAccount;
     this.stage = "tools";
-    const report = await this.reader(this.access, signal, expectedAccount, stage => { this.stage = stage; });
+    const report = await this.reader(this.access, signal, expectedAccount, stage => { this.stage = stage; }, binding?.confirmedUnnamed === true);
     if (report.snapshot && report.sample) {
       if (expectedAccount && report.sample.accountId !== expectedAccount) throw new AccountError("账户核对失败。");
       this.boundAccount = report.sample.accountId;
@@ -351,6 +366,7 @@ export class ReadSession implements Observation {
     let sent = false;
     const send = restrictedFetch(endpoint("token"), signal, this.fetcher);
     let tokens: Record<string, unknown>;
+    let cleanupResponse: Response | undefined;
     try {
       tokens = await refreshAuthorization(issuer, {
         metadata, clientInformation: { client_id: this.clientId }, resource, refreshToken: this.refresh, scope,
@@ -360,12 +376,16 @@ export class ReadSession implements Observation {
           await beforeExchange?.();
           sent = true;
           this.refreshSpent = true;
+          this.issuanceUnknown = true;
           const response = await send(url, init);
           status = response.status;
+          this.issuanceUnknown = ![400, 401, 403].includes(status);
+          cleanupResponse = response.clone();
           return response;
         },
       });
     } catch (error) {
+      if (cleanupResponse) this.rememberIssued(await cleanupResponse.json().catch(() => null));
       if (error instanceof PreviewError) throw error;
       const explicit = status === 400 || status === 401 || status === 403;
       const issue = explicit || sent ? "reauthorize" as const : "connection" as const;
@@ -374,6 +394,7 @@ export class ReadSession implements Observation {
           : "刷新请求未完成，未查询账户。";
       throw new AuthorizationError(issue, reason + (status ? "（HTTP " + status + "）" : ""));
     }
+    void cleanupResponse?.body?.cancel().catch(() => {});
     await this.accept(tokens, lines, true);
     requirePreview(this.validUntil > this.now(), "未确认新访问令牌到期时间。");
     this.refreshSpent = false;
@@ -420,7 +441,7 @@ export class ReadSession implements Observation {
           const cleanup = await this.close();
           if (!cleanup.ok) return { issue: "revokeLocal" };
         }
-        return { issue: "reauthorize" };
+        return { issue: this.issuanceUnknown ? "revokeLocal" : "reauthorize" };
       }
       return { issue: issueForError(error) ?? (this.refreshSpent ? "reauthorize" : "connection") };
     }
@@ -460,7 +481,7 @@ export class ReadSession implements Observation {
   async close(): Promise<Outcome> {
     this.closed = true;
     await this.pending;
-    let accepted = true;
+    let accepted = !this.issuanceUnknown;
     const lines: string[] = [];
     for (const kind of ["refresh_token", "access_token"] as const) {
       const token = kind === "refresh_token" ? this.refresh : this.access;
@@ -512,7 +533,10 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
   let issue: TzzbIssue = "incomplete";
   let diagnostic: TzzbDiagnostic = { stage: "positions", category: "invalid" };
   try {
-    snapshot = await session.open(grant, code, signal, lines, typeof mode === "object" ? mode : undefined);
+    const binding = typeof mode === "object" ? mode : {
+      manualOnly: typeof mode !== "function", confirmedUnnamed: false,
+    };
+    snapshot = await session.open(grant, code, signal, lines, binding);
     if (typeof mode === "object" && snapshot) {
       signal.throwIfAborted();
       session.stage = mode.manualOnly ? "access" : "refresh";

@@ -1,5 +1,5 @@
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
-import { tzzbQuoteSymbols, tzzbTarget } from "@/domain/tzzb-holdings";
+import { tzzbExpiresAt, tzzbQuoteSymbols, tzzbTarget } from "@/domain/tzzb-holdings";
 import { localPreviewEnabled } from "@/server/asset-source-plugins/tzzb-client";
 import type { AssetSourceDirectory } from "@/server/ports";
 import { parseConnection } from "./longbridge-connection";
@@ -24,5 +24,5 @@ export async function tzzbMarketData(directory: AssetSourceDirectory) {
   const status = connection.status();
   if (!status.connected || !status.lastSuccessfulAt || !status.snapshot?.syncedAt || status.issue ||
       status.snapshot.holdingsCheck.status !== "verified") return null;
-  return { targetId: target.id, accountId: target.accountId, provider, symbols: tzzbQuoteSymbols(status.snapshot) };
+  return { targetId: target.id, accountId: target.accountId, provider, expiresAt: tzzbExpiresAt(status.snapshot), symbols: tzzbQuoteSymbols(status.snapshot) };
 }

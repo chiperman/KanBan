@@ -1,11 +1,10 @@
 import type { AssetHolding } from "@/domain/assets";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { AssetSyncDiagnostic } from "@/domain/asset-sync";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { decimalAdd, decimalCompare, decimalSubtract } from "@/domain/decimal";
 import { longbridgeQuotePrice, longbridgeQuoteTime, repriceSecurities, type ReceivedQuote } from "@/domain/longbridge-realtime";
 import { mainlandQuoteSymbol } from "@/domain/longbridge-symbols";
-import { tzzbQuoteSymbols } from "@/domain/tzzb-holdings";
+import { tzzbPriorDay, tzzbQuoteSymbols } from "@/domain/tzzb-holdings";
 import {
   previewIssues, tzzbDiagnosticCode, tzzbRetryable, type TzzbIssue, type TzzbSnapshot, type TzzbStatus,
 } from "@/shared/tzzb-preview";
@@ -39,6 +38,7 @@ export function validTzzbQuoteTime({ quote, observedAt }: ReceivedQuote) {
 
 export function applyTzzbQuotes<T extends LocalTzzbSource>(source: T, quotes: ReadonlyMap<string, ReceivedQuote>): T {
   const { tzzb, snapshot } = source;
+  if (tzzbPriorDay(tzzb)) return source.quoteValuation ? { ...source, quoteValuation: undefined } : source;
   if (!tzzb.syncedAt || !quotes.size || source.lifecycle === "disconnected" || source.sync.error ||
       tzzb.holdingsCheck.status !== "verified" || !tzzb.holdings.length) return source;
   const usable = new Map<string, ReceivedQuote>();
@@ -65,10 +65,7 @@ export function applyTzzbQuotes<T extends LocalTzzbSource>(source: T, quotes: Re
   };
 }
 
-// A fresh MCP response may still contain a prior day's broker balances.
-export function tzzbPriorDay(snapshot: TzzbSnapshot, readAt?: number | null) {
-  return !!snapshot.syncedAt && !!readAt && shanghaiDay(new Date(snapshot.syncedAt)) < shanghaiDay(new Date(readAt));
-}
+export { tzzbPriorDay };
 
 function diagnostic(issue: TzzbIssue | null): AssetSyncDiagnostic | undefined {
   if (!issue) return undefined;

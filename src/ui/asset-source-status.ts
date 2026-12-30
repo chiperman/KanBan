@@ -10,6 +10,7 @@ type SourceWithSync = {
 };
 
 const tzzbReasons: Record<TzzbIssue, string> = {
+  consent: "连接设置已变化，请刷新后重新确认",
   cancelled: "同花顺授权已取消",
   expired: "同花顺授权入口已过期",
   account: "无法唯一识别华林普通账户",

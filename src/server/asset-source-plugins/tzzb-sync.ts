@@ -1,9 +1,9 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { tzzbPriorDay } from "@/domain/tzzb-holdings";
 import { isRecord } from "@/shared/guards";
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
-import type { TzzbAuthorization, TzzbEvent, TzzbIssue, TzzbSnapshot, TzzbStatus } from "@/shared/tzzb-preview";
+import type { TzzbAuthorization, TzzbConsent, TzzbEvent, TzzbIssue, TzzbSnapshot, TzzbStatus } from "@/shared/tzzb-preview";
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
 import { connectTzzb, disconnectTzzb, localSyncEnabled, localTzzbManualOnly, syncTzzb } from "./tzzb-client";
@@ -12,7 +12,14 @@ type Grant = {
   credentials: TzzbCredentials;
   phase: "active" | "renewing" | "mismatch" | "reauthorize" | "disconnecting";
   renewedAt: number | null;
+  previousRevocationUnconfirmed?: true;
 };
+
+// An interrupted exchange may have issued a grant the host never received.
+// Revoking the last known pair alone cannot resolve that uncertainty.
+function unresolvedRevocation(grant: Grant) {
+  return grant.phase === "renewing" || !!grant.previousRevocationUnconfirmed;
+}
 
 const reference = "tzzb-local";
 const minute = 60_000;
@@ -25,7 +32,10 @@ function decode(raw: string): Grant {
   const value: unknown = JSON.parse(raw);
   if (!isRecord(value) || (value.renewedAt !== null && !Number.isSafeInteger(value.renewedAt)) ||
     typeof value.phase !== "string" || !["active", "renewing", "mismatch", "reauthorize", "disconnecting"].includes(value.phase)) throw new Error();
-  return { credentials: credentialsFrom(value.credentials), phase: value.phase as Grant["phase"], renewedAt: value.renewedAt as number | null };
+  return {
+    credentials: credentialsFrom(value.credentials), phase: value.phase as Grant["phase"], renewedAt: value.renewedAt as number | null,
+    ...(value.previousRevocationUnconfirmed === true && { previousRevocationUnconfirmed: true }),
+  };
 }
 
 function nextCheck(now: number, grant: Grant, failed: boolean) {
@@ -37,10 +47,6 @@ function nextCheck(now: number, grant: Grant, failed: boolean) {
   const due = failed ? now + 5 * minute : !grant.renewedAt && grant.credentials.validUntil > now
     ? grant.credentials.validUntil + 1500 : (Math.floor(now / interval) + 1) * interval + 30_000;
   return Math.min(due, grant.credentials.refreshUntil ?? grant.credentials.validUntil);
-}
-
-function priorDay(snapshot: TzzbSnapshot, now: number) {
-  return !!snapshot.syncedAt && shanghaiDay(new Date(snapshot.syncedAt)) < shanghaiDay(new Date(now));
 }
 
 // Next loads instrumentation and route handlers separately. Keep only the
@@ -69,6 +75,7 @@ class LocalTzzbSync {
     this.ready = runtime.ready ??= this.load().then(saved => {
       if (!saved) return;
       this.track(saved);
+      this.state.previousRevocationUnconfirmed = unresolvedRevocation(saved);
       if (saved.phase === "active") void this.sync("resume");
       else this.state.issue = saved.phase === "mismatch" ? "mismatch" :
         saved.phase === "disconnecting" ? "revokeLocal" : "reauthorize";
@@ -85,6 +92,7 @@ class LocalTzzbSync {
     // field order, including the first rotation after a process restart.
     const encode = (grant: Grant | null) => grant && JSON.stringify({
       credentials: grant.credentials, phase: grant.phase, renewedAt: grant.renewedAt,
+      previousRevocationUnconfirmed: grant.previousRevocationUnconfirmed,
     });
     if (!(await this.runtime.store.compareAndSet(reference, encode(previous), encode(next)))) throw new Error("同花顺连接已变更");
     if (next) this.track(next);
@@ -94,9 +102,14 @@ class LocalTzzbSync {
     this.state.connected = true;
     this.state.refreshUntil = grant.credentials.refreshUntil;
     this.state.renewedAt = grant.renewedAt;
+    this.state.previousRevocationUnconfirmed = grant.previousRevocationUnconfirmed;
   }
 
-  status(): TzzbStatus { return { ...this.state }; }
+  status(): TzzbStatus {
+    const status = { ...this.state };
+    if (!status.issue && status.snapshot && tzzbPriorDay(status.snapshot)) status.issue = "stale";
+    return status;
+  }
 
   private stopTimer() {
     clearTimeout(this.runtime.timer);
@@ -133,43 +146,59 @@ class LocalTzzbSync {
     this.state.snapshot = snapshot;
     this.state.lastSuccessfulAt = now;
     this.state.issue = snapshot.holdingsCheck.status === "unverified" ? "holdingMismatch" :
-      priorDay(snapshot, now) ? "stale" : null;
+      tzzbPriorDay(snapshot, now) ? "stale" : null;
   }
 
-  async connect(signal: AbortSignal, send: (event: TzzbEvent) => void, action: TzzbAuthorization): Promise<TzzbEvent> {
+  async connect(signal: AbortSignal, send: (event: TzzbEvent) => void, action: TzzbAuthorization,
+    consent: TzzbConsent): Promise<TzzbEvent> {
     await this.ready;
     const replacing = action === "reauthorize";
     if (this.state.connected !== replacing || this.state.running) return { phase: "error", issue: "busy" };
     this.state.running = action;
     this.state.lastAttemptAt = Date.now();
     let saved: Grant | undefined;
-    let previousRevocationUnconfirmed = false;
     try {
       const previous = await this.load();
       if (!!previous !== replacing || previous?.phase === "disconnecting") return { phase: "error", issue: "busy" };
       let rejected: TzzbIssue | undefined;
       // Keep the current grant and snapshot until the plugin has verified the
       // same account and the host has validated the whole replacement.
-      const failure = await connectTzzb(signal, send, previous?.credentials.accountId, async (credentials, snapshot) => {
+      const failure = await connectTzzb(signal, send, consent, previous?.credentials.accountId, async (credentials, snapshot) => {
         signal.throwIfAborted();
         if (saved) throw new Error();
         if (this.isOlder(snapshot)) {
           rejected = "older";
           throw new Error();
         }
-        const grant: Grant = { credentials, phase: "active", renewedAt: null };
+        // Persist the warning before revocation so interruption cannot hide it.
+        const grant: Grant = { credentials, phase: "active", renewedAt: null,
+          ...(previous && { previousRevocationUnconfirmed: true }) };
         await this.commit(previous, grant);
         saved = grant;
         this.stopTimer();
         this.accept(snapshot);
       });
       if (!saved) {
-        if (failure?.issue === "revokeLocal") return failure;
+        if (failure?.issue === "revokeLocal") {
+          if (previous && !unresolvedRevocation(previous)) {
+            await this.commit(previous, { ...previous, previousRevocationUnconfirmed: true });
+          }
+          return failure;
+        }
         if (rejected) return { phase: "error", issue: rejected };
         return failure ?? { phase: "error", issue: "storage", diagnostic: { stage: "storage", category: "failed" } };
       }
       if (previous) {
-        previousRevocationUnconfirmed = !await disconnectTzzb(previous.credentials).catch(() => false);
+        const revoked = await disconnectTzzb(previous.credentials).catch(() => false);
+        if (revoked && !unresolvedRevocation(previous)) {
+          const cleared: Grant = { ...saved, previousRevocationUnconfirmed: undefined };
+          // The new connection is already committed. If clearing fails,
+          // keep its conservative warning instead of reporting a failed grant.
+          try {
+            await this.commit(saved, cleared);
+            saved = cleared;
+          } catch { /* retain the persisted warning */ }
+        }
       }
     } catch {
       return { phase: "error", issue: "storage", diagnostic: { stage: "storage", category: "failed" } };
@@ -178,7 +207,7 @@ class LocalTzzbSync {
       if (saved) this.schedule(saved);
       else if (this.state.nextReadAt && this.state.nextReadAt <= Date.now()) void this.sync("automatic");
     }
-    return { phase: "connected", status: this.status(), previousRevocationUnconfirmed };
+    return { phase: "connected", status: this.status() };
   }
 
   sync(reason: "resume" | "automatic" | "manual") {
@@ -219,7 +248,7 @@ class LocalTzzbSync {
       }, async credentials => {
         if (current.phase !== "renewing" || credentials.accountId !== saved.credentials.accountId ||
           credentials.clientId !== saved.credentials.clientId || credentials.auth !== saved.credentials.auth) throw new Error();
-        await replace({ credentials, renewedAt: Date.now(), phase: "active" });
+        await replace({ ...current, credentials, renewedAt: Date.now(), phase: "active" });
       });
       if (result.phase === "result") this.accept(result.snapshot);
       else {
@@ -229,7 +258,10 @@ class LocalTzzbSync {
     } catch {
       this.state.issue = current.phase === "renewing" ? "reauthorize" : "connection";
     }
-    if (current.phase === "renewing" && this.state.issue !== "revokeLocal") this.state.issue = "reauthorize";
+    if (current.phase === "renewing") {
+      this.state.previousRevocationUnconfirmed = true;
+      this.state.issue = "reauthorize";
+    }
     this.schedule(current);
   }
 
@@ -240,7 +272,8 @@ class LocalTzzbSync {
     try {
       const saved = await this.load();
       if (!saved) { this.runtime.state = empty(); return null; }
-      const disabled: Grant = { ...saved, phase: "disconnecting" };
+      const disabled: Grant = { ...saved, phase: "disconnecting",
+        previousRevocationUnconfirmed: unresolvedRevocation(saved) || undefined };
       await this.commit(saved, disabled);
       this.state.snapshot = null;
       this.state.lastSuccessfulAt = null;
@@ -248,7 +281,8 @@ class LocalTzzbSync {
       const revoked = await disconnectTzzb(saved.credentials).catch(() => false);
       await this.commit(disabled, null);
       this.runtime.state = empty();
-      return revoked ? null : "revokeLocal";
+      this.state.issue = revoked && !unresolvedRevocation(saved) ? null : "revokeLocal";
+      return this.state.issue;
     } catch {
       this.state.issue = "storage";
       return "storage";

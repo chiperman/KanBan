@@ -1,5 +1,6 @@
 /** One local view. Never a source snapshot, credential, or ledger entry. */
 export type TzzbEntry = "add" | "manage";
+export type TzzbConsent = { manualOnly: boolean; confirmedUnnamed: boolean };
 export type TzzbAuthorization = "connect" | "reauthorize";
 
 export type TzzbHolding = {
@@ -68,6 +69,7 @@ export function tzzbDiagnosticText(input: TzzbDiagnostic) {
 }
 
 export const previewIssues = {
+  consent: "连接设置已变化，请刷新页面后重新确认读取方式和账户归属。",
   cancelled: "已取消同花顺授权，未读取持仓。",
   expired: "授权入口已过期，请重新开始。",
   account: "电脑端未能识别唯一的华林普通账户。请在手机投资账本核对账户，并通过「电脑查看」上传数据。",
@@ -105,6 +107,7 @@ export function tzzbRetryable(issue: TzzbIssue) {
 
 export type TzzbStatus = {
   connected: boolean;
+  previousRevocationUnconfirmed?: boolean;
   running: TzzbAuthorization | "sync" | "disconnect" | null;
   issue: TzzbIssue | null;
   lastSuccessfulAt: number | null;
@@ -118,7 +121,7 @@ export type TzzbEvent =
   | { phase: "authorize"; url: string }
   | { phase: "finishing" }
   | { phase: "result"; snapshot: TzzbSnapshot }
-  | { phase: "connected"; status: TzzbStatus; previousRevocationUnconfirmed?: boolean }
+  | { phase: "connected"; status: TzzbStatus }
   | { phase: "error"; issue: TzzbIssue; diagnostic?: TzzbDiagnostic };
 
 export function isPreviewLaunchUrl(url: unknown): url is string {

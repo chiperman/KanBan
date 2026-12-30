@@ -1,7 +1,8 @@
+import { reconcileTzzb } from "@/domain/tzzb-reconciliation";
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
 import { isRecord } from "@/shared/guards";
 import {
-  isPreviewLaunchUrl, parseTzzbDiagnostic, previewIssues, type TzzbEvent, type TzzbIssue, type TzzbSnapshot,
+  isPreviewLaunchUrl, parseTzzbDiagnostic, previewIssues, type TzzbConsent, type TzzbEvent, type TzzbIssue, type TzzbSnapshot,
 } from "@/shared/tzzb-preview";
 import { bundledPluginPackages, bundledPluginRoot } from "./registry";
 import { PluginSession } from "./stdio-host";
@@ -54,13 +55,12 @@ export function parseTzzbSnapshot(raw: unknown): TzzbSnapshot {
       raw.holdingsCheck.reportedRows < holdings.length ||
       (raw.holdingsCheck.status !== "verified" && raw.holdingsCheck.status !== "unverified") ||
       (raw.holdingsCheck.status === "verified") !== (issues.length === 0)) throw new Error();
+  const market = optionalAmount(raw.market);
   return {
     brokerNamed: raw.brokerNamed, syncedAt: raw.syncedAt, asset: amount(raw.asset),
-    market: optionalAmount(raw.market), available: optionalAmount(raw.available), holdings,
-    holdingsCheck: {
-      status: raw.holdingsCheck.status, issues: [...new Set(issues)] as TzzbSnapshot["holdingsCheck"]["issues"],
-      reportedRows: raw.holdingsCheck.reportedRows,
-    },
+    market, available: optionalAmount(raw.available), holdings,
+    holdingsCheck: reconcileTzzb(holdings, market, raw.holdingsCheck.reportedRows,
+      issues as TzzbSnapshot["holdingsCheck"]["issues"]),
   };
 }
 
@@ -99,8 +99,9 @@ function parseResult(result: unknown): ReadResult {
 }
 
 export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) => void,
-  expectedAccount: string | undefined, accept: Accept): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
-  const manualOnly = localTzzbManualOnly();
+  consent: TzzbConsent, expectedAccount: string | undefined, accept: Accept): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
+  const { manualOnly, confirmedUnnamed } = consent;
+  if (manualOnly !== localTzzbManualOnly()) return { phase: "error", issue: "consent" };
   let finishing = false;
   let worker: PluginSession | undefined;
   const ctx = context(8 * 60_000);
@@ -111,13 +112,17 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
   try {
     worker = workerFor({ accept: async (credentials, holdings) => {
       signal.throwIfAborted();
+      if (manualOnly !== localTzzbManualOnly() || (!holdings.brokerNamed && !confirmedUnnamed)) throw new Error();
       if (!finishing || manualOnly !== (credentials.refresh === null) || (expectedAccount && credentials.accountId !== expectedAccount)) throw new Error();
       await accept(credentials, holdings);
     } });
     await worker.invoke("initialize", {}, ctx);
     signal.throwIfAborted();
+    if (manualOnly !== localTzzbManualOnly()) return { phase: "error", issue: "consent" };
     signal.addEventListener("abort", cancel, { once: true });
-    const result = await worker.invoke("extension.call", { method: manualOnly ? "connectManual" : "connect", input: expectedAccount ?? null }, ctx, 60_000, event => {
+    const result = await worker.invoke("extension.call", {
+      method: manualOnly ? "connectManual" : "connect", input: { expectedAccount: expectedAccount ?? null, confirmedUnnamed },
+    }, ctx, 60_000, event => {
       if (!isRecord(event) || signal.aborted) return;
       if (isPreviewLaunchUrl(event.url)) send({ phase: "authorize", url: event.url });
       else if (event.phase === "finishing") {

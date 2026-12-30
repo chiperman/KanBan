@@ -71,10 +71,11 @@ function createChartSession(sourceId: string, symbol: string) {
     const promise = (async () => {
       const timeout = setTimeout(() => controller.abort(new Error("长桥 K 线读取超时，请重试。")), READ_TIMEOUT_MS);
       try {
-        const response = await fetch(
-          `/api/asset-sources/${encodeURIComponent(sourceId)}/candles?symbol=${encodeURIComponent(symbol)}&period=${period}`,
-          { cache: "no-store", signal: controller.signal },
-        );
+        const response = await fetch("/api/asset-sources/candles", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sourceId, symbol, period }),
+          cache: "no-store", redirect: "error", signal: controller.signal,
+        });
         const result = await readJsonResult<CandlestickResponse>(response);
         controller.signal.throwIfAborted();
         if (lockOnUnauthorizedResponse(response)) {
