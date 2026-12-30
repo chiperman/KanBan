@@ -96,6 +96,36 @@
 .tzzb-setup .asset-source-flow__panel > p {line-height:1.65;overflow-wrap:anywhere;}
 .tzzb-setup .asset-source-flow__panel > .tzzb-instructions {margin-block-start:var(--vibe-space-5);}
 .tzzb-setup .asset-source-flow__panel > .vibe-notice {margin-block-start:var(--vibe-space-4);}
+.tzzb-setup-failure.vibe-notice {
+  /* Resolve ch with the same font as the surrounding paragraphs. */
+  font:inherit;
+  max-width:min(100%, var(--source-flow-text-width));
+  gap:var(--vibe-space-1);
+  padding:var(--vibe-space-1) var(--vibe-space-2);
+  line-height:max(1.55em, var(--vibe-space-6));
+}
+.tzzb-setup-failure:has(.vibe-disclosure__trigger[aria-expanded="false"]) {width:fit-content;}
+.tzzb-setup-failure .vibe-notice__content {
+  font-family:var(--f-mono);
+  font-size:var(--vibe-type-caption);
+}
+.tzzb-setup-failure [data-slot="collapsible"] {display:inline;}
+.tzzb-setup-failure .vibe-disclosure__trigger {
+  display:inline-block;
+  width:auto;
+  min-height:0;
+  margin-inline-start:var(--vibe-space-2);
+  color:var(--primary);
+}
+.tzzb-setup-failure .vibe-disclosure__trigger:focus-visible {
+  outline:var(--vibe-space-0) solid currentColor;
+  outline-offset:var(--vibe-space-0);
+}
+.tzzb-setup-failure .vibe-disclosure__panel {
+  margin-block-start:var(--vibe-space-1);
+  font:inherit;
+  line-height:1.55;
+}
 .slim-table tbody tr:is(:hover,:focus-within,[data-selected]) {background:var(--surface);}
 .slim-table .slim-child td {
   height:var(--vibe-space-12);

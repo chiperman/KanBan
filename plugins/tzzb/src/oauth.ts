@@ -5,9 +5,9 @@ import {
 import { isRecord } from "@/shared/guards";
 import type { TzzbCredentials } from "@/shared/tzzb-credentials";
 import { issuer, readPreview, resource } from "./mcp";
-import type { TzzbIssue, TzzbSnapshot } from "@/shared/tzzb-preview";
+import type { TzzbDiagnostic, TzzbIssue, TzzbSnapshot } from "@/shared/tzzb-preview";
 import {
-  AuthorizationError, beijingTime, compareSamples, issueForError, PreviewError, requirePreview, type Sample,
+  AccountError, AuthorizationError, beijingTime, compareSamples, failureCategory, issueForError, PreviewError, requirePreview, transportCategory, type Sample,
 } from "./positions";
 
 export const clientName = "KanBan TZZB Preview";
@@ -22,7 +22,9 @@ function restrictedFetch(expected: string, signal: AbortSignal, fetcher: typeof 
   return (url: string | URL, init?: RequestInit) => {
     requirePreview(String(url) === expected, "同花顺授权服务地址不符，已停止。");
     return fetcher(expected, { ...init, redirect: "error", cache: "no-store",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) }).catch(error => {
+        throw new PreviewError("授权服务连接失败。", transportCategory(error));
+      });
   };
 }
 
@@ -40,9 +42,10 @@ async function authorizationMetadata(signal: AbortSignal, fetcher: typeof fetch 
   return metadata;
 }
 
-export async function startGrant(redirectUri: string, signal: AbortSignal, observe: boolean | "persistent" = false) {
+export async function startGrant(redirectUri: string, signal: AbortSignal, mode: boolean | "persistent" | "manual" = false) {
   const metadata = await authorizationMetadata(signal);
-  const name = observe === "persistent" ? localName : observe ? observationName : clientName;
+  const observe = mode === true || mode === "persistent";
+  const name = typeof mode === "string" ? localName : observe ? observationName : clientName;
   requirePreview(!observe || metadata.grant_types_supported?.includes("refresh_token"),
     "官方未声明刷新令牌支持，未开始持续授权。");
   const client = await registerClient(issuer, {
@@ -83,13 +86,13 @@ function post(path: "token" | "revoke" | "introspect", auth: string, body: URLSe
 
 type TokenKind = "access_token" | "refresh_token";
 export type IntrospectionData = { active: boolean; expiry?: number; scope?: string };
-export type IntrospectionRead = { ok: true; data: IntrospectionData } | { ok: false };
+export type IntrospectionRead = { ok: true; data: IntrospectionData } | { ok: false; category?: TzzbDiagnostic["category"] };
 export type TokenCheck =
   | { ok: true; expiresAt: number }
   | { ok: false; issue: "connection" | "reauthorize"; reason: "inactive" | "expired" | "scope" | "unavailable"; message: string };
 
 function exactScope(value: unknown) {
-  return typeof value === "string" && value.trim().split(/\s+/).length === 1 && value.trim() === scope;
+  return value === scope;
 }
 
 /** Introspection is an allow/deny input, never a best-effort hint. */
@@ -131,22 +134,26 @@ async function introspect(auth: string, token: string, kind: TokenKind,
   try {
     const r = await post("introspect", auth, new URLSearchParams({ token, token_type_hint: kind }),
       AbortSignal.timeout(6000), fetcher);
-    if (!r.ok) return { ok: false };
+    if (!r.ok) return { ok: false, category: r.status === 401 || r.status === 403 ? "denied" : "unavailable" };
     const info: unknown = await r.json();
     if (!isRecord(info) || typeof info.active !== "boolean") return { ok: false };
+    if (info.active && Object.hasOwn(info, "scope") && (typeof info.scope !== "string" || !info.scope)) {
+      return { ok: false, category: "scopeInvalid" };
+    }
     const expiry = typeof info.exp === "number" && Number.isSafeInteger(info.exp) && info.exp > 0 && info.exp < 1e11
       ? info.exp * 1000 : undefined;
     return { ok: true, data: {
       active: info.active, expiry,
-      scope: typeof info.scope === "string" ? info.scope.trim() : undefined,
+      scope: typeof info.scope === "string" ? info.scope : undefined,
     } };
-  } catch { return { ok: false }; }
+  } catch (error) { return { ok: false, category: error instanceof SyntaxError ? "invalid" : transportCategory(error) }; }
 }
 
-export type Outcome = { ok: boolean; lines: string[]; snapshot?: TzzbSnapshot; issue?: TzzbIssue };
+export type Outcome = { ok: boolean; lines: string[]; snapshot?: TzzbSnapshot; issue?: TzzbIssue; diagnostic?: TzzbDiagnostic };
 export type SaveGrant = (credentials: TzzbCredentials) => Promise<void>;
 export type PreviewMode = {
   expectedAccount?: string;
+  manualOnly: boolean;
   save: (credentials: TzzbCredentials, snapshot: TzzbSnapshot) => Promise<void>;
 } | ((observation: Observation) => void);
 export type Observation = {
@@ -184,6 +191,9 @@ export class ReadSession implements Observation {
   private active?: boolean;
   private refreshInfo?: { active: true; expiry: number };
   private refreshSpent = false;
+  // Binding needs a validated identity, observation additionally needs reconciled details.
+  private boundAccount?: string;
+  stage: TzzbDiagnostic["stage"] = "exchange";
   private baseline?: Sample;
   private last?: Sample;
   private closed = false;
@@ -201,28 +211,34 @@ export class ReadSession implements Observation {
   static restore(saved: TzzbCredentials, deps: Partial<SessionDeps> = {}) {
     const session = new ReadSession({ auth: saved.auth, clientId: saved.clientId, name: localName }, deps);
     session.access = saved.access;
-    session.refresh = saved.refresh;
+    session.refresh = saved.refresh ?? "";
     session.validUntil = saved.validUntil;
     return session;
   }
 
-  credentials(accountId = this.baseline?.accountId): TzzbCredentials {
-    if (!(accountId && this.active === true && this.refreshInfo?.active && this.refreshInfo.expiry &&
-      this.refreshInfo.expiry > this.now() && this.validUntil > this.now() && this.access && this.refresh)) {
+  credentials(accountId = this.boundAccount, manualOnly = false): TzzbCredentials {
+    const renewalValid = manualOnly ? !this.refresh :
+      this.refresh && this.refreshInfo?.active && this.refreshInfo.expiry && this.refreshInfo.expiry > this.now();
+    if (!(accountId && this.active === true && this.validUntil > this.now() && this.access && renewalValid)) {
       throw new AuthorizationError("reauthorize", "未确认可持续的只读授权，未保存凭证。");
     }
     return {
       clientId: this.clientId, auth: this.auth, accountId, access: this.access,
-      refresh: this.refresh, validUntil: this.validUntil, refreshUntil: this.refreshInfo.expiry, scope,
+      refresh: this.refresh || null, validUntil: this.validUntil, refreshUntil: this.refreshInfo?.expiry ?? null, scope,
     };
   }
 
-  private async verify(token: string, kind: TokenKind, fallbackExpiry?: number): Promise<TokenCheck> {
+  private async verify(token: string, kind: TokenKind, fallbackExpiry?: number): Promise<TokenCheck & { category?: TzzbDiagnostic["category"] }> {
     const read = await introspect(this.auth, token, kind, this.fetcher);
-    return validateIntrospection(read, this.now(), {
+    const check = validateIntrospection(read, this.now(), {
       fallbackExpiry,
       label: kind === "access_token" ? "访问令牌" : "刷新令牌",
     });
+    if (check.ok) return check;
+    const category: TzzbDiagnostic["category"] = !read.ok ? read.category ?? "invalid"
+      : check.reason === "inactive" || check.reason === "expired" ? "expired"
+      : read.data.scope === undefined ? "scopeMissing" : !exactScope(read.data.scope) ? "scope" : "expiry";
+    return { ...check, category };
   }
 
   private tokenExpiry(tokens: Record<string, unknown>) {
@@ -243,37 +259,42 @@ export class ReadSession implements Observation {
         (typeof tokens.refresh_token !== "string" || tokens.refresh_token.length === 0)) {
       throw new AuthorizationError("connection", "同花顺返回了无法识别的刷新令牌，未查询账户。");
     }
-    const tokenScope = tokens.scope;
-    if (!(!renewed ? exactScope(tokenScope) : tokenScope === undefined || exactScope(tokenScope))) {
-      throw new AuthorizationError("reauthorize", "未获得 tools.read 单一授权，未查询账户。");
-    }
-    if (typeof tokens.token_type !== "string" || tokens.token_type.toLowerCase() !== "bearer") {
-      throw new AuthorizationError("connection", "同花顺返回了无法识别的令牌类型，未查询账户。");
-    }
+    // Retain issued tokens for revocation if a later check rejects the grant.
     this.access = access;
     if (typeof tokens.refresh_token === "string" && tokens.refresh_token) this.refresh = tokens.refresh_token;
     this.active = undefined;
     this.refreshInfo = undefined;
     this.validUntil = 0;
+    const tokenScope = tokens.scope;
+    if (!exactScope(tokenScope) && !(renewed && tokenScope === undefined)) {
+      this.stage = "access";
+      throw new AuthorizationError("reauthorize", "未获得单一只读授权，未查询账户。",
+        tokenScope === undefined ? "scopeMissing" : typeof tokenScope !== "string" || !tokenScope ? "scopeInvalid" : "scope");
+    }
+    if (typeof tokens.token_type !== "string" || tokens.token_type.toLowerCase() !== "bearer") {
+      throw new AuthorizationError("connection", "同花顺返回了无法识别的令牌类型，未查询账户。");
+    }
     const ttl = tokens.expires_in;
     const hasTtl = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 && ttl < 1e9;
+    this.stage = "access";
     const accessCheck = await this.verify(this.access, "access_token", this.tokenExpiry(tokens));
-    if (!accessCheck.ok) throw new AuthorizationError(accessCheck.issue, accessCheck.message);
+    if (!accessCheck.ok) throw new AuthorizationError(accessCheck.issue, accessCheck.message, accessCheck.category);
     this.active = true;
     this.validUntil = accessCheck.expiresAt;
     lines.push(renewed ? "已自动换取新的访问令牌，权限仍仅为 tools.read" : "授权范围　tools.read");
     if (hasTtl) lines.push("访问令牌有效期　" + ttl + " 秒，不代表应用授权期限");
+    this.stage = "refresh";
     if (!this.refresh) { lines.push("本次未收到刷新令牌"); return; }
     lines.push(!renewed ? "收到刷新令牌" : previous === this.refresh ? "沿用原刷新令牌" : "服务端已轮换刷新令牌");
     const refreshCheck = await this.verify(this.refresh, "refresh_token");
-    if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message);
+    if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message, refreshCheck.category);
     this.refreshInfo = { active: true, expiry: refreshCheck.expiresAt };
     const shift = priorExpiry ? refreshCheck.expiresAt - priorExpiry : null;
     lines.push("刷新令牌报告的到期时间　" + beijingTime(refreshCheck.expiresAt) + "（北京时间）" +
       (shift === null ? "" : shift === 0 ? "，与上次相同" : shift > 0 ? "，比上次延后" : "，比上次提前"));
   }
 
-  async open(grant: Grant, code: string, signal: AbortSignal, lines: string[], expectedAccount?: string) {
+  async open(grant: Grant, code: string, signal: AbortSignal, lines: string[], binding?: { expectedAccount?: string; manualOnly: boolean }) {
     const body = prepareAuthorizationCodeRequest(code, grant.codeVerifier, grant.redirectUri);
     body.set("resource", resource);
     signal.throwIfAborted();
@@ -282,13 +303,13 @@ export class ReadSession implements Observation {
     let response: Response;
     try {
       response = await post("token", this.auth, body, AbortSignal.timeout(20000), this.fetcher);
-    } catch {
-      throw new AuthorizationError("connection", "同花顺未完成授权码兑换，请检查网络后重试。");
+    } catch (error) {
+      throw new AuthorizationError("connection", "同花顺未完成授权码兑换，请检查网络后重试。", transportCategory(error));
     }
     if (!response.ok) {
       throw new AuthorizationError(response.status === 400 || response.status === 401 || response.status === 403
         ? "reauthorize" : "connection",
-      "同花顺未完成授权码兑换（HTTP " + response.status + "）。");
+      "同花顺未完成授权码兑换。", response.status >= 500 ? "unavailable" : "denied");
     }
     let data: unknown;
     try { data = await response.json(); }
@@ -296,7 +317,19 @@ export class ReadSession implements Observation {
     requirePreview(isRecord(data), "同花顺未返回可确认的授权结果。");
     await this.accept(data, lines, false);
     signal.throwIfAborted();
-    const report = await this.reader(this.access, signal, expectedAccount);
+    if (binding?.manualOnly && this.refresh) {
+      throw new AuthorizationError("reauthorize", "意外收到续期凭据，未查询账户。", "unexpected");
+    }
+    if (binding && !binding.manualOnly && !this.refresh) {
+      throw new AuthorizationError("reauthorize", "未确认续期权限，未查询账户。", "invalid");
+    }
+    const expectedAccount = binding?.expectedAccount;
+    this.stage = "tools";
+    const report = await this.reader(this.access, signal, expectedAccount, stage => { this.stage = stage; });
+    if (report.snapshot && report.sample) {
+      if (expectedAccount && report.sample.accountId !== expectedAccount) throw new AccountError("账户核对失败。");
+      this.boundAccount = report.sample.accountId;
+    }
     lines.push(...report.lines);
     if (report.complete) this.baseline = this.last = report.sample;
     return report.snapshot;
@@ -313,7 +346,7 @@ export class ReadSession implements Observation {
       throw new AuthorizationError("reauthorize", "同花顺未声明续期支持。");
     }
     const refreshCheck = await this.verify(this.refresh, "refresh_token");
-    if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message);
+    if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message, refreshCheck.category);
     let status: number | undefined;
     let sent = false;
     const send = restrictedFetch(endpoint("token"), signal, this.fetcher);
@@ -351,22 +384,20 @@ export class ReadSession implements Observation {
     if (access.ok) {
       this.active = true;
       this.validUntil = access.expiresAt;
-      if (access.expiresAt > this.now() + 15_000) return access;
+      if (!this.refresh || access.expiresAt > this.now() + 15_000) return access;
       lines.push("访问令牌即将过期，尝试安全续期");
-    } else if (access.issue === "connection" || access.reason === "scope") {
+    } else if (!this.refresh || access.issue === "connection" || access.reason === "scope") {
       return access;
     } else {
       lines.push(access.reason === "expired" ? "原访问令牌已过期" : "原访问令牌已失效");
     }
-    const refresh = await this.verify(this.refresh, "refresh_token");
-    if (!refresh.ok) return refresh;
     await this.renew(signal, lines, beforeExchange);
     return { ok: true, expiresAt: this.validUntil };
   }
 
   async synchronize(saved: TzzbCredentials, signal: AbortSignal, beforeExchange: () => Promise<void>, save: SaveGrant):
     Promise<{ snapshot: TzzbSnapshot } | { issue: TzzbIssue }> {
-    if (saved.refreshUntil <= this.now()) return { issue: "reauthorize" };
+    if ((saved.refreshUntil ?? saved.validUntil) <= this.now()) return { issue: "reauthorize" };
     let exchanged = false;
     try {
       const access = await this.ensureAccess(signal, [], async () => {
@@ -458,6 +489,7 @@ export class ReadSession implements Observation {
     this.active = undefined;
     this.refreshInfo = undefined;
     this.refreshSpent = false;
+    this.boundAccount = undefined;
     this.baseline = this.last = undefined;
     return { ok: !!ok, lines };
   }
@@ -478,11 +510,14 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
   const lines: string[] = [];
   let snapshot: TzzbSnapshot | undefined;
   let issue: TzzbIssue = "incomplete";
+  let diagnostic: TzzbDiagnostic = { stage: "positions", category: "invalid" };
   try {
-    snapshot = await session.open(grant, code, signal, lines, typeof mode === "object" ? mode.expectedAccount : undefined);
+    snapshot = await session.open(grant, code, signal, lines, typeof mode === "object" ? mode : undefined);
     if (typeof mode === "object" && snapshot) {
       signal.throwIfAborted();
-      const credentials = session.credentials();
+      session.stage = mode.manualOnly ? "access" : "refresh";
+      const credentials = session.credentials(undefined, mode.manualOnly);
+      session.stage = "storage";
       issue = "storage";
       await mode.save(credentials, snapshot);
       return { ok: true, lines: [] };
@@ -500,6 +535,7 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
   } catch (error) {
     lines.push(failure(error));
     snapshot = undefined;
+    diagnostic = { stage: session.stage, category: failureCategory(error) };
     if (issue !== "storage") {
       const mapped = issueForError(error);
       issue = mapped === "mismatch"
@@ -508,7 +544,7 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
     }
   }
   const cleanup = await session.close();
-  if (typeof mode === "object") return { ok: false, lines: [], issue: cleanup.ok ? issue : "revokeLocal" };
+  if (typeof mode === "object") return { ok: false, lines: [], issue: cleanup.ok ? issue : "revokeLocal", diagnostic };
   return { ok: !!snapshot && snapshot.holdingsCheck.status === "verified" && cleanup.ok,
     lines: [...lines, ...cleanup.lines] };
 }

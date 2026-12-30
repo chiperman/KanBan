@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
 import { LockedHome } from "@/app/locked-home";
-import { localPreviewEnabled } from "@/server/asset-source-plugins/tzzb-client";
+import { localPreviewEnabled, localTzzbManualOnly } from "@/server/asset-source-plugins/tzzb-client";
 import { redirectLoopbackIpToLocalhost, type PageSearchParams } from "@/server/auth/canonical-origin";
 import { getServices } from "@/server/composition";
 import { readProfitColorScheme } from "@/server/workbench-pages";
@@ -21,7 +21,7 @@ export default async function TzzbAccountPage({ searchParams }: { searchParams: 
   const [sources, scheme] = await Promise.all([services.assetSources.list(), readProfitColorScheme()]);
   return (
     <WorkbenchPage>
-      <TzzbAccount scheme={scheme} matched={!!tzzbTarget(sources)} />
+      <TzzbAccount manualOnly={localTzzbManualOnly()} scheme={scheme} matched={!!tzzbTarget(sources)} />
     </WorkbenchPage>
   );
 }

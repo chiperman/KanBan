@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import { callbackCode, clientName, localName, observationName, finishGrant, startGrant, type Grant, type PreviewMode, type Outcome } from "./oauth";
-import { PreviewError } from "./positions";
+import { failureCategory, PreviewError } from "./positions";
 
 const waitMs = 30 * 60_000;
 const management = "https://tzzb.10jqka.com.cn/pc/index.html#/mcpConnect";
@@ -53,7 +53,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
   const server = createServer({ requestTimeout: 8000, headersTimeout: 5000 });
   server.listen({ port: retain ? 3000 : 0, host: "127.0.0.1", signal });
   try { await once(server, "listening", { signal }); }
-  catch { return { ok: false, lines: [retain ? "无法监听本机开发端口 3000，请检查端口占用。" : "本机回调端口不可用。"] }; }
+  catch { return { ok: false, lines: [retain ? "无法监听本机开发端口 3000，请检查端口占用。" : "本机回调端口不可用。"], diagnostic: { stage: "callback", category: "unavailable" } }; }
   const address = server.address();
   if (!address || typeof address === "string") throw new PreviewError("本机端口不可用。");
   const host = "127.0.0.1:" + address.port;
@@ -65,11 +65,13 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
   let pending: Promise<Outcome> | undefined;
   const completed = Promise.withResolvers<Outcome>();
   const returned = Promise.withResolvers<void>();
-  const stop = (reason: string, issue: Outcome["issue"] = "connection") => {
-    if (!pending) completed.resolve({ ok: false, lines: [reason], issue });
+  let invalidCallback = false;
+  const stop = (reason: string, issue: Outcome["issue"], diagnostic: Outcome["diagnostic"]) => {
+    if (!pending) completed.resolve({ ok: false, lines: web ? [] : [reason], issue, diagnostic });
   };
-  const cancelled = () => stop("已取消授权。", "cancelled");
-  const deadline = setTimeout(() => stop("未收到本人确认，临时入口已过期。", "expired"), web ? 5 * 60_000 : waitMs);
+  const cancelled = () => stop("已取消授权。", "cancelled", { stage: "callback", category: "cancelled" });
+  const deadline = setTimeout(() => stop("未收到本人确认，临时入口已过期。", "expired",
+    { stage: "callback", category: invalidCallback ? "invalid" : "timeout" }), web ? 5 * 60_000 : waitMs);
   signal.addEventListener("abort", cancelled, { once: true });
 
   server.on("request", (request, response) => {
@@ -96,14 +98,15 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     if (route === begin && !started && (web ? request.method === "GET" :
       request.method === "POST" && request.headers.origin === origin)) {
       started = true;
-      void startGrant(origin + "/callback", signal, web ? "persistent" : retain).then(value => {
+      const grantMode = web ? (mode.manualOnly ? "manual" : "persistent") : retain;
+      void startGrant(origin + "/callback", signal, grantMode).then(value => {
         grant = value;
         redirect(response, value.authorizationUrl.href);
       }).catch(error => {
         const line = error instanceof PreviewError ? error.message : "未能建立同花顺连接，请稍后重试。";
         if (web) returnToKanBan(response);
         else page(response, "未开始授权", [line]);
-        stop(line);
+        stop(line, "connection", { stage: "preparation", category: failureCategory(error) });
       });
       return;
     }
@@ -120,13 +123,19 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
       return;
     }
     if (!grant || !route.startsWith("/callback?")) return reject(404);
-    const code = callbackCode(new URLSearchParams(route.slice("/callback?".length)), grant.state);
-    if (code === null) return reject(400);
+    const query = new URLSearchParams(route.slice("/callback?".length));
+    const code = callbackCode(query, grant.state);
+    if (code === null) { invalidCallback = true; return reject(400); }
     clearTimeout(deadline);
     if (code) notify({ phase: "finishing" });
+    const declined = query.get("error") === "access_denied";
     pending = code ? finishGrant(grant, code, signal, mode).catch((): Outcome => ({
       ok: false, issue: web ? "revokeLocal" : "revoke", lines: ["连接未完成，请在同花顺「已授权应用」检查并撤回 " + name + "。"],
-    })) : Promise.resolve<Outcome>({ ok: false, issue: "cancelled", lines: ["已取消授权，未查询账户。"] });
+    })) : Promise.resolve<Outcome>({
+      ok: false, issue: declined ? "cancelled" : "connection",
+      diagnostic: { stage: "callback", category: declined ? "cancelled" : "denied" },
+      lines: [declined ? "已取消授权，未查询账户。" : "授权回调未完成。"],
+    });
     grant = undefined;
     redirect(response, done);
     // A closed tab must never prevent token cleanup.

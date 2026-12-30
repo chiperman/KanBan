@@ -25,25 +25,27 @@ serveAssetSourcePlugin((_prices, host) => {
           ? { phase: "result", snapshot: result.snapshot }
           : { phase: "error", issue: result.issue };
       }
-      if (input != null && (method !== "connect" || typeof input !== "string" || !input || input.length > 512)) {
+      const connecting = method === "connect" || method === "connectManual";
+      if (input != null && (!connecting || typeof input !== "string" || !input || input.length > 512)) {
         throw new Error("同花顺连接参数无效");
       }
       if (method === "check" && observation) return observation.check(context.signal);
       if (method === "end" && observation) { done.resolve(); return null; }
       if (method === "cancelWeb" && web) { web.abort(); return null; }
-      if (used || !["preview", "observe", "connect"].includes(method)) throw new Error("仅允许一次本机授权");
+      if (used || (!connecting && method !== "preview" && method !== "observe")) throw new Error("仅允许一次本机授权");
       used = true;
       if (method === "preview") return preview(context.signal, context.notify);
-      if (method === "connect") {
+      if (connecting) {
         web = new AbortController();
         try {
           const result = await preview(AbortSignal.any([web.signal, context.signal]), context.notify, {
+            manualOnly: method === "connectManual",
             expectedAccount: input ?? undefined,
             save: async (credentials, snapshot) => { await host.host("tzzb.save", { credentials, snapshot }); },
           });
           return result.ok
             ? { phase: "connected" }
-            : { phase: "error", issue: result.issue ?? "connection" };
+            : { phase: "error", issue: result.issue ?? "connection", diagnostic: result.diagnostic };
         } finally { web = undefined; }
       }
 

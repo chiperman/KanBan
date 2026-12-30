@@ -388,6 +388,7 @@ body {
 }
 
 .asset-source-flow__panel {
+  --source-flow-text-width: 62ch;
   border: 0;
   border-radius: var(--r-md);
   background: var(--glass);
@@ -403,7 +404,7 @@ body {
 .asset-source-flow__panel > p {
   color: var(--secondary);
   margin: 0 0 var(--vibe-space-5);
-  max-width: 62ch;
+  max-width: var(--source-flow-text-width);
 }
 
 .asset-source-flow__actions {

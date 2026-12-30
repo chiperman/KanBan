@@ -168,7 +168,8 @@ export function useTzzbConnection(initial?: TzzbStatus) {
         ? { phase: "updated", previousRevocationUnconfirmed: result.previousRevocationUnconfirmed } : null);
     }).catch(() => {
       if (active.current !== attempt) return;
-      const failure = { phase: "error", issue: finishing ? "revokeLocal" : "connection" } as const;
+      const failure = { phase: "error", issue: finishing ? "revokeLocal" : "connection",
+        diagnostic: { stage: "channel", category: "failed" } } as const;
       setAuthorization(replacing ? failure : null);
       if (!replacing) setState(failure);
     }).finally(() => {

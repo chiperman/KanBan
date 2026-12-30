@@ -44,7 +44,10 @@ function objectResult(name: string, result: Awaited<ReturnType<Client["callTool"
   return data;
 }
 
-async function queryPositions(client: Client, signal: AbortSignal, expectedAccount?: string) {
+type QueryStage = "tools" | "accounts" | "positions";
+
+async function queryPositions(client: Client, signal: AbortSignal, expectedAccount: string | undefined,
+  enter: (stage: QueryStage) => void) {
   const options = { signal, timeout: 20000 };
   const { tools } = await client.listTools({}, options);
   const parameters = queryContract(tools, accounts);
@@ -52,17 +55,22 @@ async function queryPositions(client: Client, signal: AbortSignal, expectedAccou
   const scopeOptions = isRecord(parameters.scope) && Array.isArray(parameters.scope.enum) ? parameters.scope.enum : ["all"];
   const scope = ["stock", "all"].find(s => scopeOptions.includes(s));
   requirePreview(scope, "普通股票账户查询范围未确认。");
+  enter("accounts");
   const listing = objectResult(accounts, await client.callTool({ name: accounts, arguments: { scope } }, options));
   const account = selectBroker(listing);
   if (expectedAccount && account.id !== expectedAccount) throw new AccountError("普通账户身份发生变化，已停止读取持仓。");
+  enter("positions");
   const data = objectResult(positions, await client.callTool({
     name: positions, arguments: { fundKey: account.id, rzrqFundKey: "", manualId: "" },
   }, options));
   return inspectPositions(data, account);
 }
 
-export async function readPreview(accessToken: string, signal: AbortSignal, expectedAccount?: string) {
-  let stage = "连接";
+export async function readPreview(accessToken: string, signal: AbortSignal, expectedAccount?: string,
+  onStage?: (stage: QueryStage) => void) {
+  let stage: QueryStage = "tools";
+  const enter = (next: QueryStage) => { stage = next; onStage?.(next); };
+  let networkFailure = false;
   let status: number | undefined;
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), 65_000);
@@ -77,36 +85,38 @@ export async function readPreview(accessToken: string, signal: AbortSignal, expe
     fetch: async (url, init) => {
       requirePreview(String(url) === resource && ["GET", "POST", "DELETE"].includes(init?.method ?? "GET"),
         "拒绝访问非投资账本 MCP 的地址。");
-      if (init?.method === "POST" && typeof init.body === "string") {
-        const request = JSON.parse(init.body);
-        if (request.method === "tools/list") stage = "查询工具清单";
-        if (request.method === "tools/call") stage = request.params.name === accounts ? "查询账户" : "查询持仓";
+      const post = init?.method === "POST";
+      if (post) status = undefined;
+      try {
+        const response = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.any([
+          querySignal, ...(init?.signal ? [init.signal] : []),
+        ]) });
+        if (post) status = response.status;
+        return response;
+      } catch (error) {
+        if (post) networkFailure = true;
+        throw error;
       }
-      const response = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.any([
-        querySignal, ...(init?.signal ? [init.signal] : []),
-      ]) });
-      if (init?.method === "POST") status = response.status;
-      return response;
     },
   });
   const client = new Client({ name: "KanBan TZZB", version: manifest.version }, { listMaxPages: 5 });
   try {
     await client.connect(transport, { signal: querySignal, timeout: 20000 });
-    return await queryPositions(client, querySignal, expectedAccount);
+    return await queryPositions(client, querySignal, expectedAccount, enter);
   } catch (e) {
     if (e instanceof PreviewError) throw e;
-    if (timeout.signal.aborted || requestTimeout.signal.aborted) {
+    if (timeout.signal.aborted || requestTimeout.signal.aborted ||
+        (isRecord(e) && e.code === "REQUEST_TIMEOUT" && !signal.aborted)) {
       throw new QueryError("timeout", "同花顺查询超时，未保留原始错误。");
     }
     if (signal.aborted) throw new QueryError("connection", "已取消同花顺查询，未保留原始错误。");
     if (status === 401 || status === 403) {
       throw new QueryError("reauthorize", "同花顺拒绝了当前只读授权，未保留原始错误。");
     }
-    if (status === undefined) {
+    if (networkFailure) {
       throw new QueryError("network", "未能连接同花顺 MCP 服务，未保留原始错误。");
     }
-    throw new QueryError("connection", "MCP " + stage + "失败" + (status ? "（HTTP " + status + "）" : "") +
-      "，未保留原始错误。");
+    throw new QueryError("connection", "MCP " + stage + " 未完成。", status && status >= 500 ? "unavailable" : "invalid");
   } finally {
     clearTimeout(timer);
     clearTimeout(requestTimer);

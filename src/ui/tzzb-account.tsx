@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { tzzbDiagnosticText } from "@/shared/tzzb-preview";
 import { TzzbBalances } from "./tzzb-balances";
 import { VibeDialog } from "./vibe/vibe-dialog";
 import { useTzzbConnection } from "./tzzb-connection";
 import {
-  previewIssues, tzzbHoldingsIssueLabels, type TzzbSnapshot, type TzzbStatus,
+  previewIssues, tzzbHoldingsIssueLabels, type TzzbIssue, type TzzbSnapshot, type TzzbStatus,
 } from "@/shared/tzzb-preview";
 import { formatAssetQuantity, formatRecordedAmount } from "./asset-price-display";
 import { share } from "./holdings/model";
@@ -14,6 +15,7 @@ import { PositionAmount } from "./holdings/table";
 import type { ProfitColorScheme } from "./profit-color-scheme";
 import { formatShanghaiDateTime } from "./shanghai-date-time";
 import { VibeButton, VibeLink } from "./vibe/vibe-button";
+import { VibeDisclosure } from "./vibe/vibe-disclosure";
 import { VibeIcon } from "./vibe/vibe-icon";
 import { VibeNotice } from "./vibe/vibe-notice";
 import { useWorkbenchDisplayPreferences } from "./workbench-display-preferences";
@@ -118,12 +120,12 @@ function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connec
   </>;
 }
 
-function ConnectionInfo({ status, reauthorize }: { status: TzzbStatus; reauthorize: React.ReactNode }) {
+function ConnectionInfo({ status, reauthorize, manualOnly }: { status: TzzbStatus; reauthorize: React.ReactNode; manualOnly: boolean }) {
   return <footer className="slim-section tzzb-details">
     <div className="slim-row">
       <div className="slim-actions">
         <strong role="status">{status.running === "sync" ? "正在同步" : status.running === "reauthorize" ? "正在重新授权" :
-          status.nextReadAt ? "自动同步已开启" : "自动同步已暂停"}</strong>
+          manualOnly ? "仅手动读取" : status.nextReadAt ? "自动同步已开启" : "自动同步已暂停"}</strong>
         {status.lastSuccessfulAt && <small>最后成功读取 {time(status.lastSuccessfulAt)}</small>}
         {status.lastAttemptAt && <small>最近尝试读取 {time(status.lastAttemptAt)}</small>}
         {status.nextReadAt && <small>下次读取 {time(status.nextReadAt)}</small>}
@@ -135,7 +137,7 @@ function ConnectionInfo({ status, reauthorize }: { status: TzzbStatus; reauthori
     </div>
     <div className="slim-actions">
       <small>{status.renewedAt ? "访问令牌刷新于 " + time(status.renewedAt) : "尚未刷新访问令牌"}</small>
-      {status.nextReadAt && status.refreshUntil && <small>授权预计到期时间 {time(status.refreshUntil)}</small>}
+      {(manualOnly || status.nextReadAt) && status.refreshUntil && <small>授权预计到期时间 {time(status.refreshUntil)}</small>}
       <small>仅用于本地当前资产展示，未写入账本。</small>
     </div>
   </footer>;
@@ -149,7 +151,26 @@ function UnmatchedSourceNotice() {
   </VibeNotice>;
 }
 
-function TzzbSetup({ connection, matched, back }: {
+const syncFailure = "同步失败，请稍后重试。";
+const confirmationFailures: Partial<Record<TzzbIssue, { summary: string; detail: string }>> = {
+  connection: {
+    summary: syncFailure,
+    detail: "本次连接未完成，请检查网络后重试。",
+  },
+  network: { summary: syncFailure, detail: "无法连接同花顺，本次未获取持仓。请检查网络后重试。" },
+  timeout: { summary: syncFailure, detail: "同花顺响应超时，本次未获取持仓。" },
+  incomplete: { summary: syncFailure, detail: previewIssues.incomplete },
+  older: { summary: syncFailure, detail: "同花顺返回的账本数据较早。请在手机投资账本重新同步并上传。" },
+  reauthorize: {
+    summary: "只读授权未通过，请重新授权。",
+    detail: "授权已失效、权限不符或续期未获确认。请用原账户确认「仅限读取」。",
+  },
+  mismatch: { summary: "账户不符，请用原账户重新授权。", detail: previewIssues.mismatch },
+  expired: { summary: "授权入口已过期，请重新授权。", detail: "请重新发起授权，在 5 分钟内完成确认。" },
+};
+
+function TzzbSetup({ connection, matched, back, manualOnly }: {
+  manualOnly: boolean;
   connection: Connection;
   matched: boolean;
   back: { href: string; label: string };
@@ -158,6 +179,9 @@ function TzzbSetup({ connection, matched, back }: {
   const [confirming, setConfirming] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef(confirming);
+  const failure = confirming && state.phase === "error" ? confirmationFailures[state.issue] : null;
+  const diagnostic = state.phase === "error" ? state.diagnostic : undefined;
+  const detail = diagnostic ? tzzbDiagnosticText(diagnostic) : failure?.detail;
   const recheck = state.phase === "error" && (state.issue === "busy" || state.issue === "storage" ||
     (!confirming && state.issue === "connection"));
   useEffect(() => {
@@ -176,12 +200,20 @@ function TzzbSetup({ connection, matched, back }: {
         {confirming ? <>
           <p>请在 5 分钟内完成授权。在同花顺官网核对应用名 <strong>KanBan TZZB Local</strong>，确认「仅限读取」后点「同意并连接」。</p>
           <p>授权覆盖电脑端全部已同步账户。KanBan 会读取账户列表，只查询华林证券普通账户的持仓和可用资金。若唯一的普通账户未标明券商，请先确认它属于华林证券。</p>
-          <p>授权在本机加密保存，30 天后需重新确认。服务运行时，关闭网页也会定期读取。KanBan 不会下单或写入收益账本。</p>
+          <p>授权在本机加密保存。{manualOnly ? "仅在连接和手动重新读取时查询，到期后需重新授权。" : "服务运行时，关闭网页也会定期读取。"}KanBan 不会下单或写入收益账本。</p>
           {matched ? <p>总资产、同步时间、账户和必要字段核对通过后，总览和资产页将用同花顺总资产替代手工 A 股金额，只计入一次，历史记录保留。</p>
             : <UnmatchedSourceNotice />}
         </> : <TzzbInstructions />}
-        {state.phase === "error" && <VibeNotice role="alert" tone={state.issue === "cancelled" ? "info" : "error"}>
-          {previewIssues[state.issue]}
+        {state.phase === "error" && <VibeNotice
+          role="alert"
+          tone={state.issue === "cancelled" ? "info" : "error"}
+          className={detail ? "tzzb-setup-failure" : undefined}
+        >
+          {failure?.summary ?? previewIssues[state.issue]}
+          {detail && <VibeDisclosure key={detail} summary="详情">
+            {detail}
+            {diagnostic && failure && state.issue !== "connection" && <>。{failure.detail}</>}
+          </VibeDisclosure>}
           {state.issue === "revokeLocal" && <CheckAuthorizedApps />}
         </VibeNotice>}
         {progress ? <AuthorizationProgress connection={connection} /> :
@@ -191,8 +223,8 @@ function TzzbSetup({ connection, matched, back }: {
               <VibeLink href={back.href} variant="text">{back.label}</VibeLink>}
             {recheck ? <VibeButton type="button" disabled={!!pending} onClick={() => void perform("status")}>重新检查连接</VibeButton> :
               confirming ? <VibeButton type="button" variant="primary" disabled={!!pending}
-                data-agent-confirm="在本机加密保存同花顺只读授权并开启自动同步" onClick={start}>
-                授权并开启同步<VibeIcon name="arrow-up-right" />
+                data-agent-confirm={manualOnly ? "在本机加密保存同花顺只读授权并读取一次" : "在本机加密保存同花顺只读授权并开启自动同步"} onClick={start}>
+                {manualOnly ? "授权并读取一次" : "授权并开启同步"}<VibeIcon name="arrow-up-right" />
               </VibeButton> : <VibeButton type="button" variant="primary" disabled={!!pending}
                 onClick={() => setConfirming(true)}>下一步<VibeIcon name="arrow-right" /></VibeButton>}
           </div>}
@@ -201,7 +233,7 @@ function TzzbSetup({ connection, matched, back }: {
   );
 }
 
-export function TzzbAccount({ scheme, matched }: { scheme: ProfitColorScheme; matched: boolean }) {
+export function TzzbAccount({ scheme, matched, manualOnly }: { scheme: ProfitColorScheme; matched: boolean; manualOnly: boolean }) {
   const connection = useTzzbConnection();
   const { state, pending, perform } = connection;
   const from = useSearchParams().get("from");
@@ -211,11 +243,12 @@ export function TzzbAccount({ scheme, matched }: { scheme: ProfitColorScheme; ma
     { label: "返回插件市场", href: "/settings?view=plugins" };
   const [confirm, setConfirm] = useState(false);
   if (state.phase === "loading") return <p className="slim-empty" role="status">正在检查本机连接…</p>;
-  if (state.phase !== "connected") return <TzzbSetup connection={connection} matched={matched} back={back} />;
+  if (state.phase !== "connected") return <TzzbSetup manualOnly={manualOnly} connection={connection} matched={matched} back={back} />;
 
   const { status } = state;
   const working = !!pending || !!status.running || !!connection.progress;
-  const syncBlocked = !status.nextReadAt && !status.running && status.issue !== "connection";
+  const syncBlocked = manualOnly ? status.issue === "revokeLocal" || status.issue === "storage"
+    : !status.nextReadAt && !status.running && status.issue !== "connection";
   const needsAuthorization = status.issue === "reauthorize" || status.issue === "mismatch";
   const reauthorize = <VibeButton type="button" variant={needsAuthorization ? "primary" : "text"} disabled={working}
     data-agent-confirm="在同花顺重新授权原账户，核对通过后替换旧授权" onClick={connection.start}>
@@ -232,10 +265,10 @@ export function TzzbAccount({ scheme, matched }: { scheme: ProfitColorScheme; ma
       <ConnectionFeedback status={status} connection={connection} />
       {!matched && <UnmatchedSourceNotice />}
       {status.snapshot && <Holdings snapshot={status.snapshot} scheme={scheme} connection={status} />}
-      <ConnectionInfo status={status} reauthorize={needsAuthorization ? null : reauthorize} />
+      <ConnectionInfo manualOnly={manualOnly} status={status} reauthorize={needsAuthorization ? null : reauthorize} />
       {matched && status.snapshot?.syncedAt && <VibeLink href="/assets" variant="text">查看资产<VibeIcon name="arrow-right" /></VibeLink>}
       {confirm && <VibeDialog alert title="断开同花顺连接？" titleId="tzzb-disconnect"
-        description="停止自动同步，撤销同花顺授权，删除本机加密凭证并清除当前持仓。已有账本不受影响。"
+        description="撤销同花顺授权，删除本机加密凭证并清除当前持仓。已有账本不受影响。"
         onClose={() => setConfirm(false)} pending={pending === "disconnect"}
         actions={<>
           <VibeButton type="button" variant="text" disabled={pending === "disconnect"} onClick={() => setConfirm(false)}>取消</VibeButton>

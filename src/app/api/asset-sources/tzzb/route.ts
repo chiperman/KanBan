@@ -51,13 +51,16 @@ export async function POST(request: Request) {
       unwatch = onSessionInvalidated(token, close);
       if (request.signal.aborted || !lookupSession(token, clock.now())) return close();
       const send = (event: TzzbEvent) => {
+        if (event.phase === "error" && event.diagnostic) {
+          console.warn("[tzzb-local]", event.diagnostic.stage, event.diagnostic.category);
+        }
         if (abort.signal.aborted || !lookupSession(token, clock.now())) return close();
         try {
           controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
         } catch { close(); }
       };
       void connection.connect(abort.signal, send, action).then(send)
-        .catch(() => send({ phase: "error", issue: "connection" }))
+        .catch(() => send({ phase: "error", issue: "connection", diagnostic: { stage: "channel", category: "failed" } }))
         .finally(close);
     },
     cancel() { close(); },

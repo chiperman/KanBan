@@ -1,17 +1,35 @@
 import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import { isCalendarDay, isRecord, type RecordValue } from "@/shared/guards";
-import type { TzzbHoldingsIssue, TzzbIssue, TzzbSnapshot } from "@/shared/tzzb-preview";
+import type { TzzbDiagnostic, TzzbHoldingsIssue, TzzbIssue, TzzbSnapshot } from "@/shared/tzzb-preview";
 
-export class PreviewError extends Error {}
-export class AccountError extends PreviewError {}
-export class AuthorizationError extends PreviewError {
-  constructor(readonly issue: "connection" | "reauthorize", message: string) {
+export class PreviewError extends Error {
+  constructor(message: string, readonly category?: TzzbDiagnostic["category"]) {
     super(message);
   }
 }
+
+export function transportCategory(error: unknown): TzzbDiagnostic["category"] {
+  return error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network";
+}
+
+export function failureCategory(error: unknown): TzzbDiagnostic["category"] {
+  if (error instanceof PreviewError && error.category) return error.category;
+  if (error instanceof AccountError) return "mismatch";
+  if (error instanceof AuthorizationError || error instanceof QueryError) {
+    if (error.issue === "reauthorize") return "denied";
+    if (error.issue !== "connection") return error.issue;
+  }
+  return error instanceof PreviewError ? "invalid" : "failed";
+}
+export class AccountError extends PreviewError {}
+export class AuthorizationError extends PreviewError {
+  constructor(readonly issue: "connection" | "reauthorize", message: string, category?: TzzbDiagnostic["category"]) {
+    super(message, category);
+  }
+}
 export class QueryError extends PreviewError {
-  constructor(readonly issue: "network" | "connection" | "timeout" | "reauthorize", message: string) {
-    super(message);
+  constructor(readonly issue: "network" | "connection" | "timeout" | "reauthorize", message: string, category?: TzzbDiagnostic["category"]) {
+    super(message, category);
   }
 }
 export function requirePreview(condition: unknown, message: string): asserts condition {

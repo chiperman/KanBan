@@ -1,13 +1,17 @@
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
 import { isRecord } from "@/shared/guards";
 import {
-  isPreviewLaunchUrl, previewIssues, type TzzbEvent, type TzzbIssue, type TzzbSnapshot,
+  isPreviewLaunchUrl, parseTzzbDiagnostic, previewIssues, type TzzbEvent, type TzzbIssue, type TzzbSnapshot,
 } from "@/shared/tzzb-preview";
 import { bundledPluginPackages, bundledPluginRoot } from "./registry";
 import { PluginSession } from "./stdio-host";
 
 export function localSyncEnabled() {
   return process.env.NODE_ENV === "development" && process.env.PORT === "3000" && process.env.APP_ENV !== "test";
+}
+
+export function localTzzbManualOnly() {
+  return process.env.KANBAN_TZZB_MANUAL_ONLY === "1";
 }
 
 export function localPreviewEnabled(headers: Pick<Headers, "get">) {
@@ -95,23 +99,25 @@ function parseResult(result: unknown): ReadResult {
 }
 
 export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) => void,
-  expectedAccount: string | undefined, accept: Accept): Promise<TzzbIssue | null> {
+  expectedAccount: string | undefined, accept: Accept): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
+  const manualOnly = localTzzbManualOnly();
   let finishing = false;
-  const worker = workerFor({ accept: async (credentials, holdings) => {
-    signal.throwIfAborted();
-    if (!finishing || (expectedAccount && credentials.accountId !== expectedAccount)) throw new Error();
-    await accept(credentials, holdings);
-  } });
+  let worker: PluginSession | undefined;
   const ctx = context(8 * 60_000);
   // Don't kill the worker on disconnect. It may still have to revoke a token.
   const cancel = () => {
-    void worker.invoke("extension.call", { method: "cancelWeb", input: null }, ctx).catch(() => {});
+    void worker?.invoke("extension.call", { method: "cancelWeb", input: null }, ctx).catch(() => {});
   };
   try {
+    worker = workerFor({ accept: async (credentials, holdings) => {
+      signal.throwIfAborted();
+      if (!finishing || manualOnly !== (credentials.refresh === null) || (expectedAccount && credentials.accountId !== expectedAccount)) throw new Error();
+      await accept(credentials, holdings);
+    } });
     await worker.invoke("initialize", {}, ctx);
     signal.throwIfAborted();
     signal.addEventListener("abort", cancel, { once: true });
-    const result = await worker.invoke("extension.call", { method: "connect", input: expectedAccount ?? null }, ctx, 60_000, event => {
+    const result = await worker.invoke("extension.call", { method: manualOnly ? "connectManual" : "connect", input: expectedAccount ?? null }, ctx, 60_000, event => {
       if (!isRecord(event) || signal.aborted) return;
       if (isPreviewLaunchUrl(event.url)) send({ phase: "authorize", url: event.url });
       else if (event.phase === "finishing") {
@@ -121,13 +127,15 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
     });
     if (isRecord(result) && result.phase === "connected" && finishing) return null;
     if (isRecord(result) && result.phase === "error" && typeof result.issue === "string" &&
-        Object.hasOwn(previewIssues, result.issue)) return result.issue as TzzbIssue;
+        Object.hasOwn(previewIssues, result.issue)) {
+      return { phase: "error", issue: result.issue as TzzbIssue, diagnostic: parseTzzbDiagnostic(result.diagnostic) };
+    }
     throw new Error();
   } catch {
-    return finishing ? "revokeLocal" : "connection";
+    return { phase: "error", issue: finishing ? "revokeLocal" : "connection", diagnostic: { stage: "channel", category: "failed" } };
   } finally {
     signal.removeEventListener("abort", cancel);
-    worker.close();
+    worker?.close();
   }
 }
 

@@ -1,13 +1,12 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { decimalCompare } from "@/domain/decimal";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { isRecord } from "@/shared/guards";
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
 import type { TzzbAuthorization, TzzbEvent, TzzbIssue, TzzbSnapshot, TzzbStatus } from "@/shared/tzzb-preview";
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
-import { connectTzzb, disconnectTzzb, localSyncEnabled, syncTzzb } from "./tzzb-client";
+import { connectTzzb, disconnectTzzb, localSyncEnabled, localTzzbManualOnly, syncTzzb } from "./tzzb-client";
 
 type Grant = {
   credentials: TzzbCredentials;
@@ -37,20 +36,7 @@ function nextCheck(now: number, grant: Grant, failed: boolean) {
   // when a scheduled or manual read actually needs an access token.
   const due = failed ? now + 5 * minute : !grant.renewedAt && grant.credentials.validUntil > now
     ? grant.credentials.validUntil + 1500 : (Math.floor(now / interval) + 1) * interval + 30_000;
-  return Math.min(due, grant.credentials.refreshUntil);
-}
-
-function changes(prev: TzzbSnapshot, next: TzzbSnapshot) {
-  const old = new Map(prev.holdings.map(row => [row.code, row.quantity]));
-  return {
-    sourceTime: !prev.syncedAt || !next.syncedAt ? "unknown" : prev.syncedAt === next.syncedAt ? "same" : "advanced",
-    quantities: old.size !== next.holdings.length || next.holdings.some(row => !old.has(row.code) ||
-      decimalCompare(old.get(row.code)!, row.quantity) !== 0) ? "changed" : "same",
-    available: prev.available === null || next.available === null ? "unknown" :
-      decimalCompare(prev.available, next.available) ? "changed" : "same",
-    market: prev.market === null || next.market === null ? "unknown" :
-      decimalCompare(prev.market, next.market) ? "changed" : "same",
-  };
+  return Math.min(due, grant.credentials.refreshUntil ?? grant.credentials.validUntil);
 }
 
 function priorDay(snapshot: TzzbSnapshot, now: number) {
@@ -79,6 +65,7 @@ class LocalTzzbSync {
   private get state() { return this.runtime.state; }
 
   constructor(private readonly runtime: LocalRuntime) {
+    if (localTzzbManualOnly()) this.stopTimer();
     this.ready = runtime.ready ??= this.load().then(saved => {
       if (!saved) return;
       this.track(saved);
@@ -121,10 +108,11 @@ class LocalTzzbSync {
     this.stopTimer();
     if (grant.phase !== "active") return;
     const now = Date.now();
-    if (grant.credentials.refreshUntil <= now) {
+    if ((grant.credentials.refreshUntil ?? grant.credentials.validUntil) <= now) {
       this.state.issue = "reauthorize";
       return;
     }
+    if (localTzzbManualOnly() || grant.credentials.refresh === null) return;
     const at = nextCheck(now, grant, !!this.state.issue);
     this.state.nextReadAt = at;
     this.runtime.timer = setTimeout(() => { void this.sync("automatic"); }, Math.max(0, at - now));
@@ -136,8 +124,7 @@ class LocalTzzbSync {
     return !!at && (!snapshot.syncedAt || snapshot.syncedAt < at);
   }
 
-  private accept(snapshot: TzzbSnapshot, reason: string) {
-    const prior = this.state.snapshot;
+  private accept(snapshot: TzzbSnapshot) {
     if (this.isOlder(snapshot)) {
       this.state.issue = "older";
       return;
@@ -147,12 +134,6 @@ class LocalTzzbSync {
     this.state.lastSuccessfulAt = now;
     this.state.issue = snapshot.holdingsCheck.status === "unverified" ? "holdingMismatch" :
       priorDay(snapshot, now) ? "stale" : null;
-    // Only non-identifying validation flags. Never log source values or errors.
-    console.info("[tzzb-local]", JSON.stringify({
-      reason, reconciled: snapshot.holdingsCheck.status === "verified", fundsPresent: snapshot.available !== null,
-      issue: this.state.issue,
-      ...(prior ? changes(prior, snapshot) : {}),
-    }));
   }
 
   async connect(signal: AbortSignal, send: (event: TzzbEvent) => void, action: TzzbAuthorization): Promise<TzzbEvent> {
@@ -169,7 +150,7 @@ class LocalTzzbSync {
       let rejected: TzzbIssue | undefined;
       // Keep the current grant and snapshot until the plugin has verified the
       // same account and the host has validated the whole replacement.
-      const issue = await connectTzzb(signal, send, previous?.credentials.accountId, async (credentials, snapshot) => {
+      const failure = await connectTzzb(signal, send, previous?.credentials.accountId, async (credentials, snapshot) => {
         signal.throwIfAborted();
         if (saved) throw new Error();
         if (this.isOlder(snapshot)) {
@@ -180,14 +161,18 @@ class LocalTzzbSync {
         await this.commit(previous, grant);
         saved = grant;
         this.stopTimer();
-        this.accept(snapshot, action);
+        this.accept(snapshot);
       });
-      if (!saved) return { phase: "error", issue: issue === "revokeLocal" ? issue : rejected ?? issue ?? "storage" };
+      if (!saved) {
+        if (failure?.issue === "revokeLocal") return failure;
+        if (rejected) return { phase: "error", issue: rejected };
+        return failure ?? { phase: "error", issue: "storage", diagnostic: { stage: "storage", category: "failed" } };
+      }
       if (previous) {
         previousRevocationUnconfirmed = !await disconnectTzzb(previous.credentials).catch(() => false);
       }
     } catch {
-      return { phase: "error", issue: "storage" };
+      return { phase: "error", issue: "storage", diagnostic: { stage: "storage", category: "failed" } };
     } finally {
       this.state.running = null;
       if (saved) this.schedule(saved);
@@ -197,11 +182,12 @@ class LocalTzzbSync {
   }
 
   sync(reason: "resume" | "automatic" | "manual") {
+    if (reason !== "manual" && (localTzzbManualOnly() || !this.state.refreshUntil)) return Promise.resolve();
     if (this.runtime.pending) return this.runtime.pending;
     if (!this.state.connected || this.state.running) return Promise.resolve();
     this.stopTimer();
     this.state.running = "sync";
-    this.runtime.pending = this.read(reason).catch(() => {
+    this.runtime.pending = this.read().catch(() => {
       this.state.issue = "storage";
     }).finally(() => {
       this.state.running = null;
@@ -210,10 +196,14 @@ class LocalTzzbSync {
     return this.runtime.pending;
   }
 
-  private async read(reason: string) {
+  private async read() {
     const saved = await this.load();
     if (!saved) { this.runtime.state = empty(); return; }
     if (saved.phase !== "active") return;
+    if (localTzzbManualOnly() !== (saved.credentials.refresh === null)) {
+      this.state.issue = "reauthorize";
+      return;
+    }
     this.state.lastAttemptAt = Date.now();
     let current = saved;
     const replace = async (next: Grant) => {
@@ -230,9 +220,8 @@ class LocalTzzbSync {
         if (current.phase !== "renewing" || credentials.accountId !== saved.credentials.accountId ||
           credentials.clientId !== saved.credentials.clientId || credentials.auth !== saved.credentials.auth) throw new Error();
         await replace({ credentials, renewedAt: Date.now(), phase: "active" });
-        console.info("[tzzb-local] renewed");
       });
-      if (result.phase === "result") this.accept(result.snapshot, reason);
+      if (result.phase === "result") this.accept(result.snapshot);
       else {
         this.state.issue = result.issue;
         if (result.issue === "reauthorize" || result.issue === "mismatch") await replace({ ...current, phase: result.issue });
