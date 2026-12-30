@@ -10,10 +10,14 @@ export function SettingsNavigation({ view, from }: {
   from: string;
 }) {
   useEffect(() => {
-    if (view !== "data") return;
     function follow() {
-      if (window.location.hash === "#external-services") {
+      if (view === "data" && window.location.hash === "#external-services") {
         window.location.replace(settingsHref(externalServicesHref, from));
+        return;
+      }
+      // 原生锚点会产生空历史状态。让 App Router 登记当前地址，跨分类后退时才能恢复对应页面。
+      if (window.location.hash && window.history.state === null) {
+        window.history.replaceState(null, "", window.location.href);
       }
     }
     follow();
