@@ -180,7 +180,10 @@ export class SqliteDashboardDatabase
   }
 
   async readInvestmentBooks() {
-    return this.transaction(() => this.stores.investmentBooks.read());
+    const { transactions, investmentBooks } = this.stores;
+    const current = transactions.read(() => investmentBooks.readIfUnchanged());
+    // 读事务结束后可能已有其他写入。迁移、成员变更或手工范围恢复都要在写锁内重新核对。
+    return current ?? this.transaction(() => investmentBooks.read());
   }
   async readStoredInvestmentBooks() {
     return this.stores.investmentBooks.stored();
