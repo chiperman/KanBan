@@ -433,7 +433,9 @@ export class ReadSession implements Observation {
         await save(this.credentials(saved.accountId));
         exchanged = false;
       }
-      const report = await this.reader(this.access, signal, saved.accountId);
+      // Only a persisted web binding can match the same account without a
+      // broker label. CLI observations always require an explicit label.
+      const report = await this.reader(this.access, signal, saved.accountId, undefined, true);
       return report.snapshot ? { snapshot: report.snapshot } : { issue: "incomplete" };
     } catch (error) {
       if (exchanged) {

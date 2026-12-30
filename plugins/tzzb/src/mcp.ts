@@ -67,7 +67,7 @@ async function queryPositions(client: Client, signal: AbortSignal, expectedAccou
 }
 
 export async function readPreview(accessToken: string, signal: AbortSignal, expectedAccount?: string,
-  onStage?: (stage: QueryStage) => void, confirmedUnnamed = !!expectedAccount) {
+  onStage?: (stage: QueryStage) => void, confirmedUnnamed = false) {
   let stage: QueryStage = "tools";
   const enter = (next: QueryStage) => { stage = next; onStage?.(next); };
   let networkFailure = false;

@@ -21,6 +21,9 @@ function unresolvedRevocation(grant: Grant) {
   return grant.phase === "renewing" || !!grant.previousRevocationUnconfirmed;
 }
 
+// Replace the encrypted grant atomically with a credential-free notice.
+const notice = "revocation-unconfirmed";
+type Stored = Grant | typeof notice | null;
 const reference = "tzzb-local";
 const minute = 60_000;
 const empty = (): TzzbStatus => ({
@@ -65,7 +68,7 @@ class LocalRuntime {
 }
 
 /** This service has no access to the source repository or investment ledger.
- * Its only durable state is a separately encrypted local grant. */
+ * Its encrypted local slot holds either a grant or a revocation notice. */
 class LocalTzzbSync {
   readonly ready: Promise<void>;
   private get state() { return this.runtime.state; }
@@ -74,6 +77,7 @@ class LocalTzzbSync {
     if (localTzzbManualOnly()) this.stopTimer();
     this.ready = runtime.ready ??= this.load().then(saved => {
       if (!saved) return;
+      if (saved === notice) { this.state.issue = "revokeLocal"; return; }
       this.track(saved);
       this.state.previousRevocationUnconfirmed = unresolvedRevocation(saved);
       if (saved.phase === "active") void this.sync("resume");
@@ -82,20 +86,22 @@ class LocalTzzbSync {
     }).catch(() => { this.state.issue = "storage"; });
   }
 
-  private async load() {
+  private async load(): Promise<Stored> {
     const raw = await this.runtime.store.get(reference);
-    return raw === null ? null : decode(raw);
+    return raw === null || raw === notice ? raw : decode(raw);
   }
 
-  private async commit(previous: Grant | null, next: Grant | null) {
+  private async commit(previous: Stored, next: Stored) {
     // CAS compares the decrypted bytes, so every write must use the same
     // field order, including the first rotation after a process restart.
-    const encode = (grant: Grant | null) => grant && JSON.stringify({
+    const encode = (grant: Stored) => grant === notice || grant === null ? grant : JSON.stringify({
       credentials: grant.credentials, phase: grant.phase, renewedAt: grant.renewedAt,
       previousRevocationUnconfirmed: grant.previousRevocationUnconfirmed,
     });
     if (!(await this.runtime.store.compareAndSet(reference, encode(previous), encode(next)))) throw new Error("同花顺连接已变更");
-    if (next) this.track(next);
+    if (next === notice || next === null) {
+      this.runtime.state = { ...empty(), issue: next === notice ? "revokeLocal" : null };
+    } else this.track(next);
   }
 
   private track(grant: Grant) {
@@ -158,7 +164,8 @@ class LocalTzzbSync {
     this.state.lastAttemptAt = Date.now();
     let saved: Grant | undefined;
     try {
-      const previous = await this.load();
+      const stored = await this.load();
+      const previous = stored === notice ? null : stored;
       if (!!previous !== replacing || previous?.phase === "disconnecting") return { phase: "error", issue: "busy" };
       let rejected: TzzbIssue | undefined;
       // Keep the current grant and snapshot until the plugin has verified the
@@ -172,15 +179,16 @@ class LocalTzzbSync {
         }
         // Persist the warning before revocation so interruption cannot hide it.
         const grant: Grant = { credentials, phase: "active", renewedAt: null,
-          ...(previous && { previousRevocationUnconfirmed: true }) };
-        await this.commit(previous, grant);
+          ...(stored && { previousRevocationUnconfirmed: true }) };
+        await this.commit(stored, grant);
         saved = grant;
         this.stopTimer();
         this.accept(snapshot);
       });
       if (!saved) {
         if (failure?.issue === "revokeLocal") {
-          if (previous && !unresolvedRevocation(previous)) {
+          if (!stored) await this.commit(null, notice);
+          else if (previous && !unresolvedRevocation(previous)) {
             await this.commit(previous, { ...previous, previousRevocationUnconfirmed: true });
           }
           return failure;
@@ -228,7 +236,7 @@ class LocalTzzbSync {
   private async read() {
     const saved = await this.load();
     if (!saved) { this.runtime.state = empty(); return; }
-    if (saved.phase !== "active") return;
+    if (saved === notice || saved.phase !== "active") return;
     if (localTzzbManualOnly() !== (saved.credentials.refresh === null)) {
       this.state.issue = "reauthorize";
       return;
@@ -272,6 +280,7 @@ class LocalTzzbSync {
     try {
       const saved = await this.load();
       if (!saved) { this.runtime.state = empty(); return null; }
+      if (saved === notice) return "revokeLocal";
       const disabled: Grant = { ...saved, phase: "disconnecting",
         previousRevocationUnconfirmed: unresolvedRevocation(saved) || undefined };
       await this.commit(saved, disabled);
@@ -279,9 +288,7 @@ class LocalTzzbSync {
       this.state.lastSuccessfulAt = null;
       this.state.lastAttemptAt = null;
       const revoked = await disconnectTzzb(saved.credentials).catch(() => false);
-      await this.commit(disabled, null);
-      this.runtime.state = empty();
-      this.state.issue = revoked && !unresolvedRevocation(saved) ? null : "revokeLocal";
+      await this.commit(disabled, revoked && !unresolvedRevocation(saved) ? null : notice);
       return this.state.issue;
     } catch {
       this.state.issue = "storage";
