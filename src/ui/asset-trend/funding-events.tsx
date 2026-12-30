@@ -1,7 +1,8 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Curve } from "recharts";
+import type { Vertex } from "./interpolate";
 import type { TrendBounds } from "./layout";
-
-import { type AssetTrendChartPoint, type AssetTrendEvent } from "./shared";
+import type { AssetTrendChartPoint, AssetTrendChartProps, AssetTrendEvent } from "./shared";
 
 export function FundingEventMarker({
   cx,
@@ -33,53 +34,59 @@ export function FundingEventMarker({
   );
 }
 
-type CurveFundingMarker = {
-  day: string;
+type LineType = NonNullable<AssetTrendChartProps["lineType"]>;
+
+// 只在缺少估值的日期量取当帧路径。提示和收益数据仍保留空值。
+function CurveMarker({ cx, cy, kinds, segment, type }: {
   cx: number;
-  cy: number;
+  cy?: number;
   kinds: AssetTrendEvent["kind"][];
-};
-
-// 真实估值走共用坐标。估值空缺时只从已绘制的路径量取标记位置，提示和收益数据仍保留空值。
-export function FundingEventOverlay({ points, values, bounds, pathRef, type }: {
-  points: AssetTrendChartPoint[];
-  values: (number | null)[];
-  bounds: TrendBounds;
-  pathRef: RefObject<SVGPathElement | null>;
-  type: string;
+  segment?: Vertex[];
+  type: LineType;
 }) {
-  const [markers, setMarkers] = useState<CurveFundingMarker[]>([]);
+  const pathRef = useRef<SVGPathElement>(null);
+  const [pathY, setPathY] = useState(cy);
   useLayoutEffect(() => {
-    const first = values.findIndex(value => value !== null);
-    const last = values.findLastIndex(value => value !== null);
+    if (!segment) return;
     const path = pathRef.current;
-    const nextMarkers: CurveFundingMarker[] = [];
-    for (let i = first; i >= 0 && i <= last; i++) {
-      const { day, events } = points[i];
-      if (!events?.length) continue;
-      const cx = bounds.x(i);
-      const value = values[i];
-      let cy: number;
-      if (value === null) {
-        const length = path?.getTotalLength();
-        if (!path || !length) continue;
-        let lower = 0;
-        let upper = length;
-        for (let iteration = 0; iteration < 28; iteration++) {
-          const middle = (lower + upper) / 2;
-          if (path.getPointAtLength(middle).x < cx) lower = middle;
-          else upper = middle;
-        }
-        cy = path.getPointAtLength((lower + upper) / 2).y;
-      } else cy = bounds.y(value);
-      nextMarkers.push({ day, cx, cy, kinds: events.map(event => event.kind) });
+    const length = path?.getTotalLength();
+    if (!path || !length) return setPathY(undefined);
+    let lower = 0;
+    let upper = length;
+    for (let iteration = 0; iteration < 28; iteration++) {
+      const middle = (lower + upper) / 2;
+      if (path.getPointAtLength(middle).x < cx) lower = middle;
+      else upper = middle;
     }
-    setMarkers(nextMarkers);
-  }, [points, values, bounds, pathRef, type]);
+    setPathY(path.getPointAtLength((lower + upper) / 2).y);
+  }, [cx, segment, type]);
+  return (
+    <g className="recharts-reference-dot">
+      {segment && <defs><Curve pathRef={pathRef} points={segment} type={type} layout="horizontal" /></defs>}
+      <FundingEventMarker cx={cx} cy={cy ?? pathY} kinds={kinds} />
+    </g>
+  );
+}
 
-  return markers.map(marker => (
-    <g className="recharts-reference-dot" key={marker.day}><FundingEventMarker {...marker} /></g>
-  ));
+export function FundingEventOverlay({ points, bounds, vertices, type }: {
+  points: AssetTrendChartPoint[];
+  vertices: Vertex[];
+  type: LineType;
+  bounds: TrendBounds;
+}) {
+  const events = useMemo(() => points.flatMap(({ day, events }, index) =>
+    events?.length ? [{ day, index, kinds: events.map(event => event.kind) }] : []), [points]);
+  if (!vertices.length) return null;
+  let cursor = 0;
+  return events.map(({ day, index, kinds }) => {
+    if (index < vertices[0].index || index > vertices[vertices.length - 1].index) return null;
+    while (vertices[cursor].index < index) cursor++;
+    const vertex = vertices[cursor].index === index ? vertices[cursor] : undefined;
+    // monotone 两端的切线各依赖一个相邻顶点，取四点即可复现这一段，避免每帧遍历整条历史路径。
+    const segment = vertex ? undefined : vertices.slice(Math.max(0, cursor - 2), cursor + 2);
+    return <CurveMarker key={day} cx={vertex?.x ?? bounds.x(index)} cy={vertex?.y}
+      kinds={kinds} segment={segment} type={type} />;
+  });
 }
 
 export function FundingEventLegend({ points }: { points: AssetTrendChartPoint[] }) {

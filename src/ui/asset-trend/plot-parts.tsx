@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef } from "react";
+import { memo, useMemo } from "react";
 import { Curve } from "recharts";
 
 import { TrendDotPattern } from "@/ui/trend-dot-pattern";
@@ -15,11 +15,10 @@ export type TrendLine = {
   strokeWidth?: number;
 };
 
-function useLinePoints(bounds: TrendBounds, values: TrendLine["values"]) {
+function useLinePoints(bounds: TrendBounds, values: TrendLine["values"], data?: AssetTrendChartPoint[]) {
   const target = useMemo(() => values.flatMap((value, i) => value === null ? [] :
-    [{ x: bounds.x(i), y: bounds.y(value) }]), [bounds, values]);
-  const points = useTrendVertices(target);
-  return { points, moving: points !== target };
+    [{ index: i, x: bounds.x(i), y: bounds.y(value) }]), [bounds, values]);
+  return useTrendVertices(target, data);
 }
 
 const ComparisonLine = memo(function ComparisonLine({ bounds, line, historical }: {
@@ -52,10 +51,9 @@ export const TrendLines = memo(function TrendLines({
   historical?: TrendLine | null;
   comparisons?: TrendLine[];
 }) {
-  const path = useRef<SVGPathElement>(null);
-  const { points, moving } = useLinePoints(bounds, values);
-  const end = points.at(-1);
   const funded = useMemo(() => data.some(point => point.events?.length), [data]);
+  const { points, aligned } = useLinePoints(bounds, values, funded ? data : undefined);
+  const end = points.at(-1);
   return (
     <>
       {historical && <ComparisonLine line={historical} bounds={bounds} historical />}
@@ -64,15 +62,15 @@ export const TrendLines = memo(function TrendLines({
           layout="horizontal" fill={`url(#${dots})`} stroke="none" />
       )}
       {points.length > 1 && (
-        <Curve pathRef={path} className="recharts-line-curve" points={points} type={type}
+        <Curve className="recharts-line-curve" points={points} type={type}
           layout="horizontal" fill="none" stroke={ink} strokeWidth={2}
           filter={glow ? `url(#${glow})` : undefined} strokeLinecap="round" strokeLinejoin="round" />
       )}
       {end && showEndMarker && <circle aria-hidden="true" className="asset-trend-end-marker"
         cx={end.x} cy={end.y} r={5} fill="var(--surface)" stroke={ink} strokeWidth={2.4} />}
       {comparisons?.map(line => <ComparisonLine key={line.stroke} line={line} bounds={bounds} />)}
-      {funded && !moving && (
-        <FundingEventOverlay points={data} values={values} bounds={bounds} pathRef={path} type={type} />
+      {funded && aligned && (
+        <FundingEventOverlay points={data} vertices={points} bounds={bounds} type={type} />
       )}
     </>
   );
