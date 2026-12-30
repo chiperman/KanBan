@@ -79,7 +79,8 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
   }, [plot]);
   const active = hit && plot.values[hit.index];
   return (
-    <div className="total-trend-chart-wrap" ref={chart} style={{ height: frame.height }} {...handlers}>
+    <div className="total-trend-chart-wrap" ref={chart}
+      style={options.tooltipDetail ? { minHeight: frame.height } : { height: frame.height }} {...handlers}>
       <span aria-hidden="true" className="asset-trend-ruler" ref={probe} />
       {!bounds && plot.dataKey === "value" && (
         <InitialTrend data={plot.data} domain={plot.domain} formatValue={plot.formatValue}
@@ -115,7 +116,10 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
               fill="var(--trend-ink, var(--display))" stroke="var(--surface)" strokeWidth={2} />
           )}
         </Surface>
-        {hit && <TrendTooltip x={bounds.x(hit.index)} y={hit.y} bounds={bounds}>{plot.tooltip(hit.index)}</TrendTooltip>}
+        {hit && <TrendTooltip x={bounds.x(hit.index)} y={hit.y} bounds={bounds}
+          detailKey={options.tooltipDetail && options.ariaLabel + days[hit.index]}>
+          {plot.tooltip(hit.index, options.tooltipDetail?.(days[hit.index], !!hit.touch))}
+        </TrendTooltip>}
       </>}
     </div>
   );

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { type ComponentType, useMemo } from "react";
 import { hasPortfolioSnapshot } from "@/domain/asset-sources";
 import type { PortfolioData } from "@/server/portfolio";
+import { prepareBookBalances } from "@/domain/investment-book-balances";
 import { prepareBookIndexes } from "./investment-books/portfolio-indexes";
 import type { TrendWorkspaceProps } from "./portfolio-trends";
 import { PortfolioDetails } from "./portfolio-details";
@@ -76,7 +77,9 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
   );
 
   const history = overview?.snapshots;
-  const balances = performance?.snapshots;
+  const snapshots = performance?.snapshots;
+  const balances = useMemo(() => snapshots && prepareBookBalances(snapshots, sources, manualRecords),
+    [snapshots, sources, manualRecords]);
   const details = useMemo(() => ({
     history, balances,
     historyStatus: history?.since && pending("更早的快照", retry),

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import type { TrendBounds } from "./layout";
 import type { AssetTrendChartProps } from "./shared";
 
-type Hit = { index: number; x: number; y: number };
+type Hit = { index: number; x: number; y: number; touch?: boolean };
 
 export function useTrendInteraction(
   days: string[],
@@ -26,7 +26,7 @@ export function useTrendInteraction(
     const y = (event.clientY - rect.top) * host.clientHeight / rect.height;
     if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
     const index = Math.round((x - bounds.left) / (bounds.right - bounds.left) * (days.length - 1));
-    return { index, x, y };
+    return { index, x, y, touch: event.pointerType === "touch" };
   }
 
   function hover(point: Hit | null) {
@@ -100,7 +100,7 @@ export function useTrendInteraction(
         setPreview(null);
         if (start === null || end === undefined) return;
         clearTimeout(timer.current);
-        if (start === end) timer.current = setTimeout(() => onSelectDay?.(days[start]), 250);
+        if (start === end) timer.current = setTimeout(() => onSelectDay?.(days[start], event.pointerType === "touch"), 250);
         else onSelectRange?.(days[Math.min(start, end)], days[Math.max(start, end)]);
       },
       onDoubleClick() {

@@ -5,7 +5,7 @@ import { effectiveScopeChanges, indexScopeChanges, investmentGain, performanceBa
 import { isCalendarDay, isIsoInstant, isRecord } from "@/shared/guards";
 import { decimalAdd, decimalCompare, decimalSubtract, decimalToFixed } from "@/domain/decimal";
 import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { compareObservationTimes } from "@/domain/asset-history";
+import { compareObservationTimes, type DailyAssetSourceSnapshot } from "@/domain/asset-history";
 import { cryptoBasisLabel, cryptoPriority, usableCryptoObservation, verifiedCryptoBasis, type CryptoBasis } from "@/domain/crypto-history";
 import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId, type BookMember, type InvestmentBookId, type SourceBookIdentity } from "@/domain/source-investment-book";
 import { isSourceInvestmentRecordAmount, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordKind } from "@/domain/source-investment-records";
@@ -641,6 +641,72 @@ export function createInvestmentBookIntervalAnalyzer(input: {
   };
 }
 
+function bookObservations(
+  bookId: InvestmentBookId, members: BookMember[], observations: ScopedObservations,
+  records: readonly BookRecord[], historyDays: SourceHistoryByDay | undefined, includeHistory: boolean,
+) {
+  const roster = members.filter(member => member.bookId === bookId);
+  const daily = new Map<string, Map<string, BookRecord>>();
+  let firstValuation: string | undefined;
+  const relevant = includeHistory || bookId === "us-stocks" ? records : [];
+  for (const row of relevant) {
+    if (row.bookId !== bookId || row.kind !== "valuation" || row.voidedAt) continue;
+    if (row.origin === "provider") {
+      const member = dailyAssetMember(row, roster);
+      if (!member?.confirmed || !isBookMemberOnDay(member, row.day)) continue;
+      const sources = daily.get(row.day) ?? new Map<string, BookRecord>();
+      sources.set(member.sourceId, row);
+      daily.set(row.day, sources);
+    }
+    if (includeHistory && (!firstValuation || row.day < firstValuation)) firstValuation = row.day;
+  }
+  const observed = new Map(observations.map(row => [row.observation.day, row.byId]));
+  if (historyDays) {
+    for (const [day, sources] of historyDays) {
+      if (roster.some(m => sources.has(m.sourceId))) observed.set(day, sources);
+    }
+  }
+  return { roster, daily, firstValuation, observed };
+}
+
+function automaticAccountAmount(
+  book: typeof INVESTMENT_BOOKS[number], day: string, row: DailyAssetSourceSnapshot | undefined,
+  settlement: BookRecord | undefined, marketClose: AutomaticValue["marketClose"],
+) {
+  if (marketClose === "official") return row?.total.USD ?? null;
+  const usable = book.id === "crypto" && row?.kind !== "manual"
+    ? usableCryptoObservation(day, row)
+    : row?.complete && (row.status ?? "complete") === "complete";
+  return settlement?.amount ?? (row && usable ? row.total[book.currency] : null);
+}
+
+// 只随工作台的明细批次发送原币分项。估算、整账沿用和实时余额均不能拆成历史账户余额。
+export function bookBalanceSnapshots(
+  members: BookMember[], observations: ScopedObservations, records: readonly BookRecord[], historyDays: SourceHistoryByDay,
+) {
+  const days: Record<string, { sourceId: string; label?: string; amount: string | null }[]> = {};
+  for (const book of INVESTMENT_BOOKS) {
+    if (!book.automatic) continue;
+    const { roster, daily, observed } = bookObservations(book.id, members, observations, records, historyDays, false);
+    for (const day of new Set([...observed.keys(), ...daily.keys()])) {
+      const rows = observed.get(day);
+      const settlements = daily.get(day);
+      const only = book.id === "us-stocks" && dailyAssetSourceId(roster, day);
+      const close = only ? rows?.get(only)?.marketClose : undefined;
+      for (const member of roster) {
+        if (!member.confirmed || !isBookMemberOnDay(member, day)) continue;
+        const { sourceId } = member;
+        const row = rows?.get(sourceId);
+        const settlement = settlements?.get(sourceId);
+        if (!row && !settlement) continue;
+        (days[day] ??= []).push({ sourceId, label: row?.label,
+          amount: automaticAccountAmount(book, day, row, settlement, close) });
+      }
+    }
+  }
+  return { members, days };
+}
+
 export function automaticBookValues(
   bookId: InvestmentBookId,
   members: BookMember[],
@@ -651,27 +717,7 @@ export function automaticBookValues(
 ): AutomaticValue[] {
   const book = investmentBook(bookId);
   if (!book.automatic) return [];
-  const roster = members.filter(member => member.bookId === bookId);
-  const daily = new Map<string, Map<string, BookRecord>>();
-  let firstValuation: string | undefined;
-  const relevant = throughDay || bookId === "us-stocks" ? records : [];
-  for (const row of relevant) {
-    if (row.bookId !== bookId || row.kind !== "valuation" || row.voidedAt) continue;
-    if (row.origin === "provider") {
-      const member = dailyAssetMember(row, roster);
-      if (!member?.confirmed || !isBookMemberOnDay(member, row.day)) continue;
-      const sources = daily.get(row.day) ?? new Map<string, BookRecord>();
-      sources.set(member.sourceId, row);
-      daily.set(row.day, sources);
-    }
-    if (throughDay && (!firstValuation || row.day < firstValuation)) firstValuation = row.day;
-  }
-  const observed = new Map(observations.map(row => [row.observation.day, row.byId]));
-  if (historyDays) {
-    for (const [day, sources] of historyDays) {
-      if (roster.some(m => sources.has(m.sourceId))) observed.set(day, sources);
-    }
-  }
+  const { roster, daily, firstValuation, observed } = bookObservations(bookId, members, observations, records, historyDays, !!throughDay);
   if (!firstValuation && !daily.size && (!roster.length || !observed.size)) return [];
   const values: AutomaticValue[] = [];
   const previous = new Map<string, string>();
@@ -694,10 +740,7 @@ export function automaticBookValues(
       if (row?.historyBasis && (!historyBasis || cryptoPriority[row.historyBasis] < cryptoPriority[historyBasis])) {
         historyBasis = row.historyBasis;
       }
-      const usable = bookId === "crypto" && row?.kind !== "manual"
-        ? usableCryptoObservation(day, row)
-        : row?.complete && (row.status ?? "complete") === "complete";
-      const amount = marketClose === "official" ? row?.total.USD : settlement?.amount ?? (row && usable ? row.total[book.currency] : null);
+      const amount = automaticAccountAmount(book, day, row, settlement, marketClose);
       if (member.confirmed && amount != null) {
         amounts.push(amount);
         if (throughDay) {

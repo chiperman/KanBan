@@ -1,13 +1,11 @@
 import { useSearchParams } from "next/navigation";
 import { use, useState } from "react";
 import { PortfolioDetails } from "../portfolio-details";
-import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import type { DailyAssetSourceSnapshot } from "@/domain/asset-history";
-import { decimalAdd, decimalCompare } from "@/domain/decimal";
+import { decimalCompare } from "@/domain/decimal";
+import type { ReadBookBalances } from "@/domain/investment-book-balances";
 import { type BookRecord } from "@/domain/investment-books";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { type InvestmentPeriod, type InvestmentIndex, inPeriod, periodLabelStart } from "@/domain/investment-periods";
-import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { accountHref } from "../portfolio-navigation";
 import type { ProfitColorScheme } from "../profit-color-scheme";
 import { SourceSymbol } from "../source-symbol";
@@ -15,38 +13,24 @@ import { VibeButton, VibeLink } from "../vibe/vibe-button";
 import { VibeSearchField, VibeSelect } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
 import { useBookReporting } from "./reporting";
-import { labels, type InvestmentBookSource } from "./shared";
+import { labels } from "./shared";
 import { PeriodValue, withdrawalMagnitude } from "./period-values";
 import { PeriodNotice, type PeriodActions } from "./period-notice";
 import { clearIntervalFilter, setEarningsParams } from "./navigation";
 
-type Snapshot = Pick<DailyAssetSourceSnapshot,"sourceId"|"total"|"label"|"status"|"complete">;
-export type BalanceSnapshots = Record<string,Snapshot[]>;
-
-function balanceParts(indexes: InvestmentIndex[], sources: InvestmentBookSource[], snapshots: Snapshot[], day: string) {
-  return indexes.flatMap(({ ledger, points }) => {
-    const { book, members } = ledger;
-    const total = points.get(day)?.total;
-    if (total == null) return [];
-    const active = members.filter(row => row.confirmed && isBookMemberOnDay(row, day));
-    const covered = snapshots.filter(row => row.complete && row.status !== "expired" && row.total[book.currency] != null &&
-      active.some(member => member.sourceId === row.sourceId));
-    const sum = decimalAdd(...covered.map(row => row.total[book.currency]!));
-    // 导入、更正和自动汇总可能属于同一天。校验不平时只显示生效账本金额，绝不拆分。
-    if (!covered.length || covered.length !== active.length || decimalCompare(sum,total) !== 0) {
-      return [{id:book.id, label:book.name + " · 账本估值", amount:total, currency:book.currency, source:undefined}];
-    }
-    return covered.map(row => {
-      const source = sources.find(source => source.id === row.sourceId);
-      return {id:row.sourceId, label:row.label || (source ? assetSourceDisplayName(source) : book.name),
-        amount:row.total[book.currency]!, currency:book.currency, source};
-    });
+function balanceParts(indexes: InvestmentIndex[], read: ReadBookBalances, day: string, visible: boolean) {
+  return indexes.flatMap(index => {
+    const { book } = index.ledger;
+    const { total, reconciled } = read(index, day, visible);
+    if (total === null) return [];
+    // 整账更正、缺项或合计不符时，明细只采用生效账本金额。
+    return reconciled ?? [{ id: book.id, label: book.name + " · 账本估值", amount: total,
+      currency: book.currency, source: undefined, carried: undefined, incomplete: false }];
   });
 }
 
 export type CalendarContext = {
   indexes: InvestmentIndex[];
-  sources: InvestmentBookSource[];
   scheme: ProfitColorScheme;
   visible: boolean;
   currentDay: string;
@@ -54,7 +38,7 @@ export type CalendarContext = {
   actions: PeriodActions;
 };
 
-export function CalendarDetail({ indexes, result, sources, currentDay, scheme, visible, onEdit, actions,
+export function CalendarDetail({ indexes, result, currentDay, scheme, visible, onEdit, actions,
   yearly, interval, date, selectMonth, flows, showFunds }: CalendarContext & {
     result: InvestmentPeriod;
     yearly: boolean;
@@ -79,7 +63,7 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
   // 月历、流水和期末总额都来自账本。只有余额构成和它的条数需要补充快照。
   const details = showFunds ? null : use(PortfolioDetails);
   const snapshots = details?.balances;
-  const holdings = !snapshots ? [] : balanceParts(indexes,sources,snapshots[period.end] ?? [],period.end)
+  const holdings = !snapshots ? [] : balanceParts(indexes, snapshots, period.end, visible)
     .map(row => ({...row, shown: reporting.money(row.amount,row.currency,period.end)}));
   if (visible) holdings.sort((a,b) => a.shown.currency === b.shown.currency ?
     decimalCompare(b.shown.amount,a.shown.amount) : a.shown.currency.localeCompare(b.shown.currency));
@@ -134,7 +118,7 @@ export function CalendarDetail({ indexes, result, sources, currentDay, scheme, v
     <div className="calendar-detail-list" key={title + balances + filter} tabIndex={0}>
       {balances ? details?.balanceStatus || <>
         {matches.map(row => {
-          const content = <>{row.source && <SourceSymbol source={row.source} />}<span>{row.label}</span>
+          const content = <>{row.source && <SourceSymbol source={row.source} />}<span>{row.label}{row.carried && " · 沿用 " + row.carried}</span>
             <PeriodValue currency={row.shown.currency} value={row.shown.amount} visible={visible} /></>;
           return row.source ? <VibeLink key={row.id} variant="text"
             href={accountHref(row.id, "/performance?" + back, period.end)}>{content}</VibeLink> :

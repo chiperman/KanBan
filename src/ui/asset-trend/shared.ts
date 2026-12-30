@@ -104,13 +104,14 @@ export function percentage(value: number, signed = false): string {
 }
 
 export type AssetTrendChartProps = {
+  tooltipDetail?(day: string, touch: boolean): ReactNode;
   hoverDay?: string;
   selectedDay?: string;
   selectedFrom?: string;
   onStepDay?(direction: -1 | 1): void;
   onToggleExpand?(): void;
   onHoverDay?(day?: string): void;
-  onSelectDay?(day: string): void;
+  onSelectDay?(day: string, touch?: boolean): void;
   onSelectRange?(startDay: string, endDay: string): void;
   animateCurrencyChange?: boolean;
   ariaLabel: string;
