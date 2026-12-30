@@ -7,6 +7,7 @@ import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
+import { useTzzbSource } from "./tzzb-display";
 import { portfolioReturn } from "./portfolio-navigation";
 import { revisitAnchoredSettings, settingsHref, QUICK_COMMANDS, COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
@@ -44,6 +45,7 @@ export function CommandMenu({
   const router = useRouter();
   const navigate = usePortfolioNavigation();
   const refresh = useAssetRefresh();
+  const tzzb = useTzzbSource();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const { showSensitiveInfo, toggleSensitiveInfo } = useWorkbenchDisplayPreferences();
@@ -105,6 +107,16 @@ export function CommandMenu({
     const holdings = new Set<string>();
     if (showSensitiveInfo) {
       for (const source of sources ?? []) {
+        if (tzzb && tzzb.id === source.id) {
+          // Keep security names and codes out of the address bar. A hit takes
+          // the owner straight to this account's live holdings.
+          accounts.push(link({
+            href: "/assets?source=" + encodeURIComponent(source.id),
+            label: tzzb.displayName, icon: "holdings",
+            keywords: ["来源 账户 证券 A股 华林", ...tzzb.tzzb.holdings.map(row => row.code + " " + (row.name ?? ""))].join(" "),
+          }));
+          continue;
+        }
         if (source.displayName) accounts.push(link({
           href: "/assets?source=" + encodeURIComponent(source.id),
           label: source.displayName, keywords: "来源 账户", icon: "holdings",
@@ -157,7 +169,7 @@ export function CommandMenu({
       { label: "显示与会话", items: actions },
       { label: "页面快捷入口", items: COMMAND_SHORTCUTS.map(link) },
     ];
-  }, [open, query, sources, refresh, refreshEnabled, router, navigate, showSensitiveInfo, toggleSensitiveInfo]);
+  }, [open, query, sources, tzzb, refresh, refreshEnabled, router, navigate, showSensitiveInfo, toggleSensitiveInfo]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => next ? show(triggerRef.current) : close()}>

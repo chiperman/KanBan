@@ -63,3 +63,8 @@ export function isRefreshableAssetSource(source: {
   return source.kind !== "manual" && source.lifecycle !== "disconnected" &&
     (source.credentialAvailable ?? hasSourceCredential(source));
 }
+
+/** 持仓图表和行情流都必须核对当前长桥来源的授权。 */
+export function canReadLongbridgeQuotes(source: AssetSourceSummary): boolean {
+  return source.kind === "longbridge" && isRefreshableAssetSource(source) && source.permissions.includes("market-data");
+}

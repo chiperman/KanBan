@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PluginCatalogBrowser } from "./plugin-marketplace/catalog-browser";
+import type { TzzbEntry } from "@/shared/tzzb-preview";
 import { PluginCommandFeedback } from "./plugin-marketplace/command-feedback";
 import { PluginConfirmationDialog } from "./plugin-marketplace/confirmation-dialog";
 import { GitHubPluginInstallDialog } from "./plugin-marketplace/github-install-dialog";
@@ -30,11 +31,13 @@ import {
 export function PluginMarketplace({
   initialStatus,
   demoMode = false,
+  tzzbEntry,
   externalServiceStatus,
 }: {
   initialStatus: PluginManagementStatus;
   demoMode?: boolean;
   externalServiceStatus?: ExternalServiceConfigurationStatus | null;
+  tzzbEntry?: TzzbEntry;
 }) {
   const services = demoMode ? null : externalServiceStatus;
   const [servicesOpen, setServicesOpen] = useState(false);
@@ -281,6 +284,7 @@ export function PluginMarketplace({
       ) : null}
       {!githubOpen && !confirmation ? feedback : null}
       <PluginCatalogBrowser
+        tzzbEntry={tzzbEntry}
         status={status}
         catalog={catalog}
         catalogError={catalogError}

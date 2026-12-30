@@ -1,4 +1,4 @@
-import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
+import { canReadLongbridgeQuotes, isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
 import { longbridgeQuoteSymbols, quoteSelector } from "@/domain/longbridge-symbols";
 import { getServices } from "@/server/composition";
 import { readCookie } from "@/server/auth/cookies";
@@ -29,13 +29,29 @@ export async function GET(request: Request): Promise<Response> {
   );
   const sources = (await Promise.all(connections.map(async connection => {
     const source = await services.assetSources.get(connection.id);
-    return source && source.permissions.includes("market-data") && matchesSourceConnection(source, connection) ? source : undefined;
+    return source && canReadLongbridgeQuotes(source) && matchesSourceConnection(source, connection) ? source : undefined;
   }))).filter(source => source !== undefined);
-  const targets = await Promise.all(sources.map(async source => {
-    const held = longbridgeQuoteSymbols(source.snapshot.holdings);
-    const keys = await Promise.all(held.map(symbol => quoteSelector(source.id, source.accountId, symbol)));
-    return { source, symbols: new Set(held.filter((_, index) => requested.has(keys[index]))) };
-  }));
+  async function selected(sourceId: string, accountId: string, held: string[]) {
+    const keys = await Promise.all(held.map(symbol => quoteSelector(sourceId, accountId, symbol)));
+    return new Set(held.filter((_, index) => requested.has(keys[index])));
+  }
+  const targets = await Promise.all(sources.map(async source => ({
+    source, sourceId: source.id,
+    symbols: await selected(source.id, source.accountId, longbridgeQuoteSymbols(source.snapshot.holdings)),
+  })));
+  let local: { signal: AbortSignal; expiresAt: number } | undefined;
+  if (new URL(request.url).searchParams.get("tzzb") === "1") {
+    const { localTzzbMarketRequest, tzzbMarketData } = await import("@/server/asset-sources/tzzb-market-data");
+    if (!localTzzbMarketRequest(request)) return new Response(null, { status: 404 });
+    const data = await tzzbMarketData(services.assetSources);
+    const provider = data?.provider;
+    const source = provider && sources.find(row => matchesSourceConnection(row, provider));
+    if (source && data) {
+      const symbols = await selected(data.targetId, data.accountId, data.symbols);
+      targets.push({ source, sourceId: data.targetId, symbols });
+      if (symbols.size) local = { signal: data.signal, expiresAt: data.expiresAt };
+    }
+  }
   const symbols = [...new Set(targets.flatMap(target => [...target.symbols]))];
   if (!symbols.length) return Response.json({ error: "行情范围已改变" }, { status: 409 });
 
@@ -46,10 +62,13 @@ export async function GET(request: Request): Promise<Response> {
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       let closed = false;
+      let expiry: ReturnType<typeof setTimeout> | undefined;
       let unwatchSession = () => undefined as void;
       close = () => {
         if (closed) return;
         closed = true;
+        clearTimeout(expiry);
+        local?.signal.removeEventListener("abort", close);
         subscription?.close();
         subscription = null;
         if (keepAlive !== null) clearInterval(keepAlive);
@@ -60,7 +79,8 @@ export async function GET(request: Request): Promise<Response> {
       };
       const sessionValid = () => {
         if (closed) return false;
-        if (lookupSession(token, services.clock.now()) !== null) return true;
+        if ((!local || (!local.signal.aborted && Date.now() < local.expiresAt)) &&
+            lookupSession(token, services.clock.now()) !== null) return true;
         close();
         return false;
       };
@@ -68,6 +88,11 @@ export async function GET(request: Request): Promise<Response> {
       unwatchSession = onSessionInvalidated(token, close);
       if (request.signal.aborted) close();
       if (!sessionValid()) return;
+      // A reconnect must select symbols again using the current local snapshot.
+      if (local) {
+        local.signal.addEventListener("abort", close, { once: true });
+        expiry = setTimeout(close, local.expiresAt - Date.now());
+      }
       controller.enqueue(event(encoder, "ready", {
         provider: "longbridge",
         symbols,
@@ -85,7 +110,7 @@ export async function GET(request: Request): Promise<Response> {
       for (const target of targets) {
         if (closed) break;
         if (!target.symbols.size) continue;
-        const sourceId = target.source.id;
+        const { sourceId } = target;
         try {
           const item = services.longbridgeConnections?.subscribeQuotes(target.source, [...target.symbols],
             quote => { if (target.symbols.has(quote.symbol)) send("quote", { sourceId, quote }); },

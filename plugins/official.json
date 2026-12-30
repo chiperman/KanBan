@@ -58,6 +58,14 @@
       "assetSource": true
     },
     {
+      "id": "plugin:tzzb",
+      "label": "同花顺",
+      "summary": "通过同花顺投资账本只读同步华林证券普通账户的 A 股持仓和可用资金。",
+      "publisher": "KanBan",
+      "homepage": "https://github.com/chiperman/KanBan",
+      "assetSource": false
+    },
+    {
       "id": "plugin:coingecko",
       "label": "CoinGecko",
       "summary": "为加密资产提供 USD 参考行情与服务验证。",

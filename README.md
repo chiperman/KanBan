@@ -43,7 +43,7 @@ pnpm dev
 ## 文档
 
 - **开发**　[工作约定](AGENTS.md) · [架构与数据流](docs/architecture.md) · [设计规范](DESIGN.md) · [未完成事项](docs/backlog.md)
-- **接入与运维**　[来源与插件开发](docs/operations/plugin-development.md) · [部署、备份与恢复](docs/deployment.md)
+- **接入与运维**　[来源与插件开发](docs/operations/plugin-development.md) · [同花顺接入教程](docs/operations/tonghuashun.md) · [部署、备份与恢复](docs/deployment.md)
 - **协作与发布**　[贡献指南](.github/CONTRIBUTING.md) · [应用发版](.github/CONTRIBUTING.md#应用发版)
 
 项目代码采用 [MIT 许可证](LICENSE)。字体、图标、设计参考与第三方代码见[第三方声明](docs/third-party-notices.md)。

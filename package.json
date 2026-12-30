@@ -30,6 +30,7 @@
     "plugin:build": "node scripts/build-source-plugin.mjs",
     "plugin": "node --experimental-transform-types --import ./scripts/register-ts-alias.mjs scripts/source-plugin.ts",
     "plugins:verify": "node --experimental-transform-types --import ./scripts/register-ts-alias.mjs scripts/verify-plugins.ts",
+    "tzzb:preview": "node --experimental-transform-types --import ./scripts/register-ts-alias.mjs scripts/tzzb-preview.ts",
     "release:prepare": "node scripts/release.mjs --prepare",
     "release:check": "node scripts/release.mjs",
     "release:notes": "node scripts/release.mjs --notes",
@@ -50,6 +51,7 @@
     "recharts": "3.11.3"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@playwright/test": "1.65.1",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",

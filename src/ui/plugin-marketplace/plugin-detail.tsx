@@ -1,3 +1,5 @@
+import type { TzzbEntry } from "@/shared/tzzb-preview";
+import { TzzbGuideButton } from "@/ui/tzzb-guide";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import type { AvailablePluginStatus } from "@/domain/plugin-management";
@@ -65,12 +67,14 @@ function releaseConfirmation(action: "install" | "update", plugin: AvailablePlug
 export function PluginDetail({
   entry,
   demoMode,
+  tzzbEntry,
   blocked,
   setConfirmation,
   perform,
 }: {
   entry: CatalogEntry;
   demoMode: boolean;
+  tzzbEntry?: TzzbEntry;
   blocked: boolean;
   setConfirmation(confirmation: Confirmation): void;
   perform(confirmation: Confirmation): Promise<void>;
@@ -78,7 +82,8 @@ export function PluginDetail({
   const { plugin: p, installed, update } = entry;
   const bundled = p.channel === "bundled";
   const disabled = demoMode || blocked;
-  const canAdd = installed?.healthy && installed.enabled && installed.assetSource;
+  const tzzb = bundled && p.id === "plugin:tzzb";
+  const canAdd = !tzzb && installed?.healthy && installed.enabled && installed.assetSource;
   const version = p.version && p.version !== "未构建" ? `v${p.version}` : null;
 
   return (
@@ -125,6 +130,12 @@ export function PluginDetail({
               {p.version ? "安装" : "待发布"}
             </VibeButton>
           ))}
+          {tzzb && !demoMode && tzzbEntry && installed?.healthy && installed.enabled && <>
+            <TzzbGuideButton />
+            <VibeLink href="/asset-sources/tzzb" prefetch={false} variant="primary">
+              {tzzbEntry === "manage" ? "管理连接" : "添加账户"}
+            </VibeLink>
+          </>}
           {canAdd && (demoMode
             ? <VibeButton disabled>添加账户</VibeButton>
             : <VibeLink href="/asset-sources/new" variant={update ? "outline" : "primary"}>添加账户</VibeLink>)}

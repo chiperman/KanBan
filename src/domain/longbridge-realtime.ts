@@ -118,8 +118,8 @@ export function mergeLongbridgeQuote(
 
 export type ReceivedQuote = { quote: LongbridgeRealtimeQuote; observedAt: string };
 
-export function longbridgeHoldingQuoteTimes(holding: AssetHolding, quote: LongbridgeRealtimeQuote) {
-  if (quote.symbol !== holding.symbol || longbridgeQuotePrice(quote.last_done) === null) return null;
+export function longbridgeHoldingQuoteTimes(holding: AssetHolding, quote: LongbridgeRealtimeQuote, symbol = holding.symbol) {
+  if (quote.symbol !== symbol || longbridgeQuotePrice(quote.last_done) === null) return null;
   const time = longbridgeQuoteTime(quote.timestamp);
   const currentTime = longbridgeQuoteTime(holding.quoteEvidence?.quotedAt);
   if (time === null || (currentTime !== null && time < currentTime)) return null;
@@ -132,15 +132,38 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
 ): T {
   if (source.kind !== "longbridge" || !quotes.size) return source;
   const { snapshot } = source;
+  const priced = repriceSecurities(snapshot, quotes, holding => holding.symbol);
+  if (!priced) return source;
+  const valued = revalueLongbridgeSnapshot({ ...snapshot, holdings: priced.holdings });
+  return {
+    ...source,
+    snapshot: {
+      ...valued,
+      total: { ...snapshot.total, amount: priced.amount },
+      longbridgeValuation: { ...valued.longbridgeValuation,
+        basis: priced.adjusted ? "latest-quotes" : snapshot.longbridgeValuation?.basis ?? "reported" },
+    },
+  };
+}
+
+// Only the change in comparable market values affects the account total.
+// The caller retains its own account identity, balance evidence and sync time.
+export function repriceSecurities(
+  snapshot: AssetSnapshot,
+  quotes: ReadonlyMap<string, ReceivedQuote>,
+  symbolFor: (holding: AssetHolding) => string | null,
+) {
   let amount = snapshot.total.amount;
-  let basis = snapshot.longbridgeValuation?.basis ?? "reported";
+  let adjusted = false;
   let holdings: AssetHolding[] | undefined;
   for (const [index, current] of snapshot.holdings.entries()) {
     if (!isLongbridgeQuoteHolding(current)) continue;
-    const received = quotes.get(current.symbol);
+    const symbol = symbolFor(current);
+    if (!symbol) continue;
+    const received = quotes.get(symbol);
     if (!received) continue;
     const { quote, observedAt } = received;
-    const times = longbridgeHoldingQuoteTimes(current, quote);
+    const times = longbridgeHoldingQuoteTimes(current, quote, symbol);
     if (!times) continue;
     const { time, currentTime } = times;
 
@@ -155,20 +178,10 @@ export function applyLongbridgeRealtimeQuotes<T extends Pick<AssetSourceSummary,
     const updated = next.sourceMarketValue;
     if (previous?.currency === snapshot.total.currency && updated?.currency === snapshot.total.currency) {
       amount = decimalAdd(amount, decimalSubtract(updated.amount, previous.amount));
-      basis = "latest-quotes";
+      adjusted = true;
     }
   }
-  if (!holdings) return source;
-
-  const valued = revalueLongbridgeSnapshot({ ...snapshot, holdings });
-  return {
-    ...source,
-    snapshot: {
-      ...valued,
-      total: { ...snapshot.total, amount },
-      longbridgeValuation: { ...valued.longbridgeValuation, basis },
-    },
-  };
+  return holdings && { holdings, amount, adjusted };
 }
 
 function valueQuotedHolding(

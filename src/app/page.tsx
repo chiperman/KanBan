@@ -1,5 +1,4 @@
-import "./product-layout/locked-home.css"
-import Image from "next/image"
+import { LockedHome } from "./locked-home"
 import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend"
 import { snapshotHistory } from "@/domain/portfolio-snapshots"
 import { prepareOverviewTrend } from "@/domain/overview-history"
@@ -11,8 +10,9 @@ import {
 } from "@/server/auth/canonical-origin"
 import { getServices } from "@/server/composition"
 import { readPortfolio } from "@/server/portfolio"
+import { withLocalTzzb } from "./asset-sources/tzzb/current"
 import { AssetRefreshReset } from "@/ui/asset-refresh-provider"
-import { DailyOverviewWorkspace, OwnerLogin, PortfolioWorkspace } from "@/ui/dashboard-entry"
+import { DailyOverviewWorkspace, PortfolioWorkspace } from "@/ui/dashboard-entry"
 import { LocalClock } from "@/ui/local-clock"
 import { DEFAULT_PROFIT_COLOR_SCHEME } from "@/ui/profit-color-scheme"
 import { ThemeSwitcher } from "@/ui/theme-switcher"
@@ -99,29 +99,9 @@ export default async function AssetDashboardPage({
   const services = getServices()
   const session = await services.auth.currentSession()
   if (session === null) {
-    const [owner, recovery] = await Promise.all([
-      services.ownerCredentials.get(),
-      services.ownerRecoveryCredentials.get(),
-    ])
-    return (
-      <div className="page page-locked">
-        <AssetRefreshReset />
-        <a className="skip-link" href="#main-content">
-          跳到主要内容
-        </a>
-        <header className="page-header locked-header">
-          <Image alt="KanBan" className="locked-logo" height={40} preload src="/icon.svg" width={40} />
-          <ThemeSwitcher />
-        </header>
-        <main id="main-content" className="login-main">
-          <OwnerLogin ownerProvisioned={owner !== null} recoveryConfigured={recovery !== null} />
-        </main>
-        <footer className="locked-footer">
-          <LocalClock initialTime={new Date().toISOString()} />
-        </footer>
-      </div>
-    )
+    return <LockedHome />
   }
 
-  return <PortfolioWorkspace data={await readPortfolio(services, session, "overview", await searchParams)} />
+  const data = await readPortfolio(services, session, "overview", await searchParams)
+  return withLocalTzzb(data.sources, <PortfolioWorkspace data={data} />)
 }

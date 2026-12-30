@@ -36,6 +36,7 @@ import {
 } from "./asset-source/shared";
 
 import { SourceChooseStep } from "./asset-source/choose-step";
+import { SourceFlowSteps } from "./asset-source/flow-steps";
 import { SourceConfigureStep } from "./asset-source/configure-step";
 import {
   previewDeleteUrl,
@@ -52,14 +53,22 @@ import {
 import { previewBookId, sourceInvestmentBookId } from "@/domain/source-investment-book";
 import type { ManualAssetClass } from "@/domain/assets";
 
-export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorization?: Reauthorization; currentDay?: string }) {
+export function AssetSourceFlow({ reauthorization, currentDay, includeTzzb }: {
+  reauthorization?: Reauthorization;
+  currentDay?: string;
+  includeTzzb?: boolean;
+}) {
   const router = useRouter();
   const [providers, setProviders] = useState<AssetSourceProviderDescription[]>([]);
-  const providerOptions = [
+  const providerOptions: { id: ProviderSelectionId; label: string }[] = [
     ...providers.filter((p) => p.id !== "ethereum" && p.id !== "bsc"),
     ...(providers.some((p) => p.id === "ethereum" || p.id === "bsc") ? [EVM_WATCH_WALLET] : []),
     MANUAL_ASSET_SOURCE,
   ];
+  if (includeTzzb && !reauthorization) {
+    const afterBroker = providerOptions.findIndex(p => p.id === "longbridge") + 1;
+    providerOptions.splice(afterBroker, 0, { id: "plugin:tzzb", label: "同花顺" });
+  }
   const descriptionFor = (id: AssetSourceProviderId) =>
     providers.find((p) => p.id === id) ?? assetSourceProvider(id);
 
@@ -152,6 +161,10 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
   }
 
   function chooseProvider(id: ProviderSelectionId) {
+    if (id === "plugin:tzzb") {
+      router.push("/asset-sources/tzzb?from=new");
+      return;
+    }
     setLongbridgeReady(false);
     setProviderId(id);
     setFromDay(currentDay ?? "");
@@ -464,28 +477,7 @@ export function AssetSourceFlow({ reauthorization, currentDay }: { reauthorizati
     <section className="asset-source-flow" aria-label={flowTitle} ref={flowRoot}>
       <WorkbenchPageHeader title={flowTitle} />
 
-      <ol aria-label="来源接入步骤" className="asset-source-flow__steps">
-        {!isReauthorizing ? (
-          <li
-            aria-current={step === "choose" ? "step" : undefined}
-            data-current={step === "choose" ? "true" : undefined}
-          >
-            1 来源
-          </li>
-        ) : null}
-        <li
-          aria-current={step === "configure" ? "step" : undefined}
-          data-current={step === "configure" ? "true" : undefined}
-        >
-          {isReauthorizing ? "1 配置" : "2 配置"}
-        </li>
-        <li
-          aria-current={step === "preview" ? "step" : undefined}
-          data-current={step === "preview" ? "true" : undefined}
-        >
-          {isReauthorizing ? "2 确认" : "3 确认"}
-        </li>
-      </ol>
+      <SourceFlowSteps step={step} reauthorizing={isReauthorizing} />
 
       {error ? (
         <VibeNotice className="asset-source-flow__notice" role="alert" tone="error">

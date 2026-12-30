@@ -1,5 +1,12 @@
 # Third-party notices
 
+## Model Context Protocol TypeScript SDK
+
+- Source: <https://github.com/modelcontextprotocol/typescript-sdk>
+- Package: `@modelcontextprotocol/client`, version `2.6.0`
+- License: Apache-2.0, with some contributions remaining under MIT as described in the upstream license.
+- Usage: OAuth and read-only MCP requests in the Tonghuashun investment account plugin. The built plugin includes the original `mcp-client.LICENSE.txt` and bundled notices in `mcp-client.mjs.LEGAL.txt`.
+
 ## Vibe-Nothing-UI-Design
 
 - Source: <https://github.com/wangbh030722/vibe-nothing-ui-design>
@@ -118,6 +125,7 @@ The marks belong to their respective owners. Their use does not imply endorsemen
 | --- | --- |
 | `nodedotjs.svg`, `pnpm.svg`, `binance.svg`, `okx.svg`, `ethereum.svg`, `bnbchain.svg` | [Simple Icons 16.0.0](https://github.com/simple-icons/simple-icons/tree/16.0.0/icons), [CC0-1.0](../landing/assets/brands/LICENSE) |
 | `longbridge.png` | [Longbridge](https://assets.wbrks.com/assets/logo/logo1.png) |
+| [`tonghuashun.png`](../src/app/brand-assets/tonghuashun.png) (application only) | [同花顺财经](https://www.10jqka.com.cn/) · [Official PNG favicon](https://s.thsi.cn/cd/news-p-fe-app-news-flow-home/home/_next/static/media/favicon.14a881d7.ico) |
 | `bitget.png` | [Bitget](https://www.bitget.com/baseasset/favicon4.png) |
 | `bit.png` | [BIT](https://www.bit.com/favicon.png) |
 

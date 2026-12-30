@@ -1,0 +1,12 @@
+{
+  "id": "plugin:tzzb",
+  "version": "0.2.0",
+  "protocolVersion": 1,
+  "capabilities": ["extension.call"],
+  "entry": "plugins/tzzb/src/main.mjs",
+  "metadata": {
+    "summary": "通过同花顺投资账本只读同步华林证券普通账户的 A 股持仓和可用资金。",
+    "publisher": "KanBan",
+    "homepage": "https://github.com/chiperman/KanBan"
+  }
+}

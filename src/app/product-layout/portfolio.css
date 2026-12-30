@@ -469,6 +469,7 @@
   mask:var(--source-logo) center / contain no-repeat;
 }
 [data-brand="longbridge"] { --source-logo:url("../../../landing/assets/brands/longbridge.png"); }
+[data-brand="tonghuashun"] { --source-logo:url("../brand-assets/tonghuashun.png"); }
 [data-brand="binance"] { --brand-ink:var(--amber-10); --source-logo:url("../../../landing/assets/brands/binance.svg"); }
 [data-brand="okx"] { --source-logo:url("../../../landing/assets/brands/okx.svg"); }
 [data-brand="ethereum"] { --brand-ink:var(--iris-10); --source-logo:url("../../../landing/assets/brands/ethereum.svg"); }

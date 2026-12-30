@@ -3,6 +3,7 @@ import { createDemoOfficialIntegrationsData } from "@/domain/demo-official-integ
 import { AssetRefreshReset } from "@/ui/asset-refresh-provider";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
 import { PluginMarketplace } from "@/ui/plugin-marketplace";
+import { localTzzbEntry } from "../asset-sources/tzzb/access";
 import "../product-layout/plugin-marketplace.css";
 import "./settings.css";
 import { BackgroundCollectionSettings, CollectionSources } from "@/ui/background-collection-settings";
@@ -65,6 +66,8 @@ export default async function SettingsPage({
   const from = portfolioReturn(query.from, "/");
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
+  const plugins = view === "plugins" ? services.pluginManagement?.status() : undefined;
+  const tzzbEntry = plugins && query.mode === undefined ? await localTzzbEntry(plugins) : undefined;
   const [ownerCredential, recoveryCredential, initialProfitColorScheme] = await Promise.all([
     view === "security" ? services.ownerCredentials.get() : null,
     view === "security" ? services.ownerRecoveryCredentials.get() : null,
@@ -120,9 +123,10 @@ export default async function SettingsPage({
         {!externalServiceStatus && (
           <p id="external-services" role="alert">无法读取行情与链上服务配置，请刷新页面重试。</p>
         )}
-        {services.pluginManagement ? (
+        {plugins ? (
           <PluginMarketplace
-            initialStatus={services.pluginManagement.status()}
+            initialStatus={plugins}
+            tzzbEntry={tzzbEntry}
             externalServiceStatus={externalServiceStatus}
           />
         ) : <>
