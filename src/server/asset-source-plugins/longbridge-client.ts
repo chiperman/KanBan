@@ -27,9 +27,15 @@ function checkSources(state: LongbridgeConnectionState, sourceId?: string) {
 }
 
 export function longbridgePluginClient(loadPackage: () => PluginPackage | undefined, store: ConnectionStore) {
- let worker: PluginSession | undefined, active: PluginPackage | undefined;
+ let queries: PluginSession | undefined, quotes: PluginSession | undefined;
+ let active: PluginPackage | undefined;
+ const close = () => {
+   queries?.close();
+   quotes?.close();
+   queries = quotes = undefined;
+ };
  const selectPackage = (pkg: PluginPackage | undefined) => {
-   if (pkg !== active || !pkg?.available()) { worker?.close(); worker = undefined; active = pkg; }
+   if (pkg !== active || !pkg?.available()) { close(); active = pkg; }
  };
  const createWorker = (pkg: PluginPackage) => new PluginSession(pkg, undefined, undefined, async (method, raw) => {
    if (method === "connection.state") return store.longbridgeConnectionState();
@@ -46,7 +52,8 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
    const pkg = loadPackage();
    selectPackage(pkg);
    if (!pkg?.available()) throw new AssetSourcePluginUnavailableError();
-   worker ??= createWorker(pkg);
+   // 普通请求超时会终止整个进程组。行情流按需共用独立的插件进程。
+   const worker = event ? (quotes ??= createWorker(pkg)) : (queries ??= createWorker(pkg));
    return worker.invoke(method, params, context(signal), 60_000, event);
  };
  const call = async <T>(method: string, args: unknown[], signal?: AbortSignal): Promise<T> => await invoke("extension.call", { method, input: { args } }, signal) as T;
@@ -102,5 +109,5 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
      return { close: () => controller.abort() };
    },
  };
- return { client, plugin, close: () => worker?.close() };
+ return { client, plugin, close };
 }

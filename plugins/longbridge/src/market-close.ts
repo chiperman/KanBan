@@ -89,30 +89,40 @@ async function statement(data: unknown, issued: string, day: string, read: Read)
 export async function readMarketCloses(days: string[], signal: AbortSignal, now = new Date().toISOString(),
   read: Read = cliReader(signal)): Promise<MarketCloseResult[]> {
   const sorted = [...days].sort();
-  if (!days.length || days.length > 7 || !days.every(isCalendarDay) || sorted.at(-1)! > offsetDay(sorted[0], 6))
+  if (!isIsoInstant(now) || !days.length || days.length > 7 || !days.every(isCalendarDay) || sorted.at(-1)! > offsetDay(sorted[0], 6))
     throw new Error("日结查询范围无效");
   const start = offsetDay(sorted[0], -7), end = offsetDay(sorted.at(-1)!, 8);
   const getCalendar = async (market: string) => calendar(await read(["trading", "days", market, "--start", start, "--end", end]), start, end);
-  const us = await getCalendar("US"), hk = await getCalendar("HK");
+  const us = await getCalendar("US");
   const sessions = (c: MarketTradingDays) => [...c.tradingDays, ...c.halfTradingDays].sort();
-  const usDays = sessions(us), hkDays = sessions(hk);
-  const files = rows(await read(["statement", "list", "--type", "daily", "--start-date", sorted[0], "--limit", "24"]));
-  const results: MarketCloseResult[] = [];
-  let unavailable = false;
-  for (const day of sorted) {
-    signal.throwIfAborted();
-    if (!usDays.includes(day)) { results.push({ day, session: "holiday" }); continue; }
-
+  const usDays = sessions(us);
+  const results = sorted.map((day): MarketCloseResult => {
+    if (!usDays.includes(day)) return { day, session: "holiday" };
     const row: MarketCloseResult = { day, session: us.halfTradingDays.includes(day) ? "half" : "regular" };
-    results.push(row);
-    if (marketClose(day, "US", us).getTime() > Date.parse(now)) { row.gap = "open"; continue; }
-    // 香港休市可能使多场美股落在同一张单上。不能用后一场的净值回填前一场。
-    const nextSession = usDays.find(d => d > day);
-    const issued = hkDays.find(d => d > day && (!nextSession || d <= nextSession) && files.some(f => date(f.date) === d));
-    if (!issued) {
-      row.gap = nextSession && !hkDays.some(d => d > day && d <= nextSession) ? "unverified" : "missing";
-      continue;
-    }
+    if (marketClose(day, "US", us).getTime() > Date.parse(now)) row.gap = "open";
+    return row;
+  });
+  const closed = results.filter(row => row.session !== "holiday" && !row.gap);
+  if (!closed.length) return results;
+
+  // 香港休市可能使多场美股落在同一张单上。不能用后一场的净值回填前一场。
+  const hkDays = sessions(await getCalendar("HK"));
+  const today = localSettlementDay(new Date(now), SETTLEMENT_MARKET_DETAILS.HK.timeZone);
+  const candidates = closed.flatMap(row => {
+    const nextSession = usDays.find(d => d > row.day);
+    const dates = hkDays.filter(d => d > row.day && (!nextSession || d <= nextSession));
+    if (dates.length && dates[0] <= today) return [{ row, dates }];
+    row.gap = nextSession && !dates.length ? "unverified" : "missing";
+    return [];
+  });
+  if (!candidates.length) return results;
+  const files = rows(await read(["statement", "list", "--type", "daily", "--start-date", candidates[0].row.day, "--limit", "24"]));
+  let unavailable = false;
+  for (const { row, dates } of candidates) {
+    signal.throwIfAborted();
+    const { day } = row;
+    const issued = dates.find(d => d <= today && files.some(f => date(f.date) === d));
+    if (!issued) { row.gap = "missing"; continue; }
     const matches = files.filter(f => date(f.date) === issued);
     const file = matches[0];
     if (matches.length !== 1 || file.format !== "json" || typeof file.file_key !== "string" || !file.file_key ||
