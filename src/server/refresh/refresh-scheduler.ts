@@ -1,3 +1,4 @@
+import { withQuoteRound } from "./reference-quote-round";
 import { manualRefreshReportSatisfies } from "@/domain/asset-refresh-manual";
 import type { AssetRefreshReport, AssetRefreshRequest, AssetSynchronization } from "@/server/ports";
 
@@ -10,18 +11,21 @@ export interface UnifiedRefreshPlan {
 
 export type RefreshPlan = UnifiedRefreshPlan;
 
-interface UnifiedJob extends UnifiedRefreshPlan {
-  promise: Promise<AssetRefreshReport>;
-  resolve: (report: AssetRefreshReport) => void;
-  reject: (error: unknown) => void;
+interface RefreshJob extends UnifiedRefreshPlan, PromiseWithResolvers<AssetRefreshReport> {
+  started: boolean;
 }
 
-type RefreshJob = UnifiedJob;
+function createJob(full: boolean, automatic: boolean, sourceIds: string[]): RefreshJob {
+  return {
+    kind: "unified", full, automatic, started: false, sourceIds: new Set(sourceIds),
+    ...Promise.withResolvers<AssetRefreshReport>(),
+  };
+}
 
-/** 合并同进程的刷新请求，并在当前批次结束后串行执行下一批。 */
+/** 每个来源至多一个手动任务。全量排队后停止接纳新任务，等待已启动的来源完成。 */
 export class RefreshScheduler implements AssetSynchronization {
-  private active: RefreshJob | null = null;
-  private readonly pending: RefreshJob[] = [];
+  private readonly sources = new Map<string, RefreshJob>();
+  private full: RefreshJob | null = null;
   private drainScheduled = false;
 
   constructor(private readonly executeJob: (plan: RefreshPlan) => Promise<AssetRefreshReport>) {}
@@ -43,64 +47,71 @@ export class RefreshScheduler implements AssetSynchronization {
   }
 
   private scheduleFull(automatic: boolean): Promise<AssetRefreshReport> {
-    if (this.active?.kind === "unified" && this.active.full) {
+    if (this.full?.started) {
       return automatic
-        ? this.active.promise
-        : this.joinFull(this.active, () => this.scheduleFull(false));
+        ? this.full.promise
+        : this.joinFull(this.full, () => this.scheduleFull(false));
     }
 
-    const pendingFull = this.pending.find(
-      (job): job is UnifiedJob => job.kind === "unified" && job.full,
-    );
-    if (pendingFull !== undefined) {
-      if (!automatic) pendingFull.automatic = false;
-      return pendingFull.promise;
+    if (!automatic) {
+      // 同一轮尚未启动的单来源可直接升级，已启动的仍须完成写入。
+      for (const [id, job] of this.sources) {
+        if (job.started) continue;
+        this.sources.delete(id);
+        if (!this.full) {
+          this.full = job;
+          job.full = true;
+          job.sourceIds.clear();
+        } else {
+          job.full = true;
+          job.resolve(this.full.promise);
+        }
+      }
+      if (this.full) this.full.automatic = false;
     }
-
-    const pendingSources = this.pending.find(
-      (job): job is UnifiedJob => job.kind === "unified" && !job.full,
-    );
-    if (pendingSources !== undefined && !automatic) {
-      pendingSources.full = true;
-      pendingSources.sourceIds.clear();
-      pendingSources.automatic = false;
-      return pendingSources.promise;
-    }
-
-    return this.enqueueUnified(true, automatic, []);
+    this.full ??= createJob(true, automatic, []);
+    this.scheduleDrain();
+    return this.full.promise;
   }
 
   private scheduleSources(sourceIds: string[]): Promise<AssetRefreshReport> {
     const requested = new Set(sourceIds);
-    if (this.active?.kind === "unified") {
-      if (this.active.full) {
-        return this.joinFull(this.active, () => this.scheduleSources([...requested]), requested);
-      }
-      if (this.containsAll(this.active.sourceIds, requested)) {
-        return this.active.promise;
-      }
+    if (this.full && sourceIds.some(id => !this.sources.has(id))) {
+      return this.joinFull(this.full, () => this.scheduleSources(sourceIds), requested);
     }
 
-    const pendingSources = this.pending.find(
-      (job): job is UnifiedJob => job.kind === "unified" && !job.full,
-    );
-    if (pendingSources !== undefined) {
-      requested.forEach((sourceId) => pendingSources.sourceIds.add(sourceId));
-      return pendingSources.promise;
-    }
+    const jobs = [...requested].map(id => {
+      const existing = this.sources.get(id);
+      if (existing) return existing;
+      const job = createJob(false, false, [id]);
+      this.sources.set(id, job);
+      this.scheduleDrain();
+      return job;
+    });
+    if (jobs.length === 1) return jobs[0].promise;
+    return this.combine(jobs);
+  }
 
-    const pendingFull = this.pending.find(
-      (job): job is UnifiedJob => job.kind === "unified" && job.full,
-    );
-    if (pendingFull !== undefined) {
-      return this.joinFull(pendingFull, () => this.scheduleSources([...requested]), requested);
-    }
-
-    return this.enqueueUnified(false, false, requested);
+  private async combine(jobs: RefreshJob[]): Promise<AssetRefreshReport> {
+    const settled = await Promise.allSettled(jobs.map(job => job.promise));
+    // 手动全量吸收了待启动目标时，整次请求以全量结果为准，旧任务的异常仅交给原请求。
+    const full = jobs.find(job => job.full);
+    if (full) return full.promise;
+    const reports = settled.map(result => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
+    const supersededCount = reports.reduce((n, report) => n + (report.supersededCount ?? 0), 0);
+    return {
+      successCount: reports.reduce((n, report) => n + report.successCount, 0),
+      failureCount: reports.reduce((n, report) => n + report.failureCount, 0),
+      sourceResults: reports.flatMap(report => report.sourceResults ?? []),
+      ...(supersededCount ? { supersededCount } : {}),
+    };
   }
 
   private joinFull(
-    job: UnifiedJob,
+    job: RefreshJob,
     retry: () => Promise<AssetRefreshReport>,
     sourceIds?: ReadonlySet<string>,
   ): Promise<AssetRefreshReport> {
@@ -111,59 +122,33 @@ export class RefreshScheduler implements AssetSynchronization {
     );
   }
 
-  private enqueueUnified(
-    full: boolean,
-    automatic: boolean,
-    sourceIds: Iterable<string>,
-  ): Promise<AssetRefreshReport> {
-    let resolve!: (report: AssetRefreshReport) => void;
-    let reject!: (error: unknown) => void;
-    const promise = new Promise<AssetRefreshReport>((nextResolve, nextReject) => {
-      resolve = nextResolve;
-      reject = nextReject;
-    });
-    this.pending.push({
-      kind: "unified",
-      full,
-      automatic,
-      sourceIds: new Set(sourceIds),
-      promise,
-      resolve,
-      reject,
-    });
-    this.scheduleDrain();
-    return promise;
-  }
-
   private scheduleDrain(): void {
-    if (this.drainScheduled || this.active !== null) return;
+    if (this.drainScheduled) return;
     this.drainScheduled = true;
     queueMicrotask(() => {
       this.drainScheduled = false;
-      this.startNext();
+      // 同时启动的来源共享本轮参考报价，完成和错误分别交付。
+      void withQuoteRound(async () => {
+        for (const job of this.sources.values()) {
+          if (!job.started) void this.start(job);
+        }
+        if (!this.sources.size && this.full && !this.full.started) void this.start(this.full);
+      });
     });
   }
 
-  private startNext(): void {
-    if (this.active !== null) return;
-    const job = this.pending.shift();
-    if (job === undefined) return;
-    this.active = job;
-    void this.executeJob(job).then(
-      (report) => {
-        this.active = null;
-        this.scheduleDrain();
-        job.resolve(report);
-      },
-      (error) => {
-        this.active = null;
-        this.scheduleDrain();
-        job.reject(error);
-      },
-    );
-  }
-
-  private containsAll(haystack: Set<string>, needles: Set<string>): boolean {
-    return [...needles].every((sourceId) => haystack.has(sourceId));
+  private async start(job: RefreshJob): Promise<void> {
+    job.started = true;
+    try {
+      job.resolve(await this.executeJob(job));
+    } catch (error) {
+      job.reject(error);
+    } finally {
+      if (job.full) this.full = null;
+      else {
+        for (const id of job.sourceIds) this.sources.delete(id);
+        if (this.full && !this.sources.size) this.scheduleDrain();
+      }
+    }
   }
 }
