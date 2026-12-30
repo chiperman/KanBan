@@ -1,8 +1,12 @@
-import type { TzzbSnapshot } from "@/shared/tzzb-preview";
+import { tzzbIssueFromDiagnosticCode, type TzzbIssue, type TzzbSnapshot } from "@/shared/tzzb-preview";
+import { sourceRecoveryAction, sourceSyncStatus } from "./asset-source-status";
 import { PositionAmount } from "./holdings/table";
 import { formatShanghaiDateTime } from "./shanghai-date-time";
 import { SourceSymbol } from "./source-symbol";
 import { tzzbPriorDay, type LocalTzzbSource } from "./tzzb-sources";
+import { VibeLink } from "./vibe/vibe-button";
+import { VibeDisclosure } from "./vibe/vibe-disclosure";
+import { VibeIcon } from "./vibe/vibe-icon";
 import { VibeNotice } from "./vibe/vibe-notice";
 import { useWorkbenchDisplayPreferences } from "./workbench-display-preferences";
 
@@ -21,9 +25,9 @@ function quoteNote({ tzzb, quoteValuation, sync }: LocalTzzbSource) {
     "；不替代同花顺账本";
 }
 
-export function TzzbBalances({ snapshot: preview, account, attemptAt }: (
-  | { snapshot: TzzbSnapshot; account?: never }
-  | { account: LocalTzzbSource; snapshot?: never }
+export function TzzbBalances({ snapshot: preview, account, issue: connectionIssue, attemptAt }: (
+  | { snapshot: TzzbSnapshot; issue: TzzbIssue | null; account?: never }
+  | { account: LocalTzzbSource; snapshot?: never; issue?: never }
 ) & { attemptAt?: number | null }) {
   const { showSensitiveInfo: visible } = useWorkbenchDisplayPreferences();
   const snapshot = account ? account.tzzb : preview;
@@ -32,16 +36,38 @@ export function TzzbBalances({ snapshot: preview, account, attemptAt }: (
   const asset = snapshot.asset;
   const market = snapshot.market;
   const broker = snapshot.brokerNamed ? "华林证券 · 普通账户" : "普通股票账户";
+  const issue = account ? tzzbIssueFromDiagnosticCode(account.sync.diagnostic?.code) : connectionIssue;
+  const stale = issue === "stale" || tzzbPriorDay(snapshot, attemptAt);
+  const status = account && sourceSyncStatus(account);
+  const recovery = account && status && sourceRecoveryAction(account);
+  const action = recovery?.href && <VibeLink href={recovery.href} variant="text" size="compact">{recovery.label}</VibeLink>;
+  const needsAuthorization = issue === "reauthorize" || issue === "mismatch";
   return <>
-    <div className="slim-row">
-      {account ? <h1><SourceSymbol source={account} />同花顺 <small>{broker}</small></h1>
-        : <h2><SourceSymbol source={{ kind: "plugin:tzzb" }} />{broker}</h2>}
-      <small>{syncedAt ? "同花顺同步于 " + formatShanghaiDateTime(new Date(syncedAt)) + "（北京时间）" : "同花顺未提供有效同步时间"}</small>
-    </div>
-    {account && <small>{quoteNote(account)}</small>}
-    {tzzbPriorDay(snapshot, attemptAt) && <VibeNotice tone="warning" role="status">
-      持仓和资金沿用上次券商同步的数据。如有新成交或转账，请在手机投资账本同步并上传到电脑端。
+    {status && issue !== "stale" && <VibeNotice role="alert" tone={status.tone} actions={action}>
+      {status.label}
     </VibeNotice>}
+    <header className="tzzb-balance-header">
+      <div className="slim-row">
+        <div className="slim-actions">
+          {account ? <h1><SourceSymbol source={account} />同花顺 <small>{broker}</small></h1>
+            : <h2><SourceSymbol source={{ kind: "plugin:tzzb" }} />{broker}</h2>}
+          {stale && <span className="tzzb-stale" role="status"><VibeIcon name="clock" still />账本待更新</span>}
+        </div>
+        <small>{syncedAt ? <>同花顺同步于 <time dateTime={new Date(syncedAt).toISOString()}>
+          {formatShanghaiDateTime(new Date(syncedAt))}
+        </time><span className="tzzb-zone">（北京时间）</span></> : "同花顺未提供有效同步时间"}</small>
+      </div>
+      {stale && <div className="tzzb-update">
+        总资产按原账本保留，持仓和资金沿用上次同步数据。
+        <VibeDisclosure summary="如何更新">
+          在手机投资账本同步并上传到电脑端，{account
+            ? "再到同花顺连接页" : <>再点<span className="tzzb-action-location">右上角</span></>}
+          <span className="tzzb-action-name">{needsAuthorization ? "「重新授权」" : "「重新读取」"}。</span>
+        </VibeDisclosure>
+        {issue === "stale" && action}
+      </div>}
+      {account && <small>{quoteNote(account)}</small>}
+    </header>
     <div className="slim-row slim-stats">
       <div className="slim-total">
         <small>同花顺总资产 · CNY</small>

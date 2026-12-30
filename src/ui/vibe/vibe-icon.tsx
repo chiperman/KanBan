@@ -7,6 +7,7 @@ import Fullscreen from "kubai-icons-react/line/icons/fullscreen";
 import Sliders from "kubai-icons-react/line/icons/sliders";
 import ArrowLeft from "kubai-icons-react/line/icons/arrow-left";
 import ArrowRight from "kubai-icons-react/line/icons/arrow-right";
+import Clock from "kubai-icons-react/line/icons/clock";
 import Calendar from "kubai-icons-react/line/icons/calendar";
 import Database from "kubai-icons-react/line/icons/database";
 import Eye from "kubai-icons-react/line/icons/eye";
@@ -52,6 +53,7 @@ const icons = {
   "arrow-right": ArrowRight,
   search: Search,
   calendar: Calendar,
+  clock: Clock,
   eye: Eye,
   "eye-off": EyeOff,
   key: Key,

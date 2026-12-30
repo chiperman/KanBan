@@ -35,13 +35,12 @@ function Holdings({ snapshot, scheme, connection }: {
   const verified = holdingsCheck.status === "verified";
   return (
     <section className="slim-section slim-enter tzzb-details" aria-label="同花顺持仓与资金" data-agent-hidden="">
-      <TzzbBalances snapshot={snapshot} attemptAt={connection.lastAttemptAt ?? connection.lastSuccessfulAt} />
+      <TzzbBalances snapshot={snapshot} issue={connection.issue} attemptAt={connection.lastAttemptAt ?? connection.lastSuccessfulAt} />
       <div className="slim-row">
         <h2>持仓明细 <small>{holdings.length} 项</small></h2>
         <small role="status">{!verified ? "持仓明细未通过核对" :
-          connection.issue === "stale" ? "沿用上次核对，账本待更新" :
-            connection.issue ? "沿用上次核对结果" :
-              holdings.length ? "市值核对一致" : "空仓已核对"}</small>
+          connection.issue ? "沿用上次核对结果" :
+            holdings.length ? "市值核对一致" : "空仓已核对"}</small>
       </div>
       {!verified && <VibeNotice tone="warning" role="alert">
         同花顺返回 {holdingsCheck.reportedRows} 行，{holdingsCheck.issues.map(issue => tzzbHoldingsIssueLabels[issue]).join("；")}。
@@ -99,24 +98,25 @@ function AuthorizationProgress({ connection }: { connection: Connection }) {
 
 function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connection: Connection }) {
   const { authorization, progress } = connection;
+  const issue = status.snapshot && status.issue === "stale" ? null : status.issue;
   if (progress) return <section className="slim-section tzzb-details"><AuthorizationProgress connection={connection} /></section>;
   return <>
-    {status.issue && authorization?.phase !== "error" && authorization?.phase !== "updated" &&
-      <VibeNotice role="alert" tone="warning">{previewIssues[status.issue]}
-      {status.snapshot && status.issue !== "holdingMismatch" && status.issue !== "stale" &&
+    {issue && authorization?.phase !== "error" && authorization?.phase !== "updated" &&
+      <VibeNotice role="alert" tone="warning">{previewIssues[issue]}
+      {status.snapshot && issue !== "holdingMismatch" &&
         ` 当前显示${status.lastSuccessfulAt ? " " + time(status.lastSuccessfulAt) + " 的最后成功数据" : "上次成功数据"}，并非本次核对结果。`}
-      {status.issue === "revokeLocal" && <CheckAuthorizedApps />}
+      {issue === "revokeLocal" && <CheckAuthorizedApps />}
     </VibeNotice>}
     {authorization?.phase === "error" &&
       <VibeNotice role="alert" tone={authorization.issue === "cancelled" ? "info" : "warning"}>
         {authorization.issue === "cancelled" ? "已取消重新授权，原连接未更改。" : previewIssues[authorization.issue]}
         {authorization.issue === "revokeLocal" && <CheckAuthorizedApps />}
       </VibeNotice>}
-    {authorization?.phase === "updated" && (status.issue ? (
-      <VibeNotice role="alert" tone="warning">授权已更新，但本次核对未完全通过：{previewIssues[status.issue]}</VibeNotice>
+    {authorization?.phase === "updated" && (issue ? (
+      <VibeNotice role="alert" tone="warning">授权已更新，但本次核对未完全通过：{previewIssues[issue]}</VibeNotice>
     ) : authorization.previousRevocationUnconfirmed ?
       <VibeNotice role="alert" tone="warning">新授权已生效，但未能确认旧授权已撤销。请只核对旧授权，保留本次连接。<CheckAuthorizedApps /></VibeNotice> :
-      <VibeNotice role="status" tone="success">已重新授权，持仓和资金已更新。</VibeNotice>)}
+      <VibeNotice role="status" tone="success">{status.issue === "stale" ? "已重新授权。" : "已重新授权，持仓和资金已更新。"}</VibeNotice>)}
   </>;
 }
 
