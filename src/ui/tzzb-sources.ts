@@ -23,7 +23,7 @@ export type LocalTzzbSource = WorkbenchSource & {
   };
 };
 
-export function isLocalTzzbSource(source: WorkbenchSource): source is LocalTzzbSource {
+export function isLocalTzzbSource(source: Pick<WorkbenchSource, "kind">): source is LocalTzzbSource {
   return source.kind === "plugin:tzzb" && "tzzb" in source;
 }
 

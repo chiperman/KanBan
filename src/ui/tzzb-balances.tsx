@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { tzzbIssueFromDiagnosticCode, type TzzbIssue, type TzzbSnapshot } from "@/shared/tzzb-preview";
 import { sourceRecoveryAction, sourceSyncStatus } from "./asset-source-status";
 import { PositionAmount } from "./holdings/table";
@@ -25,10 +26,10 @@ function quoteNote({ tzzb, quoteValuation, sync }: LocalTzzbSource) {
     "；不替代同花顺账本";
 }
 
-export function TzzbBalances({ snapshot: preview, account, issue: connectionIssue, attemptAt }: (
+export function TzzbBalances({ snapshot: preview, account, issue: connectionIssue, attemptAt, switcher }: (
   | { snapshot: TzzbSnapshot; issue: TzzbIssue | null; account?: never }
   | { account: LocalTzzbSource; snapshot?: never; issue?: never }
-) & { attemptAt?: number | null }) {
+) & { attemptAt?: number | null; switcher?: ReactNode }) {
   const { showSensitiveInfo: visible } = useWorkbenchDisplayPreferences();
   const snapshot = account ? account.tzzb : preview;
   const { syncedAt, available } = snapshot;
@@ -52,6 +53,7 @@ export function TzzbBalances({ snapshot: preview, account, issue: connectionIssu
           {account ? <h1><SourceSymbol source={account} />同花顺 <small>{broker}</small></h1>
             : <h2><SourceSymbol source={{ kind: "plugin:tzzb" }} />{broker}</h2>}
           {stale && <span className="tzzb-stale" role="status"><VibeIcon name="clock" still />账本待更新</span>}
+          {switcher}
         </div>
         <small>{syncedAt ? <>同花顺同步于 <time dateTime={new Date(syncedAt).toISOString()}>
           {formatShanghaiDateTime(new Date(syncedAt))}

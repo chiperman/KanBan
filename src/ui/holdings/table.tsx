@@ -165,8 +165,7 @@ function MarketCells({ row, total, visible }: { row: Position | HoldingGroup; to
   const ratio = visible && share(value, total);
   return <>
     <td className="slim-quantity">{!visible ? "••••••" : quantity == null ? "—" : formatAssetQuantity(quantity)}</td>
-    <td>{!visible ? "••••••" : price != null && holding ?
-      <AssetFinancialValue>{formatAssetUnitPrice(price, holding.assetClass)}</AssetFinancialValue> : "—"}</td>
+    <td><PositionPrice row={row} visible={visible} /></td>
     <td>{visible && value == null ? holding?.valuation.status === "quote-unavailable" ? "暂无报价" : holding?.valuation.status === "unvalued" ? "未估值" : "无法折算" :
       <PositionAmount value={value} visible={visible} />}</td>
     <td>{ratio ? <div className="slim-share"><i><span style={{ width: ratio.width + "%" }} /></i>{ratio.label}</div> : "—"}</td>

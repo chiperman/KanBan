@@ -59,10 +59,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const name = assetSourceDisplayName(source);
   const review = visible && balanceReview(records);
   const range = useAssetTrendRange(trend ?? { preset: manual ? "all" : "1m", customRange: null });
-  const heading = <>
-    <div className="slim-actions">
-      <h1><SourceSymbol source={source} />{name}</h1>
-      <Popover>
+  const switcher = <Popover>
         <PopoverTrigger render={<VibeButtonSurface size="compact" variant="text">切换账户<VibeIcon name="chevron" /></VibeButtonSurface>} />
         <PopoverContent className="source-selector account-switcher" aria-label="切换账户" side="bottom" align="start" sideOffset={8} collisionPadding={12}>
           <VibeSearchField fieldId="account-source-query" label="搜索账户" hideLabel placeholder="搜索账户" value={search} onValueChange={setSearch} />
@@ -73,14 +70,18 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
           </VibeButton>)}
           {!filtered.length && <p className="slim-empty">没有匹配的账户</p>}</div>
         </PopoverContent>
-      </Popover>
+      </Popover>;
+  const heading = <>
+    <div className="slim-actions">
+      <h1><SourceSymbol source={source} />{name}</h1>
+      {switcher}
     </div>
     {manual && <VibeButton type="button" variant="outline" onClick={() => setEditing(undefined)}>
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
   return <div className="slim-account slim-section slim-enter">
       {tzzb ? <>
-        <TzzbBalances account={tzzb} attemptAt={Date.parse(source.sync.lastAttemptAt)} />
+        <TzzbBalances account={tzzb} switcher={switcher} attemptAt={Date.parse(source.sync.lastAttemptAt)} />
         {children}
         <small>本地展示已替代手工 A 股余额，未改动历史记录或收益账本。</small>
       </> : <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}

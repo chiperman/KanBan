@@ -11,7 +11,7 @@ import {
 import { longbridgeQuoteSymbols, quoteSelector } from "@/domain/longbridge-symbols";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import { tzzbQuoteSymbols } from "@/domain/tzzb-holdings";
-import { applyTzzbQuotes, isLocalTzzbSource, validTzzbQuoteTime } from "./tzzb-sources";
+import { applyTzzbQuotes, isLocalTzzbSource, validTzzbQuoteTime, type LocalTzzbSource } from "./tzzb-sources";
 import type { AssetSourceSummary } from "@/server/ports";
 
 export type LongbridgeRealtimeState =
@@ -38,19 +38,18 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
   const latest = useRef({ key: "", quotes: new Map<string, Map<string, ReceivedQuote>>(), dirty: false, publishedAt: -Infinity });
   const stateRef = useRef(state);
   stateRef.current = state;
-  const local = sources.find(isLocalTzzbSource);
-  const localId = local && isLocalTzzbSource(local) && !local.sync.error && local.lifecycle !== "disconnected" &&
-    sources.some(source => source.kind === "longbridge" && source.lifecycle !== "disconnected") ? local.id : undefined;
-  const subscriptionKey = useMemo(() => {
+  const { subscriptionKey, localId } = useMemo(() => {
+    const local = sources.find((source): source is T & LocalTzzbSource =>
+      isLocalTzzbSource(source) && !source.sync.error && source.lifecycle !== "disconnected");
     const entries = sources.flatMap(source =>
       source.kind === "longbridge" && source.lifecycle !== "disconnected"
         ? longbridgeQuoteSymbols(source.snapshot.holdings).map(symbol => [source.id, source.accountId, symbol])
         : []);
-    if (localId && local && isLocalTzzbSource(local)) {
-      for (const symbol of tzzbQuoteSymbols(local.tzzb)) entries.push([localId, local.accountId, symbol]);
-    }
-    return entries.length ? JSON.stringify(entries.sort()) : "";
-  }, [sources, local, localId]);
+    const extra = local && sources.some(source => source.kind === "longbridge" && source.lifecycle !== "disconnected")
+      ? tzzbQuoteSymbols(local.tzzb) : [];
+    if (local) for (const symbol of extra) entries.push([local.id, local.accountId, symbol]);
+    return { subscriptionKey: entries.length ? JSON.stringify(entries.sort()) : "", localId: extra.length ? local?.id : undefined };
+  }, [sources]);
 
   useEffect(() => {
     if (latest.current.key !== subscriptionKey) {
