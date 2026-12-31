@@ -4,40 +4,71 @@ import { Dialog, DialogContent } from "@ui-sdk/react/dialog";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { offsetDay } from "@/domain/calendar-day";
 import type { AssistantState, Reading, Turn } from "@/shared/assistant";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { useWorkbenchDisplayPreferences } from "../workbench-display-preferences";
 import { useAssetRefresh } from "../asset-refresh-provider";
+import { useNarrowViewport } from "../vibe/use-narrow-viewport";
+import { VibeDisclosure } from "../vibe/vibe-disclosure";
 import { VibeButton } from "../vibe/vibe-button";
 import { VibeIcon, type VibeIconName } from "../vibe/vibe-icon";
 import { VibeSearchField, VibeSelect } from "../vibe/vibe-field";
 import { VibeCheckbox } from "../vibe/vibe-choice-control";
 import { formatShanghaiDateTime } from "../shanghai-date-time";
 import { AccessChanged, request, type Request } from "./client";
-import { describe, issue, type Query } from "./selection";
-import { Analysis, asQuery, Evidence, Summary, type View } from "./reading";
+import { changeKind, describe, issue, kinds, type Query } from "./selection";
+import { Analysis, asQuery, Evidence, type View } from "./reading";
 import { Conditions } from "./conditions";
 import { Models, Journal, Briefs, type Entry } from "./tools";
 
-type Pane = "history" | "conditions" | "models" | "journal" | "briefs";
+type Pane = "history" | "conditions" | "models" | "journal" | "briefs" | "consent" | "tools";
 type Thread = {
-  id: string; text: string; model: string | null; query: Query; view: View;
+  id: string; draft: { text: string; suggested?: boolean }; model: string | null; query: Query; view: View;
   reading?: Reading; entry?: Entry; error?: string;
 };
 function fresh(state: AssistantState, currency: Query["selection"]["currency"], turn?: Turn): Thread {
   return {
-    id: turn?.thread ?? crypto.randomUUID(), text: "", model: null, view: { chart: "chart" },
+    id: turn?.thread ?? crypto.randomUUID(), draft: { text: "" }, model: null, view: { chart: "chart" },
     query: turn ? asQuery(turn) : { kind: "overview", selection: {
       scope: { kind: "all" }, currency, start: state.today, end: state.today, trial: null,
     } },
   };
 }
 
-function Icon({ label, name, act }: { label: string; name: VibeIconName; act(): void }) {
-  return <VibeButton size="compact" variant="text" shape="square" aria-label={label} title={label} onClick={act}>
+const desktopQuery = "(min-width: 1024px)";
+const shortcuts = [
+  ["overview", "database"], ["holdings", "book-open"], ["performance", "performance"], ["trend", "calendar"],
+] as const;
+
+function suggestedQuestion({ kind, selection: { start, end, trial } }: Query, today: string) {
+  if (kind === "overview") return "现在总资产是多少？";
+  if (kind === "holdings") return "今天的持仓占比如何？";
+  if (kind === "scenario") {
+    if (!trial) return "";
+    const direction = trial.changePercent < 0 ? "下跌" : "上涨";
+    return `${trial.symbol} ${direction} ${Math.abs(trial.changePercent)}% 后，组合会怎样？`;
+  }
+  const period = end === today && start === offsetDay(today, -6) ? "近 7 天" :
+    start === end ? start : `${start} 至 ${end}`;
+  return period + (kind === "performance" ? "收益是多少？" : "的总资产走势如何？");
+}
+
+function Icon({ label, name, act, pressed }: {
+  label: string; name: VibeIconName; act(): void; pressed?: boolean;
+}) {
+  return <VibeButton size="compact" variant="text" shape="square"
+    aria-label={label} aria-expanded={pressed} title={label} onClick={act}>
     <VibeIcon name={name} />
   </VibeButton>;
 }
+
+const rosette = <svg className="aa-rosette" viewBox="0 0 88 88" fill="currentColor" aria-hidden="true">
+  {Array.from({ length: 32 }, (_, i) => <g key={i} transform={`rotate(${i * 11.25} 44 44)`}>
+    {[0, 1, 2, 3, 4].map(j => <circle key={j} cx={44 + j * 1.35}
+      cy={8 + j * 5.4 + 3.4 * Math.sin(i * Math.PI / 4)} r={1.4 + .47 * Math.sin(j * .8 + i / 4)} />)}
+  </g>)}
+</svg>;
 
 type ModalProps = { onModalChange(active: boolean): void };
 
@@ -79,7 +110,16 @@ function Session({ open, close, denied, onModalChange }: ModalProps & { open: bo
   const [threads, setThreads] = useState<Thread[]>([]);
   const [id, select] = useState("");
   const [expanded, expand] = useState(false);
-  const [chart, mobileChart] = useState(false);
+  const narrow = useNarrowViewport();
+  const [sideOpen, setSideOpen] = useState(true);
+  const [wide, setWide] = useState(() => window.matchMedia(desktopQuery).matches);
+  useEffect(() => {
+    const media = window.matchMedia(desktopQuery);
+    const resize = () => setWide(media.matches);
+    resize();
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
   const [pane, setPane] = useState<Pane | null>(null);
   const [editing, edit] = useState<Query>();
   const [pending, setPending] = useState("");
@@ -93,7 +133,16 @@ function Session({ open, close, denied, onModalChange }: ModalProps & { open: bo
   const turns = state?.turns.filter(t => t.thread === id).sort((a,b) => a.at.localeCompare(b.at)) ?? [];
   const reading = thread?.reading ?? turns.at(-1);
   const busy = !!pending;
-  const modal = open && (expanded || !!pane);
+  const desktop = expanded && wide;
+  const sidebar = desktop && sideOpen;
+  const journalStep = pane === "journal" && (thread?.entry?.receipt ?? thread?.entry?.proposal?.id);
+  const modal = open && (expanded || narrow || !!pane);
+  useLayoutEffect(() => {
+    if (desktop && pane === "history") {
+      setPane(null);
+      setSideOpen(true);
+    }
+  }, [desktop, pane]);
   useLayoutEffect(() => {
     if (!modal) return;
     onModalChange(true);
@@ -122,12 +171,13 @@ function Session({ open, close, denied, onModalChange }: ModalProps & { open: bo
 
   useLayoutEffect(() => {
     if (!open) return;
-    if (!pane) panel.current?.focus({ preventScroll: true });
-    else panel.current?.querySelector<HTMLElement>(".ap-drawer button")?.focus();
-  }, [open, pane, id, expanded]);
+    const target = pane ? panel.current?.querySelector<HTMLElement>(pane === "history" ? "#aa-search" : ".aa-drawer button") :
+      narrow ? panel.current : input.current;
+    (target ?? panel.current)?.focus({ preventScroll: !pane });
+  }, [open, pane, id, expanded, narrow, journalStep]);
   useLayoutEffect(() => {
     const el = messages.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) el.scrollTop = thread?.error ? el.scrollHeight : 0;
   }, [open, id, turns.length, thread?.reading, thread?.error]);
   useEffect(() => {
     if (!open) { setPane(null); filter(""); edit(undefined); }
@@ -158,7 +208,8 @@ function Session({ open, close, denied, onModalChange }: ModalProps & { open: bo
     }
   }
   function switchTo(next: string) {
-    select(next); setPane(null); mobileChart(false); filter("");
+    select(next); setPane(null); filter("");
+    if (!narrow) input.current?.focus();
   }
   const create = () => {
     const t = fresh(state, currency);
@@ -177,127 +228,170 @@ function Session({ open, close, denied, onModalChange }: ModalProps & { open: bo
   } };
   const failure = thread.error && <p role="alert" className="aa-error">{thread.error}</p>;
   const sendQuestion = (includeHistory: boolean, includeQuestion: boolean) => run(async () => {
-    const turn = await send({ action: "send", ...thread.query, question: thread.text.trim(), thread: id,
+    const turn = await send({ action: "send", ...thread.query, question: thread.draft.text.trim(), thread: id,
       model: model?.id ?? null, includeHistory: !!model && includeHistory, includeQuestion: !!model && includeQuestion });
     update(s => s && { ...s, turns: [...s.turns, turn] });
-    patch(t => ({ reading: undefined, view: { chart: "chart" }, text: t.text === thread.text ? "" : t.text }));
+    // 即使重新输入了相同文字，也只清除发起请求时的那一份草稿。
+    patch(t => ({ reading: undefined, view: { chart: "chart" },
+      draft: t.draft === thread.draft && t.query === thread.query ? { text: "" } : t.draft }));
   });
+  // 条件编辑仅同步自动问题，快捷提问和试算追问还可填入空白输入框。
+  const applyQuery = (query: Query, prefill: boolean) => {
+    const draft = thread.draft.suggested || (prefill && !thread.draft.text.trim()) ?
+      { text: suggestedQuestion(query, state.today), suggested: true } : thread.draft;
+    patch({ query, draft, error: undefined });
+  };
   const analysis = reading && <Analysis reading={reading} view={thread.view} change={view => patch({ view })}
     follow={query => {
-      patch({ query, text: thread.text.trim() || !query.selection.trial ? thread.text :
-        `${query.selection.trial.symbol} 涨跌 ${query.selection.trial.changePercent}% 后，组合会怎样？` });
-      mobileChart(false);
+      applyQuery(query, true);
       requestAnimationFrame(() => input.current?.focus());
     }} />;
-  const drawer = pane && <aside className="ap-drawer aa-stack" aria-label="助手工具">
-    <div className="ap-row"><b>资产助手</b><Icon label="返回对话" name="close" act={() => setPane(null)} /></div>
-    {failure}
-    {pane === "history" && <>
-      <h2>历史会话</h2>
-      <VibeSearchField label="搜索会话" fieldId="aa-search" value={search} onValueChange={filter} hideLabel placeholder="搜索会话" />
-      <History threads={threads} state={state} search={search} id={id} select={switchTo} />
-    </>}
-    {pane === "conditions" && editing && <Conditions query={editing} state={state} change={edit} question={thread.text}
-      apply={() => { patch({ query: editing, error: undefined }); setPane(null); }} />}
-    {pane === "models" && <Models {...tools} />}
-    {pane === "briefs" && <Briefs {...tools} />}
-    {pane === "journal" && <Journal {...tools} entry={entry} change={entry => patch({ entry })} recorded={dataChanged} />}
-  </aside>;
-  const content = <section ref={panel} className="ap-panel" tabIndex={-1} aria-label="资产助手" data-split={expanded} data-chart={chart}
-      onKeyDown={e => {
+  const disabled = busy || !!valid || !thread.draft.text.trim();
+  const description = describe(thread.query, state.accounts);
+  const history = <>
+    <h2>历史会话</h2>
+    <VibeSearchField label="搜索会话" fieldId="aa-search" value={search} onValueChange={filter} hideLabel placeholder="搜索会话" />
+    <History threads={threads} state={state} search={search} id={id} select={switchTo} />
+  </>;
+  function toggleHistory() {
+    filter("");
+    if (!desktop) setPane("history");
+    else {
+      setSideOpen(!sideOpen);
+      if (!sideOpen) requestAnimationFrame(() => panel.current?.querySelector<HTMLInputElement>("#aa-search")?.focus());
+    }
+  }
+  const newChat = <VibeButton variant="primary" onClick={create}><VibeIcon name="plus" />新对话</VibeButton>;
+  const last = turns.at(-1);
+  const current = reading && "id" in reading ? turns.find(t => t.id === reading.id) : undefined;
+  const previous = turns.filter(t => t !== current);
+  const empty = !reading;
+  const question = (t: Turn) => <>
+    <p className="ap-ask aa-text">{t.question}</p>
+    <small>{t.modelName || "仅本机"} · {formatShanghaiDateTime(t.at)}</small>
+    <p className="aa-text">{t.answer}</p>
+    {t.warning && <p role="status">{t.warning}</p>}
+  </>;
+
+  return <Dialog defaultOpen modal={modal} dismissible={false}>
+    <DialogContent inline className="aa-owner" data-mode={expanded || narrow ? "full" : "float"}
+      aria-label="资产助手" initialFocus={() => panel.current}>
+      <section ref={panel} className="aa-panel" tabIndex={-1} onKeyDown={e => {
         if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing ||
           e.currentTarget.querySelector('[aria-expanded="true"][aria-haspopup]')) return;
         if (pane) setPane(null);
-        else if (expanded) { expand(false); mobileChart(false); }
+        else if (expanded && !narrow) expand(false);
         else close();
       }}>
-      <section className="ap-chat" inert={!!pane} aria-hidden={!!pane || undefined}>
-        <header className="ap-chat-head">
-          <h2>资产助手</h2>
-          <div className="ap-tools">
-            <Icon name="clock" label="历史会话" act={() => { filter(""); setPane("history"); }} />
-            <Icon name="plus" label="新对话" act={create} />
-            <Icon name="eye" label="隐藏助手和工作台信息" act={toggleSensitiveInfo} />
-            <Icon name="fullscreen" label={expanded ? "收回浮窗" : "展开分析"}
-              act={() => { expand(!expanded); mobileChart(false); }} />
-            <Icon name="minus" label="收起助手" act={close} />
-          </div>
-        </header>
-        <div className="ap-conversation">
-          <div className="ap-messages" ref={messages} key={id}>
-            {!turns.length && !thread.reading && <div className="aa-welcome">
-              <h2>想了解哪些资产？</h2>
-              <p>输入问题后核对查询条件，也可以只在本机查数。</p>
-              <VibeButton size="compact" onClick={openConditions}>选择范围和动作</VibeButton>
-            </div>}
-            {turns.map(turn => <article className="aa-turn" key={turn.id}>
-              <p className="ap-ask aa-text">{turn.question}</p>
-              <small>{turn.modelName || "仅本机"} · {formatShanghaiDateTime(turn.at)}</small>
-              <p className="aa-text">{turn.answer}</p>
-              {turn.warning && <p role="status">{turn.warning}</p>}
-              <Evidence reading={turn} accounts={state.accounts} />
-              {reading !== turn && <VibeButton size="compact" variant="text" onClick={() => patch({ reading: turn, view: { chart: "chart" } })}>查看此轮数据</VibeButton>}
-            </article>)}
-            {expanded && thread.reading && <section className="ap-live">
-              <small>{"id" in thread.reading ? "历史数据" : "本机查询"} · {describe(asQuery(thread.reading), state.accounts)}</small>
-              <Summary reading={thread.reading} />
-              <Evidence reading={thread.reading} accounts={state.accounts} />
-            </section>}
-            {reading && !expanded && <section className="ap-live">
-              <small>{describe(asQuery(reading), state.accounts)}</small>
-              {analysis}
-              {thread.reading && <Evidence reading={reading} accounts={state.accounts} />}
-            </section>}
-            {failure}
-          </div>
-          {busy && <small role="status">{pending === id ? "正在处理，请稍候…" : "其他会话正在处理，可先编辑草稿。"}</small>}
-          <div className="aa-actions">
-            <VibeButton variant="text" size="compact" onClick={() => setPane("briefs")}>简报</VibeButton>
-            <VibeButton variant="text" size="compact" onClick={() => setPane("journal")}>记一笔</VibeButton>
-            <VibeButton variant="text" size="compact" onClick={() => setPane("models")}>模型设置</VibeButton>
-            {expanded && <VibeButton className="aa-mobile" size="compact" variant="text" onClick={() => mobileChart(true)}>图表</VibeButton>}
-          </div>
-          <div className="ap-composer">
-            <VibeButton variant="text" size="compact" wrap onClick={openConditions}>
-              <VibeIcon name="sliders" />{describe(thread.query, state.accounts)}
-            </VibeButton>
-            <Textarea ref={input} aria-label="问题草稿" rows={1} autoComplete="off" spellCheck={false} maxLength={4000}
-              value={thread.text} onValueChange={text => patch({ text })} placeholder="输入问题…" />
-            <div className="ap-row">
-              <VibeSelect fieldId="aa-model" variant="compact" hideLabel label="本轮模型"
-                options={[{ label: "仅本机", value: "local" }, ...state.models.map(m => ({ label: m.name, value: m.id }))]}
-                value={model?.id ?? "local"} onValueChange={v => patch({ model: v === "local" ? null : v })} />
-              <VibeButton size="compact" disabled={busy || !!valid} onClick={() => run(async () => {
-                const reading = await send({ action: "query", ...thread.query });
-                patch({ reading, view: { chart: "chart" } });
-              })}>本机查询</VibeButton>
-              {!model && <VibeButton size="compact" variant="primary" disabled={busy || !!valid || !thread.text.trim()}
-                onClick={() => sendQuestion(false, false)}>{pending === id ? "处理中" : "发送"}</VibeButton>}
+        {sidebar && <aside className="aa-side aa-stack" aria-label="历史会话" inert={!!pane}>
+          <div className="aa-brand">{rosette}<b>资产助手</b></div>
+          {newChat}
+          {history}
+        </aside>}
+        <div className="aa-body" inert={!!pane}>
+          <header className="aa-head">
+            <Icon name={desktop ? "panel-right" : "clock"} pressed={desktop ? sidebar : pane === "history"}
+              label={desktop ? sidebar ? "收起历史会话" : "展开历史会话" : "历史会话"} act={toggleHistory} />
+            {!sidebar && <h2>资产助手</h2>}
+            <div className="ap-tools">
+              {!sidebar && <Icon name="plus" label="新对话" act={create} />}
+              <Icon name="eye" label="隐藏助手和工作台信息" act={toggleSensitiveInfo} />
+              {desktop ? <VibeButton variant="text" size="compact" onClick={() => expand(false)}>
+                <VibeIcon name="shrink" />返回小窗
+              </VibeButton> : !narrow && <Icon name={expanded ? "shrink" : "fullscreen"} label={expanded ? "返回小窗" : "全屏"}
+                act={() => expand(!expanded)} />}
+              <Icon name="minus" label="收起助手" act={close} />
             </div>
-            {valid && <small>{valid}</small>}
-            {model && <Consent key={JSON.stringify([id, model.id, thread.query, thread.text, pane])}
-              name={model.name} disabled={busy || !!valid || !thread.text.trim()} send={sendQuestion} />}
+          </header>
+          <div className="aa-chat" data-empty={empty}>
+            <div className="aa-messages" ref={messages} key={id} role="region" aria-label="对话内容" tabIndex={0}>
+              {empty && <div className="aa-welcome">
+                {rosette}
+                <h2>想了解哪些资产？</h2>
+                <div className="aa-shortcuts">
+                  {shortcuts.map(([kind, icon]) =>
+                    <VibeButton key={kind} size="compact" onClick={() => {
+                      const query = changeKind(thread.query, kind, state.today);
+                      if (kind === "performance" || kind === "trend") {
+                        query.selection.start = offsetDay(state.today, -6);
+                        query.selection.end = state.today;
+                      }
+                      applyQuery(query, true);
+                      input.current?.focus();
+                    }}><VibeIcon name={icon} />{kinds[kind]}</VibeButton>)}
+                </div>
+              </div>}
+              {!!previous.length && <VibeDisclosure key={current?.id ?? "local"} summary={`${current && current !== last ? "其他对话" : "前面的对话"} · ${previous.length} 轮`}>
+                {previous.map(turn => <article className="aa-turn" key={turn.id}>
+                  {question(turn)}
+                  <Evidence reading={turn} accounts={state.accounts} />
+                  <VibeButton size="compact" variant="text" onClick={() => patch({ reading: turn, view: { chart: "chart" } })}>
+                    查看此轮数据
+                  </VibeButton>
+                </article>)}
+              </VibeDisclosure>}
+              {reading && <article className="aa-turn">
+                {current && question(current)}
+                <small>{current ? current !== last && "历史数据 · " : "本机查询 · "}{describe(asQuery(reading), state.accounts)}</small>
+                <section className="aa-analysis">{analysis}</section>
+                <Evidence reading={reading} accounts={state.accounts} />
+                {last && reading !== last && <VibeButton size="compact" variant="text"
+                  onClick={() => patch({ reading: undefined, view: { chart: "chart" } })}>返回最新一轮</VibeButton>}
+              </article>}
+              {failure}
+            </div>
+            <div className="aa-compose">
+              {busy && <small role="status">{pending === id ? "正在处理，请稍候…" : "其他会话正在处理，可先编辑草稿。"}</small>}
+              {valid && <small role="status">{valid}</small>}
+              <VibeButton className="aa-condition" variant="text" size="compact" title={description} onClick={openConditions}>
+                <VibeIcon name="sliders" /><span>{description}</span>
+              </VibeButton>
+              <Textarea ref={input} aria-label="问题草稿" rows={1} autoComplete="off" spellCheck={false} maxLength={4000}
+                value={thread.draft.text} onValueChange={text => patch({ draft: { text } })} placeholder="输入问题…" />
+              <div className="aa-actions">
+                <Icon name="more-horizontal" label="打开工具" act={() => setPane("tools")} />
+                <VibeSelect fieldId="aa-model" variant="compact" hideLabel label="本轮模型"
+                  options={[{ label: "仅本机", value: "local" }, ...state.models.map(m => ({ label: m.name, value: m.id }))]}
+                  value={model?.id ?? "local"} onValueChange={v => patch({ model: v === "local" ? null : v })} />
+                <VibeButton variant="text" size="compact" disabled={busy || !!valid} onClick={() => run(async () => {
+                  const reading = await send({ action: "query", ...thread.query });
+                  patch({ reading, view: { chart: "chart" } });
+                })}>本机查询</VibeButton>
+                <VibeButton size="compact" variant="primary" shape={model ? "default" : "square"}
+                  aria-label={model ? "核对发送" : "发送"} title={model ? "核对发送" : "发送"} disabled={disabled}
+                  onClick={() => model ? setPane("consent") : sendQuestion(false, false)}>
+                  {model ? "核对发送" : <VibeIcon name="arrow-up" />}
+                </VibeButton>
+              </div>
+            </div>
           </div>
         </div>
-        {expanded && <section className="ap-analysis" inert={!!pane} aria-hidden={!!pane || undefined} aria-label="分析">
-          <div className="ap-row ap-section"><h2>数据分析</h2>
-            <VibeButton className="aa-mobile" size="compact" onClick={() => mobileChart(false)}>返回对话</VibeButton>
-          </div>
-          {reading ? <>
-            <p>{describe(asQuery(reading), state.accounts)}</p>
-            {analysis}
-            <Evidence reading={reading} accounts={state.accounts} />
-          </> : <p>查询后在这里查看数据与依据。</p>}
-        </section>}
+        {pane && !(desktop && pane === "history") && <div className="aa-overlay">
+          <section className="aa-drawer aa-stack" role="dialog" aria-modal="true" aria-label="助手工具" key={pane}>
+            <Icon label="返回对话" name="close" act={() => setPane(null)} />
+            {failure}
+            {pane === "history" && <>{history}{newChat}</>}
+            {pane === "tools" && <>
+              <h2>工具</h2>
+              <VibeButton onClick={() => setPane("briefs")}><VibeIcon name="file-text" />简报</VibeButton>
+              <VibeButton onClick={() => setPane("journal")}><VibeIcon name="book-open" />记一笔</VibeButton>
+              <VibeButton onClick={() => setPane("models")}><VibeIcon name="settings" />模型设置</VibeButton>
+            </>}
+            {pane === "conditions" && editing && <Conditions query={editing} state={state} change={edit} question={thread.draft.text}
+              apply={() => { applyQuery(editing, false); setPane(null); }} />}
+            {pane === "models" && <Models {...tools} />}
+            {pane === "briefs" && <Briefs {...tools} />}
+            {pane === "journal" && <Journal {...tools} entry={entry} change={entry => patch({ entry })} recorded={dataChanged} />}
+            {pane === "consent" && model && <>
+              <h2>核对发送</h2>
+              <p>{description}</p>
+              <p className="aa-text">{thread.draft.text}</p>
+              <Consent key={JSON.stringify([id, model.id, thread.query, thread.draft.text])} name={model.name} disabled={disabled}
+                send={(history, question) => { setPane(null); sendQuestion(history, question); }} />
+            </>}
+          </section>
+        </div>}
       </section>
-      {drawer && <><div aria-hidden="true" className="ap-scrim" onClick={() => setPane(null)} />{drawer}</>}
-    </section>;
-  if (!expanded && !pane) return <div className="ap-preview aa-owner" data-mode="float">{content}</div>;
-  return <Dialog defaultOpen modal dismissible={false}>
-    <DialogContent className="ap-preview aa-owner" data-mode={expanded ? "expanded" : "float"}
-      aria-label={pane ? "助手工具" : "资产助手"} finalFocus={() => panel.current}
-      initialFocus={() => panel.current?.querySelector<HTMLElement>(".ap-drawer button") ?? panel.current}>
-      {content}
     </DialogContent>
   </Dialog>;
 }
@@ -323,12 +417,14 @@ function History({ threads, state, search, id, select }: {
 }) {
   const items = threads.map((t, i) => {
     const turns = state.turns.filter(v => v.thread === t.id);
-    const title = t.text.trim() || turns.at(-1)?.question || (t.reading && describe(asQuery(t.reading), state.accounts)) ||
-      (t.entry && (t.entry.receipt ? "已记账" : "记账草稿"));
-    if (!title || ![title, ...turns.map(v => v.question)].some(v => v.toLowerCase().includes(search.trim().toLowerCase()))) return null;
-    return <VibeButton key={t.id} wrap variant={id === t.id ? "outline" : "text"}
+    const title = t.draft.text.trim() || turns.at(-1)?.question || (t.reading && describe(asQuery(t.reading), state.accounts)) ||
+      (t.entry ? t.entry.receipt ? "已记账" : "记账草稿" : "新对话");
+    const label = (t.draft.text.trim() ? "草稿" : "会话") + " " + String(threads.length - i).padStart(2, "0");
+    if (![label, title, ...turns.map(v => v.question)].some(v => v.toLowerCase().includes(search.trim().toLowerCase()))) return null;
+    return <VibeButton key={t.id} wrap variant="text" className="aa-item"
       aria-current={id === t.id ? "true" : undefined} onClick={() => select(t.id)}>
-      {t.text.trim() ? "草稿" : "会话"} {threads.length - i} · {Array.from(title).slice(0, 40).join("")}
+      <small>{label}{id === t.id && "　当前"}</small>
+      {Array.from(title).slice(0, 40).join("")}
     </VibeButton>;
   });
   return items.some(Boolean) ? items : <p>{search ? "没有匹配的会话" : "暂无历史会话"}</p>;
