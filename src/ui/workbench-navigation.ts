@@ -1,3 +1,4 @@
+import { portfolioReturn } from "./portfolio-navigation";
 import { managedRecordsHref } from "./investment-books/navigation";
 
 export const PRIMARY_DESTINATIONS = [
@@ -30,9 +31,21 @@ export function settingsHref(href: string, from: string) {
   return path + (path.includes("?") ? "&" : "?") + "from=" + encodeURIComponent(from) + (anchor ? "#" + anchor : "");
 }
 
-// App Router 会把首次加载的锚点缓存进路由。仅重访该地址时按链接原样导航，避免重新展开已收起的设置。
-export function revisitAnchoredSettings(href: string, entry = performance.getEntriesByType("navigation")[0]?.name) {
-  if (!href.startsWith("/settings?") || !entry) return false;
+export function settingsHrefFromLocation(href: string) {
+  const { pathname, search, hash } = window.location;
+  const from = pathname === SETTINGS_DESTINATION.href
+    ? new URLSearchParams(search).get("from")
+    : pathname + search + hash;
+  return settingsHref(href, portfolioReturn(from, "/"));
+}
+
+export function revisitAnchoredSettings(href: string, entry?: string) {
+  return href.startsWith("/settings?") && revisitsAnchoredEntry(href, entry);
+}
+
+// App Router 会复用首次加载的锚点，重访同一路由时可能重复追加锚点或展开已收起的设置。
+export function revisitsAnchoredEntry(href: string, entry = performance.getEntriesByType("navigation")[0]?.name) {
+  if (!entry) return false;
   const initial = new URL(entry);
   return Boolean(initial.hash) && initial.pathname + initial.search === href.split("#")[0];
 }

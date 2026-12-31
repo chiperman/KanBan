@@ -8,14 +8,12 @@ import { useRouter } from "next/navigation";
 
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
 import { useTzzbSource } from "./tzzb-display";
-import { portfolioReturn } from "./portfolio-navigation";
-import { revisitAnchoredSettings, settingsHref, QUICK_COMMANDS, COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
+import { revisitAnchoredSettings, settingsHrefFromLocation, QUICK_COMMANDS, COMMAND_SHORTCUTS, WORKBENCH_DESTINATIONS } from "@/ui/workbench-navigation";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { type AssetRefreshRegistration, useAssetRefresh } from "@/ui/asset-refresh-provider";
 import { VibeButtonSurface } from "@/ui/vibe/vibe-button";
 import { VibeIcon, type VibeIconName } from "@/ui/vibe/vibe-icon";
-import { VibeTooltip } from "@/ui/vibe/vibe-tooltip";
 
 interface WorkbenchCommand {
   id: string;
@@ -27,9 +25,7 @@ interface WorkbenchCommand {
 
 function commandHref(href: string) {
   const destination = new URL(href, window.location.origin);
-  if (destination.pathname === "/settings" && window.location.pathname === "/settings") {
-    return settingsHref(href, portfolioReturn(new URLSearchParams(window.location.search).get("from"), "/"));
-  }
+  if (destination.pathname === "/settings") return settingsHrefFromLocation(href);
   if (destination.pathname !== "/performance" || window.location.pathname !== destination.pathname) return href;
   const params = new URLSearchParams(window.location.search);
   for (const key of ["book"]) {
@@ -173,21 +169,19 @@ export function CommandMenu({
 
   return (
     <Dialog open={open} onOpenChange={(next) => next ? show(triggerRef.current) : close()}>
-      <VibeTooltip label="快捷命令 · ⌘K / Ctrl K" side="right">
-        <DialogTrigger
-          ref={triggerRef}
-          className="command-menu-trigger"
-          aria-label="打开快捷命令"
-          aria-keyshortcuts="Meta+K Control+K"
-          render={
-            <VibeButtonSurface variant="outline">
-              <VibeIcon name="search" />
-              <span className="workbench-control-label">搜索</span>
-              <kbd>⌘K</kbd>
-            </VibeButtonSurface>
-          }
-        />
-      </VibeTooltip>
+      <DialogTrigger
+        ref={triggerRef}
+        className="command-menu-trigger"
+        aria-label="打开快捷命令"
+        aria-keyshortcuts="Meta+K Control+K"
+        render={
+          <VibeButtonSurface variant="outline">
+            <VibeIcon name="search" />
+            <span className="workbench-control-label">搜索</span>
+            <kbd>⌘K</kbd>
+          </VibeButtonSurface>
+        }
+      />
       <DialogBackdrop className="command-menu-backdrop" />
       <DialogContent
         ref={contentRef}

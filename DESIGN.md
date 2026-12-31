@@ -19,7 +19,7 @@
 
 ## 颜色与状态
 
-[主题](src/ui/theme-switcher.tsx)支持跟随系统、浅色和深色。应用使用本地 Radix 色阶，通过[语义 Token](src/app/design-tokens.css)表达用途，页面不硬编码色值。根节点的 `.dark` 和 `data-theme` 同步。切换主题时同时检查正文、弹层、图表和图标。
+[主题](src/ui/theme-switcher.tsx)支持跟随系统、浅色和深色。应用使用本地 Radix 色阶，通过[语义 Token](src/app/design-tokens.css)表达用途，页面不硬编码色值。顶栏和通用设置共享主题。首屏用 `data-theme-choice` 标记所选模式，根节点的 `.dark` 和 `data-theme` 同步反映实际明暗。演示不读取或写入已保存的主题。切换主题时同时检查正文、弹层、图表和图标。
 
 | 场景 | 使用原则 |
 | --- | --- |

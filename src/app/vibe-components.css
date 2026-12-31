@@ -2012,7 +2012,10 @@ body:has(.page-locked)::before {
   background: transparent;
 }
 :is(.workbench-tools-panel, .trend-period-menu) .vibe-button:is(:hover,:focus-visible,[aria-current="page"]),
-.workbench-tools-trigger[aria-expanded="true"] { background: var(--raised); }
+.workbench-tools-trigger:is([aria-expanded="true"], [aria-current="page"]) {
+  background: var(--raised);
+  color: var(--primary);
+}
 .trend-period-menu .vibe-button {
   justify-content: space-between;
   font-size: var(--vibe-type-caption);
@@ -2071,8 +2074,8 @@ body:has(.page-locked)::before {
   padding-block-start: var(--vibe-space-1);
   border-block-start: 0.5px solid var(--line);
 }
-[data-portfolio] .portfolio-actions .vibe-select--compact { min-width: 0; }
-[data-portfolio] .portfolio-actions .vibe-select .vibe-select__trigger {
+.workbench-shell .portfolio-actions .vibe-select--compact { min-width: 0; }
+.workbench-shell .portfolio-actions .vibe-select .vibe-select__trigger {
   display: flex;
   justify-content: space-between;
   min-height: var(--vibe-control-height-compact);
@@ -2081,7 +2084,7 @@ body:has(.page-locked)::before {
   border-color: var(--line);
   border-radius: var(--r-md);
 }
-[data-portfolio] .portfolio-actions .vibe-select__trigger:is(:hover,:focus-visible,[aria-expanded="true"]) {
+.workbench-shell .portfolio-actions .vibe-select__trigger:is(:hover,:focus-visible,[aria-expanded="true"]) {
   border-color: var(--secondary);
 }
 .vibe-select__signal {

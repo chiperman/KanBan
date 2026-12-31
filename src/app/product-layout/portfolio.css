@@ -263,7 +263,7 @@
     width:auto;
   }
   [data-portfolio] .portfolio-actions .workbench-page-header__actions > * {width:auto;flex:none;}
-  [data-portfolio] .portfolio-actions .vibe-select__trigger {min-width:var(--vibe-space-24);}
+  .workbench-shell .portfolio-actions .vibe-select__trigger {min-width:var(--vibe-space-24);}
 }
 
 .portfolio-source-summary {

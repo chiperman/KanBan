@@ -701,7 +701,7 @@
 .workbench-shell .workbench-sidebar {
   position: static;
   width: 100%;
-  flex-direction: row;
+  flex-flow: row wrap;
   align-items:center;
   padding: var(--vibe-space-2) var(--header-gutter);
   gap: var(--header-gap);
@@ -732,7 +732,7 @@
   margin-inline-start: 0;
 }
 
-.workbench-shell .workbench-sidebar > .workbench-utilities > :is(.vibe-tooltip, .workbench-tools-trigger),
+.workbench-shell .workbench-sidebar > .workbench-utilities > .vibe-tooltip,
 .workbench-shell .workbench-sidebar .workbench-utility-primary > .vibe-tooltip,
 .workbench-shell .workbench-sidebar .workbench-privacy-toggle.vibe-button {
   flex: 0 0 var(--vibe-control-height);
@@ -769,11 +769,15 @@
   }
 }
 @media (min-width: 1024px) {
-  .workbench-shell .workbench-sidebar .workbench-utility-primary .workbench-command,
-  .workbench-shell .workbench-sidebar .workbench-utility-primary .workbench-command .vibe-tooltip {
+  .workbench-shell .workbench-sidebar .workbench-utility-primary .workbench-command {
     width: auto;
   }
 }
+html[data-theme="dark"] .theme-toggle .theme-toggle__moon,
+html:not([data-theme="dark"]) .theme-toggle .theme-toggle__sun {
+  display: none;
+}
+
 .page-settings:not(.page-demo) {
   max-width: 1136px;
   margin-inline: auto;

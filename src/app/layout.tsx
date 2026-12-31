@@ -9,7 +9,7 @@ import "./command-menu.css";
 import "./product-layout.css";
 import "./vibe-components.css";
 import { HoldingsHistoryProvider } from "@/ui/holdings/navigation";
-import { ThemeInitializer } from "@/ui/theme-switcher";
+import { ThemeProvider } from "@/ui/theme-switcher";
 import { THEME_BOOTSTRAP_SCRIPT } from "@/ui/theme-bootstrap";
 import { AssetRefreshProvider } from "@/ui/asset-refresh-provider";
 import { DisplayFontPreload } from "@/ui/display-font-preload";
@@ -48,8 +48,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             initialSensitiveInfoPreference={initialSensitiveInfoPreference}
           >
             <AssetRefreshProvider>
-              <ThemeInitializer />
-              <HoldingsHistoryProvider>{children}</HoldingsHistoryProvider>
+              <ThemeProvider>
+                <HoldingsHistoryProvider>{children}</HoldingsHistoryProvider>
+              </ThemeProvider>
             </AssetRefreshProvider>
           </WorkbenchDisplayPreferencesProvider>
         </body>
