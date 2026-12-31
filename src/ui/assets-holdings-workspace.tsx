@@ -15,6 +15,8 @@ import { AssetFinancialValue, assetTotalTransition } from "./asset-financial-val
 import { createHoldingSearch } from "./asset-holding-display";
 import { formatAssetAmount } from "./asset-price-display";
 import { AssetGlobalRefreshControl } from "./asset-refresh-controls";
+import { useTzzbConnection } from "./tzzb-connection";
+import { TzzbAccounts, tzzbName } from "./tzzb-overview";
 import { AddSourceLink } from "./assets-header";
 import { AccountDirectory } from "./holdings/account-directory";
 import { VibeSegmentedControl } from "./vibe/vibe-segmented-control";
@@ -122,7 +124,16 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
   const accounts = visible ? [...liveSources].sort((a,b) => compareNullableDecimalDescending(totals.get(a.id) ?? null, totals.get(b.id) ?? null)) : liveSources;
   const positions = useMemo(() => positionsFor(liveSources, manualRecords, currentDay, currency),
     [liveSources, manualRecords, currentDay, currency]);
-  const validSelection = selected.filter(id => liveSources.some(row => row.id === id));
+  // Keep local read-only accounts out of the valuation, FX and history inputs.
+  const connection = useTzzbConnection();
+  const local = connection.state.phase === "connected" ? connection.state.status.assets?.accounts ?? [] : [];
+  const options = local.map((account, index) => ({
+    id: "tzzb:" + account.key,
+    name: tzzbName + " · " + (visible && account.name || account.kind + " " + (index + 1)),
+  }));
+  const validSelection = selected.filter(id => liveSources.some(row => row.id === id) ||
+    options.some(row => row.id === id) ||
+    (id.startsWith("tzzb:") && connection.state.phase === "idle" && !connection.state.checked));
   if (validSelection.length !== selected.length) setSelected(validSelection);
   const base = useMemo(() => !directory && selected.length
     ? liveSources.filter(row => selected.includes(row.id)) : liveSources, [directory, selected, liveSources]);
@@ -185,20 +196,41 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
   const parentName = nav.parent?.position ? allGroups.find(row => row.key === nav.parent?.position)?.label ?? "资产详情"
     : parentSource ? assetSourceDisplayName(parentSource) : "资产";
   const common = { currency, visible, scheme, groups, onPosition, onSource };
+  const terms = (directory ? directoryQuery : query).toLowerCase().split(/\s+/).filter(Boolean);
+  const localRows = local.flatMap((account, i) => {
+    const { id, name } = options[i];
+    if (!directory && selected.length && !selected.includes(id)) return [];
+    const label = (name + " " + account.kind + " 证券 投资账本").toLowerCase();
+    const remaining = terms.filter(word => !label.includes(word));
+    if (!remaining.length) return [account];
+    if (directory || !visible || !account.balance) return [];
+    const holdings = account.balance.holdings?.filter(row => remaining.every(word =>
+      [row.code, row.name].join(" ").toLowerCase().includes(word)));
+    return holdings?.length ? [{ ...account, balance: { ...account.balance, holdings } }] : [];
+  });
+  const showLocal = !view && connection.state.phase !== "idle" &&
+    (directory || !category || category === "证券") &&
+    (localRows.length > 0 || (!local.length && (directory || !selected.length) &&
+      terms.every(word => (tzzbName + " 证券 投资账本").toLowerCase().includes(word))));
+  const localList = showLocal && <TzzbAccounts key={mode} mode={mode} connection={connection}
+    accounts={localRows} today={currentDay} visible={visible} />;
+  const count = groups.length + (showLocal && visible ? localRows.reduce((n, a) => n + (a.balance?.holdings?.length ?? 0), 0) : 0);
+  const showTotal = !showLocal || (eligible.length > 0 && (!matching || groups.length > 0));
   const table = <div className="slim-section">
     <header className="slim-row">
-      <h2>{source ? "账户持仓" : "持仓"} <small>{groups.length} 项</small></h2>
+      <h2>{source ? "账户持仓" : "持仓"} {(!showLocal || (visible && count > 0)) && <small>{count} 项</small>}</h2>
       <div className="slim-actions">
         <VibeSearchField label="搜索持仓" hideLabel fieldId="assets-holding-query"
           placeholder={source ? "搜索持仓" : "搜索代码、名称或账户"} value={search} onValueChange={source ? setAccountQuery : setQuery} />
-        {!source && visible && <VibeButton type="button" variant="outline" aria-pressed={small}
-          title={`隐藏市值低于 10 ${currency} 的持仓`} onClick={() => setSmall(!small)}>
-          {small && <VibeIcon name="check" />}隐藏小额
+        {!source && visible && eligible.length > 0 && <VibeButton type="button" variant="outline" aria-pressed={small}
+          title={`隐藏组合中市值低于 10 ${currency} 的持仓`} onClick={() => setSmall(!small)}>
+          {small && <VibeIcon name="check" />}{showLocal ? "隐藏组合小额" : "隐藏小额"}
         </VibeButton>}
       </div>
     </header>
-    <HoldingsTable {...common} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
-      table={holdingsTable} />
+    {localList}
+    {(!showLocal || groups.length > 0) && <HoldingsTable {...common} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
+      table={holdingsTable} />}
   </div>;
   const heading = <div className="slim-row">
     {nav.direct ? <ReturnLink href={from}/> :
@@ -231,26 +263,28 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
         </div>
         <div className="slim-actions">
           <VibeLink variant="outline" href="/asset-sources"><VibeIcon name="database" still />来源管理</VibeLink>
-          {!directory && <SourceSelector sources={accounts} selected={selected} totals={totals} visible={visible}
+          {!directory && (accounts.length > 0 || options.length > 0) && <SourceSelector sources={accounts} local={options} selected={selected} totals={totals} visible={visible}
             initialOpen={picker} onVisit={onSource} onChange={ids => { setSelected(ids); setCategory(null); }} />}
           <AddSourceLink />
         </div>
       </header>
-      <div className="slim-row slim-stats">
-        <div className="slim-total">
-          <div className="slim-actions"><small>{matching ? "匹配市值" : !directory && (selected.length || category) ? "筛选合计" : "资产总额"} · {currency}
+      {(directory || showTotal) && <div className="slim-row slim-stats">
+        {showTotal && <div className="slim-total">
+          <div className="slim-actions"><small>{matching ? "匹配市值" : !directory && (selected.length || category) ? "筛选合计" : "资产总额"}{showLocal && "（不含 TZZB）"} · {currency}
             {(!matching && filtered.incomplete) && "（估值不完整）"}</small>
             <AssetGlobalRefreshControl sources={eligible} currentDay={currentDay} onSource={onSource} hideSourceNames={!visible} />
           </div>
           <div><AssetFinancialValue>{!visible ? "••••••" : total == null ? "—" :
             <VibeLiveCounter value={formatAssetAmount(total)} animate transition={assetTotalTransition(currency)} />}</AssetFinancialValue></div>
-        </div>
+        </div>}
         {directory ? <VibeSearchField label="搜索账户" fieldId="account-directory-query" hideLabel placeholder="搜索账户"
           value={directoryQuery} onValueChange={setDirectoryQuery} /> : <CategoryStrip sources={base} selected={category} onChange={setCategory} valuation={distribution} visible={visible} />}
-      </div>
+      </div>}
       <PortfolioRealtimeNotice />
-      {liveSources.length ? directory ? <AccountDirectory sources={accounts} groups={allGroups} manualRecords={manualRecords}
-        query={directoryQuery} totals={totals} total={portfolioTotal} currency={currency} visible={visible} onSource={onSource} /> : table : <p className="slim-empty">添加账户后，可以在这里查看持仓。</p>}
+      {liveSources.length || connection.state.phase !== "idle" ? directory ? <>
+        {localList}
+        <AccountDirectory sources={accounts} hasLocal={showLocal} groups={allGroups} manualRecords={manualRecords}
+        query={directoryQuery} totals={totals} total={portfolioTotal} currency={currency} visible={visible} onSource={onSource} /></> : table : <p className="slim-empty">添加账户后，可以在这里查看持仓。</p>}
     </>}
   </section>;
 }

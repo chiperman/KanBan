@@ -21,7 +21,7 @@ export function TzzbInstructions({ full = false }: { full?: boolean }) {
       </li>
       {full && <li>
         <strong>返回 KanBan 查看连接状态</strong>
-        <p>「已连接」表示授权和 MCP 连接验证通过。在总览同步和查看余额、持仓。可在「管理连接」中验证连接、重新授权或断开连接。</p>
+        <p>「已连接」表示授权和 MCP 连接验证通过。在来源管理同步，在资产页和总览按账户查看余额、持仓。可在「管理连接」中验证连接、重新授权或断开连接。</p>
         <VibeLink href={tzzbManagement} target="_blank" rel="noopener noreferrer" variant="text" size="compact">
           查看已授权应用<VibeIcon name="arrow-up-right" />
         </VibeLink>

@@ -13,8 +13,9 @@ import { VibeSearchField } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
 import { categories, categoryOf, share, type SourceCategory } from "./model";
 
-export function SourceSelector({ sources, selected, totals, visible, initialOpen, onChange, onVisit }: {
+export function SourceSelector({ sources, local, selected, totals, visible, initialOpen, onChange, onVisit }: {
   sources: WorkbenchSource[];
+  local: { id: string; name: string }[];
   selected: string[];
   totals: Map<string, string>;
   visible: boolean;
@@ -25,6 +26,8 @@ export function SourceSelector({ sources, selected, totals, visible, initialOpen
   const [open, setOpen] = useState(initialOpen);
   const [query, setQuery] = useState("");
   const filtered = sources.filter(row => assetSourceDisplayName(row).toLowerCase().includes(query.trim().toLowerCase()));
+  const readOnly = local.filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const singleLocal = selected.length === 1 && local.find(row => selected.includes(row.id));
   const single = selected.length === 1 && sources.find(row => selected.includes(row.id));
   function changeOpen(value: boolean) {
     setOpen(value);
@@ -32,12 +35,12 @@ export function SourceSelector({ sources, selected, totals, visible, initialOpen
   }
   return <Popover open={open} onOpenChange={changeOpen}>
     <PopoverTrigger render={<VibeButtonSurface variant="text" className="source-selector-trigger">
-      <VibeIcon name="holdings" still /><span>{single ? assetSourceDisplayName(single) : selected.length ? `已选 ${selected.length} 个账户` : "全部账户"}</span>
+      <VibeIcon name="holdings" still /><span>{singleLocal ? singleLocal.name : single ? assetSourceDisplayName(single) : selected.length ? `已选 ${selected.length} 个账户` : "全部账户"}</span>
       <VibeIcon name="chevron" still />
     </VibeButtonSurface>} />
     <PopoverContent className="source-selector" aria-label="选择账户" side="bottom" align="end" sideOffset={8} collisionPadding={12}>
       <VibeSearchField fieldId="source-selector-query" hideLabel label="搜索账户" placeholder="搜索账户" value={query} onValueChange={setQuery} />
-      <div className="slim-row"><small>{selected.length ? `已选 ${selected.length} 个账户` : `全部账户 · ${sources.length}`}</small>
+      <div className="slim-row"><small>{selected.length ? `已选 ${selected.length} 个账户` : `全部账户 · ${sources.length + local.length}`}</small>
         <VibeButton type="button" variant="text" size="compact" disabled={!selected.length} onClick={() => onChange([])}>清空筛选</VibeButton></div>
       <div className="source-options">
         {filtered.map(source => {
@@ -53,7 +56,14 @@ export function SourceSelector({ sources, selected, totals, visible, initialOpen
             </VibeButton>
           </div>;
         })}
-        {!filtered.length && <p className="slim-empty">{query.trim() ? "没有匹配的账户" : "暂无账户"}</p>}
+        {readOnly.map(({ id, name }) => <div className="source-option" key={id}>
+          <VibeCheckbox checked={selected.includes(id)} aria-label={`筛选 ${name}`}
+            onCheckedChange={next => onChange(next ? [...selected, id] : selected.filter(key => key !== id))} />
+          <VibeButton type="button" variant="text" onClick={() => { changeOpen(false); onChange([id]); }}>
+            <span>{name}</span><small>原币</small><VibeIcon name="arrow-right" />
+          </VibeButton>
+        </div>)}
+        {!filtered.length && !readOnly.length && <p className="slim-empty">{query.trim() ? "没有匹配的账户" : "暂无账户"}</p>}
       </div>
     </PopoverContent>
   </Popover>;
