@@ -10,9 +10,8 @@ import {
 import { trendRangeBounds } from "@/domain/investment-performance-trend";
 import { latestBalanceReview, parseManualAssetRecordDay } from "@/domain/manual-asset-records";
 import { projectTotalAssetTrendObservations } from "@/domain/total-asset-trend";
-import { latestReportingRates } from "@/domain/valuation";
 import type { AppServices } from "@/server/app-services";
-import { portfolioHistory, readCommon, revision, type Common, type History } from "@/server/portfolio-inputs";
+import { bookRatesByDay, portfolioHistory, readCommon, revision, type Common, type History } from "@/server/portfolio-inputs";
 import type { OwnerSession } from "@/server/ports";
 import type { PageSearchParams } from "@/server/auth/canonical-origin";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
@@ -78,9 +77,7 @@ async function performanceData(
     ledgers: INVESTMENT_BOOKS.map(({ id }) => ({
       bookId: id, automaticValues: automaticBookValues(id, valuationMembers, scoped, currentDay, records, historyDays),
     })),
-    ratesByDay: Object.fromEntries(scoped.map(({ observation }) => [
-      observation.day, latestReportingRates(observation.exchangeRates),
-    ])),
+    ratesByDay: bookRatesByDay(scoped),
     snapshots: withCalendar ? calendarBalances(inputs) : undefined,
     unassignedCashflows: unassigned.size
       ? (await services.investmentCashflows.list()).filter(flow => unassigned.has(flow.id)) : [],

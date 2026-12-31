@@ -1,8 +1,17 @@
 import { isIsoInstant } from "@/shared/guards";
 import { decimalCompare } from "@/domain/decimal";
-import { convertCurrencyAmount, longbridgeReferenceRates } from "@/domain/valuation";
+import { convertCurrencyAmount, latestReportingRates, longbridgeReferenceRates, type ReportingCurrency } from "@/domain/valuation";
 import type { AssetExchangeRate, AssetSnapshot } from "@/domain/assets";
 import type { InvestmentCashflow, InvestmentCashflowCurrency, InvestmentCashflowInput } from "@/domain/investment-cashflows";
+
+// 只用所查日的汇率。当天另与本机最新观察按货币对择新，历史不借用今天的报价。
+export function bookConversion(
+  currency: ReportingCurrency, history: Record<string, AssetExchangeRate[]>, today: string, live: AssetExchangeRate[],
+) {
+  const current = latestReportingRates([...live, ...(history[today] ?? [])]);
+  return (amount: string, native: string, day: string) =>
+    convertCurrencyAmount(amount, native, currency, day === today ? current : history[day] ?? []);
+}
 
 export type InvestmentCashflowRateSource = {
   kind: string;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { analyzeInvestmentBook, createInvestmentBookIntervalAnalyzer, type BookViewState } from "@/domain/investment-books";
-import { valueInvestmentCashflow } from "@/domain/investment-performance";
+import { bookConversion, valueInvestmentCashflow } from "@/domain/investment-performance";
 
 test("资金账本以长桥参考汇率保存三币种可用值，缺失汇率时不伪造折算", () => {
   const valued = valueInvestmentCashflow(
@@ -118,4 +118,16 @@ test("没有初始投入事实时不把全部资产误判为投资盈亏", () =>
   assert.deepEqual(interval("2026-08-05"), {
     total: "16000", netCashflow: null, profit: null, returnRatio: null,
   });
+});
+
+test("账本期末折算只查所选日，当日按新旧选择正反向报价", () => {
+  const today = "2026-08-03";
+  const rate = { baseCurrency: "USD", quoteCurrency: "CNY", rate: "7", source: "test", observedAt: "2026-08-01T08:00:00Z" };
+  const convert = bookConversion("CNY", { "2026-08-01": [rate], [today]: [rate] }, today, [
+    { ...rate, baseCurrency: "CNY", quoteCurrency: "USD", rate: "0.125", observedAt: "2026-08-03T05:00:00Z" },
+  ]);
+  assert.equal(convert("10", "USD", "2026-08-01"), "70");
+  assert.equal(convert("10", "USD", "2026-08-02"), null);
+  assert.equal(convert("10", "USD", today), "80");
+  assert.equal(convert("10", "HKD", today), null);
 });

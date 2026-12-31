@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { cryptoHistoryMembers } from "@/domain/crypto-history";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { projectSourceHistory } from "@/domain/source-history-projection";
-import { scopeAssetObservations } from "@/domain/total-asset-trend";
+import { latestReportingRates } from "@/domain/valuation";
+import { scopeAssetObservations, type ScopedObservations } from "@/domain/total-asset-trend";
 import type { AppServices } from "@/server/app-services";
 import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation, OwnerSession } from "@/server/ports";
 import { workbenchSource } from "@/server/workbench-pages";
@@ -39,14 +40,27 @@ async function readHistory(services: AppServices, common: Common, includeInRevis
     services.dailyAssetSnapshots.listTrendObservations(),
     services.dailyAssetSnapshots.listImportedSourceHistoryObservations(),
   ]);
+  return {
+    revision: revision(common, includeInRevision ? [observations, imported] : undefined),
+    ...projectPortfolioHistory(common, observations, imported),
+  };
+}
+
+export function projectPortfolioHistory(
+  common: Pick<Common, "sources" | "currentDay" | "state" | "manualRecords">,
+  observations: DailyAssetTrendObservation[], imported: ImportedAssetSourceHistoryObservation[],
+) {
   const { sources, currentDay, state: { members }, manualRecords } = common;
   const scoped = scopeAssetObservations({ observations, sources, currentDay, members, manualRecords });
   const historyDays = projectSourceHistory(scoped, imported, "book");
   const valuationMembers = cryptoHistoryMembers(members, imported, observations);
-  return {
-    revision: revision(common, includeInRevision ? [observations, imported] : undefined),
-    scoped, imported, historyDays, valuationMembers,
-  };
+  return { scoped, imported, historyDays, valuationMembers };
+}
+
+export function bookRatesByDay(scoped: ScopedObservations) {
+  return Object.fromEntries(scoped.map(({ observation }) => [
+    observation.day, latestReportingRates(observation.exchangeRates),
+  ]));
 }
 
 export type History = Awaited<ReturnType<typeof readHistory>> & {
