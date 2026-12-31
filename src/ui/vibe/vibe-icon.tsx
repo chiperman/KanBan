@@ -1,3 +1,5 @@
+import MessageCircle from "kubai-icons-react/line/icons/message-circle";
+import Minus from "kubai-icons-react/line/icons/minus";
 import Settings from "kubai-icons-react/line/icons/settings";
 import LogOut from "kubai-icons-react/line/icons/log-out";
 import ChevronDown from "kubai-icons-react/line/icons/chevron-down";
@@ -31,6 +33,8 @@ import Card from "kubai-icons-react/line/icons/credit-card";
 import Plugin from "kubai-icons-react/line/icons/puzzle";
 
 const icons = {
+  assistant: MessageCircle,
+  minus: Minus,
   settings: Settings,
   logout: LogOut,
   chevron: ChevronDown,
