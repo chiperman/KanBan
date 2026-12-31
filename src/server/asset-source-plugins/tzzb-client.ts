@@ -54,14 +54,14 @@ type Save = (credentials: TzzbCredentials) => Promise<void>;
 type Accept = (credentials: TzzbCredentials, snapshot: TzzbSnapshot) => Promise<void>;
 type ReadResult = Extract<TzzbEvent, { phase: "result" | "error" }>;
 
-function workerFor(writer?: { accept: Accept } | { save: Save; renewing: () => Promise<void> }) {
+function workerFor(writer?: ({ accept: Accept } | { save: Save }) & { beforeExchange: () => Promise<void> }) {
   const pkg = bundledPluginPackages(bundledPluginRoot()).find(p => p.manifest.id === "plugin:tzzb");
   if (!pkg?.available() || pkg.manifest.capabilities.length !== 1 ||
     pkg.manifest.capabilities[0] !== "extension.call" || pkg.manifest.configuration?.length) throw new Error();
   return new PluginSession(pkg, undefined, undefined, async (method, input) => {
     if (writer && "accept" in writer && method === "tzzb.save" && isRecord(input)) {
       await writer.accept(credentialsFrom(input.credentials), parseTzzbSnapshot(input.snapshot));
-    } else if (writer && "renewing" in writer && method === "tzzb.renewing" && input === null) await writer.renewing();
+    } else if (writer && method === "tzzb.exchanging" && input === null) await writer.beforeExchange();
     else if (writer && "save" in writer && method === "tzzb.save") await writer.save(credentialsFrom(input));
     else throw new Error("不允许此凭证操作");
     return null;
@@ -85,7 +85,7 @@ function parseResult(result: unknown): ReadResult {
 }
 
 export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) => void,
-  consent: TzzbConsent, expectedAccount: string | undefined, accept: Accept): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
+  consent: TzzbConsent, expectedAccount: string | undefined, beforeExchange: () => Promise<void>, accept: Accept): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
   const { manualOnly, confirmedUnnamed } = consent;
   const site = localTzzbSite();
   if (!site || manualOnly !== localTzzbManualOnly()) return { phase: "error", issue: "consent" };
@@ -97,7 +97,7 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
     void worker?.invoke("extension.call", { method: "cancelWeb", input: null }, ctx).catch(() => {});
   };
   try {
-    worker = workerFor({ accept: async (credentials, holdings) => {
+    worker = workerFor({ beforeExchange, accept: async (credentials, holdings) => {
       signal.throwIfAborted();
       if (manualOnly !== localTzzbManualOnly() || (!holdings.brokerNamed && !confirmedUnnamed)) throw new Error();
       if (!finishing || manualOnly !== (credentials.refresh === null) || (expectedAccount && credentials.accountId !== expectedAccount)) throw new Error();
@@ -131,8 +131,8 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
   }
 }
 
-export async function syncTzzb(input: TzzbCredentials, renewing: () => Promise<void>, save: Save) {
-  const worker = workerFor({ save, renewing });
+export async function syncTzzb(input: TzzbCredentials, beforeExchange: () => Promise<void>, save: Save) {
+  const worker = workerFor({ save, beforeExchange });
   try {
     return parseResult(await worker.invoke("extension.call", { method: "sync", input }, context(180_000), 180_000));
   } finally { worker.close(); }

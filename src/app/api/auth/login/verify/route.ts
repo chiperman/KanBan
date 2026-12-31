@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       counter: authenticationInfo.newCounter,
     });
 
-    const token = createSession("owner", services.clock.now());
+    const token = createSession("owner", services.clock.now(), origin);
     const headers = new Headers();
     headers.append("Set-Cookie", sessionCookieHeader(token, request));
     headers.append("Set-Cookie", clearChallengeCookieHeader(request));

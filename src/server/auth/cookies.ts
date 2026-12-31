@@ -29,7 +29,7 @@ export function clearSessionCookieHeader(request: Request): string {
   return `${SESSION_COOKIE}=; ${SESSION_COOKIE_BASE}${transportAttribute(request)}; Max-Age=0`;
 }
 
-export function readCookie(request: Request, name: string): string | null {
+export function readCookie(request: { headers: Pick<Headers, "get"> }, name: string): string | null {
   const header = request.headers.get("cookie");
   if (!header) return null;
   for (const part of header.split(";")) {

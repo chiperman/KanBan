@@ -151,6 +151,7 @@ async function introspect(auth: string, token: string, kind: TokenKind,
 export type Outcome = { ok: boolean; lines: string[]; snapshot?: TzzbSnapshot; issue?: TzzbIssue; diagnostic?: TzzbDiagnostic };
 export type SaveGrant = (credentials: TzzbCredentials) => Promise<void>;
 export type PreviewMode = {
+  beforeExchange: () => Promise<void>;
   production: boolean;
   expectedAccount?: string;
   manualOnly: boolean;
@@ -538,6 +539,11 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
     const binding = typeof mode === "object" ? mode : {
       manualOnly: typeof mode !== "function", confirmedUnnamed: false,
     };
+    if (typeof mode === "object") {
+      signal.throwIfAborted();
+      try { await mode.beforeExchange(); }
+      catch { return { ok: false, lines: [], issue: "storage", diagnostic: { stage: "storage", category: "failed" } }; }
+    }
     snapshot = await session.open(grant, code, signal, lines, binding);
     if (typeof mode === "object" && snapshot) {
       signal.throwIfAborted();

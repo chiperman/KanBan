@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "TOTP 验证失败" }, { status: 401 });
     }
 
-    const sessionToken = createSession("owner", now);
+    const sessionToken = createSession("owner", now, request.headers.get("origin") ?? undefined);
     const headers = new Headers();
     headers.append("Set-Cookie", sessionCookieHeader(sessionToken, request));
     return Response.json({ ok: true }, { headers });

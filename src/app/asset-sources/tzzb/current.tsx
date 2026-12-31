@@ -14,6 +14,7 @@ export async function withLocalTzzb(sources: WorkbenchSource[], children: ReactN
   const { localTzzbSync } = await import("@/server/asset-source-plugins/tzzb-sync");
   const connection = localTzzbSync();
   await connection.ready;
+  if (!localTzzbPage(await headers())) return children;
   const initial = connection.status();
   return <TzzbDisplay target={{ id: target.id, accountId: target.accountId }} initial={initial}>
     {children}

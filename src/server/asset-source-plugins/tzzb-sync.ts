@@ -98,14 +98,19 @@ class LocalTzzbSync {
     return raw === null || raw === notice ? raw : decode(raw);
   }
 
-  private async commit(previous: Stored, next: Stored) {
+  private async persist(previous: Stored, next: Stored, canCommit?: () => boolean) {
     // CAS compares the decrypted bytes, so every write must use the same
     // field order, including the first rotation after a process restart.
     const encode = (grant: Stored) => grant === notice || grant === null ? grant : JSON.stringify({
       credentials: grant.credentials, phase: grant.phase, renewedAt: grant.renewedAt,
       previousRevocationUnconfirmed: grant.previousRevocationUnconfirmed,
     });
-    if (!(await this.runtime.store.compareAndSet(this.runtime.reference, encode(previous), encode(next)))) throw new Error("同花顺连接已变更");
+    const changed = await this.runtime.store.compareAndSet(this.runtime.reference, encode(previous), encode(next), canCommit);
+    if (!changed) throw new Error("同花顺连接已变更");
+  }
+
+  private async commit(previous: Stored, next: Stored, canCommit?: () => boolean) {
+    await this.persist(previous, next, canCommit);
     if (next === notice || next === null) {
       this.runtime.state = { ...empty(), issue: next === notice ? "revokeLocal" : null };
     } else this.track(next);
@@ -199,11 +204,17 @@ class LocalTzzbSync {
       const previous = stored === notice ? null : stored;
       if (!!previous !== replacing || previous?.phase === "disconnecting") return { phase: "error", issue: "busy" };
       let rejected: TzzbIssue | undefined;
-      // Keep the current grant and snapshot until the plugin has verified the
-      // same account and the host has validated the whole replacement.
-      const failure = await connectTzzb(signal, send, consent, previous?.credentials.accountId, async (credentials, snapshot) => {
-        signal.throwIfAborted();
-        if (saved || !authorized()) throw new Error();
+      const canCommit = () => !signal.aborted && authorized();
+      // A crash after issuance must leave a warning without displacing the old account.
+      const marker: Stored = previous ? { ...previous, previousRevocationUnconfirmed: true } : notice;
+      let exchanging = false;
+      const beforeExchange = async () => {
+        if (exchanging || !canCommit()) throw new Error();
+        await this.persist(stored, marker, canCommit);
+        exchanging = true;
+      };
+      const failure = await connectTzzb(signal, send, consent, previous?.credentials.accountId, beforeExchange, async (credentials, snapshot) => {
+        if (!exchanging || saved || !canCommit()) throw new Error();
         if (this.isOlder(snapshot)) {
           rejected = "older";
           throw new Error();
@@ -211,18 +222,19 @@ class LocalTzzbSync {
         // Persist the warning before revocation so interruption cannot hide it.
         const grant: Grant = { credentials, phase: "active", renewedAt: null,
           ...(stored && { previousRevocationUnconfirmed: true }) };
-        await this.commit(stored, grant);
+        await this.commit(marker, grant, canCommit);
         saved = grant;
         this.stopTimer();
         this.accept(snapshot, credentials);
       });
       if (!saved) {
-        if (failure?.issue === "revokeLocal") {
-          if (!stored) await this.commit(null, notice);
-          else if (previous && !unresolvedRevocation(previous)) {
-            await this.commit(previous, { ...previous, previousRevocationUnconfirmed: true });
+        if (exchanging) {
+          if (!failure || failure.issue === "revokeLocal") {
+            if (previous) this.state.previousRevocationUnconfirmed = true;
+            else this.state.issue = "revokeLocal";
+            return failure ?? { phase: "error", issue: "revokeLocal" };
           }
-          return failure;
+          await this.persist(marker, stored);
         }
         if (rejected) return { phase: "error", issue: rejected };
         return failure ?? { phase: "error", issue: "storage", diagnostic: { stage: "storage", category: "failed" } };

@@ -1,9 +1,12 @@
 import { canReadLongbridgeQuotes } from "@/domain/asset-sources";
 import { tzzbQuoteSymbols, tzzbTarget } from "@/domain/tzzb-holdings";
 import type { AssetSourceDirectory } from "@/server/ports";
+import { localTzzbRequest, localTzzbSession } from "@/server/asset-source-plugins/tzzb-access";
 import { parseConnection } from "./longbridge-connection";
 
-export { localTzzbRequest as localTzzbMarketRequest } from "@/server/asset-source-plugins/tzzb-access";
+export function localTzzbMarketRequest(request: Request) {
+  return localTzzbRequest(request) && localTzzbSession(request.headers);
+}
 
 /** 实时报价和历史图共用同一份已核对持仓，只读取现有快照，不触发同花顺同步。 */
 export async function tzzbMarketData(directory: AssetSourceDirectory) {

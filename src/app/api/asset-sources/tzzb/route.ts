@@ -1,4 +1,4 @@
-import { localTzzbHost, localTzzbRequest, localTzzbManualOnly } from "@/server/asset-source-plugins/tzzb-access";
+import { localTzzbHost, localTzzbRequest, localTzzbSession, localTzzbManualOnly } from "@/server/asset-source-plugins/tzzb-access";
 import { localTzzbSync } from "@/server/asset-source-plugins/tzzb-sync";
 import { readCookie } from "@/server/auth/cookies";
 import { rejectCrossOrigin } from "@/server/auth/request-origin";
@@ -21,6 +21,7 @@ export async function POST(request: Request) {
   const { auth, clock } = getServices();
   if (!token || !(await auth.currentSession())) return new Response(null, { status: 401 });
 
+  if (!localTzzbSession(request.headers)) return new Response(null, { status: 403 });
   const mode = request.headers.get("x-kanban-mode");
   const broker = request.headers.get("x-kanban-broker");
   if ((action === "connect" || action === "reauthorize") &&

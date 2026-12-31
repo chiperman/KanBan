@@ -1,3 +1,5 @@
+import { readCookie } from "@/server/auth/cookies";
+import { lookupSession, SESSION_COOKIE } from "@/server/auth/session";
 import { tzzbSite } from "@/shared/tzzb-preview";
 
 // OAuth returns to a listener on the machine running KanBan. A public
@@ -27,15 +29,24 @@ export function localTzzbHost(headers: Pick<Headers, "get">) {
     headers.get("forwarded") === null;
 }
 
+// Never infer the login origin from a later request. A reverse proxy can
+// rewrite every forwarding header on a navigation without an Origin.
+export function localTzzbSession(headers: Pick<Headers, "get">) {
+  const site = localTzzbSite();
+  const token = readCookie({ headers }, SESSION_COOKIE);
+  return !!site && !!token && lookupSession(token, new Date())?.loginOrigin === site.origin;
+}
+
 export function localTzzbPage(headers: Pick<Headers, "get">) {
   const fetchSite = headers.get("sec-fetch-site");
-  return localTzzbHost(headers) &&
+  return localTzzbHost(headers) && localTzzbSession(headers) &&
     (headers.get("origin") === null || headers.get("origin") === localTzzbSite()?.origin) &&
     (fetchSite === null || fetchSite === "same-origin" || fetchSite === "none");
 }
 
 export function localTzzbRequest({ method, headers }: Request) {
   const origin = headers.get("origin");
-  return (method === "GET" || method === "POST") && localTzzbHost(headers) && headers.get("sec-fetch-site") === "same-origin" &&
+  return (method === "GET" || method === "POST") && localTzzbHost(headers) &&
+    headers.get("sec-fetch-site") === "same-origin" &&
     ((method === "GET" && origin === null) || origin === localTzzbSite()?.origin);
 }
