@@ -1,3 +1,4 @@
+import { sourceTrendFunding } from "@/domain/source-trend-funding";
 import { SqliteAssistantStore } from "./sqlite-assistant-store";
 import { walletRefresh } from "@/server/valuation-scope";
 import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
@@ -258,11 +259,25 @@ export class SqliteDashboardDatabase
   }
 
   async readSourceHistory(query: SourceHistoryQuery) {
-    return this.stores.transactions.read(() => this.stores.readModel.readSourceHistory(query));
+    return this.stores.transactions.read(() => {
+      const { readModel, investmentBooks } = this.stores;
+      const history = readModel.readSourceHistory(query);
+      if (history === null) return null;
+      const funding = sourceTrendFunding(query.sourceId, investmentBooks.stored(),
+        readModel.getSourceInvestmentHistory(query.sourceId), readModel.listSourceInvestmentRecordsSync(query.sourceId));
+      return { history, funding };
+    });
   }
 
   async readSourceDetail(query: AssetSourceDetailQuery) {
-    return this.stores.transactions.read(() => this.stores.readModel.readSourceDetail(query));
+    return this.stores.transactions.read(() => {
+      const detail = this.stores.readModel.readSourceDetail(query);
+      return {
+        ...detail,
+        funding: query.includeHistory === false || !detail.sources.some(source => source.id === query.sourceId) ? [] :
+          sourceTrendFunding(query.sourceId, this.stores.investmentBooks.stored(), detail.investmentHistory, detail.investmentRecords),
+      };
+    });
   }
 
   async listSourceInvestmentRecords(sourceId?: string): Promise<SourceInvestmentRecord[]> {

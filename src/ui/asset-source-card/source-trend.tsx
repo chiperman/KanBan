@@ -13,6 +13,7 @@ import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetTrendPanel, type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { rangeDays } from "@/domain/investment-performance-trend";
+import type { SourceTrendFunding } from "@/domain/source-trend-funding";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { assetSourceTrendModel, indexSourceTrend } from "./source-trend-model";
 import type { AssetSourceView } from "./types";
@@ -32,6 +33,7 @@ export function AssetSourceTrend({
   source,
   account,
   history,
+  funding,
   historyPending,
   historyStatus,
   historyNotice,
@@ -55,6 +57,7 @@ export function AssetSourceTrend({
     holdings?: ReactNode;
   };
   history: SourceTrendEntry[];
+  funding?: SourceTrendFunding[];
   historyPending?: boolean;
   historyStatus?: ReactNode;
   historyNotice?: ReactNode;
@@ -63,17 +66,19 @@ export function AssetSourceTrend({
   showSensitiveInfo: boolean;
   formatAmount: (value: string) => string;
 }) {
-  const { currentDay, firstDay, preset, customRange } = range;
+  const { currentDay, firstDay: firstBalance, preset, customRange } = range;
+  const firstDay = [firstBalance, funding?.[0]?.day].filter(day => day !== undefined).sort()[0];
+  const chartRange = { ...range, firstDay };
   const { trendHistory, manualRecords } = source;
   const isManual = source.kind === "manual";
   const trendCurrency = trendHistory?.currency ?? reportingCurrency;
   const index = useMemo(() => indexSourceTrend(history, isManual ? manualRecords ?? [] : null, trendHistory),
     [history, isManual, manualRecords, trendHistory]);
   const { points, notice, emptyMessage } = useMemo(() => assetSourceTrendModel(
-    index, trendCurrency, rangeDays(preset, currentDay, firstDay, customRange),
-  ), [index, trendCurrency, preset, currentDay, firstDay, customRange]);
+    index, trendCurrency, rangeDays(preset, currentDay, firstDay, customRange), funding,
+  ), [index, trendCurrency, preset, currentDay, firstDay, customRange, funding]);
   const records = points.filter(point => point.observed && point.status === "complete" && point.amount != null);
-  const selection = useTrendSelection(records.map(point => point.day), range, isManual || !account ? "all" : "1m", account?.trend?.selection);
+  const selection = useTrendSelection(records.map(point => point.day), chartRange, isManual || !account ? "all" : "1m", account?.trend?.selection);
   const end = selection.selectedDay ?? customRange?.endDay ?? records.at(-1)?.day;
   const single = selection.from ? undefined : selection.selectedDay;
   const first = selection.from ?? (single ? records.findLast(row => row.day < single)?.day : customRange?.startDay ?? records[0]?.day);
@@ -84,7 +89,7 @@ export function AssetSourceTrend({
   useLayoutEffect(() => {
     if (!account) return;
     account.onTrendChange({ preset, customRange,
-      selection: historyStatus ? account.trend?.selection :
+      selection: historyStatus || historyPending ? account.trend?.selection :
         selection.selectedDay ? { day: selection.selectedDay, from: selection.from } : undefined });
   });
   const historical = !!(selection.selectedDay || customRange);
@@ -109,7 +114,7 @@ export function AssetSourceTrend({
     {display(balance)}
     {delta != null && <span>变动 {display(delta, true)}</span>}
   </div>;
-  const coverageNotice = !historyStatus && showSensitiveInfo && notice && points.some(point => point.amount !== null) &&
+  const coverageNotice = !historyStatus && !historyPending && showSensitiveInfo && notice && points.some(point => point.amount !== null) &&
     <p className="trend-note">{notice}</p>;
   const chart = <section
       className="asset-trend source-trend"
@@ -118,8 +123,10 @@ export function AssetSourceTrend({
       <AssetTrendPanel
         title={isManual && !account ? "手动记录 · 余额走势" : "余额走势"}
         {...selection.chart}
-        range={{ ...selection.chart.range, pending: historyPending }}
+        range={{ ...selection.chart.range, pending: historyPending || selection.chart.range.pending }}
         chartStatus={historyStatus}
+        chartLoading={historyPending}
+        fundingOnAxis
         onHoverDay={setHoverDay}
         selectionSummary={!account && <div className="trend-readout">{readout}{selection.controls}</div>}
         expandedDetails={account && readout}
@@ -136,7 +143,7 @@ export function AssetSourceTrend({
         emptyMessage={emptyMessage ?? (firstDay ? "所选区间无可用趋势" : isManual ? "等待首条记录" : "暂无余额历史")}
         variant="source"
       />
-      {account && !isManual ? <div className="trend-note account-trend-notice">{historyNotice}{coverageNotice}</div> : coverageNotice}
+      {account ? <div className="trend-note account-trend-notice">{historyNotice}{coverageNotice}</div> : coverageNotice}
     </section>;
   return <>
     {account && <>
@@ -152,8 +159,8 @@ export function AssetSourceTrend({
         {isManual && !historical ?
           <article><span>{account.updateLabel}</span><div className="slim-quantity">{account.updated ?? "—"}</div></article> :
           <article><span>{single ? "较上次变化" : "区间变动"}</span>
-            <div className="account-trend-change">{historyStatus ? "—" : display(delta, true)}</div>
-            <small>{historyStatus ? account.updated ? `${account.updateLabel} ${account.updated}` : "—" :
+            <div className="account-trend-change">{historyStatus || historyPending ? "—" : display(delta, true)}</div>
+            <small className="account-trend-range">{historyStatus || historyPending ? account.updated ? `${account.updateLabel} ${account.updated}` : "—" :
               first && end ? dateSpan(first, end) : "需两条完整记录"}</small>
         </article>}
       </div>
@@ -167,7 +174,7 @@ export function AssetSourceTrend({
         onValueChange={setView}
         options={[{ value: "holdings", label: "当前持仓" }, { value: "records", label: "余额记录" }]}
       />
-      {view === "holdings" ? account.holdings : !historyStatus && <BalanceRecords
+      {view === "holdings" ? account.holdings : !historyStatus && !historyPending && <BalanceRecords
         rows={records.flatMap(row => row.amount == null ? [] : [{ day: row.day, amount: row.amount }]).reverse()}
         interaction={interaction} display={display} />}
     </>}

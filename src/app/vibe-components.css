@@ -2569,20 +2569,6 @@ body:has(.page-locked)::before {
   }
 }
 
-.asset-trend-funding-point {
-  display:grid;
-  place-items:center;
-  inline-size:var(--vibe-space-6);
-  block-size:var(--vibe-space-5);
-  padding:0;
-  border:0;
-  border-radius:var(--r-sm);
-  background:none;
-}
-
-button.asset-trend-funding-point {cursor:pointer;}
-button.asset-trend-funding-point:focus-visible {outline:1px solid var(--display);}
-
 /* 资产助手悬浮窗与全屏共用控件 */
 .aa-owner :is(.aa-head, .aa-compose, .aa-shortcuts) .vibe-button { border-radius: var(--r-pill); }
 .aa-owner .aa-head > .vibe-button:first-child { background: var(--surface); }

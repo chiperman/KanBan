@@ -27,6 +27,7 @@ import { LongbridgeAccount, type SourceAccountHistory } from "./asset-source-car
 import { AssetSourceHeader } from "@/ui/asset-source-card/source-header";
 import { AssetSourceTotal } from "@/ui/asset-source-card/source-total";
 import { AssetSourceTrend } from "@/ui/asset-source-card/source-trend";
+import type { SourceTrendFunding } from "@/domain/source-trend-funding";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { ManualAssetHistory } from "@/ui/asset-source-card/manual-asset-history";
 import { AssetSourceHoldings } from "@/ui/asset-source-card/source-holdings";
@@ -38,6 +39,7 @@ export function AssetSourceCard({
   totalAnimationKey,
   source,
   history,
+  funding,
   reportingExchangeRates,
   reportingCurrency,
   onEditRecord,
@@ -55,6 +57,7 @@ export function AssetSourceCard({
   totalAnimationKey?: string;
   source: AssetSourceView;
   history: SourceTrendEntry[];
+  funding: SourceTrendFunding[];
   reportingExchangeRates: AssetExchangeRate[];
   reportingCurrency: ReportingCurrency;
   onEditRecord: (record: ManualAssetRecord) => void;
@@ -109,6 +112,7 @@ export function AssetSourceCard({
         <AssetSourceTrend
           source={source}
           history={history}
+          funding={funding}
           reportingCurrency={reportingCurrency}
           range={trendRange}
           showSensitiveInfo={showSensitiveInfo}

@@ -28,6 +28,7 @@ import type {
 import { SourceSymbol } from "./source-symbol";
 import type { SourceAccountHistory } from "./asset-source-card/longbridge-account";
 import { AssetSourceCard } from "@/ui/asset-source-card";
+import type { SourceTrendFunding } from "@/domain/source-trend-funding";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
@@ -138,6 +139,7 @@ export function AssetSourceDetail({
   firstDay,
   currentDay,
   history,
+  funding,
   profitColorScheme,
   reportingExchangeRates,
   source,
@@ -153,6 +155,7 @@ export function AssetSourceDetail({
   firstDay?: string;
   currentDay: string;
   history: SourceTrendEntry[];
+  funding: SourceTrendFunding[];
   profitColorScheme: ProfitColorScheme;
   reportingExchangeRates: AssetExchangeRate[];
   source: DetailSource;
@@ -256,6 +259,7 @@ export function AssetSourceDetail({
             ? `/asset-sources/${encodeURIComponent(source.id)}/settings`
             : undefined}
           history={history}
+          funding={funding}
           onEditRecord={setEditingRecord}
           onDeleteRecord={(record) => {
             if (destructiveOperation.clearFailure()) setDeletingRecord(record);

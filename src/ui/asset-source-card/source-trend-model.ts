@@ -1,3 +1,4 @@
+import type { SourceTrendFunding } from "@/domain/source-trend-funding";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { cryptoBasisLabel } from "@/domain/crypto-history";
 import { hasDailyAmount } from "@/domain/daily-asset-snapshots";
@@ -30,6 +31,7 @@ export function assetSourceTrendModel(
   { sourceOn, recordOn, bookOn, until }: ReturnType<typeof indexSourceTrend>,
   reportingCurrency: ReportingCurrency,
   trendDays: readonly string[],
+  funding?: SourceTrendFunding[],
 ) {
   const missingRateDays = new Set<string>();
   let missing = 0;
@@ -74,6 +76,13 @@ export function assetSourceTrendModel(
     return { day, amount, observed: !!observation, status,
       ...(observation?.historyBasis && { historyLabel: cryptoBasisLabel[observation.historyBasis] }) };
   });
+  const fundingByDay = new Map<string, SourceTrendFunding[]>();
+  for (const flow of funding ?? []) {
+    const events = fundingByDay.get(flow.day);
+    if (events) events.push(flow);
+    else fundingByDay.set(flow.day, [flow]);
+  }
+  for (const point of points) point.events = fundingByDay.get(point.day);
   const { notice: rateNotice, emptyMessage } = trendRateMessages(missingRateDays, points, reportingCurrency);
   const limits = [
     abnormal && `${abnormal} 天不完整或过期`,

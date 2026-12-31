@@ -25,7 +25,7 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
 
   async readSourceHistory(query: SourceHistoryQuery) {
     const { sources, history } = await this.readSourceDetail(query);
-    return sources.some(source => source.id === query.sourceId) ? history : null;
+    return sources.some(source => source.id === query.sourceId) ? { history, funding: [] } : null;
   }
 
   async readSourceDetail(query: AssetSourceDetailQuery) {
@@ -63,6 +63,7 @@ export class InMemoryAssetSourceDetails implements AssetSourceDetails {
         : [...byDay.keys()].sort()[0],
       investmentHistory: null,
       investmentRecords: [],
+      funding: [],
     });
   }
 

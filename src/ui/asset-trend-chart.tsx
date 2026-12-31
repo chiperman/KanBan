@@ -18,9 +18,10 @@ import { useTrendEntrance } from "./trend-entrance";
 
 type Plot = NonNullable<ReturnType<typeof benchmarkPlot>> | Exclude<ReturnType<typeof valuePlot>, { empty: unknown }>;
 
-export function AssetTrendChart({ entranceKey, pending, reserveSpace, status, ...props }: AssetTrendChartProps & {
+export function AssetTrendChart({ entranceKey, pending, loading, reserveSpace, status, ...props }: AssetTrendChartProps & {
   entranceKey?: string;
   pending?: boolean;
+  loading?: boolean;
   reserveSpace?: boolean;
   status?: ReactNode;
 }) {
@@ -33,17 +34,17 @@ export function AssetTrendChart({ entranceKey, pending, reserveSpace, status, ..
     return benchmarkPlot(input) ?? valuePlot(input);
   }, [ariaLabel, benchmark, currency, currentDay, emptyMessage, formatAmount, historicalSeries,
     fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency]);
-  const ready = !!entranceKey && !pending && !status && !("empty" in plot) &&
+  const ready = !!entranceKey && !pending && !loading && !status && !("empty" in plot) &&
     (hasTrendCurve(plot.values, props.breakOnMissing) ||
       (plot.dataKey === "assets" ? plot.lines.some(line => hasTrendCurve(line.values, false)) :
         !!plot.historical && hasTrendCurve(plot.historical.values, props.breakOnMissing)));
   const entrance = useTrendEntrance(entranceKey, ready);
-  const message = status || ("empty" in plot ? plot.empty : null);
+  const message = status || (loading ? <span role="status">余额历史读取中</span> : ("empty" in plot ? plot.empty : null));
 
   return (
     <div className={`trend-entrance asset-trend-comparison asset-trend-comparison--${variant}`} {...entrance}>
-      {message && (reserveSpace || status ? <TrendChartPlaceholder options={props}>{message}</TrendChartPlaceholder> : message)}
-      {!status && !("empty" in plot) && <>
+      {message && (reserveSpace || status || loading ? <TrendChartPlaceholder options={props} pending={loading}>{message}</TrendChartPlaceholder> : message)}
+      {!loading && !status && !("empty" in plot) && <>
         {benchmark && !benchmark.returnComparison && (
           <div aria-hidden={plot.dataKey !== "assets"} aria-label="已显示曲线" className="investment-performance__benchmark-series">
             <span className="investment-performance__benchmark-series--assets">我的{benchmarkAssetLabel(benchmark)}</span>
@@ -55,8 +56,11 @@ export function AssetTrendChart({ entranceKey, pending, reserveSpace, status, ..
           </div>
         )}
         <TrendChartSurface plot={plot} options={props} />
-        <FundingEventLegend points={plot.data} />
+        {!fundingOnAxis && <FundingEventLegend points={plot.data} />}
       </>}
+      {fundingOnAxis && <div className="asset-trend-event-legend-slot">
+        {!message && !("empty" in plot) && <FundingEventLegend points={plot.data} />}
+      </div>}
     </div>
   );
 }
@@ -67,15 +71,17 @@ function hasTrendCurve(values: (number | null)[], breakOnMissing = false) {
     : values.filter(Number.isFinite).length >= 2;
 }
 
-function TrendChartPlaceholder({ options, children }: { options: AssetTrendChartProps; children: ReactNode }) {
+function TrendChartPlaceholder({ options, children, pending }: { options: AssetTrendChartProps; children: ReactNode; pending?: boolean }) {
   const { height, margin, axisHeight } = trendFrame(options, !!options.animateCurrencyChange);
-  return <div className="total-trend-chart-wrap asset-trend-placeholder" style={{
+  return <div className="total-trend-chart-wrap asset-trend-placeholder" data-loading={pending || undefined} style={{
     minHeight: height,
     "--chart-top": `${margin.top}px`,
     "--chart-right": `${margin.right}px`,
     "--chart-bottom": `${margin.bottom + axisHeight}px`,
+    "--chart-date-axis": `${margin.bottom + axisHeight - (options.fundingOnAxis ? FUNDING_AXIS_HEIGHT : 0)}px`,
     "--chart-left": `${margin.left}px`,
   } as CSSProperties}>
+    {pending && <div aria-hidden="true" className="asset-trend-placeholder__grid"><i /><i /></div>}
     <div className="asset-trend-placeholder__message">{children}</div>
   </div>;
 }
@@ -99,7 +105,7 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
   const frame = trendFrame(options, !!currency);
   const right = valueAxisSide === "right";
   const { chart, probe, width, bounds } = useTrendLayout(frame, plot, days.length, right);
-  const { handlers, hit, preview } = useTrendInteraction(days, bounds, options);
+  const { handlers, hit, preview, hoverFunding } = useTrendInteraction(days, bounds, options);
   const id = useId();
   const dots = `asset-trend-dots-${id}`;
   const glow = showLineGlow ? `${dots}-glow` : undefined;
@@ -154,7 +160,8 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
           )}
         </Surface>
         {emptyReading && <p className="trend-empty asset-trend-no-reading">{emptyReading}</p>}
-        {fundingOnAxis && <FundingAxisMarkers points={plot.data} bounds={bounds} onSelect={onSelectFunding} />}
+        {fundingOnAxis && <FundingAxisMarkers points={plot.data} bounds={bounds} onSelect={onSelectFunding}
+          onHover={hoverFunding} formatAmount={options.formatAmount} masked={isSensitiveHidden} />}
         {hit && <TrendTooltip x={bounds.x(hit.index)} y={hit.y} bounds={bounds}
           detailKey={options.tooltipDetail && options.ariaLabel + days[hit.index]}>
           {plot.tooltip(hit.index, options.tooltipDetail?.(days[hit.index], !!hit.touch))}
