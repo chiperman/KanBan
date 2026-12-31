@@ -9,7 +9,7 @@ import { SnapshotBreakdown, ChangeInsight } from "./daily-overview/snapshot-view
 
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { buildTotalValuation, longbridgeReferenceRates } from "@/domain/valuation";
-import { PortfolioActions } from "@/ui/assets-header";
+import { ReportingCurrencySelect } from "@/ui/assets-header";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeLink } from "@/ui/vibe/vibe-button";
@@ -112,7 +112,7 @@ export function DailyOverviewWorkspace({
   const lastDay = trend.points.at(-1)?.day;
   const visible = lastDay ? available.filter(row => row.day >= trend.points[0].day && row.day <= lastDay) : [];
   const selection = useTrendSelection(visible.map(row => row.day), {
-    ...trendRange, currentDay, firstDay: trend.firstDay,
+    ...trendRange, currentDay, firstDay: trend.firstDay, scope: currency,
   }, "1m", params.get("day") ? { day: params.get("day")!, from: params.get("since") ?? undefined } : undefined);
   const custom = trendRange.customRange;
   const historical = Boolean(selection.selectedDay || custom);
@@ -137,11 +137,9 @@ export function DailyOverviewWorkspace({
   const awaitingUpdate = !historical && currentValuationComplete && !current.complete && !endpoint;
   return (
     <div className="daily-overview" data-portfolio="" data-testid="portfolio-overview-workspace">
-      <WorkbenchPageHeader
-        actionsLabel="总览快捷操作"
-        title="总览"
-        actions={<PortfolioActions onCurrencyChange={selection.reset} />}
-      />
+      {demoMode ? (
+        <WorkbenchPageHeader actionsLabel="总览快捷操作" title="总览" actions={<ReportingCurrencySelect />} />
+      ) : <h1 className="portfolio-page-title">总览</h1>}
 
       {/* 未接入来源时只显示接入入口，避免重复的缺数据分区。 */}
       {overviewEmpty ? (

@@ -8,16 +8,16 @@ import {
   type ReactNode,
   memo,
   useEffect,
-  useLayoutEffect,
   useState,
 } from "react";
 
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
-import { WorkbenchActionSlot } from "./workbench-page-header";
+import { LongbridgeRealtimeStatus } from "./longbridge-realtime-notice";
+import { WorkbenchQuoteStatus, type LongbridgeRealtimeState } from "./use-longbridge-realtime";
 import { PRIMARY_DESTINATIONS, SETTINGS_DESTINATION, settingsHrefFromLocation } from "@/ui/workbench-navigation";
 import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
 import { followSettingsLink } from "@/ui/settings-navigation";
-import { PortfolioActions } from "@/ui/assets-header";
+import { ReportingCurrencySelect } from "@/ui/assets-header";
 import { CommandMenu } from "@/ui/command-menu";
 import { LogoutButton } from "@/ui/logout-button";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
@@ -210,15 +210,7 @@ export function WorkbenchShell({
   const assistantPage = ["/", "/assets", "/performance", "/asset-sources"].includes(pathname);
   const portfolioPage = portfolioToolbar || assistantPage;
   const [assistantModal, setAssistantModal] = useState(false);
-  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
-  const [desktop, setDesktop] = useState(false);
-  useLayoutEffect(() => {
-    const query = window.matchMedia("(min-width: 640px)");
-    const sync = () => setDesktop(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
+  const [quoteState, setQuoteState] = useState<LongbridgeRealtimeState | null>(null);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   useEffect(() => {
@@ -285,16 +277,17 @@ export function WorkbenchShell({
             />
           </div>
         </nav>
-        <div ref={setActionSlot} className="portfolio-actions">
-          {desktop && pathname === SETTINGS_DESTINATION.href && <PortfolioActions />}
+        <div className="portfolio-actions">
+          <LongbridgeRealtimeStatus state={quoteState} />
+          <ReportingCurrencySelect investment={pathname === "/performance"} />
         </div>
         <WorkbenchUtilities sources={refreshRegistration?.sources} refreshEnabled={refreshEnabled} onNavigate={setPendingHref} />
       </aside>
       <div className="workbench-shell-content" inert={assistantModal} aria-hidden={assistantModal || undefined}>
         <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
-          <WorkbenchActionSlot.Provider value={portfolioPage && desktop ? actionSlot : null}>
+          <WorkbenchQuoteStatus value={setQuoteState}>
             {children}
-          </WorkbenchActionSlot.Provider>
+          </WorkbenchQuoteStatus>
         </AssetRefreshAvailabilityProvider>
       </div>
       <nav

@@ -4,7 +4,6 @@ import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type {
   InputHTMLAttributes,
-  ReactNode,
   Ref,
   TextareaHTMLAttributes,
 } from "react";
@@ -102,7 +101,6 @@ export interface VibeSelectProps<Value extends string = string> {
   label: string;
   onValueChange(value: Value): void;
   options: readonly VibeSelectOption<Value>[];
-  status?: ReactNode;
   description?: string;
   value: Value | null;
   variant?: "field" | "compact" | "wide";
@@ -115,7 +113,6 @@ export function VibeSelect<Value extends string>({
   label,
   onValueChange,
   options,
-  status,
   description,
   value,
   variant = "field",
@@ -152,10 +149,8 @@ export function VibeSelect<Value extends string>({
       >
         {description && <span id={fieldId + "-description"} hidden>{description}</span>}
         {hideLabel ? null : <SelectLabel className="vibe-field__label">{label}</SelectLabel>}
-        <SelectTrigger ref={triggerRef} id={fieldId} aria-describedby={[
-          status && fieldId + "-status", description && fieldId + "-description",
-        ].filter(Boolean).join(" ") || undefined} className="vibe-select__trigger" aria-label={hideLabel ? `${label}：${selected?.label ?? "请选择"}` : undefined}>
-          {status && <span className="vibe-select__signal" id={fieldId + "-status"}>{status}</span>}
+        <SelectTrigger ref={triggerRef} id={fieldId} aria-describedby={description ? fieldId + "-description" : undefined}
+          className="vibe-select__trigger" aria-label={hideLabel ? `${label}：${selected?.label ?? "请选择"}` : undefined}>
           <span>{selected?.label ?? "请选择"}</span>
           <span className="vibe-select__chevron" aria-hidden="true" />
         </SelectTrigger>
@@ -169,7 +164,6 @@ export function VibeSelect<Value extends string>({
           collisionPadding={12}
         >
           {description && <div aria-hidden="true" className="vibe-select__description">{description}</div>}
-          {status && <div aria-hidden="true" className="vibe-select__status">{status}</div>}
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value} disabled={option.disabled} className="vibe-select__option">
               <span>{option.label}</span>

@@ -25,7 +25,6 @@ import type {
   ManualAssetRecord,
 } from "@/server/ports";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
-import { PortfolioToolbar } from "@/ui/assets-header";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { bookRequest, RecordSaveOutcomeUnknown } from "@/ui/financial-record-requests";
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
@@ -177,7 +176,6 @@ export function InvestmentBooksWorkspace({
   return (
     <BookReporting.Provider value={reporting}>
     <div className="investment-books slim-section" data-testid="earnings-workspace">
-      <PortfolioToolbar investment />
       <header className="slim-row earnings-header">
         <div className="slim-actions">
           <VibeSegmentedControl label="选择账本" value={bookId ?? "all"}

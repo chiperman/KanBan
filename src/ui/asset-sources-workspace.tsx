@@ -40,7 +40,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
   profitColorScheme: ProfitColorScheme;
 }) {
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const { liveSources, active, state, retry } = useLongbridgeRealtime(sources);
+  const { liveSources, state, retry } = useLongbridgeRealtime(sources);
   const previous = prior[currency];
   const { filter, setFilter, query, setQuery, sort, setSort } = useSourceDirectoryState();
   const rows = useMemo(() => {
@@ -89,7 +89,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
 
   return (
     <section className="source-directory" aria-labelledby="assets-holdings-title">
-      <AssetsHeader realtimeActive={active} realtimeState={state} />
+      <AssetsHeader />
       {cleanupPending ? <VibeNotice role="status" tone="warning">来源数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
       <LongbridgeRealtimeNotice state={state} retry={retry} sourceId={sources.find(source => source.kind === "longbridge" && source.lifecycle !== "disconnected")?.id} />
       {rows.length === 0 ? <p className="assets-holdings__empty">尚未接入资产来源</p> : (

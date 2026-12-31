@@ -8,24 +8,6 @@
 }
 .source-account-heading {margin-bottom:var(--vibe-space-5);}
 .source-account-heading > .vibe-status-tag {flex-shrink:0;}
-@media (max-width:639px) {
-  .page-workbench-destination .slim-toolbar:has(+ .source-account-heading) {
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:var(--vibe-space-2);
-    flex-wrap:wrap;
-    width:100%;
-    margin-bottom:var(--vibe-space-4);
-  }
-  .slim-toolbar:has(+ .source-account-heading) .workbench-page-header__actions,
-  .slim-toolbar:has(+ .source-account-heading) .vibe-select {
-    width:auto;
-    min-width:0;
-    flex:none;
-    margin-inline-start:auto;
-  }
-}
 .source-account-heading__actions {margin-inline-start:auto;}
 .source-account-heading h1 {margin:0;overflow-wrap:anywhere;gap:var(--vibe-space-2);}
 .source-account-heading .portfolio-symbol {width:var(--vibe-space-6);height:var(--vibe-space-6);}

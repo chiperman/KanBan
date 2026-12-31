@@ -59,7 +59,7 @@ function PortfolioSession({ data: initial, Trends }: EntryProps) {
   );
 }
 
-// 报价与连接状态只影响内容和状态控件，工作台外框不订阅行情。
+// 只向顶栏传递连接状态，逐笔报价留在内容区。
 function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends }: EntryProps & {
   initial: PortfolioData;
   pathname: string;

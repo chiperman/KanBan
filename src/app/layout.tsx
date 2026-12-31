@@ -23,8 +23,10 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const storedSensitiveInfoPreference =
-    (await cookies()).get("pad-sensitive-info")?.value;
+  const preferences = await cookies();
+  const currencyCookie = `pad-reporting-currency-${process.env.PORT || "3000"}`;
+  const storedCurrency = preferences.get(currencyCookie)?.value;
+  const storedSensitiveInfoPreference = preferences.get("pad-sensitive-info")?.value;
   const initialSensitiveInfoPreference =
     storedSensitiveInfoPreference === "shown" ||
     storedSensitiveInfoPreference === "hidden"
@@ -45,6 +47,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <body>
           <DisplayFontPreload />
           <WorkbenchDisplayPreferencesProvider
+            currencyCookie={currencyCookie}
+            initialCurrency={storedCurrency === "CNY" || storedCurrency === "HKD" || storedCurrency === "USD" ? storedCurrency : null}
             initialSensitiveInfoPreference={initialSensitiveInfoPreference}
           >
             <AssetRefreshProvider>

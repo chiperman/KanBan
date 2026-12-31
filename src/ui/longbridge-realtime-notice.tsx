@@ -16,24 +16,27 @@ export function PortfolioRealtimeNotice() {
   return <LongbridgeRealtimeNotice state={realtime.state} retry={realtime.retry} sourceId={source?.id} />;
 }
 
-export function LongbridgeRealtimeStatus({ state }: { state: LongbridgeRealtimeState }) {
-  const connecting = state === "idle" || state === "connecting";
-  const label = connecting
-    ? "正在验证实时行情连接"
-    : state === "ready"
-      ? "实时行情已连接"
-      : state === "reconnecting"
-        ? "实时行情重连中"
-        : "实时行情不可用";
+const quoteStatus = {
+  unknown: ["未知", "muted"],
+  idle: ["未连接", "muted"],
+  connecting: ["连接中", "muted"],
+  ready: ["已连接", "success"],
+  reconnecting: ["重连中", "warning"],
+  "authentication-required": ["需登录", "error"],
+  "cli-unavailable": ["不可用", "error"],
+  unavailable: ["不可用", "error"],
+} as const;
 
+export function LongbridgeRealtimeStatus({ state }: { state: LongbridgeRealtimeState | null }) {
+  const [label, tone] = quoteStatus[state ?? "unknown"];
   return (
     <VibeStatusTag
       aria-atomic="true"
       className="longbridge-realtime-status"
       role="status"
-      tone={connecting ? "muted" : state === "ready" ? "success" : state === "reconnecting" ? "warning" : "error"}
+      tone={tone}
     >
-      长桥{label}
+      长桥实时行情 · {label}
     </VibeStatusTag>
   );
 }
