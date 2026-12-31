@@ -9,6 +9,7 @@ import {
   redirectLoopbackIpToLocalhost,
   type PageSearchParams,
 } from "@/server/auth/canonical-origin";
+import { readSourceDirectoryHistory } from "@/server/source-directory";
 import { getServices } from "@/server/composition";
 import { readAssetRefreshState } from "@/server/refresh/asset-refresh-state";
 import { assetRefreshRegistration, readProfitColorScheme } from "@/server/workbench-pages";
@@ -60,17 +61,33 @@ export default async function AssetSourceDetailPage({
     ? manualSourceBookAssetHistory({ state: books, source, currentDay }) : null;
   const firstDay = trendHistory && (!detail.firstDay || trendHistory.firstDay < detail.firstDay)
     ? trendHistory.firstDay : detail.firstDay;
-  const profitColorScheme = await readProfitColorScheme();
+  const longbridge = overview && source.kind === "longbridge";
+  const [profitColorScheme, directory] = await Promise.all([
+    readProfitColorScheme(),
+    longbridge ? readSourceDirectoryHistory(services, sources, currentDay, books.members) : null,
+  ]);
+  function priorForSource(prior: NonNullable<typeof directory>["prior"]["USD"]) {
+    return prior && { day: prior.day, amount: prior.sources.find(([key]) => key === id)?.[1] ?? null };
+  }
 
   return (
     <WorkbenchPage
       currentDay={currentDay}
-      className="page-workbench-destination page-asset-source-detail"
+      portfolioToolbar={overview}
+      className={longbridge ? "page-workbench-destination page-broker-account" : "page-workbench-destination page-asset-source-detail"}
       refreshRegistration={assetRefreshRegistration(fullRefreshState, sources)}
     >
       <AssetSourceDetail
         key={source.id}
         view={overview ? "overview" : "manage"}
+        directory={directory && {
+          recorded: directory.coverage[id],
+          prior: {
+            USD: priorForSource(directory.prior.USD),
+            HKD: priorForSource(directory.prior.HKD),
+            CNY: priorForSource(directory.prior.CNY),
+          },
+        }}
         initialUpdate={query?.action === "update"}
         checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
         defaultCurrency={defaultManualAssetRecordCurrency(manualRecords)}

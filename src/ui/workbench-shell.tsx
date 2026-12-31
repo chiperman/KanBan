@@ -187,18 +187,20 @@ const WorkbenchUtilities = memo(function WorkbenchUtilities({ refreshEnabled, so
 
 export function WorkbenchShell({
   children,
+  portfolioToolbar,
   currentDay,
   refreshRegistration,
   refreshEnabled,
 }: {
   children: ReactNode;
+  portfolioToolbar?: boolean;
   currentDay?: string;
   refreshRegistration?: AssetRefreshRegistration;
   refreshEnabled: boolean;
 }) {
   const { register, reload } = useAssetRefreshLifecycle();
   const pathname = usePathname();
-  const portfolioPage = ["/", "/assets", "/performance", "/asset-sources"].includes(pathname);
+  const portfolioPage = portfolioToolbar || ["/", "/assets", "/performance", "/asset-sources"].includes(pathname);
   const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const [desktop, setDesktop] = useState(false);
   useLayoutEffect(() => {

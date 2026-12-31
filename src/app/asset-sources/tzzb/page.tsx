@@ -22,7 +22,7 @@ export default async function TzzbAccountPage({ searchParams }: { searchParams: 
   const [sources, scheme] = await Promise.all([services.assetSources.list(), readProfitColorScheme()]);
   return (
     <WorkbenchPage>
-      <TzzbAccount manualOnly={localTzzbManualOnly()} scheme={scheme} matched={!!tzzbTarget(sources)} />
+      <TzzbAccount manualOnly={localTzzbManualOnly()} scheme={scheme} targetId={tzzbTarget(sources)?.id} />
     </WorkbenchPage>
   );
 }

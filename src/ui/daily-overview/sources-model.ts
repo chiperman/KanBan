@@ -51,16 +51,11 @@ function sourceHealth(source: OverviewSource, current: boolean): {
   return { label: "来源总额已确认", tone: "success" };
 }
 
-function sourceComparison(
+export function sourceComparison(
   currentAmount: string | null,
   currentComparable: boolean,
-  priorAmounts: ReadonlyMap<string, string | null> | null,
-  sourceId: string,
+  previousAmount: string | null | undefined,
 ): SourceComparison {
-  if (priorAmounts === null) {
-    return { state: "unavailable" };
-  }
-  const previousAmount = priorAmounts.get(sourceId);
   if (previousAmount === undefined) {
     return { state: "scope-change" };
   }
@@ -112,8 +107,7 @@ export function buildOverviewSources({
         comparison: sourceComparison(
           sourceAmount,
           current && !incomplete,
-          priorAmounts,
-          source.id,
+          priorAmounts ? priorAmounts.get(source.id) : null,
         ),
       };
     })

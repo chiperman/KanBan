@@ -9,7 +9,7 @@ import { portfolioReturn } from "./portfolio-navigation";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 import { AssetSourceRefreshButton } from "@/ui/asset-refresh-controls";
 import { AssetSourceRecoveryAction } from "@/ui/asset-source-recovery";
-import { sourceSyncStatus } from "@/ui/asset-source-status";
+import { sourceSummaryStatus, sourceSyncStatus } from "@/ui/asset-source-status";
 import { type AssetTrendRange } from "@/ui/asset-trend-panel";
 import { ManualRecordDeleteDialog } from "@/ui/manual-record-delete-dialog";
 import { ManualAssetRecordCheck, ManualAssetRecordDialog } from "@/ui/manual-asset-record-dialog";
@@ -25,6 +25,8 @@ import type {
   AssetPermission,
   ManualAssetRecord,
 } from "@/server/ports";
+import { SourceSymbol } from "./source-symbol";
+import type { SourceAccountHistory } from "./asset-source-card/longbridge-account";
 import { AssetSourceCard } from "@/ui/asset-source-card";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
@@ -36,12 +38,9 @@ import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
-import {
-  VibeField,
-  VibeSelect,
-} from "@/ui/vibe/vibe-field";
+import { VibeField } from "@/ui/vibe/vibe-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { CURRENCY_OPTIONS } from "@/ui/reporting-currency-options";
+import { PortfolioToolbar } from "./assets-header";
 import { useSourceSettingDraft } from "@/ui/use-source-setting-draft";
 import { AssetSourceCommandFeedback, useAssetSourceCommand } from "@/ui/asset-source-command";
 
@@ -295,6 +294,7 @@ function SourceLifecycleActions({
 
 export function AssetSourceDetail({
   view = "overview",
+  directory,
   initialUpdate = false,
   checkRecordDay,
   defaultCurrency,
@@ -309,6 +309,7 @@ export function AssetSourceDetail({
   source,
 }: {
   view?: "overview" | "manage";
+  directory?: SourceAccountHistory | null;
   initialUpdate?: boolean;
   checkRecordDay?: string;
   defaultCurrency: ManualAssetRecord["currency"];
@@ -324,7 +325,6 @@ export function AssetSourceDetail({
 }) {
   const {
     currency,
-    setCurrency,
     showSensitiveInfo,
   } = useWorkbenchDisplayPreferences();
   const realtimeSources = useMemo(() => [source], [source]);
@@ -343,12 +343,24 @@ export function AssetSourceDetail({
   function navigateRange(value: InvestmentPerformanceIntervalPreset, range: InvestmentPerformanceCustomRange | null) {
     const params = new URLSearchParams({interval:value});
     if (range) { params.set("from", range.startDay); params.set("to", range.endDay); }
+    if (fromDirectory) params.set("returnTo", "/asset-sources");
     startRangeTransition(() => router.push("/asset-sources/" + encodeURIComponent(source.id) + "?" + params, {scroll:false}));
   }
 
   const name = assetSourceDisplayName(source);
-  const returnTo = portfolioReturn(useSearchParams().get("returnTo"), "/assets?source=" + encodeURIComponent(source.id));
+  const params = useSearchParams();
+  const returnTo = portfolioReturn(params.get("returnTo"), "/assets?source=" + encodeURIComponent(source.id));
+  const fromDirectory = returnTo === "/asset-sources";
+  const path = "/asset-sources/" + encodeURIComponent(source.id);
+  const backParams = new URLSearchParams();
+  for (const key of ["interval", "from", "to"]) {
+    const value = params.get(key);
+    if (value) backParams.set(key, value);
+  }
+  if (fromDirectory) backParams.set("returnTo", "/asset-sources");
+  const manage = path + "?view=manage&returnTo=" + encodeURIComponent(path + (backParams.size ? "?" + backParams : ""));
   const manual = source.kind === "manual";
+  const status = sourceSummaryStatus(source);
   const syncNotice = sourceSyncStatus(source);
   const trendRange: AssetTrendRange = {
     preset, customRange, currentDay, firstDay,
@@ -357,44 +369,51 @@ export function AssetSourceDetail({
 
   return (
     <>
-      <section className="asset-source-detail__header">
-        <WorkbenchPageHeader
-          description={realtimeActive ? <LongbridgeRealtimeStatus state={realtimeState} /> : undefined}
-          title={view === "manage" ? name + " · 账户设置" : name}
-          backLink={{ href: view === "manage" ? returnTo : "/assets", label: view === "manage" ? "返回账户详情" : "返回资产" }}
-          actionsLabel="账户详情快捷操作"
-          actions={view === "overview" && <>
-            <VibeSelect
-              fieldId="asset-source-detail-reporting-currency"
-              label="计价货币"
-              onValueChange={setCurrency}
-              options={CURRENCY_OPTIONS}
-              value={currency}
-              variant="compact"
-            />
-            {manual ? (
-              <VibeButton
-                className="manual-asset-record-button"
-                onClick={() => setEditingRecord(undefined)}
-                type="button"
-                variant="outline"
-              >
-                <VibeIcon name="plus" />
-                <span>更新余额</span>
-              </VibeButton>
-            ) : source.lifecycle !== "disconnected" ? (
-              <AssetSourceRefreshButton sourceId={source.id} sourceName={name} />
-            ) : null}
-          </>}
-        />
-      </section>
-
-      {view === "overview" && <VibeLink variant="outline" href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage`}>账户设置</VibeLink>}
+      {view === "overview" ? (
+        <>
+          <PortfolioToolbar realtime={realtimeActive ? realtimeState : undefined} />
+          <header className="source-account-heading">
+            <VibeLink variant="text" size="compact" href={fromDirectory ? "/asset-sources" : "/assets"}
+              aria-label={fromDirectory ? "返回来源管理" : "返回资产"}>
+              <VibeIcon name="arrow-left" />{fromDirectory ? "来源管理" : "资产"}
+            </VibeLink>
+            <span aria-hidden="true">/</span>
+            <h1><SourceSymbol source={source} />{name}</h1>
+            {directory && <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>}
+            <div className="source-account-heading__actions">
+              {manual ? (
+                <VibeButton
+                  className="manual-asset-record-button"
+                  onClick={() => setEditingRecord(undefined)}
+                  type="button"
+                  variant="outline"
+                >
+                  <VibeIcon name="plus" />
+                  <span>更新余额</span>
+                </VibeButton>
+              ) : source.lifecycle !== "disconnected" ? (
+                <AssetSourceRefreshButton sourceId={source.id} sourceName={name} />
+              ) : null}
+              <VibeLink variant="outline" href={manage}><VibeIcon name="settings" />管理账户</VibeLink>
+            </div>
+          </header>
+        </>
+      ) : (
+        <section className="asset-source-detail__header">
+          <WorkbenchPageHeader
+            description={realtimeActive ? <LongbridgeRealtimeStatus state={realtimeState} /> : undefined}
+            title={name + " · 账户设置"}
+            backLink={{ href: returnTo, label: fromDirectory ? "返回来源管理" : "返回账户详情" }}
+          />
+        </section>
+      )}
       {view === "overview" ? <section aria-label="账户分析" className="asset-source-detail__analysis">
         {manual && checkRecordDay ? <ManualAssetRecordCheck sourceId={source.id} sourceName={name} day={checkRecordDay} records={source.manualRecords ?? []} /> : null}
-        {member ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
+        {member && !directory ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
         <LongbridgeRealtimeNotice state={realtimeState} retry={retry} sourceId={source.id} />
+        {directory && syncNotice && <VibeNotice tone={syncNotice.tone}>{syncNotice.label}</VibeNotice>}
         <AssetSourceCard
+          directory={directory}
           realtimeQuotes={realtimeQuotes.get(source.id)}
           realtimeState={realtimeState}
           onRetryRealtime={retry}
@@ -414,6 +433,7 @@ export function AssetSourceDetail({
           showSensitiveInfo={showSensitiveInfo}
           source={liveSources[0]}
         />
+        {member && directory && <VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink>}
       </section> : <div className="asset-source-detail__settings">
         <section aria-labelledby="source-identity-heading" className="asset-source-detail__setting-section">
           <h2 id="source-identity-heading">基本信息</h2>

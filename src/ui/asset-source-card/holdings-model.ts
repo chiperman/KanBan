@@ -11,10 +11,12 @@ import type { AssetHolding } from "@/server/ports";
 import type { AssetSourceView } from "./types";
 
 export function assetSourceHoldingsModel({
+  showSensitiveInfo,
   hideSmallCryptoHoldings,
   holdingKeys,
   source,
 }: {
+  showSensitiveInfo: boolean;
   hideSmallCryptoHoldings: boolean;
   holdingKeys: ReadonlyMap<AssetHolding, string>;
   source: AssetSourceView;
@@ -24,7 +26,7 @@ export function assetSourceHoldingsModel({
   const supportsEvmTokenPreferences = metadata?.supportsEvmTokenPreferences ?? false;
   const supportsProductCoverage = metadata?.supportsProductCoverage ?? false;
   const orderedHoldings = activeSourceHoldings(source).toSorted((left, right) =>
-    compareNullableDecimalDescending(
+    !showSensitiveInfo ? left.symbol.localeCompare(right.symbol) : compareNullableDecimalDescending(
       left.sourceMarketValue?.amount ?? null,
       right.sourceMarketValue?.amount ?? null,
     ),

@@ -67,8 +67,8 @@ export function AssetSourceHoldings({
     valuationSegments,
     visibleHoldings,
   } = useMemo(
-    () => assetSourceHoldingsModel({ source, holdingKeys, hideSmallCryptoHoldings }),
-    [source, holdingKeys, hideSmallCryptoHoldings],
+    () => assetSourceHoldingsModel({ source, holdingKeys, showSensitiveInfo, hideSmallCryptoHoldings }),
+    [source, holdingKeys, showSensitiveInfo, hideSmallCryptoHoldings],
   );
   const query = search.trim();
   const results = useMemo(() => {
@@ -87,11 +87,11 @@ export function AssetSourceHoldings({
           sourceKind={source.kind}
         />
       ) : null}
-      <SourceCashBalances
+      {source.kind !== "longbridge" && <SourceCashBalances
         balances={cashBalances}
         showSensitiveInfo={showSensitiveInfo}
         formatAmount={formatAmount}
-      />
+      />}
       <div className="source-meter">
         <VibeSegmentedBar
           ariaLabel={valuationAriaLabel}

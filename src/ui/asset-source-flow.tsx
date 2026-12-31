@@ -54,7 +54,8 @@ import { previewBookId, sourceInvestmentBookId } from "@/domain/source-investmen
 import type { TzzbEntry } from "@/shared/tzzb-preview";
 import type { ManualAssetClass } from "@/domain/assets";
 
-export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry }: {
+export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDirectory }: {
+  fromDirectory?: boolean;
   reauthorization?: Reauthorization;
   currentDay?: string;
   tzzbEntry?: TzzbEntry;
@@ -163,7 +164,7 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry }: {
 
   function chooseProvider(id: ProviderSelectionId) {
     if (id === "plugin:tzzb") {
-      router.push("/asset-sources/tzzb?from=new");
+      router.push(fromDirectory ? "/asset-sources/tzzb?from=new-source" : "/asset-sources/tzzb?from=new");
       return;
     }
     setLongbridgeReady(false);
@@ -178,7 +179,7 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry }: {
     leavingFlow.current = true;
     router.push(
       reauthorization === undefined
-        ? "/assets?picker=open"
+        ? fromDirectory ? "/asset-sources" : "/assets?picker=open"
         : `/asset-sources/${encodeURIComponent(reauthorization.sourceId)}?view=manage`,
     );
   }

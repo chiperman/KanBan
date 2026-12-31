@@ -309,3 +309,7 @@ section.tzzb-details:has(.tzzb-stale) {padding-block-start:var(--vibe-space-4);}
   .holding-focus .inline-candles {padding:0;border:0;}
 }
 .slim-account .source-trend {grid-column:auto;padding-block-start:0;border:0;}
+
+@media (max-width:639px) {
+  .slim-assets .slim-header > .slim-actions:last-child {gap:var(--vibe-space-1);width:100%;justify-content:space-between;}
+}

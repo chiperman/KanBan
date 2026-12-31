@@ -46,6 +46,7 @@ export const QUICK_COMMANDS = [
 ] as const;
 
 export const COMMAND_SHORTCUTS = [
+  { href: "/asset-sources", label: "来源管理", keywords: "账户 来源对账 历史覆盖" },
   { href: "/asset-sources/new", label: "添加账户", keywords: "新增来源 接入 平台 钱包 手工" },
   { href: managedRecordsHref("funds"), label: "资金流水", keywords: "投资 出入金" },
   { href: managedRecordsHref("valuations"), label: "历史估值", keywords: "投资 资产金额" },

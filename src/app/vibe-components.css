@@ -2482,3 +2482,16 @@ body:has(.page-locked)::before {
 }
 .holding-allocation .vibe-button[aria-pressed=true] i {border:4px solid var(--display);}
 .holding-allocation .vibe-button[aria-pressed=true] {background:transparent;color:var(--display);}
+
+.broker-account td .vibe-button--text {
+  padding:0;
+  font:500 var(--vibe-type-body-sm)/1.5 var(--f-ui);
+  text-align:start;
+}
+
+@media (max-width:639px) {
+  .slim-header .slim-actions:last-child .vibe-button {
+    padding-inline:var(--vibe-space-2);
+    gap:var(--vibe-space-1);
+  }
+}
