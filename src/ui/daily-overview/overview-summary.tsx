@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { AssetGlobalRefreshControl } from "../asset-refresh-controls";
 
+import { assetTotalTransition } from "@/ui/asset-financial-value";
 import { TREND_CHART_ANIMATION_DURATION } from "@/ui/asset-trend/shared";
 import { PortfolioRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 
@@ -71,7 +72,7 @@ export function OverviewSummary({
           </header>
           <MetricValue useSymbol
             currency={currency}
-            currencyTransitionDurationMs={TREND_CHART_ANIMATION_DURATION}
+            transition={assetTotalTransition(currency)}
             hidden={!showSensitiveInfo}
             value={current?.amount ?? null}
           />
@@ -80,7 +81,7 @@ export function OverviewSummary({
           <h2>{intervalFallback ? "较上次完整记录变化" : "今日变动"}</h2>
           <MetricValue useSymbol
             currency={currency}
-            currencyTransitionDurationMs={TREND_CHART_ANIMATION_DURATION}
+            transition={{ key: currency, durationMs: TREND_CHART_ANIMATION_DURATION }}
             hidden={!showSensitiveInfo}
             profitColorScheme={profitColorScheme}
             signed
