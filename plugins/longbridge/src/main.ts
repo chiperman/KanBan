@@ -73,7 +73,8 @@ serveAssetSourcePlugin((_prices, runtime) => {
         case "subscribeQuotes": {
           const sub = connection.subscribeQuotes(p.args[0] as AssetSourceSummary, p.args[1] as string[],
             quote => context.notify({ type: "quote", value: quote }),
-            status => { context.notify({ type: "status", value: status }); void flush().catch(() => undefined); });
+            status => { context.notify({ type: "status", value: status }); void flush().catch(() => undefined); },
+            () => context.notify({ type: "verified" }));
           try { await new Promise<void>(resolve => {
             if (context.signal.aborted) resolve(); else context.signal.addEventListener("abort", () => resolve(), { once: true });
           }); } finally { sub.close(); }

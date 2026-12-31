@@ -39,6 +39,7 @@ export interface AssetCardDatabase {
 
 /** 来源摘要与来源生命周期持久化所需的最小接口。 */
 export interface AssetSourceDatabase {
+  dataVersion?(): string;
   refreshGuard?: import("@/server/ports").AssetSourceRefreshGuard;
   listSourceConnections(): Promise<SourceConnection[]>;
   readAssetSource(sourceId: string): Promise<AssetSourceSummary | undefined>;

@@ -13,7 +13,7 @@ import {
 
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
 import { LongbridgeRealtimeStatus } from "./longbridge-realtime-notice";
-import { WorkbenchQuoteStatus, type LongbridgeRealtimeState } from "./use-longbridge-realtime";
+import { useWorkbenchQuotes } from "./longbridge-realtime-provider";
 import { PRIMARY_DESTINATIONS, SETTINGS_DESTINATION, settingsHrefFromLocation } from "@/ui/workbench-navigation";
 import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
 import { followSettingsLink } from "@/ui/settings-navigation";
@@ -210,7 +210,7 @@ export function WorkbenchShell({
   const assistantPage = ["/", "/assets", "/performance", "/asset-sources"].includes(pathname);
   const portfolioPage = portfolioToolbar || assistantPage;
   const [assistantModal, setAssistantModal] = useState(false);
-  const [quoteState, setQuoteState] = useState<LongbridgeRealtimeState | null>(null);
+  const quoteState = useWorkbenchQuotes(refreshRegistration);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   useEffect(() => {
@@ -285,9 +285,7 @@ export function WorkbenchShell({
       </aside>
       <div className="workbench-shell-content" inert={assistantModal} aria-hidden={assistantModal || undefined}>
         <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
-          <WorkbenchQuoteStatus value={setQuoteState}>
-            {children}
-          </WorkbenchQuoteStatus>
+          {children}
         </AssetRefreshAvailabilityProvider>
       </div>
       <nav

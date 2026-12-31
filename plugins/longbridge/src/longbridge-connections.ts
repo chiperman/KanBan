@@ -184,7 +184,10 @@ export class LongbridgeConnections implements LongbridgeCli, AssetSourceRefreshe
   }
 
   /** 页面各自核验来源绑定，只有已验证的同一 CLI 账户共享订阅和行情缓存。 */
-  subscribeQuotes(source: AssetSourceSummary, symbols: string[], listener: (quote: LongbridgeServeQuote) => void, status: (value: LongbridgeServeStatus) => void) {
+  subscribeQuotes(
+    source: AssetSourceSummary, symbols: string[], listener: (quote: LongbridgeServeQuote) => void,
+    status: (value: LongbridgeServeStatus) => void, verified?: () => void,
+  ) {
     const bound = this.binding(source);
     const controller = new AbortController();
     let subscription: { close(): void } | undefined;
@@ -230,6 +233,7 @@ export class LongbridgeConnections implements LongbridgeCli, AssetSourceRefreshe
         }
         try { this.binding(found); } catch { return fail("authentication-required"); }
         if (!subscription) join();
+        else verified?.();
         timer = setTimeout(() => { void cycle(); }, 15_000);
       } catch (error) {
         fail(error instanceof LongbridgeServeError ? error.code : "unavailable");

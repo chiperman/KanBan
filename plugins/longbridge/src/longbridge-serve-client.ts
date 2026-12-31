@@ -398,8 +398,11 @@ export class LongbridgeServeQuoteHub {
 
   // 每个活跃 serve 只维护一个身份检查周期，独立于最先打开的页面。
   private async verify(generation: number): Promise<void> {
-    if (!this.verifySession) return;
-    await this.verifySession();
+    // initialize 只读取当前 serve 的方法列表。复核共享进程的响应能力，
+    // 不依赖是否开市，也不额外请求证券或账户数据。
+    if (this.verified) await this.client.call("initialize");
+    if (generation !== this.generation) return;
+    await this.verifySession?.();
     if (generation !== this.generation) return;
     this.verificationTimer = setTimeout(() => {
       void this.verify(generation).catch(error => {

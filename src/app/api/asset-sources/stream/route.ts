@@ -1,5 +1,4 @@
-import { canReadLongbridgeQuotes, isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
-import { longbridgeQuoteSymbols, quoteSelector } from "@/domain/longbridge-symbols";
+import { longbridgeQuoteScope } from "@/server/longbridge-quote-scope";
 import { getServices } from "@/server/composition";
 import { readCookie } from "@/server/auth/cookies";
 import { lookupSession, onSessionInvalidated, SESSION_COOKIE } from "@/server/auth/session";
@@ -21,23 +20,20 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ error: "需要所有者身份" }, { status: 401 });
   }
 
-  const scope = new URL(request.url).searchParams.get("scope");
+  const params = new URL(request.url).searchParams;
+  const scope = params.get("scope");
   if (!scope) return Response.json({ error: "缺少行情范围" }, { status: 400 });
   const requested = new Set(scope.split("."));
-  const connections = (await services.assetSources.listConnections()).filter(source =>
-    source.kind === "longbridge" && isRefreshableAssetSource(source),
-  );
-  const sources = (await Promise.all(connections.map(async connection => {
-    const source = await services.assetSources.get(connection.id);
-    return source && canReadLongbridgeQuotes(source) && matchesSourceConnection(source, connection) ? source : undefined;
-  }))).filter(source => source !== undefined);
-  const targets = await Promise.all(sources.map(async source => {
-    const held = longbridgeQuoteSymbols(source.snapshot.holdings);
-    const keys = await Promise.all(held.map(symbol => quoteSelector(source.id, source.accountId, symbol)));
-    return { source, symbols: new Set(held.filter((_, index) => requested.has(keys[index]))) };
+  const available = await longbridgeQuoteScope(services, token);
+  const targets = available.targets.map(({ source, entries }) => ({
+    source, symbols: new Set(entries.filter(entry => requested.has(entry.selector)).map(entry => entry.symbol)),
   }));
+  if (available.version !== services.assetSources.version?.() ||
+    (params.has("revision") && params.get("revision") !== available.scope.revision) ||
+    targets.reduce((count, target) => count + target.symbols.size, 0) !== requested.size) {
+    return Response.json({ error: "行情范围已改变" }, { status: 409 });
+  }
   const symbols = [...new Set(targets.flatMap(target => [...target.symbols]))];
-  if (!symbols.length) return Response.json({ error: "行情范围已改变" }, { status: 409 });
 
   const encoder = new TextEncoder();
   let subscription: { close(): void } | null = null;
@@ -73,12 +69,38 @@ export async function GET(request: Request): Promise<Response> {
         symbols,
         mode: "configured",
       }));
-      const send = (name: string, value: unknown) => {
+      const enqueue = (name: string, value: unknown) => {
         if (!sessionValid()) return;
         try {
           controller.enqueue(event(encoder, name, value));
         } catch {
           close();
+        }
+      };
+      let version = available.version;
+      let checking: Promise<void> | undefined;
+      const invalidate = () => {
+        enqueue("scope-invalidated", {});
+        close();
+      };
+      // 持仓、权限或绑定可能从另一个进程变更。并发推送共用一次复核，
+      // 心跳即使没有数据库写入也复核插件可用性。
+      const send = (name: string, value: unknown) => {
+        if (!sessionValid()) return;
+        try {
+          const current = services.assetSources.version?.();
+          if (!checking && name !== "heartbeat" && current !== undefined && current === version) {
+            enqueue(name, value);
+            return;
+          }
+          checking ??= longbridgeQuoteScope(services, token).then(next => {
+            if (next.scope.revision !== available.scope.revision ||
+              next.version !== services.assetSources.version?.()) invalidate();
+            version = next.version;
+          }).catch(invalidate).finally(() => { checking = undefined; });
+          void checking.then(() => enqueue(name, value));
+        } catch {
+          invalidate();
         }
       };
       const subscriptions: { close(): void }[] = [];
@@ -91,6 +113,7 @@ export async function GET(request: Request): Promise<Response> {
             quote => { if (target.symbols.has(quote.symbol)) send("quote", { sourceId, quote }); },
             status => send("stream-status", { sourceId, ...status }));
           if (item) subscriptions.push(item);
+          else send("stream-status", { sourceId, state: "error", code: "unavailable" });
         } catch {
           send("stream-status", { sourceId, state: "error", code: "unavailable" });
         }
@@ -99,14 +122,7 @@ export async function GET(request: Request): Promise<Response> {
       // subscribe can synchronously replay quotes and invoke a close callback.
       if (closed) created.close(); else subscription = created;
       if (closed) return;
-      keepAlive = setInterval(() => {
-        if (!sessionValid()) return;
-        try {
-          controller.enqueue(event(encoder, "heartbeat", {}));
-        } catch {
-          close();
-        }
-      }, 20_000);
+      keepAlive = setInterval(() => send("heartbeat", {}), 20_000);
     },
     cancel() { close(); },
   });

@@ -17,6 +17,7 @@ export class DatabaseAssetCardStore implements AssetCardStore {
 
 export class DatabaseAssetSources implements AssetSourceDirectory {
   constructor(private readonly database: AssetSourceDatabase) {}
+  version() { return this.database.dataVersion?.(); }
   get refreshGuard() { return this.database.refreshGuard; }
   listConnections() { return this.database.listSourceConnections(); }
   get(sourceId: string) { return this.database.readAssetSource(sourceId); }

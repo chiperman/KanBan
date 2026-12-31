@@ -101,12 +101,28 @@ export function longbridgePluginClient(loadPackage: () => PluginPackage | undefi
    tradingCalendar: { readTradingDays: input => call("tradingCalendar", [input]) },
    subscribeQuotes(source, symbols, listener, status) {
      const controller = new AbortController();
+     // 休市也会每 15 秒复核绑定。网页心跳和报价频率都不能证明行情进程仍然响应。
+     let watchdog: ReturnType<typeof setTimeout>;
+     const arm = () => {
+       clearTimeout(watchdog);
+       watchdog = setTimeout(() => quotes?.close(), 45_000);
+       watchdog.unref();
+     };
+     arm();
      void invoke("extension.call", { method: "subscribeQuotes", input: { args: [source, symbols] } }, controller.signal, event => {
        const e = event as { type: string; value: unknown };
        if (e.type === "quote") listener(e.value as Parameters<typeof listener>[0]);
-       if (e.type === "status") status(e.value as Parameters<typeof status>[0]);
-     }).catch(() => { if (!controller.signal.aborted) status({ state: "error", code: "unavailable" }); });
-     return { close: () => controller.abort() };
+       if (e.type === "verified") arm();
+       if (e.type === "status") {
+         const next = e.value as Parameters<typeof status>[0];
+         if (next.state === "error") clearTimeout(watchdog);
+         else arm();
+         status(next);
+       }
+     }).catch(() => {
+       if (!controller.signal.aborted) status({ state: "error", code: "unavailable" });
+     }).finally(() => clearTimeout(watchdog));
+     return { close: () => { clearTimeout(watchdog); controller.abort(); } };
    },
  };
  return { client, plugin, close };

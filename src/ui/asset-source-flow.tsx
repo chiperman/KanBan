@@ -8,7 +8,8 @@ import {
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { InvalidateQuoteScope } from "./longbridge-realtime-provider";
 
 import {
   assetSourceProvider,
@@ -61,6 +62,7 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
   tzzbEntry?: TzzbEntry;
 }) {
   const router = useRouter();
+  const invalidateQuotes = useContext(InvalidateQuoteScope);
   const [providers, setProviders] = useState<AssetSourceProviderDescription[]>([]);
   const providerOptions: { id: ProviderSelectionId; label: string }[] = [
     ...providers.filter((p) => p.id !== "ethereum" && p.id !== "bsc"),
@@ -377,6 +379,7 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
         confirmationFailed(body, `保存 ${description.label} 来源失败`, current);
         return;
       }
+      if (current.provider === "longbridge") invalidateQuotes?.();
       remaining.shift();
       setSavedProviders((saved) => [...saved, current.provider]);
       setPreviews([...remaining]);
