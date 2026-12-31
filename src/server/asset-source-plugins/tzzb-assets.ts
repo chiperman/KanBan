@@ -41,6 +41,27 @@ function currency(row: RecordValue) {
   return typeof code === "string" && /^[A-Za-z]{3}$/.test(code) ? code.toUpperCase() : null;
 }
 
+// Only default a whole stock snapshot when every position is identifiable
+// as an A share. A market hint can veto a code, never turn a fund into stock.
+function allowsCny(row: RecordValue, markets: string[]) {
+  return [row.currency, row.currencyCode].every(value => value == null || value === "" ||
+    (typeof value === "string" && value.toUpperCase() === "CNY")) &&
+    [row.market, row.marketCode, row.exchange, row.stockMarket, row.marketType].every(value =>
+      value == null || value === "" || (typeof value === "string" && markets.includes(value.toUpperCase())));
+}
+
+const mainland = ["A股", "沪深A股", "沪深京A股", "CN", "沪深", "沪深京"];
+const shanghai = [...mainland, "SH", "SSE", "XSHG", "沪A", "上交所"];
+const shenzhen = [...mainland, "SZ", "SZSE", "XSHE", "深A", "深交所"];
+const beijing = [...mainland, "BJ", "BSE", "北交所"];
+
+function aShareMarkets(code: string) {
+  if (/^(?:60[0135]|688)\d{3}$/.test(code)) return shanghai;
+  if (/^(?:00[0234]\d{3}|001[2-9]\d{2}|30[01]\d{3})$/.test(code) && code !== "000000") return shenzhen;
+  if (/^920\d{3}$/.test(code)) return beijing;
+  return null;
+}
+
 // Preserve day-only precision. A missing valuation date is never today's date.
 function date(value: unknown, now: number) {
   if (typeof value !== "string" && typeof value !== "number") return null;
@@ -70,9 +91,16 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   if (!isRecord(summary)) return null;
   const units = new Set([currency(target.row), currency(summary)].filter(Boolean));
   if (units.size > 1) return "conflict";
-  const unit = currency(summary) ?? currency(target.row);
+  const originalUnit = currency(summary) ?? currency(target.row);
   const raw = fund ? data.funds : data.holdings;
   const source = rows(raw);
+  const defaultUnit = !fund && source?.length && source.every(row => {
+    if (!isRecord(row) || typeof row.stockCode !== "string" || ids.has(row.stockCode)) return false;
+    const markets = aShareMarkets(row.stockCode);
+    return markets && allowsCny(row, markets) && allowsCny(summary, markets) && allowsCny(target.row, markets);
+  }) ? "CNY" : null;
+  const unit = originalUnit ?? defaultUnit;
+  let defaulted = !originalUnit && !!defaultUnit;
   const holdings = new Map<string, TzzbHolding>();
   const duplicates = new Set<string>();
   const unknownUnits = new Set<string>();
@@ -84,7 +112,9 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
     if (match(target, row) === "mismatch") return "mismatch";
     const code = fund ? row.fundcode ?? row.fundCode ?? row.code ?? row.symbol : row.stockCode;
     if (typeof code !== "string" || ids.has(code) || !/^[a-zA-Z0-9._-]{1,32}$/.test(code)) { partial = true; continue; }
-    const unit = currency(row);
+    const explicit = currency(row);
+    const unit = explicit ?? defaultUnit;
+    if (!explicit && defaultUnit) defaulted = true;
     if (!unit) {
       partial = true;
       unknownUnits.add(code);
@@ -118,7 +148,7 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   return {
     confirmed, readAt: now, uploaded: date(target.row.lastSyncTime, now),
     date: date(summary.transDate ?? summary.date, now),
-    currency: unit,
+    currency: unit, defaulted,
     total: amount(summary.totalAsset), cash: amount(summary.cashBalance),
     available: amount(summary.availableFunds), market,
     liability: amount(summary.totalLiability), holdings: details, partial,
@@ -146,6 +176,8 @@ function match(target: Target, data: RecordValue) {
 function regression(prior: TzzbBalance, next: TzzbBalance): "older" | "incomplete" | null {
   if ((next.date && prior.date && next.date < prior.date) ||
       (next.uploaded && prior.uploaded && next.uploaded < prior.uploaded)) return "older";
+  if (next.defaulted && (prior.currency && prior.currency !== "CNY" ||
+      prior.holdings?.some(row => row.currency && row.currency !== "CNY"))) return "incomplete";
   if ((prior.date && !next.date) || (prior.uploaded && !next.uploaded) ||
       (prior.currency && !next.currency) || (prior.confirmed && !next.confirmed) ||
       (prior.holdings && (!next.holdings || (next.partial && !prior.partial)))) return "incomplete";

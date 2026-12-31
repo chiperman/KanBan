@@ -6,6 +6,7 @@ const holding = z.object({
   code: z.string(), name: text, currency: text, date: text, quantity: text, value: text, price: text,
 });
 const balance = z.object({
+  defaulted: z.boolean().optional(),
   confirmed: z.boolean(), readAt: z.number(), uploaded: text, date: text, currency: text, total: text, cash: text,
   available: text, market: text, liability: text, holdings: z.array(holding).nullable(), partial: z.boolean(),
 });
