@@ -10,7 +10,7 @@ import type { AssetSourcePlugin, AssetSourcePluginContext } from "./protocol";
 import type { InstalledPluginManifest } from "./manifest";
 
 export interface PluginPackage { directory: string; manifest: InstalledPluginManifest; available(): boolean }
-type Invocation = { resolve(value: unknown): void; reject(error: unknown): void; context: AssetSourcePluginContext; method: string; callbacks: number; ownerChecks?: number; plannedReads?: number; cleanup(): void; event?: (event: unknown) => void };
+type Invocation = { resolve(value: unknown): void; reject(error: unknown): void; context: AssetSourcePluginContext; method: string; callbacks: number; ownerChecks?: number; catalog?: boolean; plannedReads?: number; cleanup(): void; event?: (event: unknown) => void };
 async function pluginEnvironment(pkg: PluginPackage): Promise<NodeJS.ProcessEnv> {
   const names = ["LANG", "TZ", "NODE_USE_ENV_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
   // CLI login and discovery are Longbridge-specific permissions, never inherited by other plugins.
@@ -103,9 +103,9 @@ export class PluginSession {
       if (typeof value.id !== "string" || !/^host:\d+$/.test(value.id)) throw new Error();
       if (value.method === "tzzb.plan" && value.params === null && p.plannedReads) p.plannedReads--;
       else if (value.method === "tzzb.authorized" && this.pkg.manifest.id === "plugin:tzzb") {
-        // Two additional checks, before exchange and MCP, even at the catalog page limit.
+        // Catalog checks before connecting, before each of up to 11 pages, and before returning.
         p.ownerChecks = (p.ownerChecks ?? 0) + 1;
-        if (p.ownerChecks > 2) throw new Error();
+        if (p.ownerChecks > (p.catalog ? 13 : 2)) throw new Error();
       } else if (!p.event && ++p.callbacks > 16) throw new Error();
       const id = value.id, child = this.child;
       const reply = (message: unknown) => { if (this.child === child) this.send(message); };
@@ -182,7 +182,7 @@ export class PluginSession {
       const timer = event ? setInterval(() => { if (!this.pkg.available()) this.close(new AssetSourcePluginUnavailableError()); }, 1000)
         : setTimeout(() => this.close(new DOMException("插件执行超时", "TimeoutError")), timeoutMs);
       const cleanup = () => { clearTimeout(timer); context.signal.removeEventListener("abort", abort); };
-      this.pending.set(id, { resolve, reject, context, method, callbacks: 0, cleanup, event });
+      this.pending.set(id, { resolve, reject, context, method, callbacks: 0, catalog: method === "extension.call" && (params as { method?: string } | null)?.method === "catalog", cleanup, event });
       context.signal.addEventListener("abort", abort, { once: true });
       this.send({ jsonrpc: "2.0", id, method, params });
       if (context.signal.aborted) abort();

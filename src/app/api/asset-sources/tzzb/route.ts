@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const action = request.headers.get("x-kanban-tzzb");
   if (!localTzzbHost(request.headers) || url.search) return new Response(null, { status: 404 });
   if (!localTzzbRequest(request) || rejectCrossOrigin(request) ||
-      (action !== "portfolio" && action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "verify" && action !== "sync" && action !== "disconnect" && action !== "restore" && action !== "delete-source-data")) {
+      (action !== "catalog" && action !== "portfolio" && action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "verify" && action !== "sync" && action !== "disconnect" && action !== "restore" && action !== "delete-source-data")) {
     return new Response(null, { status: 403 });
   }
   const token = readCookie(request, SESSION_COOKIE);
@@ -49,6 +49,15 @@ export async function POST(request: Request) {
   await connection.ready;
   const valid = () => !request.signal.aborted && !!lookupSession(token, clock.now());
   if (!valid()) return new Response(null, { status: 401 });
+  if (action === "catalog") {
+    if (await hasBody(request)) return new Response(null, { status: 400 });
+    const tools = await connection.catalog(() => valid() && enabled()).catch(() => null);
+    if (!valid()) return new Response(null, { status: 401 });
+    return Response.json(tools ? { tools } : { error: "工具目录不可用，请检查连接状态。" }, {
+      status: tools ? 200 : 409,
+      headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
+    });
+  }
   if (action === "portfolio") {
     const revision = request.headers.get("x-kanban-revision");
     const input = z.object({ key: z.uuid(), portfolio: accountPortfolio }).strict()

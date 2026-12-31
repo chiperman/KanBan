@@ -50,8 +50,7 @@ function payload(result: Awaited<ReturnType<Client["callTool"]>>) {
   return isRecord(data) && !data.error && data.success !== false ? data : null;
 }
 
-export async function runQueries(client: Client, signal: AbortSignal, plan: (input: unknown) => Promise<unknown>,
-  denied: () => boolean) {
+export async function listTools(client: Client, signal: AbortSignal, authorized: () => Promise<boolean>) {
   const options = { signal, timeout: 20_000 };
   const tools: Tool[] = [];
   const seen = new Set<string>();
@@ -59,7 +58,7 @@ export async function runQueries(client: Client, signal: AbortSignal, plan: (inp
   // listTools() folds repeated cursor pages away. Check each validated
   // protocol response before any duplicate can disappear from the catalog.
   if (client.getServerCapabilities()?.tools) do {
-    requirePreview(await plan(null) === true, "本机同步已停止");
+    requirePreview(await authorized(), "本机同步已停止");
     const page = await client.request({ method: "tools/list", params: cursor === undefined ? {} : { cursor } }, options);
     tools.push(...page.tools);
     cursor = page.nextCursor;
@@ -68,6 +67,14 @@ export async function runQueries(client: Client, signal: AbortSignal, plan: (inp
       seen.add(cursor);
     }
   } while (cursor !== undefined);
+  requirePreview(await authorized(), "本机授权操作已失效");
+  return tools;
+}
+
+export async function runQueries(client: Client, signal: AbortSignal, plan: (input: unknown) => Promise<unknown>,
+  denied: () => boolean) {
+  const options = { signal, timeout: 20_000 };
+  const tools = await listTools(client, signal, async () => await plan(null) === true);
   const names = Object.keys(contracts) as Array<keyof typeof contracts>;
   const rejected = Object.fromEntries(names.map(name => [name, rejection(tools, name)]));
   const accepted = names.filter(name => !rejected[name]);

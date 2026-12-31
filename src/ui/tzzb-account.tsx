@@ -69,6 +69,36 @@ function authorizationMessage(error: Extract<Connection["state"], { phase: "erro
   return previewIssues[issue];
 }
 
+function ToolCatalog({ disabled }: { disabled: boolean }) {
+  const [result, setResult] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  async function inspect() {
+    setLoading(true);
+    setResult(undefined);
+    try {
+      const response = await fetch("/api/asset-sources/tzzb", {
+        method: "POST",
+        headers: { "x-kanban-tzzb": "catalog" },
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error();
+      const { tools } = await response.json();
+      setResult(JSON.stringify(tools, null, 2));
+    } catch {
+      setResult("暂时无法读取工具目录。请检查本机登录和 TZZB 连接状态。");
+    } finally {
+      setLoading(false);
+    }
+  }
+  return <VibeDisclosure summary="工具诊断">
+    <VibeButton type="button" disabled={disabled || loading} onClick={() => void inspect()}>
+      {loading ? "正在读取工具目录…" : "读取官方工具目录"}
+    </VibeButton>
+    {result !== undefined && <pre>{result}</pre>}
+  </VibeDisclosure>;
+}
+
 function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connection: Connection }) {
   const { authorization, progress } = connection;
   const { issue } = status;
@@ -239,6 +269,7 @@ export function TzzbConnection({ status: initial, allowRenewal, from }: Props) {
             </VibeNotice> : <>
               {status.snapshotInvalid && <VibeNotice role="alert" tone="warning">本机快照无法读取，已暂停同步。请先检查备份。重新授权将替换全部快照，请重新确认各账户的计入选择。</VibeNotice>}
               <ConnectionFeedback status={status} connection={connection} />
+              <ToolCatalog disabled={working || !!status.paused} />
               <dl>
                 <div><dt>只读权限</dt><dd>账户读取，持仓读取</dd></div>
                 <div><dt>授权方式</dt><dd>{status.refreshUntil ? "可续期只读" : "短期只读"}</dd></div>
