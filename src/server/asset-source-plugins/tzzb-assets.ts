@@ -150,15 +150,18 @@ function regression(prior: TzzbBalance, next: TzzbBalance): "older" | "incomplet
       (prior.currency && !next.currency) || (prior.confirmed && !next.confirmed) ||
       (prior.holdings && (!next.holdings || (next.partial && !prior.partial)))) return "incomplete";
   const previousRows = new Map(prior.holdings?.map(row => [row.code + "/" + row.currency, row]));
+  // An old unitless row is a date constraint on every candidate with that
+  // code. Track coverage separately so row order never consumes evidence.
+  const matched = new Set<TzzbHolding>();
   const knownCodes = new Set(prior.holdings?.filter(row => row.currency).map(row => row.code));
   for (const row of next.holdings ?? []) {
     if (!row.currency && knownCodes.has(row.code)) return "incomplete";
     const old = previousRows.get(row.code + "/" + row.currency) ?? previousRows.get(row.code + "/null");
     if (old?.date && !row.date) return "incomplete";
     if (old?.date && row.date && row.date < old.date) return "older";
-    if (old) previousRows.delete(old.code + "/" + old.currency);
+    if (old) matched.add(old);
   }
-  return next.partial && previousRows.size ? "incomplete" : null;
+  return next.partial && matched.size < previousRows.size ? "incomplete" : null;
 }
 
 export class TzzbRead {
