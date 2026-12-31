@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   finishGrant, ReadSession, startGrant, validateIntrospection, type Grant, type SessionDeps,
 } from "../../../plugins/tzzb/src/oauth";
-import { AuthorizationError, QueryError } from "../../../plugins/tzzb/src/errors";
+import { AuthorizationError, PreviewError, QueryError } from "../../../plugins/tzzb/src/errors";
 import { issuer } from "../../../plugins/tzzb/src/mcp";
 import type { TzzbCredentials } from "@/shared/tzzb-credentials";
 
@@ -303,7 +303,7 @@ test("刷新令牌轮换失败后不重放可能已消耗的刷新令牌", async
   assert.equal(tokenCalls, callsAfterFailure);
 });
 
-test("网页注册仅按用户选择申请续期，限定只读、资源与 PKCE，拒绝授权类型或范围不符", async t => {
+test("同花顺注册不带 scope，授权明确只读并按用户选择申请续期，拒绝范围或类型不符", async t => {
   const redirect = grant().redirectUri;
   let override: Record<string, unknown> = {};
   let requested: unknown;
@@ -312,7 +312,7 @@ test("网页注册仅按用户选择申请续期，限定只读、资源与 PKCE
     assert.equal(String(url), metadata.registration_endpoint);
     const registration = JSON.parse(String(init.body));
     requested = registration.grant_types;
-    assert.equal(registration.scope, "tools.read");
+    if (Object.hasOwn(registration, "scope")) return json({ error: "invalid_client_metadata" }, 400);
     return json({ ...registration, client_id: "mock-client", client_secret: "mock-secret", ...override }, 201);
   });
   for (const renewable of [false, true]) {
@@ -324,11 +324,31 @@ test("网页注册仅按用户选择申请续期，限定只读、资源与 PKCE
     assert.equal(authorizationUrl.searchParams.get("scope"), "tools.read");
     assert.equal(authorizationUrl.searchParams.get("resource"), issuer + "mcp");
     assert.equal(authorizationUrl.searchParams.get("code_challenge_method"), "S256");
+    override = { scope: "tools.read" };
+    assert.equal((await start()).authorizationUrl.searchParams.get("scope"), "tools.read");
     override = { scope: "tools.read tools.write" };
     await assert.rejects(start);
     override = { grant_types: renewable ? ["authorization_code"] : ["authorization_code", "refresh_token"] };
     await assert.rejects(start);
   }
+});
+
+test("同花顺注册拒绝和服务不可用单独提示，不透传响应或重试授权", async t => {
+  let status = 400;
+  let registrations = 0;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (String(url).endsWith(".well-known/oauth-authorization-server")) return json(metadata);
+    assert.equal(String(url), metadata.registration_endpoint);
+    registrations++;
+    return json({ error_description: "private-response" }, status);
+  });
+  for (const code of [400, 429, 503]) {
+    status = code;
+    await assert.rejects(startGrant(grant().redirectUri, new AbortController().signal), (error: unknown) =>
+      error instanceof PreviewError && error.category === (code === 400 ? "denied" : "unavailable") &&
+      !JSON.stringify(error).includes("private-response") && !error.message.includes("private-response"));
+  }
+  assert.equal(registrations, 3);
 });
 
 test("持续只读必须独立确认续期权限和截止时间，失败撤销且不向网页泄露凭据", async () => {

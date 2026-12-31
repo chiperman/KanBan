@@ -50,7 +50,14 @@ function AuthorizationProgress({ connection }: { connection: Connection }) {
 
 function authorizationMessage(error: Extract<Connection["state"], { phase: "error" }>) {
   const { issue, diagnostic } = error;
-  if (issue === "revokeLocal" || diagnostic?.stage !== "refresh") return previewIssues[issue];
+  if (issue === "revokeLocal") return previewIssues[issue];
+  if (diagnostic?.stage === "preparation" && diagnostic.category === "denied") {
+    return "同花顺拒绝了看板的应用注册，尚未进入授权页。请检查看板版本，若已是最新版，请反馈此问题。";
+  }
+  if (diagnostic?.stage === "preparation" && diagnostic.category === "unavailable") {
+    return "同花顺暂时无法注册应用，尚未进入授权页。请稍后重试。";
+  }
+  if (diagnostic?.stage !== "refresh") return previewIssues[issue];
   if (diagnostic.category === "scopeMissing") {
     return "同花顺未返回续期权限范围，未保存本次授权。请取消勾选「允许自动续期」后重新授权。";
   }
