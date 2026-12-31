@@ -64,7 +64,7 @@ function Holdings({ data, today }: { data: TzzbBalance; today: string }) {
       {data.liability !== null && <span>负债 {money(data.liability, currency)}</span>}
     </div>
     <small>KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}
-      {(data.defaulted || holdings?.some(row => row.defaulted)) && " · A 股默认人民币"}
+      {(data.defaulted || holdings?.some(row => row.defaulted)) && " · 同花顺默认人民币"}
     </small>
     {!holdings ? <span>{data.partial ? "持仓明细格式异常或缺失" : "未提供持仓明细"}</span> : !holdings.length ?
       <span>{data.partial ? "没有可核对的持仓" : "来源返回空持仓"}</span> :

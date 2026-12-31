@@ -52,7 +52,8 @@ function declarations(rows: RecordValue[], fields: string[]) {
 }
 
 function pricing(rows: RecordValue[]) {
-  const units = declarations(rows, ["currency", "currencyCode"]);
+  const units = [...new Set(declarations(rows, ["currency", "currencyCode"])
+    .map(unit => unit === "RMB" || unit === "人民币" ? "CNY" : unit))];
   const markets = declarations(rows, ["market", "marketCode", "exchange", "stockMarket", "marketType"]);
   const currency = units.length === 1 && /^[A-Z]{3}$/.test(units[0]) ? units[0] : null;
   return { currency, units, markets };
@@ -62,6 +63,8 @@ function accountRows(row: RecordValue) {
   return isRecord(row.account) ? [row, row.account] : [row];
 }
 
+// CNY is the KanBan default for TZZB, not a currency supplied by MCP.
+// Check all declarations before applying it, including fund directory aliases.
 function allowsCny(info: ReturnType<typeof pricing>, markets: string[]) {
   return info.units.every(unit => unit === "CNY") && info.markets.every(market => markets.includes(market));
 }
@@ -72,11 +75,36 @@ const shanghai = [...huShen, "SH", "SSE", "XSHG", "沪A", "上交所"];
 const shenzhen = [...huShen, "SZ", "SZSE", "XSHE", "深A", "深交所"];
 const beijing = [...mainland, "BJ", "BSE", "北交所"];
 
-function aShareMarkets(code: string) {
-  if (/^(?:60[0135]|688)\d{3}$/.test(code)) return shanghai;
-  if (/^(?:00[0234]\d{3}|001[2-9]\d{2}|30[0-8]\d{3}|309[0-7]\d{2})$/.test(code) && code !== "000000") return shenzhen;
-  if (/^920\d{3}$/.test(code)) return beijing;
-  return null;
+const domestic = [...shanghai, ...shenzhen, ...beijing];
+
+// Follow the TZZB client's six-digit mainland stock convention. Apply the
+// source default across product types, excluding B shares and checking
+// known listing venues against any declared market.
+function stockMarkets(code: string) {
+  if (/^(?:200|900)/.test(code) || code === "159900" || code === "180000") return null;
+  if (/^(?:5|60|68)/.test(code)) return shanghai;
+  if (/^(?:00|1[5-8]|30)/.test(code)) return shenzhen;
+  if (code.startsWith("920")) return beijing;
+  return domestic;
+}
+
+function holdingCode(row: RecordValue, fund: boolean) {
+  return fund ? row.fundcode ?? row.fundCode ?? row.code ?? row.symbol : row.stockCode;
+}
+
+// Fund ledger codes do not encode the stock exchange. Never treat a fund
+// catalogue number as a stock code, or a ticker as proof of domestic pricing.
+function defaultCurrency(account: ReturnType<typeof pricing>, source: unknown[] | null, fund: boolean, ids: Set<string>) {
+  if (!source || !allowsCny(account, domestic)) return null;
+  if (!source.length && !account.markets.length) return null;
+  for (const row of source) {
+    if (!isRecord(row)) return null;
+    const code = holdingCode(row, fund);
+    if (typeof code !== "string" || ids.has(code) || !/^\d{6}$/.test(code) || code === "000000") return null;
+    const markets = fund ? domestic : stockMarkets(code);
+    if (!markets || !allowsCny(account, markets) || !allowsCny(pricing(accountRows(row)), markets)) return null;
+  }
+  return "CNY";
 }
 
 // Preserve day-only precision. A missing valuation date is never today's date.
@@ -106,15 +134,11 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   const fund = target.group[3] === funds;
   const summary = fund ? data.account : data;
   if (!isRecord(summary)) return null;
-  const account = pricing(fund ? [target.row, summary] : [...accountRows(target.row), ...accountRows(data)]);
+  const account = pricing([...accountRows(target.row), ...accountRows(data)]);
   if (account.units.length > 1) return "conflict";
   const raw = fund ? data.funds : data.holdings;
   const source = rows(raw);
-  const defaultUnit = !fund && source?.length && source.every(row => {
-    if (!isRecord(row) || typeof row.stockCode !== "string" || ids.has(row.stockCode)) return false;
-    const markets = aShareMarkets(row.stockCode);
-    return markets && allowsCny(account, markets) && allowsCny(pricing(accountRows(row)), markets);
-  }) ? "CNY" : null;
+  const defaultUnit = defaultCurrency(account, source, fund, ids);
   const unit = account.currency ?? defaultUnit;
   const holdings = new Map<string, TzzbHolding>();
   const duplicates = new Set<string>();
@@ -125,7 +149,7 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   for (const row of source ?? []) {
     if (!isRecord(row)) { partial = true; continue; }
     if (match(target, row) === "mismatch") return "mismatch";
-    const code = fund ? row.fundcode ?? row.fundCode ?? row.code ?? row.symbol : row.stockCode;
+    const code = holdingCode(row, fund);
     if (typeof code !== "string" || ids.has(code) || !/^[a-zA-Z0-9._-]{1,32}$/.test(code)) { partial = true; continue; }
     const position = pricing([row]);
     if (position.units.length > 1) return "conflict";
@@ -258,10 +282,8 @@ export class TzzbRead {
     }
     const calls = [];
     const seen = new Map<string, Target>();
-    const agrees = (a: RecordValue, b: RecordValue, stock = false) => a.name === b.name &&
-      a.lastSyncTime === b.lastSyncTime && (stock ?
-        isDeepStrictEqual(pricing(accountRows(a)), pricing(accountRows(b))) :
-        isDeepStrictEqual(pricing([a]).units, pricing([b]).units));
+    const agrees = (a: RecordValue, b: RecordValue) => a.name === b.name &&
+      a.lastSyncTime === b.lastSyncTime && isDeepStrictEqual(pricing(accountRows(a)), pricing(accountRows(b)));
     for (const group of groups) {
       const [key, param] = group;
       const list = lists.flatMap(accounts => {
@@ -280,7 +302,7 @@ export class TzzbRead {
         const duplicate = seen.get(identity);
         if (!duplicate) seen.set(identity, { group, id, row, identity });
         // A duplicate must not discard evidence that could veto the default.
-        else if (!agrees(duplicate.row, row, group[3] === stocks)) {
+        else if (!agrees(duplicate.row, row)) {
           duplicate.blocked = "conflict";
           this.issue = "partial";
         }

@@ -79,7 +79,6 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
   const { currency, visible, onSource } = context;
   const { expanded, setExpanded, size, setSize, page } = table;
   const id = useId();
-  const seen = new Set<string>();
   const valueSort = <th aria-sort={visible ? ascending ? "ascending" : "descending" : undefined}>
     <VibeButton type="button" variant="text" size="compact" onClick={onSort} disabled={!visible}>
       市值 · {currency}{visible && (ascending ? " ↑" : " ↓")}
@@ -92,10 +91,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
       </thead><tbody>
         {page.visibleItems.map(group => {
           if ("local" in group) {
-            const id = group.local.account.key;
-            const first = !seen.has(id);
-            seen.add(id);
-            return <LocalRow key={group.key} row={group} visible={visible} currency={currency} first={first} onVisit={onLocal} />;
+            return <LocalRow key={group.key} row={group} visible={visible} onVisit={onLocal} />;
           }
           const { key, label, holding, parts, sources } = group;
           const children = sources.length > 1 ? holdingAccounts(group) : parts;

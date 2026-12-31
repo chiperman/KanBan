@@ -22,7 +22,7 @@ KanBan 为一位所有者汇总投资资产、追踪历史并记录投资资金�
 
 [同花顺投资账本](docs/operations/plugin-development.md#同花顺只读连接)在本机来源管理、资产页和总览按原币单独展示。按来源账户独立展示，不关联或覆盖其他来源，不并入组合、历史或收益账本。各账户只取来源原始 `totalAsset`，不加持仓、市值、可用资金或现金，不自行抵扣负债。只有账户身份、原币总额和上海当日估值日期均确认且无持仓校验异常时才[按币种汇总](src/domain/tzzb-totals.ts)。早于上海当前自然日的来源日期标为过期，休市日也按此规则。同花顺同步时间、估值日期和本机读取时间分别展示，不拿账户日期补持仓日期。
 
-同花顺返回的币种优先。仅当股票账户有持仓、所有明细代码均在可识别的[沪](https://www.sse.com.cn/lawandrules/guide2025/stock/jyglywznylc/zn/c/c_20261217_10841120.shtml)、[深](https://www.szse.cn/marketServices/technicalservice/doc/P020241212550140892927.pdf)、[京](https://www.bse.cn/jygl_list/200021626.html) A 股号段，且市场与币种字段无冲突时，缺失的账户和持仓币种默认人民币并标注。基金、空仓、混合市场或范围不明时不补币种。
+同花顺返回的币种优先，RMB、人民币统一显示为 CNY。看板对 TZZB 的五类账户共用人民币默认规则，不限券商。股票接口沿用[公开客户端](https://github.com/Nickszy/dsh-wealth/blob/c06dbb1159cd049f022735e36980f63c57744e9e/ths-mcp.mjs#L193)的境内六位代码约定，排除沪深 B 股和虚拟代码，核对已知挂牌地与市场声明。跨境指数基金按份额挂牌交易地判断，依据[上交所交易规则](https://www.sse.com.cn/lawandrules/sselawsrules2025/trade/universal/c/c_20260424_10816492.shtml)和[深交所交易规则](https://docs.static.szse.cn/www/lawrules/rule/trade/current/W020260424690713155663.pdf)第 3.3.11 条。爱基金和基金账本按基金接口的六位基金代码识别，不套用股票号段。整户持仓可识别且目录、账户和各行均无外币、未知市场或冲突声明时，缺失币种默认 CNY 并标明。空持仓需明确境内市场，持仓表缺失、混合市场或证据不足时不补。只补单位，不换算价格、市值或账户总额。
 
 ### 手工余额与账本归属
 
