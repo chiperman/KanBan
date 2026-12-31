@@ -3,7 +3,7 @@ import type { AssetSourcePluginManifest } from "../../sdk/protocol";
 import { serveAssetSourcePlugin } from "../../sdk/stdio-server";
 import { isRecord } from "@/shared/guards";
 import { credentialsFrom } from "@/shared/tzzb-credentials";
-import { revokeGrant, syncGrant, type Observation, type SaveGrant } from "./oauth";
+import { revokeGrant, verifyGrant, type Observation, type SaveGrant } from "./oauth";
 import { preview } from "./preview";
 
 serveAssetSourcePlugin((_prices, host) => {
@@ -15,15 +15,15 @@ serveAssetSourcePlugin((_prices, host) => {
   const done = Promise.withResolvers<void>();
   return {
     manifest: manifest as AssetSourcePluginManifest,
-    read: async () => { throw new Error("同花顺仅供本机核对，不提供资产来源读取"); },
+    read: async () => { throw new Error("TZZB MCP 仅提供连接验证，不支持资产读取"); },
     async call(method, input, context) {
-      if (!used && (method === "sync" || method === "disconnect")) {
+      if (!used && (method === "verify" || method === "disconnect")) {
         used = true;
         const saved = credentialsFrom(input);
         if (method === "disconnect") return { revoked: await revokeGrant(saved) };
-        const result = await syncGrant(saved, context.signal, beforeExchange, save);
-        return "snapshot" in result
-          ? { phase: "result", snapshot: result.snapshot }
+        const result = await verifyGrant(saved, context.signal, beforeExchange, save);
+        return "verified" in result
+          ? { phase: "verified" }
           : { phase: "error", issue: result.issue };
       }
       const connecting = method === "connect" || method === "connectManual";
@@ -37,16 +37,12 @@ serveAssetSourcePlugin((_prices, host) => {
       used = true;
       if (method === "preview") return preview(context.signal, context.notify);
       if (connecting) {
-        if (!isRecord(input) || typeof input.production !== "boolean" || typeof input.confirmedUnnamed !== "boolean" ||
-            !(input.expectedAccount === null || (typeof input.expectedAccount === "string" &&
-              input.expectedAccount.length > 0 && input.expectedAccount.length <= 512))) throw new Error("连接确认无效");
+        if (!isRecord(input) || typeof input.production !== "boolean" || Object.keys(input).length !== 1) throw new Error("连接确认无效");
         web = new AbortController();
         try {
           const result = await preview(AbortSignal.any([web.signal, context.signal]), context.notify, {
             beforeExchange, production: input.production, manualOnly: method === "connectManual",
-            expectedAccount: input.expectedAccount ?? undefined,
-            confirmedUnnamed: input.confirmedUnnamed,
-            save: async (credentials, snapshot) => { await host.host("tzzb.save", { credentials, snapshot }); },
+            save,
           });
           return result.ok
             ? { phase: "connected" }
@@ -57,7 +53,7 @@ serveAssetSourcePlugin((_prices, host) => {
       const result = await preview(context.signal, context.notify, value => { observation = value; });
       if (!observation) return result;
       // Keep the original RPC open so the host does not idle out the process.
-      // No polling is scheduled. Each comparison requires an explicit check.
+      // No polling is scheduled. Each verification requires an explicit check.
       const limit = setTimeout(done.resolve, 24 * 60 * 60_000);
       const stop = () => done.resolve();
       context.signal.addEventListener("abort", stop, { once: true });

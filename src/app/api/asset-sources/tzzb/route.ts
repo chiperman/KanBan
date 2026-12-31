@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   const action = request.headers.get("x-kanban-tzzb");
   if (!localTzzbHost(request.headers) || url.search) return new Response(null, { status: 404 });
   if (!localTzzbRequest(request) || rejectCrossOrigin(request) ||
-      (action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "sync" && action !== "disconnect")) {
+      (action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "verify" && action !== "disconnect")) {
     return new Response(null, { status: 403 });
   }
   const token = readCookie(request, SESSION_COOKIE);
@@ -23,17 +23,16 @@ export async function POST(request: Request) {
 
   if (!localTzzbSession(request.headers)) return new Response(null, { status: 403 });
   const mode = request.headers.get("x-kanban-mode");
-  const broker = request.headers.get("x-kanban-broker");
   if ((action === "connect" || action === "reauthorize") &&
-      (mode !== (localTzzbManualOnly() ? "manual" : "automatic") || (broker !== "named" && broker !== "confirmed"))) {
+      mode !== (localTzzbManualOnly() ? "manual" : "renewable")) {
     return new Response(null, { status: 409 });
   }
   const connection = localTzzbSync();
   await connection.ready;
   const valid = () => !request.signal.aborted && !!lookupSession(token, clock.now());
   if (!valid()) return new Response(null, { status: 401 });
-  if (action === "status" || action === "sync" || action === "disconnect") {
-    if (action === "sync") await connection.sync("manual");
+  if (action === "status" || action === "verify" || action === "disconnect") {
+    if (action === "verify") await connection.verify();
     const issue = action === "disconnect" ? await connection.disconnect() : null;
     if (!valid()) return new Response(null, { status: 401 });
     return Response.json({ status: connection.status(), issue }, {
@@ -67,7 +66,7 @@ export async function POST(request: Request) {
         } catch { close(); }
       };
       void connection.connect(abort.signal, send, action, {
-        manualOnly: mode === "manual", confirmedUnnamed: broker === "confirmed",
+        manualOnly: mode === "manual",
       }, valid).then(send)
         .catch(() => send({ phase: "error", issue: "connection", diagnostic: { stage: "channel", category: "failed" } }))
         .finally(close);

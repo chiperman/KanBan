@@ -27,7 +27,6 @@ import { usePortfolioNavigation } from "./portfolio-navigation-context";
 import { accountHref, portfolioReturn } from "./portfolio-navigation";
 import type { ProfitColorScheme } from "./profit-color-scheme";
 import { SourceSymbol } from "./source-symbol";
-import { isLocalTzzbSource } from "./tzzb-sources";
 import { VibeButton, VibeLink } from "./vibe/vibe-button";
 import { VibeSearchField } from "./vibe/vibe-field";
 import { VibeIcon } from "./vibe/vibe-icon";
@@ -199,7 +198,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
         </VibeButton>}
       </div>
     </header>
-    <HoldingsTable {...common} total={basis} account={source} ascending={ascending} onSort={() => setAscending(!ascending)}
+    <HoldingsTable {...common} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
       table={holdingsTable} />
   </div>;
   const heading = <div className="slim-row">
@@ -207,10 +206,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
       <VibeButton type="button" variant="text" size="compact" onClick={back}>
         <VibeIcon name="arrow-left" />{parentName}
       </VibeButton>}
-    {source && !view?.position && <VibeLink href={isLocalTzzbSource(source)
-      ? from === "/asset-sources" ? "/asset-sources/tzzb?from=source-account" : "/asset-sources/tzzb?from=assets"
-      :
-      `/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
+    {source && !view?.position && <VibeLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
       variant="outline"><VibeIcon name="sliders" />账户设置</VibeLink>}
   </div>;
   return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">

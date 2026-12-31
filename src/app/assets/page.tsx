@@ -1,4 +1,3 @@
-import { withLocalTzzb } from "../asset-sources/tzzb/current";
 import { redirect } from "next/navigation";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { scopeAssetObservations } from "@/domain/total-asset-trend";
@@ -24,7 +23,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: PageS
   const day = query.day;
   if (!isCalendarDay(day) || day > currentDay) {
     const data = await readPortfolio(services, session, "assets");
-    return withLocalTzzb(data.sources, <PortfolioWorkspace data={data} />);
+    return <PortfolioWorkspace data={data} />;
   }
 
   const id = typeof query.source === "string" ? query.source : "";

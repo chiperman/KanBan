@@ -44,20 +44,6 @@ export async function quoteSelector(sourceId: string, accountId: string, symbol:
     .replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-// Ordinary mainland shares and listed funds. Keep leading zeroes
-// and refuse unknown segments or conflicting exchange labels.
-export function mainlandQuoteSymbol(code: string): string | null {
-  const parts = /^(?:(SH|SZ)\.?)?(\d{6})(?:\.(SH|SZ))?$/.exec(code.trim().toUpperCase());
-  if (!parts) return null;
-  const [, prefix, number, suffix] = parts;
-  // 深交所 LOF 的证券代码区间是 160001 至 169999，保留六位代码比较。
-  const shenzhenLof = number >= "160001" && number <= "169999";
-  const exchange = /^(60[0135]|68[89]|5[1268])/.test(number) ? "SH"
-    : shenzhenLof || /^(00[0-3]|30[01]|15[89])/.test(number) ? "SZ" : null;
-  if (!exchange || (prefix && prefix !== exchange) || (suffix && suffix !== exchange)) return null;
-  return number + "." + exchange;
-}
-
 export function longbridgePriceRefreshSymbols(holdings: readonly AssetHolding[]): string[] {
   return longbridgeQuoteSymbols(holdings).filter(symbol => !isLongbridgeUsOptionSymbol(symbol));
 }

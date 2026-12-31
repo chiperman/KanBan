@@ -23,7 +23,7 @@ export const bookTones: Record<InvestmentBookId, string> = {
 };
 
 export function sourceSymbol({ kind, manualAssetClass }: Source): SymbolStyle {
-  if (kind === "plugin:tzzb") return { logo: "tonghuashun", tone: bookTones["a-shares"] };
+  if (kind === "plugin:tzzb") return { logo: "tonghuashun", tone: "plugin" };
   if (kind === "manual") {
     if (manualAssetClass === "securities") return { icon: "performance", tone: bookTones["a-shares"] };
     if (manualAssetClass === "crypto") return { icon: "holdings", tone: "wallet" };

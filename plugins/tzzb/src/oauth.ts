@@ -4,11 +4,11 @@ import {
 } from "@modelcontextprotocol/client";
 import { isRecord } from "@/shared/guards";
 import type { TzzbCredentials } from "@/shared/tzzb-credentials";
-import { issuer, readPreview, resource } from "./mcp";
-import { tzzbClientName, type TzzbDiagnostic, type TzzbIssue, type TzzbSnapshot } from "@/shared/tzzb-preview";
+import { issuer, verifyMcp, resource } from "./mcp";
+import { tzzbClientName, type TzzbDiagnostic, type TzzbIssue } from "@/shared/tzzb-preview";
 import {
-  AccountError, AuthorizationError, beijingTime, compareSamples, failureCategory, issueForError, PreviewError, requirePreview, transportCategory, type Sample,
-} from "./positions";
+  AuthorizationError, failureCategory, issueForError, PreviewError, requirePreview, transportCategory,
+} from "./errors";
 
 export const clientName = "KanBan TZZB Preview";
 export const observationName = "KanBan TZZB Sync Check";
@@ -101,29 +101,29 @@ export function validateIntrospection(read: IntrospectionRead, now: number, fall
 }): TokenCheck {
   if (!read.ok) {
     return { ok: false, issue: "connection", reason: "unavailable",
-      message: `未能确认${fallback.label}状态，未查询账户。` };
+      message: `未能确认${fallback.label}状态，未连接 MCP。` };
   }
   const { active, scope: reportedScope, expiry } = read.data;
   if (active !== true) {
     return { ok: false, issue: "reauthorize", reason: "inactive",
-      message: `${fallback.label}已失效，未查询账户。` };
+      message: `${fallback.label}已失效，未连接 MCP。` };
   }
   if (reportedScope === undefined) {
     return { ok: false, issue: "connection", reason: "unavailable",
-      message: `${fallback.label}未确认单一只读权限，未查询账户。` };
+      message: `${fallback.label}未确认单一只读权限，未连接 MCP。` };
   }
   if (!exactScope(reportedScope)) {
     return { ok: false, issue: "reauthorize", reason: "scope",
-      message: `${fallback.label}权限不只是 tools.read，未查询账户。` };
+      message: `${fallback.label}权限不只是 tools.read，未连接 MCP。` };
   }
   const expiresAt = expiry ?? fallback.fallbackExpiry;
   if (expiresAt === undefined || !Number.isFinite(expiresAt)) {
     return { ok: false, issue: "connection", reason: "unavailable",
-      message: `未能确认${fallback.label}有效期，未查询账户。` };
+      message: `未能确认${fallback.label}有效期，未连接 MCP。` };
   }
   if (expiresAt <= now) {
     return { ok: false, issue: "reauthorize", reason: "expired",
-      message: `${fallback.label}已过期，未查询账户。` };
+      message: `${fallback.label}已过期，未连接 MCP。` };
   }
   return { ok: true, expiresAt };
 }
@@ -141,6 +141,10 @@ async function introspect(auth: string, token: string, kind: TokenKind,
     }
     const expiry = typeof info.exp === "number" && Number.isSafeInteger(info.exp) && info.exp > 0 && info.exp < 1e11
       ? info.exp * 1000 : undefined;
+    // Only an omitted exp may use the lifetime from the token response.
+    if (info.active && Object.hasOwn(info, "exp") && expiry === undefined) {
+      return { ok: false, category: "expiry" };
+    }
     return { ok: true, data: {
       active: info.active, expiry,
       scope: typeof info.scope === "string" ? info.scope : undefined,
@@ -148,15 +152,13 @@ async function introspect(auth: string, token: string, kind: TokenKind,
   } catch (error) { return { ok: false, category: error instanceof SyntaxError ? "invalid" : transportCategory(error) }; }
 }
 
-export type Outcome = { ok: boolean; lines: string[]; snapshot?: TzzbSnapshot; issue?: TzzbIssue; diagnostic?: TzzbDiagnostic };
+export type Outcome = { ok: boolean; lines: string[]; issue?: TzzbIssue; diagnostic?: TzzbDiagnostic };
 export type SaveGrant = (credentials: TzzbCredentials) => Promise<void>;
 export type PreviewMode = {
   beforeExchange: () => Promise<void>;
   production: boolean;
-  expectedAccount?: string;
   manualOnly: boolean;
-  confirmedUnnamed: boolean;
-  save: (credentials: TzzbCredentials, snapshot: TzzbSnapshot) => Promise<void>;
+  save: SaveGrant;
 } | ((observation: Observation) => void);
 export type Observation = {
   check(signal: AbortSignal): Promise<Outcome>;
@@ -169,12 +171,12 @@ function failure(error: unknown) {
 
 export type SessionDeps = {
   fetcher: typeof fetch;
-  reader: typeof readPreview;
+  probe: typeof verifyMcp;
   now: () => number;
 };
 
 function sessionDeps(input: Partial<SessionDeps> = {}): SessionDeps {
-  return { fetcher: input.fetcher ?? fetch, reader: input.reader ?? readPreview, now: input.now ?? Date.now };
+  return { fetcher: input.fetcher ?? fetch, probe: input.probe ?? verifyMcp, now: input.now ?? Date.now };
 }
 
 // Only explicit local connections can pass credentials to the private host
@@ -185,7 +187,7 @@ export class ReadSession implements Observation {
   private metadata?: Grant["metadata"];
   private name: string;
   private readonly fetcher: typeof fetch;
-  private readonly reader: typeof readPreview;
+  private readonly probe: typeof verifyMcp;
   private readonly now: () => number;
   private access = "";
   private refresh = "";
@@ -194,11 +196,7 @@ export class ReadSession implements Observation {
   private refreshInfo?: { active: true; expiry: number };
   private refreshSpent = false;
   private issuanceUnknown = false;
-  // Binding needs a validated identity, observation additionally needs reconciled details.
-  private boundAccount?: string;
   stage: TzzbDiagnostic["stage"] = "exchange";
-  private baseline?: Sample;
-  private last?: Sample;
   private closed = false;
   private pending?: Promise<Outcome>;
 
@@ -208,7 +206,7 @@ export class ReadSession implements Observation {
     this.clientId = clientId;
     this.metadata = metadata;
     this.name = name;
-    ({ fetcher: this.fetcher, reader: this.reader, now: this.now } = sessionDeps(deps));
+    ({ fetcher: this.fetcher, probe: this.probe, now: this.now } = sessionDeps(deps));
   }
 
   static restore(saved: TzzbCredentials, deps: Partial<SessionDeps> = {}) {
@@ -219,14 +217,14 @@ export class ReadSession implements Observation {
     return session;
   }
 
-  credentials(accountId = this.boundAccount, manualOnly = false): TzzbCredentials {
+  credentials(manualOnly = false): TzzbCredentials {
     const renewalValid = manualOnly ? !this.refresh :
       this.refresh && this.refreshInfo?.active && this.refreshInfo.expiry && this.refreshInfo.expiry > this.now();
-    if (!(accountId && this.active === true && this.validUntil > this.now() && this.access && renewalValid)) {
+    if (!(this.active === true && this.validUntil > this.now() && this.access && renewalValid)) {
       throw new AuthorizationError("reauthorize", "未确认可持续的只读授权，未保存凭证。");
     }
     return {
-      clientId: this.clientId, auth: this.auth, accountId, access: this.access,
+      clientId: this.clientId, auth: this.auth, access: this.access,
       refresh: this.refresh || null, validUntil: this.validUntil, refreshUntil: this.refreshInfo?.expiry ?? null, scope,
     };
   }
@@ -272,20 +270,20 @@ export class ReadSession implements Observation {
     this.rememberIssued(tokens);
     const access = typeof tokens.access_token === "string" ? tokens.access_token : "";
     if (!access || access === oldAccess) {
-      throw new AuthorizationError("connection", "未获得新的访问令牌，未查询账户。");
+      throw new AuthorizationError("connection", "未获得新的访问令牌，未连接 MCP。");
     }
     if (tokens.refresh_token !== undefined &&
         (typeof tokens.refresh_token !== "string" || tokens.refresh_token.length === 0)) {
-      throw new AuthorizationError("connection", "同花顺返回了无法识别的刷新令牌，未查询账户。");
+      throw new AuthorizationError("connection", "同花顺返回了无法识别的刷新令牌，未连接 MCP。");
     }
     const tokenScope = tokens.scope;
     if (!exactScope(tokenScope) && !(renewed && tokenScope === undefined)) {
       this.stage = "access";
-      throw new AuthorizationError("reauthorize", "未获得单一只读授权，未查询账户。",
+      throw new AuthorizationError("reauthorize", "未获得单一只读授权，未连接 MCP。",
         tokenScope === undefined ? "scopeMissing" : typeof tokenScope !== "string" || !tokenScope ? "scopeInvalid" : "scope");
     }
     if (typeof tokens.token_type !== "string" || tokens.token_type.toLowerCase() !== "bearer") {
-      throw new AuthorizationError("connection", "同花顺返回了无法识别的令牌类型，未查询账户。");
+      throw new AuthorizationError("connection", "同花顺返回了无法识别的令牌类型，未连接 MCP。");
     }
     const ttl = tokens.expires_in;
     const hasTtl = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 && ttl < 1e9;
@@ -303,16 +301,16 @@ export class ReadSession implements Observation {
     if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message, refreshCheck.category);
     this.refreshInfo = { active: true, expiry: refreshCheck.expiresAt };
     const shift = priorExpiry ? refreshCheck.expiresAt - priorExpiry : null;
-    lines.push("刷新令牌报告的到期时间　" + beijingTime(refreshCheck.expiresAt) + "（北京时间）" +
+    lines.push("刷新令牌报告的到期时间　" + new Date(refreshCheck.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + "（北京时间）" +
       (shift === null ? "" : shift === 0 ? "，与上次相同" : shift > 0 ? "，比上次延后" : "，比上次提前"));
   }
 
-  async open(grant: Grant, code: string, signal: AbortSignal, lines: string[], binding?: { expectedAccount?: string; manualOnly: boolean; confirmedUnnamed: boolean }) {
+  async open(grant: Grant, code: string, signal: AbortSignal, lines: string[], manualOnly = false) {
     const body = prepareAuthorizationCodeRequest(code, grant.codeVerifier, grant.redirectUri);
     body.set("resource", resource);
     signal.throwIfAborted();
     // Once sent, finish the exchange even if the tab closes. We need the
-    // issued token to revoke it. The subsequent read remains cancellable.
+    // issued token to revoke it. MCP initialization remains cancellable.
     let response: Response;
     this.issuanceUnknown = true;
     try {
@@ -333,26 +331,20 @@ export class ReadSession implements Observation {
     requirePreview(isRecord(data), "同花顺未返回可确认的授权结果。");
     await this.accept(data, lines, false);
     signal.throwIfAborted();
-    if (binding?.manualOnly && this.refresh) {
-      throw new AuthorizationError("reauthorize", "意外收到续期凭据，未查询账户。", "unexpected");
+    if (manualOnly && this.refresh) {
+      throw new AuthorizationError("reauthorize", "意外收到续期凭据，未连接 MCP。", "unexpected");
     }
-    if (binding && !binding.manualOnly && !this.refresh) {
-      throw new AuthorizationError("reauthorize", "未确认续期权限，未查询账户。", "invalid");
+    if (!manualOnly && !this.refresh) {
+      throw new AuthorizationError("reauthorize", "未确认续期权限，未连接 MCP。", "invalid");
     }
-    const expectedAccount = binding?.expectedAccount;
-    this.stage = "tools";
-    const report = await this.reader(this.access, signal, expectedAccount, stage => { this.stage = stage; }, binding?.confirmedUnnamed === true);
-    if (report.snapshot && report.sample) {
-      if (expectedAccount && report.sample.accountId !== expectedAccount) throw new AccountError("账户核对失败。");
-      this.boundAccount = report.sample.accountId;
-    }
-    lines.push(...report.lines);
-    if (report.complete) this.baseline = this.last = report.sample;
-    return report.snapshot;
+    this.stage = "mcp";
+    await this.probe(this.access, signal);
+    signal.throwIfAborted();
+    lines.push("TZZB MCP 连接验证通过。");
   }
 
   canObserve() {
-    return !!this.refresh && !!this.baseline && this.active === true && !!this.refreshInfo &&
+    return !!this.refresh && this.active === true && !!this.refreshInfo &&
       this.refreshInfo.expiry > this.now() && !this.refreshSpent && !this.closed;
   }
 
@@ -392,7 +384,7 @@ export class ReadSession implements Observation {
       const issue = explicit || sent ? "reauthorize" as const : "connection" as const;
       const reason = explicit ? "官方未接受刷新，请重新授权。"
         : sent ? "刷新请求已发送但结果未确认，请重新授权。"
-          : "刷新请求未完成，未查询账户。";
+          : "刷新请求未完成，未连接 MCP。";
       throw new AuthorizationError(issue, reason + (status ? "（HTTP " + status + "）" : ""));
     }
     void cleanupResponse?.body?.cancel().catch(() => {});
@@ -417,27 +409,24 @@ export class ReadSession implements Observation {
     return { ok: true, expiresAt: this.validUntil };
   }
 
-  async synchronize(saved: TzzbCredentials, signal: AbortSignal, beforeExchange: () => Promise<void>, save: SaveGrant):
-    Promise<{ snapshot: TzzbSnapshot } | { issue: TzzbIssue }> {
+  async verifyConnection(saved: TzzbCredentials, signal: AbortSignal, beforeExchange: () => Promise<void>, save: SaveGrant):
+    Promise<{ verified: true } | { issue: TzzbIssue }> {
     if ((saved.refreshUntil ?? saved.validUntil) <= this.now()) return { issue: "reauthorize" };
     let exchanged = false;
     try {
       const access = await this.ensureAccess(signal, [], async () => {
-        requirePreview(!exchanged, "同一次同步不得重复续期。");
+        requirePreview(!exchanged, "同一次检查不得重复续期。");
         await beforeExchange();
         exchanged = true;
       });
       if (!access.ok) return { issue: access.issue };
-      // A rotation invalidates the old token even if the following MCP
-      // query fails. The host must commit the replacement before we read.
+      // Persist rotated credentials even if the subsequent MCP handshake fails.
       if (exchanged) {
-        await save(this.credentials(saved.accountId));
+        await save(this.credentials());
         exchanged = false;
       }
-      // Only a persisted web binding can match the same account without a
-      // broker label. CLI observations always require an explicit label.
-      const report = await this.reader(this.access, signal, saved.accountId, undefined, true);
-      return report.snapshot ? { snapshot: report.snapshot } : { issue: "incomplete" };
+      await this.probe(this.access, signal);
+      return { verified: true };
     } catch (error) {
       if (exchanged) {
         if (this.access !== saved.access || this.refresh !== saved.refresh) {
@@ -450,24 +439,14 @@ export class ReadSession implements Observation {
     }
   }
 
-  private async compare(signal: AbortSignal): Promise<Outcome> {
-    const lines = ["本机核对时间　" + beijingTime(this.now()) + "（北京时间）"];
+  private async recheck(signal: AbortSignal): Promise<Outcome> {
+    const lines: string[] = [];
     try {
-      if (!this.baseline || !this.canObserve()) throw new AuthorizationError("reauthorize", "没有可用的跨日核对会话。");
+      if (!this.canObserve()) throw new AuthorizationError("reauthorize", "没有可用的连接。");
       const access = await this.ensureAccess(signal, lines);
-      if (!access.ok) {
-        lines.push(access.message);
-        return { ok: false, lines, issue: access.issue };
-      }
-      const report = await this.reader(this.access, signal, this.baseline.accountId);
-      lines.push(...report.lines);
-      if (report.sample) {
-        lines.push("与首次核对相比", ...compareSamples(this.baseline, report.sample));
-        if (this.last && this.last !== this.baseline) lines.push("与上次完整核对相比", ...compareSamples(this.last, report.sample));
-        if (report.complete) this.last = report.sample;
-      }
-      return { ok: report.complete, lines,
-        ...(report.complete ? {} : { issue: report.snapshot ? "holdingMismatch" : "incomplete" }) };
+      if (!access.ok) return { ok: false, lines: [...lines, access.message], issue: access.issue };
+      await this.probe(this.access, signal);
+      return { ok: true, lines: [...lines, "TZZB MCP 连接验证通过。"] };
     } catch (error) {
       lines.push(failure(error));
       return { ok: false, lines, issue: issueForError(error) ?? (this.refreshSpent ? "reauthorize" : "connection") };
@@ -476,7 +455,7 @@ export class ReadSession implements Observation {
 
   async check(signal: AbortSignal) {
     if (this.pending) return this.pending;
-    const task = this.compare(signal);
+    const task = this.recheck(signal);
     this.pending = task;
     try { return await task; } finally { this.pending = undefined; }
   }
@@ -513,15 +492,13 @@ export class ReadSession implements Observation {
     this.active = undefined;
     this.refreshInfo = undefined;
     this.refreshSpent = false;
-    this.boundAccount = undefined;
-    this.baseline = this.last = undefined;
     return { ok: !!ok, lines };
   }
 }
 
-export async function syncGrant(saved: TzzbCredentials, signal: AbortSignal,
+export async function verifyGrant(saved: TzzbCredentials, signal: AbortSignal,
   beforeExchange: () => Promise<void>, save: SaveGrant, deps: Partial<SessionDeps> = {}) {
-  return ReadSession.restore(saved, deps).synchronize(saved, signal, beforeExchange, save);
+  return ReadSession.restore(saved, deps).verifyConnection(saved, signal, beforeExchange, save);
 }
 
 export async function revokeGrant(saved: TzzbCredentials, deps: Partial<SessionDeps> = {}) {
@@ -532,51 +509,38 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
   mode?: PreviewMode, deps: Partial<SessionDeps> = {}): Promise<Outcome> {
   const session = new ReadSession(grant, deps);
   const lines: string[] = [];
-  let snapshot: TzzbSnapshot | undefined;
-  let issue: TzzbIssue = "incomplete";
-  let diagnostic: TzzbDiagnostic = { stage: "positions", category: "invalid" };
+  let verified = false;
+  let issue: TzzbIssue = "connection";
+  let diagnostic: TzzbDiagnostic = { stage: "mcp", category: "failed" };
   try {
-    const binding = typeof mode === "object" ? mode : {
-      manualOnly: typeof mode !== "function", confirmedUnnamed: false,
-    };
     if (typeof mode === "object") {
       signal.throwIfAborted();
       try { await mode.beforeExchange(); }
       catch { return { ok: false, lines: [], issue: "storage", diagnostic: { stage: "storage", category: "failed" } }; }
     }
-    snapshot = await session.open(grant, code, signal, lines, binding);
-    if (typeof mode === "object" && snapshot) {
-      signal.throwIfAborted();
+    await session.open(grant, code, signal, lines, typeof mode === "object" ? mode.manualOnly : !mode);
+    if (typeof mode === "object") {
       session.stage = mode.manualOnly ? "access" : "refresh";
-      const credentials = session.credentials(undefined, mode.manualOnly);
+      const credentials = session.credentials(mode.manualOnly);
       session.stage = "storage";
       issue = "storage";
-      await mode.save(credentials, snapshot);
+      await mode.save(credentials);
       return { ok: true, lines: [] };
     }
-    const retain = typeof mode === "function" ? mode : undefined;
-    if (retain && snapshot && session.canObserve() && !signal.aborted) {
-      retain(session);
-      lines.push("跨日核对已开始，凭证和对比基准仅保留在本机进程内存中。可关闭此网页。");
+    if (mode) {
+      requirePreview(session.canObserve(), "未确认持续授权。");
+      mode(session);
+      lines.push("令牌仅保留在本机进程内存中。可关闭此网页。");
       return { ok: true, lines };
     }
-    if (retain) {
-      lines.push("缺少有效的刷新令牌、到期时间或完整持仓，跨日核对未启动。");
-      snapshot = undefined;
-    }
+    verified = true;
   } catch (error) {
     lines.push(failure(error));
-    snapshot = undefined;
     diagnostic = { stage: session.stage, category: failureCategory(error) };
-    if (issue !== "storage") {
-      const mapped = issueForError(error);
-      issue = mapped === "mismatch"
-        ? typeof mode === "object" && mode.expectedAccount ? "otherAccount" : "account"
-        : mapped ?? "connection";
-    }
+    if (issue !== "storage") issue = issueForError(error) ?? "connection";
   }
   const cleanup = await session.close();
   if (typeof mode === "object") return { ok: false, lines: [], issue: cleanup.ok ? issue : "revokeLocal", diagnostic };
-  return { ok: !!snapshot && snapshot.holdingsCheck.status === "verified" && cleanup.ok,
+  return { ok: verified && cleanup.ok,
     lines: [...lines, ...cleanup.lines] };
 }

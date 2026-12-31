@@ -4,7 +4,6 @@ import type { ReportingCurrency } from "@/domain/valuation";
 import type { RefreshableAssetSource } from "./asset-refresh-coordinator";
 import { sourceSyncFailureReason } from "./asset-source-status";
 import { formatShanghaiDateTime } from "./shanghai-date-time";
-import { isLocalTzzbSource } from "./tzzb-sources";
 
 export interface OverviewRefreshDetails {
   currency: ReportingCurrency;
@@ -39,14 +38,7 @@ export function assetRefreshSummary(
       Number.isFinite(Date.parse(source.snapshot.syncedAt)) && shanghaiDay(source.snapshot.syncedAt) === currentDay;
     const success = automatic ? Date.parse(source.sync.lastSuccessfulAt) : NaN;
     const stamp = Number.isFinite(success) ? assetTime(success, currentDay) : null;
-    // The normal batch cannot update the local broker view. Direct the
-    // owner to the connection instead of offering an ineffective batch retry.
-    const tzzbReason = isLocalTzzbSource(source)
-      ? source.sync.diagnostic?.code ? sourceSyncFailureReason(source)
-        : source.sync.error ?? "同花顺尚未同步今天的券商数据"
-      : null;
-    const reason = stale && tzzbReason !== null ? tzzbReason :
-      latest.sync?.error != null ? sourceSyncFailureReason(latest) :
+    const reason = latest.sync?.error != null ? sourceSyncFailureReason(latest) :
       failure && failure.sync?.status !== "expired" ? "刷新未完成" : null;
     return { source, automatic, balance, stale, needsFullSync, success, stamp,
       failure: stale && (reason || failure?.credentialAvailable === false) ? latest : null,

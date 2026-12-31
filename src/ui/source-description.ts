@@ -13,8 +13,6 @@ export function sourceDescription(source: WorkbenchSource) {
   switch (source.kind) {
     case "longbridge":
       return { group, type: "美股 · 港股 · 多币种现金", provider: "长桥 CLI", method: "账户净值" };
-    case "plugin:tzzb":
-      return { group, type: "A 股账户", provider: "同花顺投资账本", method: "TZZB" };
     case "manual":
       return { group, type: "手工余额", provider: "手工记录", method: "" };
     case "evm-watch-ethereum":

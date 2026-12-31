@@ -12,7 +12,8 @@ export function pluginCategoryLabel(plugin: AvailablePluginStatus): string {
   if (plugin.channel !== "bundled") return pluginChannelLabel(plugin.channel);
   if (isEvmWatchSourceKind(plugin.id)) return "观察钱包";
   if (plugin.id === "plugin:coingecko") return "行情服务";
-  if (plugin.id === "longbridge" || plugin.id === "plugin:tzzb") return "证券账户";
+  if (plugin.id === "plugin:tzzb") return "MCP 服务";
+  if (plugin.id === "longbridge") return "证券账户";
   if (["binance", "bit", "bitget", "okx"].includes(plugin.id)) return "交易所";
   return pluginChannelLabel(plugin.channel);
 }

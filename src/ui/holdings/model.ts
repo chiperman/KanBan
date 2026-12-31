@@ -16,7 +16,7 @@ export type SourceCategory = typeof categories[number];
 
 export function categoryOf(source: WorkbenchSource): SourceCategory {
   if (source.kind === "manual") return "手工";
-  if (source.kind === "longbridge" || source.kind === "plugin:tzzb") return "证券";
+  if (source.kind === "longbridge") return "证券";
   if (source.kind.startsWith("evm-watch-")) return "钱包";
   if (["binance", "okx", "bitget", "bit"].includes(source.kind)) return "交易所";
   return "其他";

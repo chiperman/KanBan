@@ -1,7 +1,6 @@
 import { useContext, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import { isLocalTzzbSource } from "../tzzb-sources";
-import { mainlandQuoteSymbol, supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
+import { supportsLongbridgeCandlesticks } from "@/domain/longbridge-symbols";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { AssetFinancialValue } from "../asset-financial-value";
 import { formatAssetAmount, formatAssetQuantity, formatAssetUnitPrice } from "../asset-price-display";
@@ -40,12 +39,8 @@ export function PositionView({ group, entry, groups, focus, onFocus, context, to
   const { label, holding } = group;
   if (!holding) return null;
   // 行情绑定标的，账户选择只改变持仓读数。断开的快照仍可参与分布。
-  const provider = realtime?.liveSources.find(row => row.kind === "longbridge" && row.lifecycle !== "disconnected");
-  const market = group.parts.find(row => row.source.kind === "longbridge" && row.source.lifecycle !== "disconnected") ??
-    (provider && group.parts.find(row => isLocalTzzbSource(row.source) && !row.source.sync.error && row.source.lifecycle !== "disconnected"));
-  const local = market && isLocalTzzbSource(market.source);
-  const symbol = local ? mainlandQuoteSymbol(holding.symbol) : holding.symbol;
-  const chart = market?.holding && holding.assetClass === "securities" && symbol && supportsLongbridgeCandlesticks(symbol);
+  const market = group.parts.find(row => row.source.kind === "longbridge" && row.source.lifecycle !== "disconnected");
+  const chart = market?.holding && holding.assetClass === "securities" && supportsLongbridgeCandlesticks(holding.symbol);
   const items = groups.filter(row => row.holding);
   const index = items.findIndex(row => row.key === group.key);
   const cash = holding.assetClass === "cash";
@@ -73,9 +68,6 @@ export function PositionView({ group, entry, groups, focus, onFocus, context, to
         aria-label={`进入${title}账户详情`} onClick={() => onSource(source.id)}><VibeIcon name="arrow-right" /></VibeButton>}
     </div>;
   }
-  const account = current.sources[0];
-  const estimate = isLocalTzzbSource(account) && account.quoteValuation?.holdings.find(item =>
-    item.symbol === holding.symbol && item.quoteEvidence?.provider.name === "longbridge");
   const evidence = current.parts.map(({ key, source, holding: item }) => item && <div key={key}>
     <strong>{assetSourceDisplayName(source)}</strong>
     <p>{holdingQuoteSessionText(item) ?? holdingValuationDetail(item)}</p>
@@ -96,21 +88,18 @@ export function PositionView({ group, entry, groups, focus, onFocus, context, to
       </div>
     </div>
     <div className="account-metrics holding-metrics" aria-live="polite">
-      <article><span>{isLocalTzzbSource(account) ? "同花顺持仓市值" : "持仓市值"}</span><div><PositionAmount visible={visible} value={current.value} unit={currency} /></div></article>
+      <article><span>持仓市值</span><div><PositionAmount visible={visible} value={current.value} unit={currency} /></div></article>
       <article><span>持仓数量</span><div><AssetFinancialValue unit={unit}>{qty(current)}</AssetFinancialValue></div></article>
       <article><span>单价</span><div><AssetFinancialValue unit={currency}>{price(current.price)}</AssetFinancialValue></div>
         {visible && !current.price && current.parts.some(row => row.price != null) && <small>各账户报价不一致</small>}</article>
       <article><span>占总资产</span><div><AssetFinancialValue>{visible ? share(current.value, total)?.label ?? "—" : mask}</AssetFinancialValue></div></article>
     </div>
-    {estimate && estimate.currentPrice && visible && <small>长桥独立估值 · CNY　现价 {formatAssetUnitPrice(estimate.currentPrice.amount, "securities", 4)}
-      {" · 市值 "}<PositionAmount value={estimate.marketValue} visible /></small>}
     <div className="holding-focus">
       <div className="slim-section">
-        {chart && visible && market.holding && symbol ? <>
-          <HoldingCandlestickChart inline holding={local ? { ...market.holding, symbol } : market.holding} name={label}
-            sourceId={market.source.id} realtimeSourceId={local ? provider?.id : market.source.id}
+        {chart && visible && market.holding ? <>
+          <HoldingCandlestickChart inline holding={market.holding} name={label} sourceId={market.source.id}
             viewport={viewport} onViewportChange={onViewportChange} profitColorScheme={scheme} onClose={back}
-            realtimeState={realtime?.state} realtimeQuote={realtime?.quotes.get(market.source.id)?.get(symbol)?.quote} onRetryRealtime={realtime?.retry} />
+            realtimeState={realtime?.state} realtimeQuote={realtime?.quotes.get(market.source.id)?.get(holding.symbol)?.quote} onRetryRealtime={realtime?.retry} />
           <details className="slim-evidence"><summary>行情依据</summary>{evidence}</details>
         </> : <section className="slim-section holding-valuation">
           <h2>{cash ? "账户现金" : "估值依据"}</h2>

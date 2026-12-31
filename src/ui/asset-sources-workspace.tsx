@@ -8,7 +8,7 @@ import { compareNullableDecimalDescending, longbridgeReferenceRates, type Report
 import { AssetsHeader } from "@/ui/assets-header";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { formatAssetAmount } from "@/ui/asset-price-display";
-import { sourceRecoveryAction, sourceSyncFailureReason, sourceSummaryStatus, sourceSyncStatus } from "@/ui/asset-source-status";
+import { sourceSummaryStatus } from "@/ui/asset-source-status";
 import type { OverviewPrior } from "@/domain/overview-history";
 import { buildOverviewSources } from "@/ui/daily-overview/sources-model";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
@@ -18,9 +18,6 @@ import { accountGroups, sourceDescription } from "./source-description";
 import { formatShanghaiShortDateTime } from "@/ui/shanghai-date-time";
 import { signedAmount } from "@/ui/signed-amount";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
-import { useTzzbSources } from "./tzzb-display";
-import { isLocalTzzbSource } from "./tzzb-sources";
-import { accountHref } from "./portfolio-navigation";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
 import { SourceSymbol } from "./source-symbol";
@@ -43,8 +40,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
   profitColorScheme: ProfitColorScheme;
 }) {
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const displaySources = useTzzbSources(sources);
-  const { liveSources, active, state, retry } = useLongbridgeRealtime(displaySources);
+  const { liveSources, active, state, retry } = useLongbridgeRealtime(sources);
   const previous = prior[currency];
   const { filter, setFilter, query, setQuery, sort, setSort } = useSourceDirectoryState();
   const rows = useMemo(() => {
@@ -134,12 +130,8 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
                     <tr className="source-directory__group"><th colSpan={8} scope="rowgroup">{group} <small>{accounts.length}</small></th></tr>
                     {accounts.map(({ source, name, amount, change, incomplete, type, provider, method }) => {
                       const status = sourceSummaryStatus(source);
-                      const local = isLocalTzzbSource(source);
-                      const localStatus = local ? sourceSyncStatus(source) : null;
-                      const recovery = localStatus ? sourceRecoveryAction(source) : null;
-                      const failureReason = localStatus ? sourceSyncFailureReason(source) : null;
                       const path = `/asset-sources/${encodeURIComponent(source.id)}`;
-                      const href = local ? accountHref(source.id, "/asset-sources") : path + "?returnTo=/asset-sources";
+                      const href = path + "?returnTo=/asset-sources";
                       const recorded = hasPortfolioSnapshot(source) && hasManualAssetRecord(source);
                       const updated = source.kind === "manual" ? source.snapshot.syncedAt : source.sync.lastSuccessfulAt;
                       return (
@@ -150,14 +142,12 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
                           <td data-label="数据来源">{provider}{method && <small>{method}</small>}</td>
                           <td data-label="连接状态">
                             <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>
-                            {failureReason ? <small>{failureReason}</small> : null}
                           </td>
                           <td data-label="账户总额">
                             {!hasPortfolioSnapshot(source) ? "仅历史记录" : !recorded ? "—" : amount === null ? "无法折算" : (
                               <AssetFinancialValue>{showSensitiveInfo ? formatAssetAmount(amount) : "••••••"}</AssetFinancialValue>
                             )}
                             {incomplete && amount !== null ? <small>估值不完整</small> : null}
-                            {local && source.quoteValuation?.applied && amount !== null ? <small>长桥行情另示，不改账本</small> : null}
                           </td>
                           <td data-label="变动金额">
                             {change === null ? "—" : (
@@ -169,15 +159,15 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
                           </td>
                           <td data-label="最近更新">{recorded && updated ? formatShanghaiShortDateTime(updated) : "—"}</td>
                           <td data-label="历史覆盖">
-                            {local ? "暂无同步历史" : <SourceCoverage currentDay={currentDay} recorded={coverage[source.id]} />}
+                            <SourceCoverage currentDay={currentDay} recorded={coverage[source.id]} />
                           </td>
                           <td data-label="操作"><div className="source-directory__actions">
                             {source.kind === "manual" ? (
                               <VibeLink variant="text" size="compact" href={`${href}&action=update`} aria-label={`更新余额 · ${name}`}>更新余额</VibeLink>
                             ) : null}
                             <VibeLink variant="text" size="compact"
-                              href={local ? "/asset-sources/tzzb?from=sources" : `${path}?view=manage&returnTo=/asset-sources`}
-                              aria-label={`${recovery?.label ?? "管理"} ${name}`}>{recovery?.label ?? "管理"}</VibeLink>
+                              href={`${path}?view=manage&returnTo=/asset-sources`}
+                              aria-label={`管理 ${name}`}>管理</VibeLink>
                           </div></td>
                         </tr>
                       );

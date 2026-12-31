@@ -15,7 +15,6 @@ import { PortfolioRealtimeContext } from "./longbridge-realtime-notice";
 import { SessionGuard } from "./session-guard";
 import { LiveUpdateBatch } from "./live-update-motion";
 import { useLongbridgeRealtime } from "./use-longbridge-realtime";
-import { useTzzbSources } from "./tzzb-display";
 import { usePortfolioData } from "./use-portfolio-data";
 import { VibeButton } from "./vibe/vibe-button";
 import { WorkbenchFrame } from "./workbench-page";
@@ -67,8 +66,7 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
   retry?: () => void;
 }) {
   const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
-  const displaySources = useTzzbSources(sources, pathname === "/" || pathname === "/assets");
-  const currentSources = useMemo(() => displaySources.filter(hasPortfolioSnapshot), [displaySources]);
+  const currentSources = useMemo(() => sources.filter(hasPortfolioSnapshot), [sources]);
   const realtime = useLongbridgeRealtime(currentSources);
   const common = { currentDay, profitColorScheme };
   const { liveSources } = realtime;
