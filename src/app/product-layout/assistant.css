@@ -23,6 +23,7 @@
   background: var(--bg);
 }
 .aa-owner[data-mode="expanded"] .ap-panel {
+  width: 100%;
   height: 100dvh;
   max-width: 1440px;
   margin: auto;
