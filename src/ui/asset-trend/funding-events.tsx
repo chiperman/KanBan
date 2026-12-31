@@ -1,5 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Curve } from "recharts";
+import { VibeButton } from "../vibe/vibe-button";
+import { VibeDialog } from "../vibe/vibe-dialog";
+import { FundingEventReadout } from "./tooltip";
 import type { Vertex } from "./interpolate";
 import type { TrendBounds } from "./layout";
 import type { AssetTrendChartPoint, AssetTrendChartProps, AssetTrendEvent } from "./shared";
@@ -89,41 +92,98 @@ export function FundingEventOverlay({ points, bounds, vertices, type }: {
   });
 }
 
-export function FundingEventLegend({ points }: { points: AssetTrendChartPoint[] }) {
-  if (!points.some((point) => point.events?.some((event) => event.kind !== "opening"))) return null;
 
-  return (
-    <div aria-label="资金标记" className="asset-trend-event-legend">
-      {(["deposit", "withdrawal"] as const).map((kind) => (
-        <span key={kind}>
-          <svg aria-hidden="true" height={16} viewBox="0 0 20 20" width={16}>
-            <FundingEventMarker cx={10} cy={10} kinds={[kind]} />
-          </svg>
-          {kind === "deposit" ? "入金" : "出金"}
-        </span>
-      ))}
-    </div>
-  );
+const FUNDING_STYLES = [
+  { label: "入金", kinds: ["deposit"] },
+  { label: "出金", kinds: ["withdrawal"] },
+  { label: "同日出入金", kinds: ["deposit", "withdrawal"] },
+] satisfies { label: string; kinds: AssetTrendEvent["kind"][] }[];
+
+function fundingLabel(kinds: AssetTrendEvent["kind"][]) {
+  return kinds.includes("deposit") ? FUNDING_STYLES[kinds.includes("withdrawal") ? 2 : 0].label :
+    kinds.includes("withdrawal") ? FUNDING_STYLES[1].label : "期初本金";
 }
 
-export function FundingAxisMarkers({ points, bounds, onSelect }: {
+function FundingSymbol({ kinds }: { kinds: AssetTrendEvent["kind"][] }) {
+  return <svg aria-hidden="true" width={16} height={16} viewBox="0 0 20 20">
+    <FundingEventMarker cx={10} cy={10} kinds={kinds} />
+  </svg>;
+}
+
+export function FundingEventLegend({ points }: { points: AssetTrendChartPoint[] }) {
+  if (!points.some(point => point.events?.some(event => event.kind !== "opening"))) return null;
+  return <div aria-label="资金标记" className="asset-trend-event-legend">
+    {FUNDING_STYLES.map(({ kinds, label }) => <span key={label}><FundingSymbol kinds={kinds} />{label}</span>)}
+  </div>;
+}
+
+// 资金日保持精确的横轴位置。相邻触点放不下时合用一个目标，展开后逐日核对。
+const TARGET = 24;
+type FundingDay = { day: string; x: number; kinds: AssetTrendEvent["kind"][]; events: AssetTrendEvent[] };
+
+export function FundingAxisMarkers({ points, bounds, onSelect, onHover, formatAmount, masked }: {
   points: AssetTrendChartPoint[];
   bounds: TrendBounds;
   onSelect?: (day: string) => void;
+  onHover(day?: string): void;
+  formatAmount(value: string): string;
+  masked: boolean;
 }) {
-  return points.map(({ day, events }, index) => {
-    if (!events?.length) return null;
-    const kinds = events.map(event => event.kind);
-    const label = day + " " + [...new Set(kinds)].map(kind =>
-      kind === "deposit" ? "入金" : kind === "withdrawal" ? "出金" : "期初本金").join("、");
-    const shape = <svg aria-hidden="true" width={20} height={20} viewBox="0 0 20 20">
-      <FundingEventMarker cx={10} cy={10} kinds={kinds} />
-    </svg>;
-    const style = { left: bounds.x(index), top: bounds.bottom + 8 };
-    return onSelect ?
-      <button key={day} className="asset-trend-funding-point" type="button"
-        aria-label={label} style={style} onFocus={event => event.stopPropagation()}
-        onPointerDown={event => event.stopPropagation()} onClick={() => onSelect(day)}>{shape}</button> :
-      <span key={day} aria-hidden className="asset-trend-funding-point" style={style}>{shape}</span>;
-  });
+  const groups = useMemo(() => {
+    const groups: FundingDay[][] = [];
+    points.forEach(({ day, events }, index) => {
+      if (!events?.length) return;
+      const mark = { day, x: bounds.x(index), kinds: events.map(event => event.kind), events };
+      const group = groups.at(-1);
+      if (group && mark.x - group.at(-1)!.x < TARGET) group.push(mark);
+      else groups.push([mark]);
+    });
+    return groups;
+  }, [points, bounds]);
+  const [opened, setOpened] = useState<{ first: string; last: string }>();
+  const dialogId = useId();
+  const group = opened && groups.find(rows => rows[0].day === opened.first && rows.at(-1)!.day === opened.last);
+  const centerY = bounds.bottom + 8;
+  function close() { setOpened(undefined); }
+  return <>
+    <svg className="asset-trend-funding-marks" aria-hidden="true">
+      {groups.flatMap(rows => rows.map(({ day, x, kinds }) => <g key={day} data-funding-day={day}>
+        {rows.length === 1 ? <FundingEventMarker cx={x} cy={centerY} kinds={kinds} /> :
+          <line x1={x} x2={x} y1={centerY - 3} y2={centerY + 3} stroke="var(--display)" />}
+      </g>))}
+    </svg>
+    {groups.map(rows => {
+      const first = rows[0];
+      const last = rows.at(-1)!;
+      const dense = rows.length > 1;
+      return <button key={first.day} type="button" className="asset-trend-funding-target"
+        aria-label={dense ? `${first.day} 至 ${last.day}，${rows.length} 个资金日` : `${first.day} ${fundingLabel(first.kinds)}`}
+        aria-haspopup={dense || !onSelect ? "dialog" : undefined}
+        style={{ left: (first.x + last.x) / 2, top: centerY, width: last.x - first.x + TARGET }}
+        onFocus={event => { event.stopPropagation(); onHover(dense ? undefined : first.day); }}
+        onPointerEnter={() => onHover(dense ? undefined : first.day)}
+        onPointerMove={event => event.stopPropagation()}
+        onPointerLeave={() => onHover()}
+        onPointerDown={event => event.stopPropagation()}
+        onDoubleClick={event => event.stopPropagation()}
+        onClick={() => {
+          if (!dense && onSelect) onSelect(first.day);
+          else setOpened({ first: first.day, last: last.day });
+        }} />;
+    })}
+    {group && <VibeDialog title={group.length === 1 ? `${group[0].day} 出入金` : "区间出入金"} titleId={dialogId}
+      onClose={close} actions={<VibeButton type="button" onClick={close}>关闭</VibeButton>}>
+      <div className="asset-trend-funding-days">
+        {group.map(({ day, kinds, events }) => <section key={day}>
+          {group.length > 1 && <div className="asset-trend-funding-day">
+            <FundingSymbol kinds={kinds} />
+            {onSelect ? <VibeButton type="button" variant="text" onClick={() => { close(); onSelect(day); }}>
+              {day} {fundingLabel(kinds)}
+            </VibeButton> : <span>{day} {fundingLabel(kinds)}</span>}
+          </div>}
+          <FundingEventReadout events={events} formatAmount={formatAmount} masked={masked} />
+        </section>)}
+      </div>
+    </VibeDialog>}
+  </>;
 }

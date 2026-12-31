@@ -1,3 +1,4 @@
+import type { SourceTrendFunding } from "@/domain/source-trend-funding";
 import type { SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type {
   SourceInvestmentRecord,
@@ -16,6 +17,11 @@ export interface AssetSourceDetailQuery extends SourceHistoryQuery {
   includeHistory?: boolean;
 }
 
+export interface SourceHistoryResult {
+  history: SourceTrendEntry[];
+  funding: SourceTrendFunding[];
+}
+
 export interface AssetSourceDetailResult {
   sources: AssetSourceSummary[];
   manualRecords: ManualAssetRecord[];
@@ -25,11 +31,12 @@ export interface AssetSourceDetailResult {
   firstDay?: string;
   investmentHistory?: SourceInvestmentHistory | null;
   investmentRecords: SourceInvestmentRecord[];
+  funding: SourceTrendFunding[];
 }
 
 export interface AssetSourceDetails {
-  /** null 表示来源不存在，空数组表示尚无历史。 */
-  readSourceHistory(query: SourceHistoryQuery): Promise<SourceTrendEntry[] | null>;
+  /** null 表示来源不存在。余额历史和资金证据可独立为空。 */
+  readSourceHistory(query: SourceHistoryQuery): Promise<SourceHistoryResult | null>;
   readSourceDetail(query: AssetSourceDetailQuery): Promise<AssetSourceDetailResult>;
   listSourceInvestmentHistories(): Promise<SourceInvestmentHistory[]>;
   listSourceInvestmentRecords(sourceId?: string): Promise<SourceInvestmentRecord[]>;

@@ -51,8 +51,8 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const latest = records[0];
   const firstDay = [records.at(-1)?.day, trendHistory?.firstDay].filter(Boolean).sort()[0];
   const manual = source.kind === "manual";
-  const { data, error, retry } = useAccountHistory(manual ? null : source.id, snapshot);
-  const history = data ?? [];
+  const { data, error, retry } = useAccountHistory(source.id, snapshot, manual);
+  const history = data?.history ?? [];
   const historyError = error && <p className="trend-note" role="alert">{error}
     <VibeButton variant="text" size="compact" type="button" onClick={retry}>重试</VibeButton></p>;
   const name = assetSourceDisplayName(source);
@@ -78,12 +78,12 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
   return <div className="slim-account slim-section">
-      <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}
+      <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history} funding={data?.funding}
         range={{ ...range, currentDay, firstDay: manual ? firstDay : history[0]?.day }}
         reportingCurrency={manual && latest ? latest.currency : currency} showSensitiveInfo={visible} formatAmount={formatAssetAmount}
-        historyPending={!data && !error}
-        historyStatus={!data ? historyError || <p className="trend-note" role="status">正在读取余额走势…</p> : null}
-        historyNotice={data && historyError}
+        historyPending={!data && !error && !manual}
+        historyStatus={!data && !manual ? historyError : null}
+        historyNotice={(data || manual) && historyError}
         account={{ heading, trend, onTrendChange, count: manual ? records.length : count, latest: manual ? latest?.amount : total, share,
           conversion: latest && latest.currency !== currency && visible &&
             <small>≈ <PositionAmount visible value={total ?? null} unit={currency} /></small>,

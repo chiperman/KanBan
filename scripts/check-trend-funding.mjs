@@ -5,6 +5,7 @@ import { build } from "esbuild";
 
 const { outputFiles } = await build({
   bundle: true, write: false, minify: true, jsx: "automatic",
+  define: { "process.env": "{}", "process.env.NODE_ENV": JSON.stringify("production") },
   stdin: {
     resolveDir: process.cwd(), loader: "jsx",
     contents: `
@@ -38,6 +39,18 @@ const { outputFiles } = await build({
           benchmark={{ assetScopeLabel: "美股", returnComparison: true, enabledSymbols,
             comparison: loading ? null : enabledSymbols.length === 2 ? later : comparison }} />
       ));
+      const yearBoundary = Array.from({ length: 62 }, (_, index) => {
+        const day = new Date(Date.UTC(2026, 11, index + 1)).toISOString().slice(0, 10);
+        const event = kind => ({ kind, currency: "USD", amount: "10" });
+        return { day, amount: index === 30 ? null : String(index), observed: index !== 30, status: "complete",
+          events: index === 28 ? [event("deposit")] : index === 29 ? [event("withdrawal")] :
+            index === 30 ? [event("deposit"), event("withdrawal")] : undefined };
+      });
+      window.drawFunding = (offset = 0) => flushSync(() => root.render(
+        <AssetTrendChart ariaLabel="收益率走势" points={yearBoundary.slice(offset)} currentDay="2027-01-31"
+          currency="%" formatAmount={String} fundingOnAxis
+          onSelectFunding={day => { window.selectedFunding = day; }} />
+      ));
       window.draw([]);
     `,
   },
@@ -47,6 +60,9 @@ const browser = await chromium.launch();
 try {
   for (const reducedMotion of ["no-preference", "reduce"]) {
     const page = await browser.newPage({ reducedMotion });
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+
     await page.setContent("<main></main>");
     for (const name of ["base", "asset-surfaces"]) {
       await page.addStyleTag({ path: `src/app/product-layout/${name}.css` });
@@ -103,9 +119,35 @@ try {
     });
     assert.ok(result.widths > 1, "应触发纵轴留宽变化");
     if (reducedMotion === "no-preference") assert.ok(result.heights > 4, "应采到动画中间帧");
+    assert.deepEqual(pageErrors, []);
     console.log(reducedMotion, result);
     await page.close();
   }
+
+  const narrow = await browser.newPage({ viewport: { width: 390, height: 760 }, timezoneId: "America/Los_Angeles" });
+  await narrow.setContent("<main></main>");
+  for (const name of ["base", "asset-surfaces"]) {
+    await narrow.addStyleTag({ path: `src/app/product-layout/${name}.css` });
+  }
+  await narrow.addScriptTag({ content: outputFiles[0].text });
+  await narrow.evaluate(() => window.drawFunding());
+  const marks = narrow.locator("[data-funding-day]");
+  const dense = narrow.getByRole("button", { name: "2026-12-29 至 2026-12-31，3 个资金日" });
+  await dense.click();
+  await narrow.getByRole("dialog", { name: "区间出入金" }).getByRole("button", { name: "2026-12-31 同日出入金" }).click();
+  assert.equal(await narrow.evaluate(() => window.selectedFunding), "2026-12-31");
+  const pixels = await marks.evaluateAll(groups => groups.map(group => {
+    const axis = document.querySelector(".recharts-xAxis > line");
+    const index = Number(group.dataset.fundingDay.slice(-2)) - 1;
+    const expected = axis.x1.baseVal.value + (axis.x2.baseVal.value - axis.x1.baseVal.value) * index / 61;
+    return Math.abs(Number(group.querySelector("line").getAttribute("x1")) - expected);
+  }));
+  assert.equal(pixels.length, 3);
+  assert.ok(pixels.every(error => error < 0.01), "密集资金日必须保留真实横轴坐标");
+  await narrow.evaluate(() => window.drawFunding(27));
+  assert.equal(await marks.count(), 3, "缩放后不丢失缺值日的资金标记");
+  await narrow.close();
+  console.log("跨年、缺值、密集日期轴及逐日命中通过");
 } finally {
   await browser.close();
 }

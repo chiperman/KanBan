@@ -225,6 +225,7 @@
 }
 .holding-metrics article {min-width:0;overflow-wrap:anywhere;}
 .account-metrics .account-trend-change {min-block-size:calc(1.25 * var(--vibe-type-heading));}
+.account-metrics .account-trend-range {min-block-size:2lh;}
 .account-trend-notice {min-block-size:1lh;}
 .holding-metrics article + article {
   border-inline-start:.5px solid var(--line);

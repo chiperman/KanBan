@@ -1,38 +1,50 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { TrendBounds } from "./layout";
-import { FUNDING_AXIS_HEIGHT, type AssetTrendChartProps } from "./shared";
+import type { AssetTrendChartProps } from "./shared";
 
-type Hit = { index: number; x: number; y: number; touch?: boolean };
+type Cursor = { day: string; y?: number; touch?: boolean };
 
 export function useTrendInteraction(
   days: string[],
   bounds: TrendBounds | null,
-  { fundingOnAxis, onStepDay, onToggleExpand, onHoverDay, onSelectDay, onSelectRange, selectedDay }: AssetTrendChartProps,
+  { onStepDay, onToggleExpand, onHoverDay, onSelectDay, onSelectRange, selectedDay }: AssetTrendChartProps,
 ) {
   // 方向键按业务可选日移动，可能跳过缺失记录。由实际选中日决定提示位置。
-  const [cursor, setCursor] = useState<Hit | "selected" | null>(null);
-  const hit = cursor === "selected" ? keyPoint(days.indexOf(selectedDay ?? "")) : cursor;
-  const drag = useRef<number | null>(null);
+  const scope = `${days[0]}/${days.at(-1)}/${days.length}`;
+  const [cursor, setCursor] = useState<Cursor | "selected" | null>(null);
   const [preview, setPreview] = useState<[number, number] | null>(null);
+  const [previousScope, setPreviousScope] = useState(scope);
+  if (scope !== previousScope) {
+    setPreviousScope(scope);
+    setCursor(null);
+    setPreview(null);
+  }
+  const current = cursor === "selected" ? keyPoint(days.indexOf(selectedDay ?? "")) : cursor;
+  const index = current ? days.indexOf(current.day) : -1;
+  const hit = bounds && current && index >= 0
+    ? { index, x: bounds.x(index), y: current.y ?? bounds.top, touch: current.touch } : null;
+  const drag = useRef<{ scope: string; index: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), [days]);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    drag.current = null;
+  }, [scope]);
 
-  function locate(event: PointerEvent<HTMLDivElement>): Hit | null {
+  function locate(event: PointerEvent<HTMLDivElement>) {
     if (!bounds) return null;
     const host = event.currentTarget;
     const rect = host.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const x = (event.clientX - rect.left) * host.clientWidth / rect.width;
     const y = (event.clientY - rect.top) * host.clientHeight / rect.height;
-    const end = bounds.bottom + (fundingOnAxis ? FUNDING_AXIS_HEIGHT : 0);
-    if (x < bounds.left || x > bounds.right || y < bounds.top || y > end) return null;
+    if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
     const index = Math.round((x - bounds.left) / (bounds.right - bounds.left) * (days.length - 1));
-    return { index, x, y, touch: event.pointerType === "touch" };
+    return { index, day: days[index], y, touch: event.pointerType === "touch" };
   }
 
-  function hover(point: Hit | null) {
+  function hover(point: Cursor | null) {
     setCursor(point);
-    onHoverDay?.(point ? days[point.index] : undefined);
+    onHoverDay?.(point?.day);
   }
 
   function leave() {
@@ -41,12 +53,13 @@ export function useTrendInteraction(
     setPreview(null);
   }
 
-  function keyPoint(index: number): Hit | null {
-    return bounds && index >= 0 ? { index, x: bounds.x(index), y: bounds.top } : null;
+  function keyPoint(index: number): Cursor | null {
+    return days[index] ? { day: days[index] } : null;
   }
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") return leave();
+    if (event.target instanceof HTMLButtonElement) return;
     if (event.altKey || event.metaKey || event.ctrlKey ||
       (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
     event.preventDefault();
@@ -63,7 +76,12 @@ export function useTrendInteraction(
   }
 
   return {
-    hit: hit && days[hit.index] ? hit : null,
+    hit,
+    hoverFunding(day?: string) {
+      drag.current = null;
+      setPreview(null);
+      hover(day ? { day, y: bounds?.bottom } : null);
+    },
     preview,
     handlers: {
       onKeyDownCapture: keyDown,
@@ -72,7 +90,7 @@ export function useTrendInteraction(
       onPointerCancel: leave,
       // 关闭展开图或选点引起的布局变化也会触发指针进出。等指针真正移动或按下再接管键盘选点。
       onPointerEnter(event: PointerEvent<HTMLDivElement>) {
-        if (event.pointerType === "mouse" && cursor !== "selected") setCursor(locate(event));
+        if (event.pointerType === "mouse" && cursor !== "selected") hover(locate(event));
       },
       onPointerLeave(event: PointerEvent<HTMLDivElement>) {
         if (event.pointerType !== "touch" && cursor !== "selected") leave();
@@ -81,7 +99,7 @@ export function useTrendInteraction(
         if (!event.isPrimary) return leave();
         if (event.button !== 0) return;
         const point = locate(event);
-        drag.current = point?.index ?? null;
+        drag.current = point ? { scope, index: point.index } : null;
         hover(point);
       },
       onPointerMove(event: PointerEvent<HTMLDivElement>) {
@@ -89,8 +107,8 @@ export function useTrendInteraction(
         const point = locate(event);
         hover(point);
         const start = drag.current;
-        if (start !== null && point && onSelectRange) {
-          setPreview(pair => pair?.[1] === point.index ? pair : [start, point.index]);
+        if (start?.scope === scope && point && onSelectRange) {
+          setPreview(last => last?.[1] === point.index ? last : [start.index, point.index]);
         }
       },
       onPointerUp(event: PointerEvent<HTMLDivElement>) {
@@ -99,10 +117,10 @@ export function useTrendInteraction(
         const end = locate(event)?.index;
         drag.current = null;
         setPreview(null);
-        if (start === null || end === undefined) return;
+        if (start?.scope !== scope || end === undefined) return;
         clearTimeout(timer.current);
-        if (start === end) timer.current = setTimeout(() => onSelectDay?.(days[start], event.pointerType === "touch"), 250);
-        else onSelectRange?.(days[Math.min(start, end)], days[Math.max(start, end)]);
+        if (start.index === end) timer.current = setTimeout(() => onSelectDay?.(days[end], event.pointerType === "touch"), 250);
+        else onSelectRange?.(days[Math.min(start.index, end)], days[Math.max(start.index, end)]);
       },
       onDoubleClick() {
         clearTimeout(timer.current);

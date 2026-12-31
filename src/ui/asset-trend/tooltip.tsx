@@ -271,6 +271,14 @@ export function trendTooltipRows(
   ];
 }
 
+export function FundingEventReadout({ events, formatAmount, masked }: {
+  events: AssetTrendEvent[];
+  formatAmount(value: string): string;
+  masked: boolean;
+}) {
+  return <TrendTooltipSurface rows={fundingEventRows(events, formatAmount, masked)} />;
+}
+
 function fundingEventRows(
   events: AssetTrendEvent[] | undefined,
   formatAmount: (value: string) => string,

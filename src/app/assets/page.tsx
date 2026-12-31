@@ -40,7 +40,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: PageS
     observations: [observation], sources, currentDay, members: books.members, manualRecords,
   })[0].byId.get(id);
   const fallback = !archived && source && source.kind !== "manual"
-    ? (await services.assetSourceDetails.readSourceHistory({ sourceId: id, from: day, to: day }))?.find(row => row.day === day)
+    ? (await services.assetSourceDetails.readSourceHistory({ sourceId: id, from: day, to: day }))?.history.find(row => row.day === day)
     : undefined;
   return (
     <WorkbenchPage currentDay={currentDay} refreshRegistration={assetRefreshRegistration(refresh, stored)}>

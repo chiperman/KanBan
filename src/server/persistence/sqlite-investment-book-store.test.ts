@@ -109,9 +109,32 @@ test("永久删除来源同步清理账本中的来源引用与导入原件", as
       amount: "100", currency: "CNY", note: "外部账户 a",
       amounts: { USD: null, CNY: "100", HKD: null }, exchangeRates: [], createdAt: at, updatedAt: at,
     });
+    const legacyFunding = [
+      { kind: "deposit", day: "2026-10-01", amount: "100", currency: "CNY" },
+      { kind: "deposit", day: "2026-10-12", amount: "50", currency: "CNY" },
+    ];
+    const query = { sourceId: source.id };
+    assert.deepEqual((await db.readSourceHistory(query))?.funding, legacyFunding);
+    assert.equal(await db.readStoredInvestmentBooks(), undefined, "读取资金走势不触发迁移");
     await db.setAssetSourceManualClass(source.id, "securities");
-    await db.readInvestmentBooks();
     const importedState = await db.readInvestmentBooks();
+    assert.deepEqual((await db.readSourceHistory(query))?.funding, legacyFunding, "原件、迁移记录和关联旧流水不重复");
+    assert.deepEqual((await db.readSourceDetail(query)).funding, legacyFunding, "两处余额走势读取同一投影");
+    assert.equal(await db.readSourceHistory({ sourceId: "other" }), null);
+    const originalDeposit = importedState.records.find(row => row.origin === "import" && row.kind === "deposit")!;
+    await db.saveBookRecord("a-shares", {
+      id: "deposit-correction", replacesId: originalDeposit.id, previous: originalDeposit,
+      day: "2026-10-03", kind: "deposit", amount: "103", currency: "CNY",
+    }, at);
+    await db.saveBookRecord("a-shares", {
+      id: "book-only", day: "2026-10-03", kind: "withdrawal", amount: "12", currency: "CNY",
+    }, at);
+    assert.deepEqual((await db.readSourceHistory(query))?.funding, [
+      { kind: "deposit", day: "2026-10-03", amount: "103", currency: "CNY" }, legacyFunding[1],
+    ], "更正替代原日期，只能沿明确的原件关系进入来源走势");
+    const correction = (await db.readStoredInvestmentBooks())!.records.find(row => row.id === "deposit-correction")!;
+    await db.voidBookRecord("a-shares", correction.id, correction, at);
+    assert.deepEqual((await db.readSourceHistory(query))?.funding, [legacyFunding[1]], "作废后不复活原件");
     assert.deepEqual(importedState.members, [
       { sourceId: source.id, bookId: "a-shares", fromDay: null, toDay: null, confirmed: true },
     ], "已有历史的旧来源保留原账本范围");

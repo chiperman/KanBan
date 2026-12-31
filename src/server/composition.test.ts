@@ -55,7 +55,7 @@ test("来源详情必须是完整能力，旧缓存缺方法时重建服务", as
   const details = {
     async readSourceHistory() { return null; },
     async readSourceDetail() {
-      return { sources: [], manualRecords: [], history: [], investmentRecords: [] };
+      return { sources: [], manualRecords: [], history: [], investmentRecords: [], funding: [] };
     },
     async listSourceInvestmentHistories() { return []; },
     async listSourceInvestmentRecords() { return []; },

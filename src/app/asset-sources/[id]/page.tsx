@@ -59,8 +59,8 @@ export default async function AssetSourceDetailPage({
   const books = await services.investmentBooks.readInvestmentBooks();
   const trendHistory = overview && manual
     ? manualSourceBookAssetHistory({ state: books, source, currentDay }) : null;
-  const firstDay = trendHistory && (!detail.firstDay || trendHistory.firstDay < detail.firstDay)
-    ? trendHistory.firstDay : detail.firstDay;
+  const firstDay = [trendHistory?.firstDay, detail.firstDay, detail.funding[0]?.day]
+    .filter(day => day !== undefined).sort()[0];
   const longbridge = overview && source.kind === "longbridge";
   const [profitColorScheme, directory] = await Promise.all([
     readProfitColorScheme(),
@@ -97,6 +97,7 @@ export default async function AssetSourceDetailPage({
         firstDay={firstDay}
         currentDay={currentDay}
         history={history}
+        funding={detail.funding}
         profitColorScheme={profitColorScheme}
         reportingExchangeRates={overview ? longbridgeReferenceRates(sources) : []}
         source={manual ? { ...source, manualRecords, trendHistory } : source}
