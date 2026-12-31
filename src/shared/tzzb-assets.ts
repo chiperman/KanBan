@@ -11,7 +11,7 @@ const balance = z.object({
 });
 const account = z.object({
   key: z.uuid(), kind: z.string(), name: text,
-  issue: z.enum(["missing", "unsupported", "failed", "mismatch", "older", "incomplete", "unlisted", ...rejection.options]).nullable(),
+  issue: z.enum(["missing", "unsupported", "failed", "mismatch", "conflict", "older", "incomplete", "unlisted", ...rejection.options]).nullable(),
   balance: balance.nullable(),
 });
 export const tzzbAssets = z.object({

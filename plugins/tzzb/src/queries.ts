@@ -23,6 +23,9 @@ function rejection(tools: Tool[], name: keyof typeof contracts) {
   const defaults = annotations?.readOnlyHint === false && annotations.destructiveHint === true;
   if (!defaults && (annotations?.readOnlyHint === false || annotations?.destructiveHint === true)) return "hints";
   if (!subject.test(purpose) || unsafe.test(purpose)) return "purpose";
+  // Reject unhandled constraints (including allOf / conditional schemas).
+  if (Object.keys(inputSchema).some(k => !["$schema", "type", "title", "description", "properties", "required", "additionalProperties"].includes(k)) ||
+      (inputSchema.additionalProperties !== undefined && typeof inputSchema.additionalProperties !== "boolean")) return "schema";
   if (!isRecord(props) || Object.values(props).some(prop => isRecord(prop) && "x-mcp-header" in prop) ||
       inputSchema.required?.some(key => !keys.includes(key))) return "schema";
   for (const key of keys) {
@@ -53,12 +56,15 @@ export async function runQueries(client: Client, signal: AbortSignal, plan: (inp
   const tools: Tool[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
-  do {
-    const page = await client.listTools(cursor === undefined ? {} : { cursor }, options);
+  // listTools() folds repeated cursor pages away. Check each validated
+  // protocol response before any duplicate can disappear from the catalog.
+  if (client.getServerCapabilities()?.tools) do {
+    requirePreview(await plan(null) === true, "本机同步已停止");
+    const page = await client.request({ method: "tools/list", params: cursor === undefined ? {} : { cursor } }, options);
     tools.push(...page.tools);
     cursor = page.nextCursor;
     if (cursor !== undefined) {
-      requirePreview(!seen.has(cursor) && seen.size < 100, "工具目录分页异常");
+      requirePreview(!seen.has(cursor) && seen.size < 10, "工具目录分页异常");
       seen.add(cursor);
     }
   } while (cursor !== undefined);

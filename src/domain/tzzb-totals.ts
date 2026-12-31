@@ -6,7 +6,7 @@ export function tzzbTotals(assets: TzzbAssets, today: string) {
   const totals = new Map<string, string>();
   for (const { issue, balance } of assets.accounts) {
     const day = balance?.date?.slice(0, 10);
-    if (issue || day !== today || !balance?.confirmed || !balance.currency || balance.total === null) return null;
+    if (issue || day !== today || !balance?.confirmed || balance.partial || !balance.currency || balance.total === null) return null;
     const { total, currency } = balance;
     totals.set(currency, decimalAdd(totals.get(currency) ?? "0", total));
   }

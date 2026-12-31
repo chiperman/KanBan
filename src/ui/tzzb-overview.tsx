@@ -29,7 +29,7 @@ function Holdings({ data, today }: { data: TzzbBalance; today: string }) {
       {data.liability !== null && <span>负债 {money(data.liability, currency)}</span>}
     </div>
     <small>来源同步 {dated(data.uploaded, today)} · 估值 {dated(data.date, today)} · KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}</small>
-    {data.partial && <small>持仓明细不完整，部分记录缺失、无效或重复。</small>}
+    {data.partial && <small>持仓明细缺失、重复或与来源市值不符。</small>}
     {!holdings ? <span>未提供持仓明细</span> : !holdings.length ?
       <span>{data.partial ? "没有可核对的持仓" : "来源返回空持仓"}</span> :
       <div className="slim-table-wrap">
@@ -68,7 +68,7 @@ const listingIssues = {
 const accountIssues = {
   ...blocked,
   missing: "账户总额缺失", failed: "读取失败",
-  incomplete: "本次数据不完整", unlisted: "本次未确认账户",
+  conflict: "账户信息或币种冲突", incomplete: "本次数据不完整", unlisted: "本次未确认账户",
   mismatch: "响应账户不符，已丢弃", older: "来源日期倒退",
 };
 
@@ -170,7 +170,7 @@ export function TzzbAccounts({ connection, today, visible, mode, accounts }: {
       <small>账户、原币总额或当日估值日期未全部确认，暂不汇总。</small>}
     {totals && <div className="slim-actions">账户总资产{Array.from(totals, ([unit, value]) =>
       <strong key={unit}>{money(value, unit)}</strong>)}</div>}
-    {rows.map((account, i) =>
-      <Account key={account.key} account={account} number={i + 1} today={today} visible={visible} expanded={mode === "assets"} />)}
+    {rows.map(account =>
+      <Account key={account.key} account={account} number={assets!.accounts.findIndex(row => row.key === account.key) + 1} today={today} visible={visible} expanded={mode === "assets"} />)}
   </section>;
 }

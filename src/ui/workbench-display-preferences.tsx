@@ -105,6 +105,8 @@ export function WorkbenchDisplayPreferencesProvider({
 
   useEffect(() => {
     if (!persistenceEnabled) {
+      // Only an explicit fixture provider may reveal data in demo mode.
+      if (persist) return;
       setShowSensitiveInfo(true);
       setCurrentTrendDots(true);
       setCurrentTrendLine("auto");
@@ -125,7 +127,7 @@ export function WorkbenchDisplayPreferencesProvider({
         // 存储不可用时保留默认显示偏好。
       }
     });
-  }, [initialSensitiveInfoPreference, persistenceEnabled]);
+  }, [initialSensitiveInfoPreference, persistenceEnabled, persist]);
 
   useEffect(() => {
     if (!persistenceEnabled) return;

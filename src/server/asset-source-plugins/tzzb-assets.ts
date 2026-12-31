@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { decimalCompare } from "@/domain/decimal";
+import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { isCalendarDay, isIsoInstant, isRecord, type RecordValue } from "@/shared/guards";
 import { rejection, type StoredAssets, type TzzbAccount, type TzzbAssets, type TzzbBalance, type TzzbHolding } from "@/shared/tzzb-assets";
 
@@ -64,10 +64,13 @@ function rows(table: unknown): unknown[] | null {
     ? Object.fromEntries(columns.map((key, i) => [key, row[i]])) : null);
 }
 
-function readBalance(target: Target, data: RecordValue, now: number, confirmed: boolean): TzzbBalance | null {
+function readBalance(target: Target, data: RecordValue, now: number, confirmed: boolean, ids: Set<string>): TzzbBalance | "mismatch" | "conflict" | null {
   const fund = target.group[3] === funds;
   const summary = fund ? data.account : data;
   if (!isRecord(summary)) return null;
+  const units = new Set([currency(target.row), currency(summary)].filter(Boolean));
+  if (units.size > 1) return "conflict";
+  const unit = currency(summary) ?? currency(target.row);
   const source = rows(fund ? data.funds : data.holdings);
   const holdings = new Map<string, TzzbHolding>();
   const duplicates = new Set<string>();
@@ -75,8 +78,9 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   let partial = source?.length === 0 && market !== null && decimalCompare(market, "0") !== 0;
   for (const row of source ?? []) {
     if (!isRecord(row)) { partial = true; continue; }
+    if (match(target, row) === "mismatch") return "mismatch";
     const code = fund ? row.fundcode ?? row.fundCode ?? row.code ?? row.symbol : row.stockCode;
-    if (typeof code !== "string" || !/^[a-zA-Z0-9._-]{1,32}$/.test(code)) { partial = true; continue; }
+    if (typeof code !== "string" || ids.has(code) || !/^[a-zA-Z0-9._-]{1,32}$/.test(code)) { partial = true; continue; }
     const unit = currency(row);
     const key = JSON.stringify([code, unit]);
     if (holdings.has(key) || duplicates.has(key)) {
@@ -93,13 +97,18 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
       quantity, value, price: amount(row.currentPrice), currency: unit, date: date(row.date ?? row.transDate, now),
     });
   }
+  const details = source ? [...holdings.values()] : null;
+  if (unit && market !== null && details && details.every(h => h.currency === unit && h.value !== null)) {
+    const sum = details.reduce((total, h) => decimalAdd(total, h.value!), "0");
+    if (decimalCompare(market, sum) !== 0) partial = true;
+  }
   return {
     confirmed, readAt: now, uploaded: date(target.row.lastSyncTime, now),
     date: date(summary.transDate ?? summary.date, now),
-    currency: currency(summary) ?? currency(target.row),
+    currency: unit,
     total: amount(summary.totalAsset), cash: amount(summary.cashBalance),
     available: amount(summary.availableFunds), market,
-    liability: amount(summary.totalLiability), holdings: source ? [...holdings.values()] : null, partial,
+    liability: amount(summary.totalLiability), holdings: details, partial,
   };
 }
 
@@ -124,7 +133,7 @@ export class TzzbRead {
   private issue: TzzbAssets["issue"] = null;
   private round = 0;
   private scopes: string[] = [];
-  private covered = new Set<string>();
+  private ids = new Set<string>();
 
   plan(input: unknown) {
     if (!isRecord(input) || !Array.isArray(input.names) || !Array.isArray(input.results)) throw new Error();
@@ -151,7 +160,6 @@ export class TzzbRead {
       const scoped = groups.filter(([, , , tool]) => scope === "all" || (tool === funds ? "fund" : "stock") === scope);
       const valid = scoped.filter(([key]) => Array.isArray(row[key]));
       if (!valid.length) return [];
-      for (const [, , kind] of valid) this.covered.add(kind);
       if (Object.entries(row).some(([key, value]) => Array.isArray(value) && value.length &&
         !scoped.some(([group]) => group === key))) this.issue = "partial";
       return [Object.fromEntries(scoped.map(([key]) => [key, row[key]]))];
@@ -164,10 +172,10 @@ export class TzzbRead {
       this.issue = "partial";
     }
     const calls = [];
-    const seen = new Set<string>();
+    const seen = new Map<string, Target>();
     const ids = new Map<string, Target>();
     for (const group of groups) {
-      const [key, param, , tool] = group;
+      const [key, param] = group;
       const list = lists.flatMap(accounts => {
         const value = accounts[key];
         if (value != null && !Array.isArray(value)) this.issue = "partial";
@@ -180,30 +188,38 @@ export class TzzbRead {
           continue;
         }
         const identity = createHash("sha256").update(JSON.stringify([param, id])).digest("hex");
-        if (seen.has(identity)) {
-          if (ids.get(id)?.row.name !== row.name) this.issue = "partial";
+        this.ids.add(id);
+        const existing = ids.get(id);
+        const alias = param === "fundId" && existing?.group[1] === "custId" &&
+          typeof row.name === "string" && row.name.trim() && existing.row.name === row.name;
+        const duplicate = seen.get(identity) ?? (alias ? existing : undefined);
+        if (duplicate) {
+          if (duplicate.row.name !== row.name || currency(duplicate.row) !== currency(row) ||
+              duplicate.row.lastSyncTime !== row.lastSyncTime) {
+            duplicate.blocked = "conflict";
+            this.issue = "partial";
+          }
           continue;
         }
-        seen.add(identity);
-        const existing = ids.get(id);
-        if (existing) {
-          // Deduplicate a documented alias only within this response. Never
-          // reuse another selector's balance, even when display names match.
-          if (param === "fundId" && existing.group[1] === "custId" &&
-            typeof row.name === "string" && row.name.trim() && existing.row.name === row.name) continue;
-          this.issue = "partial";
-        }
+        if (existing) this.issue = "partial";
         const target: Target = { group, id, row, identity };
         ids.set(id, target);
+        seen.set(identity, target);
         this.targets.push(target);
-        if (!names.includes(tool)) {
-          target.blocked = reason(tool);
-          continue;
-        }
-        const args = tool === stocks ? { fundKey: "", rzrqFundKey: "", manualId: "" } : { fundId: "", custId: "" };
-        target.index = calls.length;
-        calls.push({ name: tool, arguments: { ...args, [param]: id } });
       }
+    }
+    // Resolve all duplicates before requesting details. Never let row order
+    // select the currency or upload date of a conflicting account.
+    for (const target of this.targets) {
+      if (target.blocked) continue;
+      const [, param, , tool] = target.group;
+      if (!names.includes(tool)) {
+        target.blocked = reason(tool);
+        continue;
+      }
+      const args = tool === stocks ? { fundKey: "", rzrqFundKey: "", manualId: "" } : { fundId: "", custId: "" };
+      target.index = calls.length;
+      calls.push({ name: tool, arguments: { ...args, [param]: target.id } });
     }
     return calls;
   }
@@ -221,13 +237,21 @@ export class TzzbRead {
       const association = isRecord(data) && match(target, data);
       let issue: TzzbAccount["issue"] = index === undefined ? target.blocked ?? "unsupported" :
         !isRecord(data) ? "failed" : association === "mismatch" ? "mismatch" : null;
-      const next = !issue && isRecord(data) ? readBalance(target, data, now, association === "confirmed") : null;
+      const result = !issue && isRecord(data) ? readBalance(target, data, now, association === "confirmed", this.ids) : null;
+      if (typeof result === "string") issue = result;
+      const next = typeof result === "string" ? null : result;
       const prior = last?.balance;
       if (!issue && next?.total == null) issue = "missing";
       if (next && prior) {
         if ((prior.date && !next.date) || (prior.uploaded && !next.uploaded) ||
           (prior.currency && !next.currency) || (prior.confirmed && !next.confirmed) ||
           (prior.holdings && !prior.partial && (!next.holdings || next.partial))) issue = "incomplete";
+        const previousRows = new Map(prior.holdings?.map(row => [row.code + "/" + row.currency, row]));
+        for (const row of next.holdings ?? []) {
+          const old = previousRows.get(row.code + "/" + row.currency);
+          if (old?.date && !row.date) issue = "incomplete";
+          if (old?.date && row.date && row.date < old.date) { issue = "older"; break; }
+        }
         if ((next.date && prior.date && next.date < prior.date) ||
             (next.uploaded && prior.uploaded && next.uploaded < prior.uploaded)) issue = "older";
       }
@@ -236,15 +260,13 @@ export class TzzbRead {
         issue, balance: issue && prior ? prior : next,
       };
     });
-    // A suddenly empty catalog cannot confirm that all balances disappeared.
-    if (previous?.accounts.length && (!accounts.length || previous.accounts.some(account => !this.covered.has(account.kind)))) {
+    // Omission and an empty category are both ambiguous. Keep old rows
+    // explicitly unconfirmed until rediscovery or a new authorization.
+    const present = new Set(accounts.map(a => a.identity));
+    for (const old of previous?.accounts ?? []) {
+      if (present.has(old.identity)) continue;
       this.issue = "partial";
-    }
-    if (this.issue === "partial" && previous) {
-      const present = new Set(accounts.map(a => a.identity));
-      for (const old of previous.accounts) {
-        if (!present.has(old.identity)) accounts.push({ ...old, issue: "unlisted" });
-      }
+      accounts.push({ ...old, issue: "unlisted" });
     }
     return { accounts, issue: this.issue, readAt: now };
   }

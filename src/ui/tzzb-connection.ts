@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { isPreviewLaunchUrl, tzzbSite, type TzzbAuthorization, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
@@ -57,6 +58,7 @@ async function authorize(action: TzzbAuthorization, attempt: Attempt, update: (s
 
 export function useTzzbConnection(initial?: TzzbStatus) {
   const home = !initial;
+  const demo = useSearchParams().getAll("mode").includes("demo");
   const [state, setState] = useState<State>(() => initial?.connected
     ? { phase: "connected", status: initial }
     : initial?.issue ? { phase: "error", issue: initial.issue } : { phase: "idle" });
@@ -133,7 +135,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
   }, [home]);
 
   useEffect(() => {
-    if (window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin) return;
+    if (demo || window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin) return;
     void perform("status");
     const restore = (event: PageTransitionEvent) => { if (event.persisted) void perform("status"); };
     window.addEventListener("pageshow", restore);
@@ -145,11 +147,11 @@ export function useTzzbConnection(initial?: TzzbStatus) {
       window.removeEventListener(OWNER_LOCK_EVENT, clear);
       cancel();
     };
-  }, [cancel, clear, perform]);
+  }, [cancel, clear, perform, demo]);
 
   // The status endpoint only reads local state.
   useEffect(() => {
-    if (window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin || pending || progress ||
+    if (demo || window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin || pending || progress ||
         (state.phase !== "connected" && state.phase !== "idle")) return;
     const update = () => { if (document.visibilityState === "visible") void perform("status"); };
     const status = state.phase === "connected" ? state.status : null;
@@ -162,7 +164,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [state, pending, progress, perform]);
+  }, [state, pending, progress, perform, demo]);
 
   function cancelAuthorization() {
     if (!progress || progress.phase === "finishing") return;
@@ -211,5 +213,6 @@ export function useTzzbConnection(initial?: TzzbStatus) {
     });
   }
 
-  return { state, pending, start, clear, perform, authorization, progress, cancelAuthorization };
+  const current: State = demo && home ? { phase: "idle" } : state;
+  return { state: current, pending, start, clear, perform, authorization, progress, cancelAuthorization };
 }
