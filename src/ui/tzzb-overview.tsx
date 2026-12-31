@@ -145,7 +145,7 @@ export function accountDetails({ issue, balance }: TzzbAccount, today: string, n
   if (gaps.length) messages.push(gaps.join("，") + "，未参与账户汇总。");
   const missing = [];
   if (balance.available === null) missing.push("可用资金");
-  if (balance.market === null) missing.push("持仓市值");
+  if (balance.market === null) missing.push("账户持仓总市值");
   if (missing.length) messages.push("同花顺未提供" + missing.join("、") + "。");
   return messages;
 }
@@ -198,6 +198,15 @@ function Controls({ connection }: { connection: Connection }) {
 
 export const tzzbName = "同花顺 TZZB";
 export const tzzbHref = "/assets?query=TZZB";
+
+export function TzzbEmpty({ connection }: { connection: Connection }) {
+  const { state } = connection;
+  const assets = state.phase === "connected" ? state.status.assets : undefined;
+  const message = state.phase === "error" ? "同花顺本机快照读取失败" :
+    state.phase === "connected" && state.status.issue ? previewIssues[state.status.issue] :
+    assets?.issue ? listingIssues[assets.issue] : assets ? "同花顺本次未返回账户" : "暂无同花顺账户快照";
+  return <p className="slim-empty" role="status">{message}。请在<VibeLink href="/asset-sources" variant="text">来源管理</VibeLink>检查连接或同步资产。</p>;
+}
 
 export function TzzbSourceRow({ connection }: { connection: Connection }) {
   const { state } = connection;

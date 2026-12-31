@@ -17,7 +17,7 @@ import { formatAssetAmount } from "./asset-price-display";
 import { AssetGlobalRefreshControl } from "./asset-refresh-controls";
 import { useTzzbConnection } from "./tzzb-connection";
 import { LocalDetail, localPositions } from "./holdings/tzzb";
-import { accountDetails, snapshotNotice, tzzbName } from "./tzzb-overview";
+import { accountDetails, snapshotNotice, TzzbEmpty, tzzbName } from "./tzzb-overview";
 import { AddSourceLink } from "./assets-header";
 import { AccountDirectory } from "./holdings/account-directory";
 import { VibeSegmentedControl } from "./vibe/vibe-segmented-control";
@@ -252,8 +252,8 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
         </VibeButton>}
       </div>
     </header>
-    {!combined.length && query === "TZZB" && !view && !local.length && status ?
-      <p className="slim-empty">暂无同花顺账户快照，请在<VibeLink href="/asset-sources" variant="text">来源管理</VibeLink>检查连接或同步资产。</p> :
+    {!combined.length && query.trim().toUpperCase() === "TZZB" && !view && !local.length && connection.state.phase !== "idle" ?
+      <TzzbEmpty connection={connection} /> :
     <HoldingsTable {...common} groups={combined} onLocal={onLocal} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
       table={holdingsTable} />}
   </div>;
