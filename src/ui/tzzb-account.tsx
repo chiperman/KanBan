@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { tzzbClientName, tzzbDiagnosticText } from "@/shared/tzzb-preview";
+import { accountHref } from "./portfolio-navigation";
 import { TzzbBalances } from "./tzzb-balances";
 import { VibeCheckbox } from "./vibe/vibe-choice-control";
 import { VibeDialog } from "./vibe/vibe-dialog";
@@ -154,7 +155,7 @@ function ConnectionInfo({ status, reauthorize, manualOnly }: { status: TzzbStatu
 
 function UnmatchedSourceNotice() {
   return <VibeNotice tone="warning" role="status" actions={
-    <VibeLink variant="text" size="compact" href="/asset-sources">查看来源对账<VibeIcon name="arrow-right" /></VibeLink>
+    <VibeLink variant="text" size="compact" href="/asset-sources">查看来源管理<VibeIcon name="arrow-right" /></VibeLink>
   }>
     未找到唯一匹配的手工「A 股」来源。持仓和资金只在这里显示，不计入总览。
   </VibeNotice>;
@@ -254,13 +255,16 @@ function TzzbSetup({ connection, matched, back, manualOnly }: {
   );
 }
 
-export function TzzbAccount({ scheme, matched, manualOnly }: { scheme: ProfitColorScheme; matched: boolean; manualOnly: boolean }) {
+export function TzzbAccount({ scheme, targetId, manualOnly }: { scheme: ProfitColorScheme; targetId?: string; manualOnly: boolean }) {
+  const matched = !!targetId;
   const connection = useTzzbConnection();
   const { state, pending, perform } = connection;
   const from = useSearchParams().get("from");
-  const back = from === "new" ? { label: "返回选择来源", href: "/asset-sources/new" } :
+  const back = from === "new-source" ? { label: "返回选择来源", href: "/asset-sources/new?from=sources" } :
+    from === "new" ? { label: "返回选择来源", href: "/asset-sources/new" } :
     from === "assets" ? { label: "返回资产", href: "/assets" } :
-    from === "sources" ? { label: "返回来源对账", href: "/asset-sources" } :
+    from === "source-account" && targetId ? { label: "返回账户详情", href: accountHref(targetId, "/asset-sources") } :
+    from === "sources" || from === "source-account" ? { label: "返回来源管理", href: "/asset-sources" } :
     { label: "返回插件市场", href: "/settings?view=plugins" };
   const [confirm, setConfirm] = useState(false);
   const [renew, setRenew] = useState(false);

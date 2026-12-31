@@ -25,7 +25,7 @@ export default async function NewAssetSourcePage({
 
   return (
     <WorkbenchPage className="page-workbench-destination page-asset-source-flow">
-      <AssetSourceFlow currentDay={shanghaiDay(services.clock.now())} tzzbEntry={tzzb} />
+      <AssetSourceFlow fromDirectory={(await searchParams).from === "sources"} currentDay={shanghaiDay(services.clock.now())} tzzbEntry={tzzb} />
     </WorkbenchPage>
   );
 }

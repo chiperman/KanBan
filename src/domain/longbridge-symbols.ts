@@ -1,3 +1,4 @@
+import { isCalendarDay } from "@/shared/guards";
 import type { AssetHolding } from "@/domain/assets";
 
 export function longbridgeMarketTimeZone(symbol: string): string {
@@ -61,21 +62,17 @@ export function longbridgePriceRefreshSymbols(holdings: readonly AssetHolding[])
   return longbridgeQuoteSymbols(holdings).filter(symbol => !isLongbridgeUsOptionSymbol(symbol));
 }
 
-/** 长桥美股期权代码：标的、YYMMDD、C/P 与可变长度行权价。 */
+export function longbridgeOption(symbol: string) {
+  const match = /^([A-Z0-9.^_-]+)(\d{6})[CP]\d+\.(US|HK)$/i.exec(symbol);
+  if (!match) return null;
+  const [, underlying, expiration] = match;
+  const day = `20${expiration.slice(0, 2)}-${expiration.slice(2, 4)}-${expiration.slice(4)}`;
+  return isCalendarDay(day)
+    ? { underlying, day } : null;
+}
+
 export function isLongbridgeUsOptionSymbol(symbol: string): boolean {
-  const match = /^(?:[A-Z0-9.^_-]+)(\d{6})[CP]\d+\.US$/i.exec(symbol);
-  if (match === null) return false;
-  const expiration = match[1];
-  if (expiration === undefined) return false;
-  const year = 2000 + Number(expiration.slice(0, 2));
-  const month = Number(expiration.slice(2, 4));
-  const day = Number(expiration.slice(4, 6));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  );
+  return /\.US$/i.test(symbol) && longbridgeOption(symbol) !== null;
 }
 
 /**

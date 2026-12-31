@@ -32,8 +32,8 @@ export function PortfolioActions({ realtime, onCurrencyChange, investment }: {
   </>;
 }
 
-export function AddSourceLink() {
-  return <VibeLink href="/asset-sources/new" variant="primary">
+export function AddSourceLink({ fromDirectory = false }: { fromDirectory?: boolean }) {
+  return <VibeLink href={fromDirectory ? "/asset-sources/new?from=sources" : "/asset-sources/new"} variant="primary">
     <VibeIcon name="plus" still />添加账户
   </VibeLink>;
 }
@@ -41,7 +41,10 @@ export function AddSourceLink() {
 export function PortfolioToolbar(props: Parameters<typeof PortfolioActions>[0]) {
   const slot = useContext(WorkbenchActionSlot);
   const controls = <div className="workbench-page-header__actions" aria-label="页面操作"><PortfolioActions {...props} /></div>;
-  return slot ? createPortal(controls, slot) : <div className="slim-toolbar">{controls}</div>;
+  return slot ? createPortal(controls, slot) : <div className="slim-toolbar">
+    {props.realtime && <LongbridgeRealtimeStatus state={props.realtime} />}
+    {controls}
+  </div>;
 }
 
 export function AssetsHeader({ realtimeActive, realtimeState }: {
@@ -62,7 +65,7 @@ export function AssetsHeader({ realtimeActive, realtimeState }: {
       </VibeLink>
       <span aria-hidden="true">/</span>
       <h1 id="assets-holdings-title">来源管理</h1>
-      <AddSourceLink />
+      <AddSourceLink fromDirectory />
     </header>
     {slot ? createPortal(utilities, slot) : <div className="source-directory__utilities">{utilities}</div>}
   </>;

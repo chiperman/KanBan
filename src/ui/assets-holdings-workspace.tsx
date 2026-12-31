@@ -53,7 +53,7 @@ function ReturnLink({ href }: {href: string}) {
   const label = pathname === "/settings" ? "数据检查"
     : pathname === "/performance" ? searchParams.get("view") === "records" ? "每日记录" : "收益分析"
     : pathname === "/assets" ? searchParams.has("day") ? "历史资产" : "资产"
-    : pathname === "/asset-sources" ? "来源对账"
+    : pathname === "/asset-sources" ? "来源管理"
     : "总览";
   return <VibeLink href={href} variant="text" size="compact" onNavigate={event => {
     if (navigate?.(href)) event.preventDefault();
@@ -206,7 +206,9 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
       <VibeButton type="button" variant="text" size="compact" onClick={back}>
         <VibeIcon name="arrow-left" />{parentName}
       </VibeButton>}
-    {source && !view?.position && <VibeLink href={isLocalTzzbSource(source) ? "/asset-sources/tzzb?from=assets" :
+    {source && !view?.position && <VibeLink href={isLocalTzzbSource(source)
+      ? from === "/asset-sources" ? "/asset-sources/tzzb?from=source-account" : "/asset-sources/tzzb?from=assets"
+      :
       `/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
       variant="outline"><VibeIcon name="sliders" />账户设置</VibeLink>}
   </div>;
@@ -233,6 +235,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
             options={[{ value: "assets", label: "按资产" }, { value: "accounts", label: "按账户" }]} />
         </div>
         <div className="slim-actions">
+          <VibeLink variant="outline" href="/asset-sources"><VibeIcon name="database" still />来源管理</VibeLink>
           {!directory && <SourceSelector sources={accounts} selected={selected} totals={totals} visible={visible}
             initialOpen={picker} onVisit={onSource} onChange={ids => { setSelected(ids); setCategory(null); }} />}
           <AddSourceLink />

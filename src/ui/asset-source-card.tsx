@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { hasPortfolioSnapshot } from "@/domain/asset-sources";
 import { assetSourceKindMetadata } from "@/domain/asset-source-kinds";
 import { availableSourceTotal } from "@/domain/evm-token-preferences";
 import {
@@ -21,6 +22,8 @@ import type { ReceivedQuote } from "@/domain/longbridge-realtime";
 import type { LongbridgeRealtimeState } from "@/ui/use-longbridge-realtime";
 import { formatAssetAmount, formatAssetUnitPrice } from "@/ui/asset-price-display";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
+import { VibeDisclosure } from "./vibe/vibe-disclosure";
+import { LongbridgeAccount, type SourceAccountHistory } from "./asset-source-card/longbridge-account";
 import { AssetSourceHeader } from "@/ui/asset-source-card/source-header";
 import { AssetSourceTotal } from "@/ui/asset-source-card/source-total";
 import { AssetSourceTrend } from "@/ui/asset-source-card/source-trend";
@@ -30,6 +33,7 @@ import { AssetSourceHoldings } from "@/ui/asset-source-card/source-holdings";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
 
 export function AssetSourceCard({
+  directory,
   trendRange,
   totalAnimationKey,
   source,
@@ -45,6 +49,7 @@ export function AssetSourceCard({
   realtimeState,
   onRetryRealtime,
 }: {
+  directory?: SourceAccountHistory | null;
   realtimeQuotes?: ReadonlyMap<string, ReceivedQuote>;
   realtimeState?: LongbridgeRealtimeState;
   onRetryRealtime?: () => void;
@@ -97,9 +102,45 @@ export function AssetSourceCard({
       : formatAssetUnitPrice(converted, assetClass);
   };
   const effectiveSourceTotal = availableSourceTotal(source);
-  const sourceTotal = effectiveSourceTotal
+  const sourceTotal = !hasPortfolioSnapshot(source) ? "仅历史记录" : effectiveSourceTotal
     ? formatDisplayMoney(effectiveSourceTotal.amount, effectiveSourceTotal.currency)
     : "未估值";
+  const details = (
+    <>
+      {trendRange ? (
+        <AssetSourceTrend
+          source={source}
+          history={history}
+          reportingCurrency={reportingCurrency}
+          range={trendRange}
+          showSensitiveInfo={showSensitiveInfo}
+          formatAmount={formatAssetAmount}
+        />
+      ) : null}
+      {isManual ? (
+        <ManualAssetHistory
+          source={source}
+          showSensitiveInfo={showSensitiveInfo}
+          formatAmount={formatAssetAmount}
+          onEditRecord={onEditRecord}
+          onDeleteRecord={onDeleteRecord}
+        />
+      ) : hasPortfolioSnapshot(source) && (
+        <AssetSourceHoldings
+          key={source.id}
+          source={source}
+          holdingKeys={holdingKeys}
+          onShowCandlesticks={setChartKey}
+          assetScopeHref={assetScopeHref}
+          profitColorScheme={profitColorScheme}
+          showSensitiveInfo={showSensitiveInfo}
+          formatAmount={formatAssetAmount}
+          formatDisplayMoney={formatDisplayMoney}
+          formatDisplayPrice={formatDisplayPrice}
+        />
+      )}
+    </>
+  );
   return (
     <>
       <div
@@ -125,46 +166,23 @@ export function AssetSourceCard({
               : `asset-source-card-${source.id}`
         }
       >
-        <AssetSourceHeader source={source} />
-        <AssetSourceTotal
-          source={source}
-          sourceTotal={sourceTotal}
-          reportingCurrency={reportingCurrency}
-          totalAnimationKey={totalAnimationKey}
-          showSensitiveInfo={showSensitiveInfo}
-        />
-        {trendRange ? (
-          <AssetSourceTrend
+        {directory && trendRange ? (
+          <LongbridgeAccount source={source} directory={directory} currentDay={trendRange.currentDay}
+            currency={reportingCurrency} rates={reportingExchangeRates} visible={showSensitiveInfo}
+            scheme={profitColorScheme} holdingKeys={holdingKeys} openChart={setChartKey} />
+        ) : <>
+          <AssetSourceHeader source={source} />
+          <AssetSourceTotal
             source={source}
-            history={history}
+            sourceTotal={sourceTotal}
             reportingCurrency={reportingCurrency}
-            range={trendRange}
+            totalAnimationKey={totalAnimationKey}
             showSensitiveInfo={showSensitiveInfo}
-            formatAmount={formatAssetAmount}
           />
-        ) : null}
-        {isManual ? (
-          <ManualAssetHistory
-            source={source}
-            showSensitiveInfo={showSensitiveInfo}
-            formatAmount={formatAssetAmount}
-            onEditRecord={onEditRecord}
-            onDeleteRecord={onDeleteRecord}
-          />
-        ) : (
-          <AssetSourceHoldings
-            key={source.id}
-            source={source}
-            holdingKeys={holdingKeys}
-            onShowCandlesticks={setChartKey}
-            assetScopeHref={assetScopeHref}
-            profitColorScheme={profitColorScheme}
-            showSensitiveInfo={showSensitiveInfo}
-            formatAmount={formatAssetAmount}
-            formatDisplayMoney={formatDisplayMoney}
-            formatDisplayPrice={formatDisplayPrice}
-          />
-        )}
+        </>}
+        {directory ? <VibeDisclosure className="broker-analysis" summary="余额走势与持仓盈亏">
+          {details}
+        </VibeDisclosure> : details}
       </div>
       {chartHolding && showSensitiveInfo ? (
         <HoldingCandlestickChart
