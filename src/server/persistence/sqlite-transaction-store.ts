@@ -43,6 +43,11 @@ export class SqliteTransactionStore {
     }
   }
 
+  dataVersion() {
+    const row = this.database.prepare("SELECT data_version, total_changes() AS writes FROM pragma_data_version").get()!;
+    return `${row.data_version}:${row.writes}`;
+  }
+
   assertIntegrity(): void {
     const result = this.database.prepare("PRAGMA quick_check").get() as
       | SqliteRow

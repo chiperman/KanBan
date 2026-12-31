@@ -32,6 +32,13 @@ export default async function AssetDashboardPage({
   const demoMode = (await searchParams).mode === "demo"
 
   if (demoMode) {
+    if ((await searchParams).assistant === "preview") {
+      const { AssistantPreview } = await import("@/ui/assistant-preview/workspace")
+      return <WorkbenchDisplayPreferencesProvider persist={false}>
+        <AssistantPreview />
+      </WorkbenchDisplayPreferencesProvider>
+    }
+
     const now = new Date()
     const demo = createDemoDashboardData(now)
     const scoped = scopeAssetObservations({

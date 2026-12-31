@@ -1,11 +1,26 @@
 import { createHash } from "node:crypto";
+import type { AssetSourceSummary } from "@/domain/asset-sources";
+import type { AssetExchangeRate } from "@/domain/assets";
+import { isIsoInstant } from "@/shared/guards";
 import { cryptoHistoryMembers } from "@/domain/crypto-history";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { projectSourceHistory } from "@/domain/source-history-projection";
-import { scopeAssetObservations } from "@/domain/total-asset-trend";
+import { latestReportingRates } from "@/domain/valuation";
+import { scopeAssetObservations, type ScopedObservations } from "@/domain/total-asset-trend";
 import type { AppServices } from "@/server/app-services";
 import type { DailyAssetTrendObservation, ImportedAssetSourceHistoryObservation, OwnerSession } from "@/server/ports";
 import { workbenchSource } from "@/server/workbench-pages";
+
+// 先剔除晚于查询时刻或观测日的报价，再按币对择新。保留原始快照和历史金额，仅读取投影使用该规则。
+function ratesThrough(rates: AssetExchangeRate[], now: Date, day?: string) {
+  return rates.filter(rate => isIsoInstant(rate.observedAt) && Date.parse(rate.observedAt) <= now.getTime() &&
+    (!day || shanghaiDay(rate.observedAt) <= day));
+}
+
+export function portfolioSourceAt(source: AssetSourceSummary, now: Date) {
+  const { snapshot, ...rest } = workbenchSource(source);
+  return { ...rest, snapshot: { ...snapshot, exchangeRates: ratesThrough(snapshot.exchangeRates, now) } };
+}
 
 export async function readCommon(services: AppServices) {
   const now = services.clock.now();
@@ -15,7 +30,7 @@ export async function readCommon(services: AppServices) {
     services.manualAssetRecords.list(),
     services.investmentBooks.readInvestmentBooks(),
   ]);
-  const sources = stored.map(workbenchSource);
+  const sources = stored.map(source => portfolioSourceAt(source, now));
   const { members, records, historyThroughDay, unassignedLegacyIds } = books;
   const state = { members, records, historyThroughDay, unassignedLegacyIds, scopeChanges: books.scopeChanges };
   return { now, currentDay, stored, sources, manualRecords, books, state };
@@ -39,14 +54,31 @@ async function readHistory(services: AppServices, common: Common, includeInRevis
     services.dailyAssetSnapshots.listTrendObservations(),
     services.dailyAssetSnapshots.listImportedSourceHistoryObservations(),
   ]);
-  const { sources, currentDay, state: { members }, manualRecords } = common;
-  const scoped = scopeAssetObservations({ observations, sources, currentDay, members, manualRecords });
-  const historyDays = projectSourceHistory(scoped, imported, "book");
-  const valuationMembers = cryptoHistoryMembers(members, imported, observations);
   return {
     revision: revision(common, includeInRevision ? [observations, imported] : undefined),
-    scoped, imported, historyDays, valuationMembers,
+    ...projectPortfolioHistory(common, observations, imported),
   };
+}
+
+export function projectPortfolioHistory(
+  common: Pick<Common, "sources" | "currentDay" | "manualRecords" | "now"> & { state: Pick<Common["state"], "members"> },
+  observations: DailyAssetTrendObservation[], imported: ImportedAssetSourceHistoryObservation[],
+) {
+  const { sources, currentDay, state: { members }, manualRecords } = common;
+  const scoped = scopeAssetObservations({
+    observations: observations.map(row => row.exchangeRates?.length
+      ? { ...row, exchangeRates: ratesThrough(row.exchangeRates, common.now, row.day) } : row),
+    sources, currentDay, members, manualRecords,
+  });
+  const historyDays = projectSourceHistory(scoped, imported, "book");
+  const valuationMembers = cryptoHistoryMembers(members, imported, observations);
+  return { scoped, imported, historyDays, valuationMembers };
+}
+
+export function bookRatesByDay(scoped: ScopedObservations) {
+  return Object.fromEntries(scoped.map(({ observation }) => [
+    observation.day, latestReportingRates(observation.exchangeRates),
+  ]));
 }
 
 export type History = Awaited<ReturnType<typeof readHistory>> & {

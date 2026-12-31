@@ -1711,21 +1711,25 @@ body:has(.page-locked)::before {
   cursor: pointer;
 }
 
-.vibe-disclosure__trigger::before {
+/* 粗指针下 UI SDK 用触发器的 ::before 扩大热区，只旋转独立箭头。 */
+.vibe-disclosure__arrow {
   display: inline-block;
-  margin-inline-end: var(--vibe-space-1);
+  margin-inline: var(--vibe-space-0) var(--vibe-space-1);
   border-block: 4px solid transparent;
   border-inline-start: 5px solid currentColor;
-  content: "";
+  pointer-events: none;
 }
 
-.vibe-disclosure__trigger[data-open]::before {
+.vibe-disclosure__trigger[data-open] > .vibe-disclosure__arrow {
   transform: rotate(90deg);
 }
 
-.vibe-disclosure__trigger::after,
-:is(.daily-trend-details, .vibe-coverage) > .vibe-disclosure__trigger::before {
+.vibe-disclosure__trigger::after {
   content: none;
+}
+
+:is(.daily-trend-details, .vibe-coverage) > .vibe-disclosure__trigger > .vibe-disclosure__arrow {
+  display: none;
 }
 
 .daily-overview__source-heading h3 .vibe-button {

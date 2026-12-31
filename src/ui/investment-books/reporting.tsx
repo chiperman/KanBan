@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { AssetExchangeRate } from "@/domain/assets";
-import { convertCurrencyAmount, latestReportingRates, type ReportingCurrency } from "@/domain/valuation";
+import { bookConversion } from "@/domain/investment-performance";
+import type { ReportingCurrency } from "@/domain/valuation";
 import type { AssetTrendChartPoint } from "@/ui/asset-trend/shared";
 import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { bookMoney } from "./shared";
@@ -9,10 +10,7 @@ export type BookRates = Record<string, AssetExchangeRate[]>;
 
 // 只折算已计算的读数，账本、收益率和对账证据始终保留原币。
 export function bookReporting(currency: ReportingCurrency, history: BookRates, today: string, live: AssetExchangeRate[]) {
-  const current = latestReportingRates([...live, ...(history[today] ?? [])]);
-  function convert(amount: string, native: string, day: string) {
-    return convertCurrencyAmount(amount, native, currency, day === today ? current : history[day] ?? []);
-  }
+  const convert = bookConversion(currency, history, today, live);
   function money<Unit extends string>(amount: string, native: Unit, day: string) {
     const converted = convert(amount, native, day);
     return converted === null ? { amount, currency: native } : { amount: converted, currency };

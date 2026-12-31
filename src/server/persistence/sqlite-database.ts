@@ -1,3 +1,4 @@
+import { SqliteAssistantStore } from "./sqlite-assistant-store";
 import { walletRefresh } from "@/server/valuation-scope";
 import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
 import { applyEvmPreferences, updateEvmTokenPreferences } from "@/domain/evm-token-preferences";
@@ -31,6 +32,7 @@ export class SqliteDashboardDatabase
   implements DashboardDatabase, InvestmentCashflowStore, InvestmentBookStore, BackgroundCollectionStore,
     AssetFullRefreshStateDatabase, FormalDailySettlementDatabase, FormalSettlementExecutionDatabase
 {
+  readonly assistant: SqliteAssistantStore;
   private readonly database: DatabaseSync;
   private readonly stores: SqliteDashboardComposition;
   private readonly longbridgeDailyAssets: SqliteLongbridgeDailyAssets;
@@ -40,6 +42,7 @@ export class SqliteDashboardDatabase
   ) {
     this.stores = openSqliteDashboard(databasePath);
     this.database = this.stores.database;
+    this.assistant = new SqliteAssistantStore(databasePath, this.database, this.stores.transactions);
     this.longbridgeDailyAssets = new SqliteLongbridgeDailyAssets(this.stores);
   }
 
@@ -320,8 +323,7 @@ export class SqliteDashboardDatabase
 
   // 版本只在本连接内比较。data_version 感知其他连接提交，total_changes 覆盖本连接写入。
   dataVersion(): string {
-    const row = this.database.prepare("SELECT data_version, total_changes() AS writes FROM pragma_data_version").get()!;
-    return `${row.data_version}:${row.writes}`;
+    return this.stores.transactions.dataVersion();
   }
 
   async listDailyAssetSnapshots(): Promise<DailyAssetSnapshot[]> {

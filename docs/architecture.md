@@ -31,6 +31,14 @@ KanBan 由 Next.js 工作台、本机服务和独立的来源插件组成。网�
 - [SQLite 数据库](../src/server/persistence/sqlite-database.ts)初始化连接、迁移、校验并收紧权限。各存储共享该连接和事务。常规账本读取可能触发迁移，需要只读快照时走[业务备份存储](../src/server/persistence/sqlite-business-data-store.ts)的读取路径。
 - [投资账本服务](../src/server/investment-books.ts)负责事实校验、迁移与更正。生产和测试分别使用 SQLite 与内存适配器。[账本分析](../src/domain/investment-books.ts)和[区间计算](../src/domain/investment-periods.ts)共用同一份生效记录与来源范围。
 
+## 资产助手
+
+- [助手接口](../src/app/api/assistant/route.ts)逐次校验工作台所有者会话。客户端视图编号只防止旧页面误用新登录，不能用于登录。锁屏后中止在途模型请求，清除内存草案。[只读查询](../src/server/assistant/query.ts)用独立 SQLite 只读快照、账本预览和工作台计算口径，不迁移、同步或保存消息。指定账户不支持账本收益或全局历史走势，查询不会扩大范围。
+- [对话服务](../src/server/assistant/service.ts)仅在发送时将问答和计算依据写入本机，界面读取最近 200 轮。配置模型后通过兼容 OpenAI 的 `/chat/completions` 请求解释本轮聚合值，只含动作、日期、范围类型、币种、状态及相关数值。原问题和历史摘要分别逐次授权。历史从本会话最近 8 轮中取相同范围且数据完整的摘要，不发送历史原文。模型返回仅作文字显示，不能执行命令。
+- [模型配置](../src/server/assistant/models.ts)只保存加密密钥引用，远程地址要求 HTTPS，本机和内网 IP 允许 HTTP。切换地址需重填密钥或明确清空。对话、模型和简报保存在[独立表](../src/server/persistence/sqlite-assistant-store.ts)，不随业务数据导出。原有实验表保持不动。
+- [入出金草案](../src/server/assistant/funding.ts)只在发起登录的内存中保留 10 分钟。确认仅提交提案编号，沿用投资账本校验与事务，同一编号重试不增加记录。重登或服务重启后应先核对账本。
+- [本机简报](../src/server/assistant/reports.ts)默认关闭。启用时及后台采集成功后，按上海日期计算昨天或上个完整自然周，复核已生成的相同币种与频率的简报。缺失依据时标为待补齐，内容变化才更新原件和版本。界面显示最近更新的 60 份，简报不调用模型。
+
 ## 写入与恢复
 
 来源接入先预览、再重验。新建来源与收益归属登记在同一事务中完成，已有账户沿用已保存的计入范围。凭证由核心管理，供应商能力经[插件协议](operations/plugin-development.md#进程协议与动态授权)调用。
