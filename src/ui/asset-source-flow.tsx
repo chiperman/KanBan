@@ -51,12 +51,13 @@ import {
 } from "./asset-source/shared";
 
 import { previewBookId, sourceInvestmentBookId } from "@/domain/source-investment-book";
+import type { TzzbEntry } from "@/shared/tzzb-preview";
 import type { ManualAssetClass } from "@/domain/assets";
 
-export function AssetSourceFlow({ reauthorization, currentDay, includeTzzb }: {
+export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry }: {
   reauthorization?: Reauthorization;
   currentDay?: string;
-  includeTzzb?: boolean;
+  tzzbEntry?: TzzbEntry;
 }) {
   const router = useRouter();
   const [providers, setProviders] = useState<AssetSourceProviderDescription[]>([]);
@@ -65,9 +66,9 @@ export function AssetSourceFlow({ reauthorization, currentDay, includeTzzb }: {
     ...(providers.some((p) => p.id === "ethereum" || p.id === "bsc") ? [EVM_WATCH_WALLET] : []),
     MANUAL_ASSET_SOURCE,
   ];
-  if (includeTzzb && !reauthorization) {
+  if (tzzbEntry && !reauthorization) {
     const afterBroker = providerOptions.findIndex(p => p.id === "longbridge") + 1;
-    providerOptions.splice(afterBroker, 0, { id: "plugin:tzzb", label: "同花顺" });
+    providerOptions.splice(afterBroker, 0, { id: "plugin:tzzb", label: tzzbEntry.manage ? "同花顺 · 管理连接" : "同花顺" });
   }
   const descriptionFor = (id: AssetSourceProviderId) =>
     providers.find((p) => p.id === id) ?? assetSourceProvider(id);

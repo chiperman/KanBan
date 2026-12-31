@@ -84,7 +84,7 @@ const nextProcess = spawn(
   [nextCli, mode, ...nextArgs, "--hostname", "localhost"],
   {
     cwd: process.cwd(),
-    env: nextEnvironment,
+    env: { ...nextEnvironment, KANBAN_LOCAL_WEB_PORT: String(port) },
     stdio: "inherit",
   },
 );

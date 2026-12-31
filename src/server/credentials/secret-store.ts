@@ -49,6 +49,10 @@ export class FileEncryptedSecretStore implements SecretStore {
     return key;
   }
 
+  assertKeyConfigured(): void {
+    this.key();
+  }
+
   private seal(value: string): string {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", this.key(), iv);

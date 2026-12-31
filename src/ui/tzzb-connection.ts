@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { tzzbExpiresAt } from "@/domain/tzzb-holdings";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
-import { isPreviewLaunchUrl, type TzzbAuthorization, type TzzbConsent, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
+import { isPreviewLaunchUrl, tzzbSite, type TzzbAuthorization, type TzzbConsent, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
 import { lockOnUnauthorizedResponse } from "./owner-request-lock";
 
-type State = Extract<TzzbEvent, { phase: "connected" | "error" }> | { phase: "loading" } | { phase: "idle" };
+type State = Extract<TzzbEvent, { phase: "connected" | "error" }> | { phase: "loading" } | { phase: "idle"; disconnected?: boolean };
 type Progress = { phase: "opening" } | { phase: "waiting"; link?: string } | { phase: "finishing" };
 type Authorization = Progress | Extract<TzzbEvent, { phase: "error" }> |
   { phase: "updated" };
@@ -95,7 +95,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
       if (status.connected) setState({ phase: "connected", status: { ...status, issue: problem } });
       else {
         setAuthorization(null);
-        setState(problem ? { phase: "error", issue: problem } : { phase: "idle" });
+        setState(problem ? { phase: "error", issue: problem } : { phase: "idle", disconnected: action === "disconnect" });
       }
     } catch {
       if (active.current === attempt) setState(previous => previous.phase === "connected" && action !== "disconnect"
@@ -110,7 +110,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
   }, []);
 
   useEffect(() => {
-    if (window.location.origin !== "http://localhost:3000") return;
+    if (window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin) return;
     void perform("status");
     const restore = (event: PageTransitionEvent) => { if (event.persisted) void perform("status"); };
     window.addEventListener("pageshow", restore);
@@ -136,11 +136,12 @@ export function useTzzbConnection(initial?: TzzbStatus) {
 
   // The backend schedules reads. This tab only picks up the in-memory result.
   useEffect(() => {
-    if (window.location.origin !== "http://localhost:3000" || pending || progress ||
+    if (window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin || pending || progress ||
         (state.phase !== "connected" && state.phase !== "idle")) return;
     const update = () => { if (document.visibilityState === "visible") void perform("status"); };
     const status = state.phase === "connected" ? state.status : null;
-    const next = status?.nextReadAt;
+    const deadline = status?.refreshUntil ?? status?.accessUntil;
+    const next = status?.nextReadAt ?? (deadline && deadline > Date.now() ? deadline : null);
     const delay = status?.running ? 2000 : next ? Math.min(60_000, Math.max(2000, next + 1000 - Date.now())) : 60_000;
     const timer = status ? window.setTimeout(update, delay) : undefined;
     document.addEventListener("visibilitychange", update);

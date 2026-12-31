@@ -1,6 +1,6 @@
 {
   "id": "plugin:tzzb",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "protocolVersion": 1,
   "capabilities": ["extension.call"],
   "entry": "plugins/tzzb/src/main.mjs",

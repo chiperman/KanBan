@@ -1,4 +1,4 @@
-import { localPreviewEnabled, localTzzbManualOnly } from "@/server/asset-source-plugins/tzzb-client";
+import { localTzzbHost, localTzzbRequest, localTzzbManualOnly } from "@/server/asset-source-plugins/tzzb-access";
 import { localTzzbSync } from "@/server/asset-source-plugins/tzzb-sync";
 import { readCookie } from "@/server/auth/cookies";
 import { rejectCrossOrigin } from "@/server/auth/request-origin";
@@ -12,8 +12,8 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   const url = new URL(request.url);
   const action = request.headers.get("x-kanban-tzzb");
-  if (!localPreviewEnabled(request.headers) || url.search) return new Response(null, { status: 404 });
-  if (request.headers.get("origin") !== "http://localhost:3000" || rejectCrossOrigin(request) ||
+  if (!localTzzbHost(request.headers) || url.search) return new Response(null, { status: 404 });
+  if (!localTzzbRequest(request) || rejectCrossOrigin(request) ||
       (action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "sync" && action !== "disconnect")) {
     return new Response(null, { status: 403 });
   }
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       };
       void connection.connect(abort.signal, send, action, {
         manualOnly: mode === "manual", confirmedUnnamed: broker === "confirmed",
-      }).then(send)
+      }, valid).then(send)
         .catch(() => send({ phase: "error", issue: "connection", diagnostic: { stage: "channel", category: "failed" } }))
         .finally(close);
     },

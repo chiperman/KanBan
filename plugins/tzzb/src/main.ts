@@ -37,13 +37,13 @@ serveAssetSourcePlugin((_prices, host) => {
       used = true;
       if (method === "preview") return preview(context.signal, context.notify);
       if (connecting) {
-        if (!isRecord(input) || typeof input.confirmedUnnamed !== "boolean" ||
+        if (!isRecord(input) || typeof input.production !== "boolean" || typeof input.confirmedUnnamed !== "boolean" ||
             !(input.expectedAccount === null || (typeof input.expectedAccount === "string" &&
               input.expectedAccount.length > 0 && input.expectedAccount.length <= 512))) throw new Error("连接确认无效");
         web = new AbortController();
         try {
           const result = await preview(AbortSignal.any([web.signal, context.signal]), context.notify, {
-            manualOnly: method === "connectManual",
+            production: input.production, manualOnly: method === "connectManual",
             expectedAccount: input.expectedAccount ?? undefined,
             confirmedUnnamed: input.confirmedUnnamed,
             save: async (credentials, snapshot) => { await host.host("tzzb.save", { credentials, snapshot }); },

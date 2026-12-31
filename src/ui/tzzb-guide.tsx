@@ -1,5 +1,6 @@
 "use client";
 
+import { tzzbClientName } from "@/shared/tzzb-preview";
 import { useState } from "react";
 import { VibeButton, VibeLink } from "./vibe/vibe-button";
 import { VibeDialog } from "./vibe/vibe-dialog";
@@ -24,8 +25,8 @@ export function TzzbInstructions({ full = false }: { full?: boolean }) {
       {full && <>
         <li>
           <strong>从 KanBan 发起授权</strong>
-          <p>首次连接时，在「资产 → 新增来源」选「同花顺」，点「下一步」，核对读取方式后发起授权。已有连接到期时，在「管理连接」点「重新授权」。两种操作都要先核对读取方式。若电脑端只有一个未标注券商的普通账户，请在核实归属后勾选确认。</p>
-          <p>用手机上的同一账号登录。核对应用名 KanBan TZZB Local，在「允许读取的数据」下确认「仅限读取」，再点「同意并连接」。无需向 KanBan 提供券商密码或令牌。</p>
+          <p>首次连接时，在「资产 → 添加账户」选「同花顺」，点「下一步」，核对读取方式后发起授权。已有连接到期时，在「管理连接」点「重新授权」。两种操作都要先核对读取方式。若电脑端只有一个未标注券商的普通账户，请在核实归属后勾选确认。</p>
+          <p>用手机上的同一账号登录。核对应用名 {tzzbClientName(process.env.NODE_ENV === "production")}，在「允许读取的数据」下确认「仅限读取」，再点「同意并连接」。无需向 KanBan 提供券商密码或令牌。</p>
         </li>
         <li>
           <strong>返回 KanBan 核对结果</strong>
