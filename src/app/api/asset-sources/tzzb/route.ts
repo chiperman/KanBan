@@ -1,4 +1,4 @@
-import { localTzzbHost, localTzzbRequest, localTzzbSession, allowsTzzbGrant } from "@/server/asset-source-plugins/tzzb-access";
+import { localTzzbHost, localTzzbRequest, localTzzbSession } from "@/server/asset-source-plugins/tzzb-access";
 import { localTzzbSync } from "@/server/asset-source-plugins/tzzb-sync";
 import { readCookie } from "@/server/auth/cookies";
 import { rejectCrossOrigin } from "@/server/auth/request-origin";
@@ -23,8 +23,8 @@ export async function POST(request: Request) {
 
   if (!localTzzbSession(request.headers)) return new Response(null, { status: 403 });
   const mode = request.headers.get("x-kanban-mode");
-  if ((action === "connect" || action === "reauthorize") &&
-      ((mode !== "manual" && mode !== "renewable") || !allowsTzzbGrant(mode === "manual"))) {
+  // Reject stale pages requesting renewal. Never silently change the owner's consent.
+  if ((action === "connect" || action === "reauthorize") && mode !== "manual") {
     return new Response(null, { status: 409 });
   }
   const connection = localTzzbSync();
@@ -65,9 +65,7 @@ export async function POST(request: Request) {
           controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
         } catch { close(); }
       };
-      void connection.connect(abort.signal, send, action, {
-        manualOnly: mode === "manual",
-      }, valid).then(send)
+      void connection.connect(abort.signal, send, action, valid).then(send)
         .catch(() => send({ phase: "error", issue: "connection", diagnostic: { stage: "channel", category: "failed" } }))
         .finally(close);
     },

@@ -50,7 +50,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
   signal.throwIfAborted();
   const retain = typeof mode === "function";
   const web = typeof mode === "object";
-  const name = web ? tzzbClientName(mode.production) : retain ? observationName : clientName;
+  const name = web ? tzzbClientName : retain ? observationName : clientName;
   const server = createServer({ requestTimeout: 8000, headersTimeout: 5000 });
   server.listen({ port: retain ? 3000 : 0, host: "127.0.0.1", signal });
   try { await once(server, "listening", { signal }); }
@@ -94,7 +94,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     if (route === begin && !started && (web ? request.method === "GET" :
       request.method === "POST" && request.headers.origin === origin)) {
       started = true;
-      const grantMode = web ? mode : retain;
+      const grantMode = web ? "web" : retain ? "observe" : "preview";
       void startGrant(origin + "/callback", signal, grantMode).then(value => {
         grant = value;
         redirect(response, value.authorizationUrl.href);

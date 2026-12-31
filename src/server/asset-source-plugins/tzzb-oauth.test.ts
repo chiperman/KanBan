@@ -41,7 +41,7 @@ function grant(): Grant {
   return {
     state: "state", authorizationUrl: new URL("https://example.invalid/authorize"),
     codeVerifier: "verifier", auth: "Basic client", redirectUri: "http://127.0.0.1/callback",
-    metadata: metadata as Grant["metadata"], name: "KanBan TZZB Local", clientId: "client",
+    metadata: metadata as Grant["metadata"], name: "KanBan TZZB", clientId: "client",
   };
 }
 
@@ -131,31 +131,43 @@ test("初次授权在无法确认或明确失效时不验证 MCP 连接", async 
 });
 
 test("首次授权在 MCP 验证通过后才保存，连接失败则撤销且不保存", async () => {
-  for (const fail of [false, true]) {
+  for (const scenario of ["success", "offline", "unexpected"]) {
     const events: string[] = [];
     const revoked = new Set<string>();
     const original = baseFetch({ active: token => !revoked.has(token) });
     const fetcher: typeof fetch = async (url, init) => {
+      if (String(url).endsWith("/token") && scenario !== "unexpected") {
+        return json({ access_token: "access-old", token_type: "Bearer", expires_in: 3600, scope: "tools.read" });
+      }
       if (String(url).endsWith("/revoke")) revoked.add((init?.body as URLSearchParams).get("token")!);
       return original(url, init);
     };
     const outcome = await finishGrant(grant(), "code", new AbortController().signal, {
-      production: false, manualOnly: false,
       beforeExchange: async () => { events.push("marker"); },
       save: async value => {
         events.push("save");
-        assert.deepEqual(value, { ...credentials(), refreshUntil: now + 3_600_000 });
+        assert.deepEqual(value, { ...credentials(), refresh: null, refreshUntil: null });
       },
     }, deps(fetcher, async token => {
       events.push("probe");
       assert.equal(token, "access-old");
-      if (fail) throw new QueryError("network", "offline");
+      if (scenario === "offline") throw new QueryError("network", "offline");
     }));
-    assert.deepEqual(events, fail ? ["marker", "probe"] : ["marker", "probe", "save"]);
-    assert.equal(outcome.ok, !fail);
-    assert.deepEqual([...revoked], fail ? ["refresh-old", "access-old"] : []);
-    if (fail) assert.deepEqual(outcome.diagnostic, { stage: "mcp", category: "network" });
-    else assert.deepEqual(outcome, { ok: true, lines: [] });
+    if (scenario === "unexpected") {
+      assert.deepEqual(events, ["marker"]);
+      assert.equal(outcome.ok, false);
+      assert.deepEqual(outcome.diagnostic, { stage: "refresh", category: "unexpected" });
+      assert.deepEqual([...revoked], ["refresh-old", "access-old"]);
+    } else if (scenario === "offline") {
+      assert.deepEqual(events, ["marker", "probe"]);
+      assert.equal(outcome.ok, false);
+      assert.deepEqual(outcome.diagnostic, { stage: "mcp", category: "network" });
+      assert.deepEqual([...revoked], ["access-old"]);
+    } else {
+      assert.deepEqual(events, ["marker", "probe", "save"]);
+      assert.deepEqual(outcome, { ok: true, lines: [] });
+      assert.equal(revoked.size, 0);
+    }
   }
 });
 

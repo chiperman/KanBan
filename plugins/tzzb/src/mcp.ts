@@ -1,5 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import manifest from "../manifest.json" with { type: "json" };
+import { tzzbClientName } from "@/shared/tzzb-preview";
 import { isRecord } from "@/shared/guards";
 import { PreviewError, QueryError, requirePreview } from "./errors";
 
@@ -32,7 +33,7 @@ export async function verifyMcp(accessToken: string, signal: AbortSignal) {
       }
     },
   });
-  const client = new Client({ name: "KanBan TZZB", version: manifest.version });
+  const client = new Client({ name: tzzbClientName, version: manifest.version });
   try {
     await client.connect(transport, { signal: querySignal, timeout: 20000 });
     querySignal.throwIfAborted();

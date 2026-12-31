@@ -13,11 +13,11 @@ export function TzzbInstructions({ full = false }: { full?: boolean }) {
     <ol className="tzzb-instructions">
       <li>
         <strong>在 KanBan 发起只读连接</strong>
-        <p>点「下一步」核对权限，再点「授权并连接」。默认不申请续期，到期后需重新授权。仅验证 MCP 连接，不读取资产。</p>
+        <p>点「下一步」核对权限，再点「授权并连接」。仅申请短期只读授权，到期后需重新授权。仅验证 MCP 连接，不读取资产。</p>
       </li>
       <li>
         <strong>核对应用名和权限</strong>
-        <p>在同花顺官网登录，确认应用名为 {tzzbClientName(process.env.NODE_ENV === "production")}，权限为「仅限读取」。如有不符，请拒绝授权。</p>
+        <p>在同花顺官网登录，确认应用名为 {tzzbClientName}，权限为「仅限读取」。如有不符，请拒绝授权。</p>
       </li>
       {full && <li>
         <strong>返回 KanBan 查看连接状态</strong>

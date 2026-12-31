@@ -1,7 +1,6 @@
 import manifest from "../manifest.json" with { type: "json" };
 import type { AssetSourcePluginManifest } from "../../sdk/protocol";
 import { serveAssetSourcePlugin } from "../../sdk/stdio-server";
-import { isRecord } from "@/shared/guards";
 import { credentialsFrom } from "@/shared/tzzb-credentials";
 import { revokeGrant, verifyGrant, type Observation, type SaveGrant } from "./oauth";
 import { preview } from "./preview";
@@ -26,8 +25,8 @@ serveAssetSourcePlugin((_prices, host) => {
           ? { phase: "verified" }
           : { phase: "error", issue: result.issue };
       }
-      const connecting = method === "connect" || method === "connectManual";
-      if (!connecting && input != null) {
+      const connecting = method === "connectManual";
+      if (input != null) {
         throw new Error("同花顺连接参数无效");
       }
       if (method === "check" && observation) return observation.check(context.signal);
@@ -37,12 +36,10 @@ serveAssetSourcePlugin((_prices, host) => {
       used = true;
       if (method === "preview") return preview(context.signal, context.notify);
       if (connecting) {
-        if (!isRecord(input) || typeof input.production !== "boolean" || Object.keys(input).length !== 1) throw new Error("连接确认无效");
         web = new AbortController();
         try {
           const result = await preview(AbortSignal.any([web.signal, context.signal]), context.notify, {
-            beforeExchange, production: input.production, manualOnly: method === "connectManual",
-            save,
+            beforeExchange, save,
           });
           return result.ok
             ? { phase: "connected" }

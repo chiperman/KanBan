@@ -41,10 +41,10 @@ async function authorizationMetadata(signal: AbortSignal, fetcher: typeof fetch 
   return metadata;
 }
 
-export async function startGrant(redirectUri: string, signal: AbortSignal, mode: boolean | { production: boolean; manualOnly: boolean }) {
+export async function startGrant(redirectUri: string, signal: AbortSignal, mode: "web" | "preview" | "observe") {
   const metadata = await authorizationMetadata(signal);
-  const observe = typeof mode === "object" ? !mode.manualOnly : mode;
-  const name = typeof mode === "object" ? tzzbClientName(mode.production) : observe ? observationName : clientName;
+  const observe = mode === "observe";
+  const name = mode === "web" ? tzzbClientName : observe ? observationName : clientName;
   requirePreview(!observe || metadata.grant_types_supported?.includes("refresh_token"),
     "官方未声明刷新令牌支持，未开始持续授权。");
   const client = await registerClient(issuer, {
@@ -156,8 +156,6 @@ export type Outcome = { ok: boolean; lines: string[]; issue?: TzzbIssue; diagnos
 export type SaveGrant = (credentials: TzzbCredentials) => Promise<void>;
 export type PreviewMode = {
   beforeExchange: () => Promise<void>;
-  production: boolean;
-  manualOnly: boolean;
   save: SaveGrant;
 } | ((observation: Observation) => void);
 export type Observation = {
@@ -210,7 +208,7 @@ export class ReadSession implements Observation {
   }
 
   static restore(saved: TzzbCredentials, deps: Partial<SessionDeps> = {}) {
-    const session = new ReadSession({ auth: saved.auth, clientId: saved.clientId, name: "KanBan TZZB" }, deps);
+    const session = new ReadSession({ auth: saved.auth, clientId: saved.clientId, name: tzzbClientName }, deps);
     session.access = saved.access;
     session.refresh = saved.refresh ?? "";
     session.validUntil = saved.validUntil;
@@ -522,10 +520,10 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
       try { await mode.beforeExchange(); }
       catch { return { ok: false, lines: [], issue: "storage", diagnostic: { stage: "storage", category: "failed" } }; }
     }
-    await session.open(grant, code, signal, lines, typeof mode === "object" ? mode.manualOnly : !mode);
+    await session.open(grant, code, signal, lines, typeof mode !== "function");
     if (typeof mode === "object") {
-      session.stage = mode.manualOnly ? "access" : "refresh";
-      const credentials = session.credentials(mode.manualOnly);
+      session.stage = "access";
+      const credentials = session.credentials(true);
       session.stage = "storage";
       issue = "storage";
       await mode.save(credentials);

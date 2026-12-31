@@ -2,10 +2,10 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { isRecord } from "@/shared/guards";
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
-import { needsTzzbAuthorization, type TzzbAuthorization, type TzzbConsent, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
+import { needsTzzbAuthorization, type TzzbAuthorization, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
-import { allowsTzzbGrant, localTzzbSite } from "./tzzb-access";
+import { allowsSavedTzzbGrant, localTzzbSite } from "./tzzb-access";
 import { connectTzzb, disconnectTzzb, verifyTzzb } from "./tzzb-client";
 
 type Grant = {
@@ -70,7 +70,7 @@ class LocalTzzbSync {
       this.track(saved);
       this.state.previousRevocationUnconfirmed = unresolvedRevocation(saved);
       if (saved.phase === "active") {
-        if (!allowsTzzbGrant(saved.credentials.refresh === null) ||
+        if (!allowsSavedTzzbGrant(saved.credentials.refresh) ||
             (saved.credentials.refreshUntil ?? saved.credentials.validUntil) <= Date.now()) this.state.issue = "reauthorize";
       } else this.state.issue = saved.phase === "disconnecting" ? "revokeLocal" : "reauthorize";
     }).catch(() => { this.state.issue = "storage"; });
@@ -121,7 +121,7 @@ class LocalTzzbSync {
   }
 
   async connect(signal: AbortSignal, send: (event: TzzbEvent) => void, action: TzzbAuthorization,
-    consent: TzzbConsent, authorized: () => boolean): Promise<TzzbEvent> {
+    authorized: () => boolean): Promise<TzzbEvent> {
     await this.ready;
     const replacing = action === "reauthorize";
     if (this.state.issue === "storage") return { phase: "error", issue: "storage" };
@@ -142,7 +142,7 @@ class LocalTzzbSync {
         await this.persist(stored, marker, canCommit);
         exchanging = true;
       };
-      const failure = await connectTzzb(signal, send, consent, beforeExchange, async credentials => {
+      const failure = await connectTzzb(signal, send, beforeExchange, async credentials => {
         if (!exchanging || saved || !canCommit()) throw new Error();
         // Persist the warning before revocation so interruption cannot hide it.
         const grant: Grant = { credentials, phase: "active", renewedAt: null,
@@ -200,7 +200,7 @@ class LocalTzzbSync {
     const saved = await this.load();
     if (!saved) { this.runtime.state = empty(); return; }
     if (saved === notice || saved.phase !== "active") return;
-    if (!allowsTzzbGrant(saved.credentials.refresh === null)) {
+    if (!allowsSavedTzzbGrant(saved.credentials.refresh)) {
       this.state.issue = "reauthorize";
       return;
     }
