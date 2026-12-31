@@ -44,7 +44,6 @@ type AssetsProps = {
   currentDay: string;
   liveSources: WorkbenchSource[];
   members: PortfolioData["members"];
-  bookHistory: PortfolioData["bookHistory"];
   manualRecords: ManualAssetRecord[];
   sources: WorkbenchSource[];
   profitColorScheme: ProfitColorScheme;
@@ -111,7 +110,7 @@ function aboveThreshold({ value }: Valued) {
   return value === null || decimalCompare(value.replace(/^-/, ""), "10") >= 0;
 }
 
-function CurrentAssets({ nav, connection, sources, manualRecords, members, bookHistory, liveSources, profitColorScheme: scheme, currentDay }: AssetsProps & { connection: ReturnType<typeof useTzzbConnection>; nav: ReturnType<typeof useHoldingsNavigation> }) {
+function CurrentAssets({ nav, connection, sources, manualRecords, members, liveSources, profitColorScheme: scheme, currentDay }: AssetsProps & { connection: ReturnType<typeof useTzzbConnection>; nav: ReturnType<typeof useHoldingsNavigation> }) {
   const params = useSearchParams();
   const { frame, view, saved, back } = nav;
   const [mode, setMode] = useState(saved?.mode ?? "assets");
@@ -288,7 +287,7 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
         viewport={frame.candle} onViewportChange={next => { frame.candle = next; }} /> :
         !source || view.position ? <p className="slim-empty">当前快照中没有这项资产。</p> :
         <AccountView source={source} sources={accounts} snapshot={sources} manualRecords={manualRecords}
-          members={members} trendHistory={bookHistory[source.id]} visible={visible} currency={currency} scheme={scheme} currentDay={currentDay}
+          members={members} visible={visible} currency={currency} scheme={scheme} currentDay={currentDay}
           trend={frame.trend} onTrendChange={next => { frame.trend = next; }}
           count={allGroups.filter(group => group.sources.some(row => row.id === source.id)).length}
           onSource={id => onSource(id,true)} total={totals.get(source.id)}

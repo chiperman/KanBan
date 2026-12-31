@@ -1,7 +1,7 @@
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { categoryBook } from "@/domain/account-portfolio";
 import { localAccountAmount } from "@/domain/current-portfolio";
-import type { TzzbAccount, LocalFundingChoice } from "@/shared/tzzb-assets";
+import type { TzzbAccount } from "@/shared/tzzb-assets";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { existsSync } from "node:fs";
@@ -296,7 +296,7 @@ class LocalTzzbSync {
   }
 
   async setPortfolio(key: string, portfolio: import("@/domain/account-portfolio").AccountPortfolio,
-    revision: string, authorized: () => boolean, funding?: LocalFundingChoice) {
+    revision: string, authorized: () => boolean) {
     if (this.state.running || revision !== this.state.revision) return false;
     const saved = await this.load();
     if (!saved || saved === notice || saved.phase === "disconnecting" || this.state.running ||
@@ -304,14 +304,6 @@ class LocalTzzbSync {
     const assets = storedAssets.parse(saved.assets);
     const account = assets.accounts.find(row => row.key === key);
     if (!account) return false;
-    if (funding) {
-      const range = account.ranges?.find(row => row.fromDay === funding.fromDay && row.bookId === funding.bookId);
-      if (!range || (funding.linked !== null && (!funding.candidates.includes(funding.linked) ||
-          assets.accounts.some(other => other.ranges?.some(row => row !== range && row.funding?.linked === funding.linked))))) return false;
-      range.funding = funding;
-      await this.commit(saved, { ...saved, assets }, authorized);
-      return true;
-    }
     const day = shanghaiDay(new Date());
     const bookId = categoryBook(portfolio.category);
     const prior = account.portfolio ? categoryBook(account.portfolio.category) : null;

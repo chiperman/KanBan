@@ -11,7 +11,7 @@ export type ScopeChange = {
   /** 缺价时冻结边界持仓，补齐后只留调整金额。 */
   pendingPrices?: { valued: string; positions: { assetKey: string; quantity: string }[] };
 } & (
-  | { reason: "join"; sourceId: string; needsFundingReview?: true; localFunding?: "linked" | "independent" }
+  | { reason: "join"; sourceId: string; needsFundingReview?: true }
   /** 未留存估值日的旧退出经核对仍不能确定日期时为 null。 */
   | { reason: "exit"; sourceId: string; valuationDay?: string | null; requiresExactBalance?: true }
   | { reason: "follow" | "unfollow"; sourceId: string; assetKey: string }
@@ -20,16 +20,22 @@ export type ScopeChange = {
 
 type Join = Extract<ScopeChange, { reason: "join" }>;
 
-export function matchesJoin(change: ScopeChange, bookId: InvestmentBookId, day: string, amount: string): change is Join {
+// 更改投资分类只移动已有余额，与手工入金无关。
+function categoryTransfer(join: Join, members: readonly BookMember[]) {
+  return members.some(member => member.categoryStart && member.sourceId === join.sourceId &&
+    member.bookId === join.bookId && member.fromDay === join.day && isBookMemberOnDay(member, join.day));
+}
+
+export function matchesJoin(change: ScopeChange, bookId: InvestmentBookId, day: string, amount: string,
+  members: readonly BookMember[]): change is Join {
   return change.reason === "join" && change.bookId === bookId && change.day === day &&
-    change.amount !== null && decimalCompare(change.amount, amount) === 0;
+    change.amount !== null && decimalCompare(change.amount, amount) === 0 && !categoryTransfer(change, members);
 }
 
 // 同日同额只能提示核对。明确关联的入金仍全额计入本金，原始纳入市值保持不变。
-export function resolveJoinFunding(join: Join, records: readonly BookRecord[]): Join {
+export function resolveJoinFunding(join: Join, records: readonly BookRecord[], members: readonly BookMember[]): Join {
   const amount = join.amount;
-  if (amount === null || join.localFunding === "independent") return join;
-  if (join.localFunding === "linked") return { ...join, amount: "0" };
+  if (amount === null || categoryTransfer(join, members)) return join;
   const deposits = records.filter(row => row.kind === "deposit" && !row.voidedAt &&
     row.bookId === join.bookId && row.day === join.day);
   const linked = deposits.find(row => row.joinSourceId === join.sourceId);
@@ -56,7 +62,7 @@ export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], memb
     if (change.reason === "join" && change.day === openingDay) return false;
     if (change.reason === "removed") return true;
     return members.some(row => row.sourceId === change.sourceId && row.bookId === bookId && appliesToMember(change, row));
-  }).map(row => row.reason === "join" ? resolveJoinFunding(row, records) : row);
+  }).map(row => row.reason === "join" ? resolveJoinFunding(row, records, members) : row);
 }
 
 /** 范围调整与资金流共用时间权重，但始终独立于累计净投入和出入金。 */

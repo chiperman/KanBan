@@ -12,17 +12,11 @@ const balance = z.object({
   confirmed: z.boolean(), readAt: z.number(), uploaded: text, date: text, currency: text, total: text, cash: text,
   available: text, market: text, liability: text, holdings: z.array(holding).nullable(), partial: z.boolean(),
 });
-export const localFundingChoice = z.object({
-  fromDay: z.iso.date(), bookId: z.enum(["us-stocks", "a-shares", "crypto"]),
-  candidates: z.array(z.string().min(1).max(10000)).min(1), linked: z.string().nullable(),
-}).strict();
-export type LocalFundingChoice = z.infer<typeof localFundingChoice>;
 const dailyValue = z.object({ amount: z.string(), currency: z.string() });
 const account = z.object({
   portfolio: accountPortfolio.optional(),
   ranges: z.array(z.object({
     bookId: z.enum(["us-stocks", "a-shares", "crypto"]), fromDay: z.iso.date(), toDay: z.iso.date().nullable(),
-    funding: localFundingChoice.optional(),
     initial: dailyValue.optional(), values: z.record(z.iso.date(), dailyValue),
   })).optional(),
   key: z.uuid(), kind: z.string(), name: text,

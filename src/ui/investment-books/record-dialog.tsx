@@ -78,7 +78,7 @@ export function RecordDialog({
   const inputDay = dateCleared ? "" : day;
   const joins = kind === "deposit" && inputDay && isSourceInvestmentRecordAmount(amount, kind) &&
     (inputDay !== opening?.day || record?.joinSourceId != null) ? scopeChanges.flatMap(row => {
-      if (!matchesJoin(row, book.id, inputDay, amount) ||
+      if (!matchesJoin(row, book.id, inputDay, amount, members) ||
           !members.some(member => member.sourceId === row.sourceId && member.confirmed &&
             member.fromDay === inputDay && member.toDay !== inputDay) ||
           records.some(other => !other.voidedAt && other.id !== record?.id && other.bookId === book.id &&

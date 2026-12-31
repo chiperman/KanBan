@@ -69,14 +69,13 @@ export function AssetSourceTrend({
   const { currentDay, firstDay: firstBalance, preset, customRange } = range;
   const firstDay = [firstBalance, funding?.[0]?.day].filter(day => day !== undefined).sort()[0];
   const chartRange = { ...range, firstDay };
-  const { trendHistory, manualRecords } = source;
+  const { manualRecords } = source;
   const isManual = source.kind === "manual";
-  const trendCurrency = trendHistory?.currency ?? reportingCurrency;
-  const index = useMemo(() => indexSourceTrend(history, isManual ? manualRecords ?? [] : null, trendHistory),
-    [history, isManual, manualRecords, trendHistory]);
+  const index = useMemo(() => indexSourceTrend(history, isManual ? manualRecords ?? [] : null),
+    [history, isManual, manualRecords]);
   const { points, notice, emptyMessage } = useMemo(() => assetSourceTrendModel(
-    index, trendCurrency, rangeDays(preset, currentDay, firstDay, customRange), funding,
-  ), [index, trendCurrency, preset, currentDay, firstDay, customRange, funding]);
+    index, reportingCurrency, rangeDays(preset, currentDay, firstDay, customRange), funding,
+  ), [index, reportingCurrency, preset, currentDay, firstDay, customRange, funding]);
   const records = points.filter(point => point.observed && point.status === "complete" && point.amount != null);
   const selection = useTrendSelection(records.map(point => point.day), chartRange, isManual || !account ? "all" : "1m", account?.trend?.selection);
   const end = selection.selectedDay ?? customRange?.endDay ?? records.at(-1)?.day;
@@ -99,7 +98,7 @@ export function AssetSourceTrend({
     selectedDay: selection.selectedDay ?? customRange?.endDay, hoverDay, setHoverDay,
     select(day: string) {
       if (isManual && (day < points[0]?.day || day > points.at(-1)!.day) &&
-          manualRecords?.some(record => record.day === day && record.currency === trendCurrency)) {
+          manualRecords?.some(record => record.day === day && record.currency === reportingCurrency)) {
         range.onChange("custom", { startDay: day, endDay: day });
         selection.reset();
       } else selection.select(day);
@@ -107,7 +106,7 @@ export function AssetSourceTrend({
   };
   const display = (value: string | null | undefined, signed = false) =>
     value == null ? (signed ? "暂不可比" : "暂无完整余额") :
-      <AssetFinancialValue unit={trendCurrency}>{!showSensitiveInfo ? "••••••" :
+      <AssetFinancialValue unit={reportingCurrency}>{!showSensitiveInfo ? "••••••" :
         signed ? signedAmount(value, formatAmount) : formatAmount(value)}</AssetFinancialValue>;
   const readout = <div className="trend-readout">
     {end && <span>{first ? dateSpan(first, end) : end}</span>}
@@ -135,7 +134,7 @@ export function AssetSourceTrend({
         animateCurrencyChange
         showLineGlow={false}
         ariaLabel={`${assetSourceDisplayName(source)}来源总额趋势`}
-        currency={trendCurrency}
+        currency={reportingCurrency}
         formatAmount={formatAmount}
         isSensitiveHidden={!showSensitiveInfo}
         lineType={isManual ? "stepAfter" : undefined}

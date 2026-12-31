@@ -7,7 +7,6 @@ import { balanceReview, defaultManualAssetRecordCurrency, type ManualAssetRecord
 import type { BookMember } from "@/domain/source-investment-book";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { formatAssetAmount } from "../asset-price-display";
-import type { AssetSourceView } from "../asset-source-card/types";
 import { AssetSourceTrend, type AccountTrendState } from "../asset-source-card/source-trend";
 import { ManualAssetHistory } from "../asset-source-card/manual-asset-history";
 import { useAssetTrendRange } from "../asset-trend-panel";
@@ -24,11 +23,10 @@ import { categoryOf } from "./model";
 import { PositionAmount } from "./table";
 
 export function AccountView({ source, sources, members, currentDay, visible, scheme, currency, snapshot, manualRecords,
-  total, share, trendHistory, trend, onTrendChange, count, onSource, children }: {
+  total, share, trend, onTrendChange, count, onSource, children }: {
   trend?: AccountTrendState;
   onTrendChange(next: AccountTrendState): void;
   count: number;
-  trendHistory?: AssetSourceView["trendHistory"];
   source: WorkbenchSource;
   sources: WorkbenchSource[];
   members: BookMember[];
@@ -49,7 +47,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const deletion = useManualRecordDeletion(sources, manualRecords);
   const records = manualRecords.filter(row => row.sourceId === source.id);
   const latest = records[0];
-  const firstDay = [records.at(-1)?.day, trendHistory?.firstDay].filter(Boolean).sort()[0];
+  const firstDay = records.at(-1)?.day;
   const manual = source.kind === "manual";
   const { data, error, retry } = useAccountHistory(source.id, snapshot, manual);
   const history = data?.history ?? [];
@@ -79,7 +77,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
   return <div className="slim-account slim-section">
-      <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history} funding={data?.funding}
+      <AssetSourceTrend source={manual ? { ...source, manualRecords: records } : source} history={history} funding={data?.funding}
         range={{ ...range, currentDay, firstDay: manual ? firstDay : history[0]?.day }}
         reportingCurrency={manual && latest ? latest.currency : currency} showSensitiveInfo={visible} formatAmount={formatAssetAmount}
         historyPending={!data && !error && !manual}

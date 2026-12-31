@@ -307,7 +307,7 @@ export function removeScopeSource(state: InvestmentBookState, facts: InvestmentB
     const opening = interval && openingDay(state, interval);
     if (!opening || row.day < opening || (row.reason === "join" && row.day === opening)) return [];
     if (!source || !interval) return [];
-    const amount = row.reason === "join" ? resolveJoinFunding(row, state.records).amount : row.amount;
+    const amount = row.reason === "join" ? resolveJoinFunding(row, state.records, state.members).amount : row.amount;
     return [{ reason: "removed", day: row.day, bookId: row.bookId, amount }];
   });
   if (!source || !member?.confirmed || !isBookMemberOnDay(member, day)) return;

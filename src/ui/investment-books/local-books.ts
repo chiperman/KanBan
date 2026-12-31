@@ -1,17 +1,11 @@
 import type { PortfolioData } from "@/server/portfolio";
 import type { TzzbStatus } from "@/shared/tzzb-preview";
-import { investmentBook, type BookRecord } from "@/domain/investment-books";
+import { investmentBook } from "@/domain/investment-books";
 import { isBookMemberOnDay, type BookMember } from "@/domain/source-investment-book";
-import { decimalAdd, decimalCompare, decimalSubtract } from "@/domain/decimal";
+import { decimalAdd, decimalSubtract } from "@/domain/decimal";
 import { convertCurrencyAmount, reportingExchangeRatesForSources } from "@/domain/valuation";
 import { localAccountAmount } from "@/domain/current-portfolio";
 import { rangeDays } from "@/domain/investment-performance-trend";
-
-export function fundingCandidates(records: BookRecord[], bookId: string, day: string, amount: string | null) {
-  if (amount === null || records.some(row => !row.voidedAt && row.bookId === bookId && row.kind === "opening" && row.day === day)) return [];
-  return records.filter(row => row.bookId === bookId && row.day === day && row.kind === "deposit" &&
-    row.origin === "manual" && !row.voidedAt && row.joinSourceId === undefined && decimalCompare(row.amount, amount) === 0);
-}
 
 // 本机子账户只在已解锁的收益页合成。保留服务端原始数据和整账金额的优先级。
 export function withLocalBooks(data: PortfolioData, status: TzzbStatus | null) {
@@ -46,15 +40,9 @@ export function withLocalBooks(data: PortfolioData, status: TzzbStatus | null) {
           return convertCurrencyAmount(value.amount, value.currency, book.currency,
             [...(ratesByDay[day] ?? []), ...(day === today ? rates : [])]);
         }
-        const entry = overrides.has(fromDay) ? null : convert(fromDay, false, true);
-        const choice = interval.funding;
-        const candidates = fundingCandidates(records, bookId, fromDay, entry);
-        const reviewed = choice && candidates.length === choice.candidates.length &&
-          candidates.every(row => choice.candidates.includes(row.id));
-        scopeChanges.push({ sourceId, bookId, reason: "join", day: fromDay, amount: entry,
-          ...(reviewed && { localFunding: choice.linked === null ? "independent" as const : "linked" as const }) });
+        scopeChanges.push({ sourceId, bookId, reason: "join", day: fromDay, amount: convert(fromDay, false, true) });
         if (toDay) {
-          const amount = overrides.has(toDay) ? null : convert(toDay);
+          const amount = convert(toDay);
           scopeChanges.push({ sourceId, bookId, reason: "exit", day: toDay, valuationDay: toDay,
             amount: amount === null ? null : decimalSubtract("0", amount) });
         }

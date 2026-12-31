@@ -6,7 +6,6 @@ import { hasPortfolioSnapshot } from "@/domain/asset-sources";
 import type { PortfolioData } from "@/server/portfolio";
 import { prepareBookBalances } from "@/domain/investment-book-balances";
 import { useTzzbConnection } from "./tzzb-connection";
-import { LocalFundingReview } from "./investment-books/local-funding-review";
 import { withLocalBooks } from "./investment-books/local-books";
 import { prepareBookIndexes } from "./investment-books/portfolio-indexes";
 import type { TrendWorkspaceProps } from "./portfolio-trends";
@@ -68,7 +67,7 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
   pathname: string;
   retry?: () => void;
 }) {
-  const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview } = data;
+  const { sources, currentDay, profitColorScheme, manualRecords, members, overview } = data;
   const local = useTzzbConnection(undefined, pathname === "/performance");
   const status = local.state.phase === "connected" ? local.state.status : null;
   const performance = useMemo(() => withLocalBooks(data, status), [data, status]);
@@ -94,15 +93,12 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
 
   function view() {
     if (pathname === "/assets") {
-      return <Assets {...common} sources={sources} liveSources={liveSources} manualRecords={manualRecords} members={members} bookHistory={bookHistory} />;
+      return <Assets {...common} sources={sources} liveSources={liveSources} manualRecords={manualRecords} members={members} />;
     }
     if (pathname === "/performance" && performance && readIndexes) {
       const { snapshots: _calendar, ...analysis } = performance;
-      return <>
-        {status && <LocalFundingReview status={status} state={performance.state} reload={() => void local.perform("status")} />}
-        <Trends view="performance" {...common} {...analysis} sources={sources} currentSources={currentSources}
-        manualRecords={manualRecords} {...readIndexes(realtime.liveSources)} />
-      </>;
+      return <Trends view="performance" {...common} {...analysis} sources={sources} currentSources={currentSources}
+        manualRecords={manualRecords} {...readIndexes(realtime.liveSources)} />;
     }
     if (pathname === "/" && overview) {
       // 同一版本继续使用首屏窗口。完整历史由选择了早期日期的视图单独订阅。

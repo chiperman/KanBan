@@ -196,22 +196,21 @@ export function manualRecordsForBook(members: readonly BookMember[], records: re
 }
 
 /** 手工账本按当天来源范围汇总余额；缺少任一必要来源时不能拿部分金额对账。 */
-export function createManualBookBalance(
+function createManualBookBalance(
   members: readonly BookMember[],
   currency: ManualAssetRecord["currency"],
   records: readonly ManualAssetRecord[],
 ) {
   const manualBySource = indexManualRecords(records);
-  return (day: string, update?: Pick<ManualAssetRecord, "sourceId" | "currency" | "amount">) => {
+  return (day: string) => {
     const amounts: string[] = [];
     const previous: ManualAssetRecord[] = [];
     for (const member of members) {
       if (!isBookMemberOnDay(member, day)) continue;
       const record = manualBySource.get(member.sourceId)?.(day);
-      const selected = member.sourceId === update?.sourceId ? update : record;
-      if (!member.confirmed || selected?.currency !== currency) return null;
-      if (record) previous.push(record);
-      amounts.push(selected.amount);
+      if (!member.confirmed || record?.currency !== currency) return null;
+      previous.push(record);
+      amounts.push(record.amount);
     }
     return amounts.length ? { amount: decimalAdd(...amounts), previous } : null;
   };
@@ -391,7 +390,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   if (state.scopeChanges !== undefined) {
     if (!Array.isArray(state.scopeChanges)) throw new InvalidInvestmentBookError("估值范围记录无效");
     for (const change of state.scopeChanges) {
-      if (!isRecord(change) || "localFunding" in change) throw new InvalidInvestmentBookError("估值范围记录无效");
+      if (!isRecord(change)) throw new InvalidInvestmentBookError("估值范围记录无效");
       investmentBook(change.bookId);
       assertDay(change.day);
       if (change.reason === "exit" && change.requiresExactBalance !== undefined &&
@@ -1137,23 +1136,4 @@ function analyzeBookLedger(
     missingReason: funding.missingReason(current),
     summaryMissingReason: funding.missingReason(summary),
   };
-}
-
-/** 单一手工来源可复用本账生效资产历史；多来源整账总额不能分摊到单个账户。 */
-export function manualSourceBookAssetHistory({ state, source, currentDay }: {
-  state: Pick<BookViewState, "members" | "records">;
-  source: SourceBookIdentity & { id: string };
-  currentDay: string;
-}) {
-  if (source.kind !== "manual" || sourceBookId(source) !== "a-shares") return null;
-  const members = state.members.filter(member => member.bookId === "a-shares");
-  const [member] = members;
-  if (members.length !== 1 || member.sourceId !== source.id || !member.confirmed) return null;
-  const currency = investmentBook(member.bookId).currency;
-  const records = activeBookRecords(state, member.bookId).filter(row =>
-    row.kind === "valuation" && row.day <= currentDay && isBookMemberOnDay(member, row.day))
-    .map(({ day, amount }) => ({ day, amount, currency }));
-  if (!records.length) return null;
-  const firstDay = records.reduce((first, row) => row.day < first ? row.day : first, records[0].day);
-  return { currency, records, firstDay, until: member.toDay };
 }

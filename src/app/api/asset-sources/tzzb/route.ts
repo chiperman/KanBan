@@ -1,4 +1,3 @@
-import { localFundingChoice } from "@/shared/tzzb-assets";
 import { accountPortfolio } from "@/domain/account-portfolio";
 import { z } from "zod";
 import { allowsTzzbRenewal, localTzzbHost, localTzzbRequest, localTzzbSession, tzzbEnabled } from "@/server/asset-source-plugins/tzzb-access";
@@ -52,10 +51,10 @@ export async function POST(request: Request) {
   if (!valid()) return new Response(null, { status: 401 });
   if (action === "portfolio") {
     const revision = request.headers.get("x-kanban-revision");
-    const input = z.object({ key: z.uuid(), portfolio: accountPortfolio, funding: localFundingChoice.optional() }).strict()
+    const input = z.object({ key: z.uuid(), portfolio: accountPortfolio }).strict()
       .safeParse(await request.json().catch(() => null));
     if (!revision || !input.success) return Response.json({ error: "请核对账户和分类。" }, { status: 400 });
-    const saved = await connection.setPortfolio(input.data.key, input.data.portfolio, revision, () => valid() && enabled(), input.data.funding);
+    const saved = await connection.setPortfolio(input.data.key, input.data.portfolio, revision, () => valid() && enabled());
     return saved ? Response.json({ ok: true }) :
       Response.json({ error: "账户已变化，请刷新后重新选择。" }, { status: 409 });
   }

@@ -7,7 +7,7 @@ import {
 import { isRecord } from "@/shared/guards";
 
 export type AssetSourceSettingCommand =
-  | { action: "portfolio"; portfolio: import("@/domain/account-portfolio").AccountPortfolio; key?: string; funding?: import("@/shared/tzzb-assets").LocalFundingChoice }
+  | { action: "portfolio"; portfolio: import("@/domain/account-portfolio").AccountPortfolio; key?: string }
   | { action: "rename"; displayName: string }
   | {
     action: "evm-token-preference";
@@ -80,7 +80,7 @@ export async function requestAssetSourceCommand(
   try {
     const response = tzzbRevision !== undefined ? await fetch("/api/asset-sources/tzzb", {
       method: "POST", signal, redirect: "error",
-      body: command.action === "portfolio" ? JSON.stringify({ key: command.key, portfolio: command.portfolio, funding: command.funding }) : undefined,
+      body: command.action === "portfolio" ? JSON.stringify({ key: command.key, portfolio: command.portfolio }) : undefined,
       headers: {
         ...(command.action === "portfolio" && { "Content-Type": "application/json" }),
         "x-kanban-tzzb": command.action,
