@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
 import { isCalendarDay, isIsoInstant, isRecord, type RecordValue } from "@/shared/guards";
 import { rejection, type StoredAssets, type TzzbAccount, type TzzbAssets, type TzzbBalance, type TzzbHolding } from "@/shared/tzzb-assets";
@@ -36,28 +37,39 @@ function amount(value: unknown) {
   return /^[+-]?(?:\d{1,20}|\d{1,3}(?:,\d{3}){1,6})(?:\.\d{1,12})?$/.test(raw) ? raw.replaceAll(",", "") : null;
 }
 
-function currency(row: RecordValue) {
-  const code = row.currency === "" ? row.currencyCode : row.currency ?? row.currencyCode;
-  return typeof code === "string" && /^[A-Za-z]{3}$/.test(code) ? code.toUpperCase() : null;
-}
-
-const marketFields = ["market", "marketCode", "exchange", "stockMarket", "marketType"];
-const pricingFields = ["currency", "currencyCode", ...marketFields];
-
-// Only default a whole stock snapshot when every position is identifiable
-// as an A share. A market hint can veto a code, never turn a fund into stock.
-function allowsCny(row: RecordValue, markets: string[]) {
-  return [row.currency, row.currencyCode].every(value => value == null || value === "" ||
-    (typeof value === "string" && value.toUpperCase() === "CNY")) &&
-    marketFields.every(field => {
+// The same account can be described in the directory, the response and
+// its nested account. Compare normalized declarations before choosing a unit.
+function declarations(rows: RecordValue[], fields: string[]) {
+  const values = new Set<string>();
+  for (const row of rows) {
+    for (const field of fields) {
       const value = row[field];
-      return value == null || value === "" || (typeof value === "string" && markets.includes(value.toUpperCase()));
-    });
+      if (value == null || value === "") continue;
+      values.add(typeof value === "string" ? value.toUpperCase() : "?");
+    }
+  }
+  return [...values].sort();
 }
 
-const mainland = ["A股", "沪深A股", "沪深京A股", "CN", "沪深", "沪深京"];
-const shanghai = [...mainland, "SH", "SSE", "XSHG", "沪A", "上交所"];
-const shenzhen = [...mainland, "SZ", "SZSE", "XSHE", "深A", "深交所"];
+function pricing(rows: RecordValue[]) {
+  const units = declarations(rows, ["currency", "currencyCode"]);
+  const markets = declarations(rows, ["market", "marketCode", "exchange", "stockMarket", "marketType"]);
+  const currency = units.length === 1 && /^[A-Z]{3}$/.test(units[0]) ? units[0] : null;
+  return { currency, units, markets };
+}
+
+function accountRows(row: RecordValue) {
+  return isRecord(row.account) ? [row, row.account] : [row];
+}
+
+function allowsCny(info: ReturnType<typeof pricing>, markets: string[]) {
+  return info.units.every(unit => unit === "CNY") && info.markets.every(market => markets.includes(market));
+}
+
+const mainland = ["A股", "沪深京A股", "CN", "沪深京"];
+const huShen = [...mainland, "沪深", "沪深A股"];
+const shanghai = [...huShen, "SH", "SSE", "XSHG", "沪A", "上交所"];
+const shenzhen = [...huShen, "SZ", "SZSE", "XSHE", "深A", "深交所"];
 const beijing = [...mainland, "BJ", "BSE", "北交所"];
 
 function aShareMarkets(code: string) {
@@ -94,17 +106,16 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   const fund = target.group[3] === funds;
   const summary = fund ? data.account : data;
   if (!isRecord(summary)) return null;
-  const units = new Set([currency(target.row), currency(summary)].filter(Boolean));
-  if (units.size > 1) return "conflict";
-  const originalUnit = currency(summary) ?? currency(target.row);
+  const account = pricing(fund ? [target.row, summary] : [...accountRows(target.row), ...accountRows(data)]);
+  if (account.units.length > 1) return "conflict";
   const raw = fund ? data.funds : data.holdings;
   const source = rows(raw);
   const defaultUnit = !fund && source?.length && source.every(row => {
     if (!isRecord(row) || typeof row.stockCode !== "string" || ids.has(row.stockCode)) return false;
     const markets = aShareMarkets(row.stockCode);
-    return markets && allowsCny(row, markets) && allowsCny(summary, markets) && allowsCny(target.row, markets);
+    return markets && allowsCny(account, markets) && allowsCny(pricing(accountRows(row)), markets);
   }) ? "CNY" : null;
-  const unit = originalUnit ?? defaultUnit;
+  const unit = account.currency ?? defaultUnit;
   const holdings = new Map<string, TzzbHolding>();
   const duplicates = new Set<string>();
   const unknownUnits = new Set<string>();
@@ -116,7 +127,9 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
     if (match(target, row) === "mismatch") return "mismatch";
     const code = fund ? row.fundcode ?? row.fundCode ?? row.code ?? row.symbol : row.stockCode;
     if (typeof code !== "string" || ids.has(code) || !/^[a-zA-Z0-9._-]{1,32}$/.test(code)) { partial = true; continue; }
-    const explicit = currency(row);
+    const position = pricing([row]);
+    if (position.units.length > 1) return "conflict";
+    const explicit = position.currency;
     const unit = explicit ?? defaultUnit;
     if (!unit) {
       partial = true;
@@ -152,7 +165,7 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   return {
     confirmed, readAt: now, uploaded: date(target.row.lastSyncTime, now),
     date: date(summary.transDate ?? summary.date, now),
-    currency: unit, defaulted: !originalUnit && !!defaultUnit,
+    currency: unit, defaulted: !account.currency && !!defaultUnit,
     total: amount(summary.totalAsset), cash: amount(summary.cashBalance),
     available: amount(summary.availableFunds), market,
     liability: amount(summary.totalLiability), holdings: details, partial,
@@ -161,8 +174,7 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
 
 function match(target: Target, data: RecordValue) {
   let confirmed = false;
-  for (const row of [data, data.account]) {
-    if (!isRecord(row)) continue;
+  for (const row of accountRows(data)) {
     for (const [field, param] of groups) {
       for (const selector of [field, param]) {
         const value = row[selector];
@@ -246,8 +258,10 @@ export class TzzbRead {
     }
     const calls = [];
     const seen = new Map<string, Target>();
-    const agrees = (a: RecordValue, b: RecordValue) => a.name === b.name &&
-      currency(a) === currency(b) && a.lastSyncTime === b.lastSyncTime;
+    const agrees = (a: RecordValue, b: RecordValue, stock = false) => a.name === b.name &&
+      a.lastSyncTime === b.lastSyncTime && (stock ?
+        isDeepStrictEqual(pricing(accountRows(a)), pricing(accountRows(b))) :
+        isDeepStrictEqual(pricing([a]).units, pricing([b]).units));
     for (const group of groups) {
       const [key, param] = group;
       const list = lists.flatMap(accounts => {
@@ -266,8 +280,7 @@ export class TzzbRead {
         const duplicate = seen.get(identity);
         if (!duplicate) seen.set(identity, { group, id, row, identity });
         // A duplicate must not discard evidence that could veto the default.
-        else if (!agrees(duplicate.row, row) || (group[3] === stocks &&
-            pricingFields.some(field => duplicate.row[field] !== row[field]))) {
+        else if (!agrees(duplicate.row, row, group[3] === stocks)) {
           duplicate.blocked = "conflict";
           this.issue = "partial";
         }
