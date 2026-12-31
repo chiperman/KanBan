@@ -11,7 +11,6 @@ import { formatAssetAmount } from "@/ui/asset-price-display";
 import { sourceSummaryStatus } from "@/ui/asset-source-status";
 import type { OverviewPrior } from "@/domain/overview-history";
 import { buildOverviewSources } from "@/ui/daily-overview/sources-model";
-import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { useTzzbConnection } from "./tzzb-connection";
 import { TzzbSourceRow, tzzbName } from "./tzzb-overview";
@@ -42,7 +41,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
   profitColorScheme: ProfitColorScheme;
 }) {
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
-  const { liveSources, state, retry } = useLongbridgeRealtime(sources);
+  const { liveSources } = useLongbridgeRealtime(sources);
   const previous = prior[currency];
   const { filter, setFilter, query, setQuery, sort, setSort } = useSourceDirectoryState();
   const rows = useMemo(() => {
@@ -97,7 +96,6 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
     <section className="source-directory" aria-labelledby="assets-holdings-title">
       <AssetsHeader />
       {cleanupPending ? <VibeNotice role="status" tone="warning">来源数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
-      <LongbridgeRealtimeNotice state={state} retry={retry} sourceId={sources.find(source => source.kind === "longbridge" && source.lifecycle !== "disconnected")?.id} />
       {!hasTzzb && rows.length === 0 ? <p className="assets-holdings__empty">尚未接入资产来源</p> : (
         <>
           <div className="source-directory__toolbar">

@@ -22,6 +22,7 @@ import Eye from "kubai-icons-react/line/icons/eye";
 import EyeOff from "kubai-icons-react/line/icons/eye-off";
 import Key from "kubai-icons-react/line/icons/key";
 import LayoutGrid from "kubai-icons-react/line/icons/layout-grid";
+import WifiOff from "kubai-icons-react/line/icons/wifi-off";
 import Lock from "kubai-icons-react/line/icons/lock";
 import Monitor from "kubai-icons-react/line/icons/monitor";
 import Moon from "kubai-icons-react/line/icons/moon";
@@ -78,6 +79,7 @@ const icons = {
   "eye-off": EyeOff,
   key: Key,
   lock: Lock,
+  "wifi-off": WifiOff,
   sun: Sun,
   moon: Moon,
   computer: Monitor,

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import {
   applyLongbridgeRealtimeQuotes,
@@ -18,6 +18,8 @@ export type LongbridgeRealtimeState =
   | "connecting"
   | "ready"
   | "reconnecting"
+  | "retrying"
+  | "retry-failed"
   | "authentication-required"
   | "cli-unavailable"
   | "unavailable";
@@ -37,34 +39,62 @@ export type QuoteScope = {
 };
 
 export const QuoteState = createContext<LongbridgeRealtimeState | null>(null);
-export const QuoteFeed = createContext<{ quotes: SourceQuotes; retry(): void } | null>(null);
+type SourceStatus = {
+  state: "connecting" | "ready" | "reconnecting" | "authentication-required" | "cli-unavailable";
+  retryAttempt?: number;
+};
+export const QuoteFeed = createContext<{
+  quotes: SourceQuotes;
+  scope: QuoteScope | null;
+  paused: ReadonlyMap<string, ReadonlySet<string>>;
+  statuses: ReadonlyMap<string, SourceStatus>;
+  retry(): void;
+} | null>(null);
 
 export function useQuoteStream(
   subscriptionKey: string,
   paused: boolean,
+  manual: boolean,
   onDisconnect: () => void,
   onInvalidated: () => void,
 ) {
-  const [connection, setConnection] = useState<LongbridgeRealtimeState>("idle");
+  const isManualRetry = useEffectEvent(() => manual);
+  const [unconfirmed, setUnconfirmed] = useState(new Set<string>());
+  const [reported, setReported] = useState(new Map<string, SourceStatus>());
   const [batch, setBatch] = useState<QuoteBatch>(() => ({ key: "", quotes: new Map() }));
   const latest = useRef({ key: "", quotes: new Map<string, Map<string, ReceivedQuote>>(), dirty: false, publishedAt: -Infinity });
-  const state = !subscriptionKey ? "idle"
-    : batch.key !== subscriptionKey || connection === "idle" ? "connecting" : connection;
+  const statuses = useMemo(() => {
+    const result = new Map<string, SourceStatus>();
+    if (!subscriptionKey || paused) return result;
+    const { entries }: QuoteScope = JSON.parse(subscriptionKey);
+    for (const [id] of entries) {
+      result.set(id, (batch.key === subscriptionKey && reported.get(id)) || { state: "connecting" });
+    }
+    return result;
+  }, [subscriptionKey, paused, batch.key, reported]);
+  const states = [...statuses.values()].map(status => status.state);
+  const state = !states.length ? "idle" : states.includes("authentication-required") ? "authentication-required"
+    : states.includes("cli-unavailable") ? "cli-unavailable"
+    : states.includes("reconnecting") ? "reconnecting"
+    : states.includes("connecting") ? "connecting" : "ready";
 
   useEffect(() => {
     if (latest.current.key !== subscriptionKey) {
+      setUnconfirmed(new Set());
       latest.current = { key: subscriptionKey, quotes: new Map(), dirty: false, publishedAt: -Infinity };
       setBatch({ key: subscriptionKey, quotes: new Map() });
     }
-    if (!subscriptionKey || paused) {
-      setConnection("idle");
+    setReported(new Map());
+    if (!subscriptionKey) return;
+    const { entries, revision }: QuoteScope = JSON.parse(subscriptionKey);
+    if (paused) {
+      setUnconfirmed(new Set(entries.map(entry => entry[2])));
       return;
     }
-    const { entries, revision }: QuoteScope = JSON.parse(subscriptionKey);
-    const symbols = new Map<string, Set<string>>();
-    for (const [sourceId, symbol] of entries) {
-      const held = symbols.get(sourceId) ?? new Set<string>();
-      held.add(symbol);
+    const symbols = new Map<string, Map<string, string>>();
+    for (const [sourceId, symbol, selector] of entries) {
+      const held = symbols.get(sourceId) ?? new Map<string, string>();
+      held.set(symbol, selector);
       symbols.set(sourceId, held);
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -105,18 +135,26 @@ export function useQuoteStream(
     document.addEventListener("visibilitychange", visibilityChanged);
     schedule();
     let lastMessageAt = Date.now();
-    setConnection("connecting");
 
     const handleQuote = (event: Event) => {
       try {
-        const { sourceId, quote: raw } = JSON.parse((event as MessageEvent<string>).data);
+        const { sourceId, quote: raw, replay } = JSON.parse((event as MessageEvent<string>).data);
         const incoming = parseLongbridgeRealtimeQuote(raw);
-        if (!incoming || !symbols.get(sourceId)?.has(incoming.symbol)) return;
+        if (!incoming) return;
+        const selector = symbols.get(sourceId)?.get(incoming.symbol);
+        if (!selector) return;
         const prices = pending.quotes.get(sourceId) ?? new Map<string, ReceivedQuote>();
         const previous = prices.get(incoming.symbol)?.quote;
         const quote = mergeLongbridgeQuote(previous, incoming, "push");
         if (!quote) return;
         lastMessageAt = Date.now();
+        // 同一时刻的有效快照也可确认休市报价，旧缓存本身不能确认本轮订阅。
+        if (!replay) setUnconfirmed(previous => {
+          if (!previous.has(selector)) return previous;
+          const next = new Set(previous);
+          next.delete(selector);
+          return next;
+        });
         if (previous) {
           if (previous.last_done === quote.last_done && previous.timestamp === quote.timestamp &&
             previous.prev_close === quote.prev_close && previous.trade_status === quote.trade_status &&
@@ -136,40 +174,37 @@ export function useQuoteStream(
       lastMessageAt = Date.now();
     };
     // 每个行情来源单独报告就绪。后到的成功不能掩盖另一条订阅的失败。
-    const statuses = new Map<string, LongbridgeRealtimeState>();
-    let recovery: number | undefined;
     const handleStatus = (event: Event) => {
       try {
-        const { sourceId, state, code } = JSON.parse((event as MessageEvent<string>).data) as {
-          sourceId: string; state?: string; code?: string;
-        };
+        const { sourceId, state, code, retryAttempt } = JSON.parse((event as MessageEvent<string>).data);
         if (!symbols.has(sourceId)) return;
         lastMessageAt = Date.now();
-        if (state === "connecting" || state === "ready") statuses.set(sourceId, state);
-        else {
+        let status: SourceStatus;
+        if (state === "connecting" || state === "ready") status = { state };
+        else if (code === "authentication-required" || code === "cli-unavailable") {
           if (code === "authentication-required") {
             pending.quotes.delete(sourceId);
             snapshot();
           }
-          statuses.set(sourceId, code === "authentication-required" || code === "cli-unavailable" ? code : "unavailable");
-        }
-        const states = [...statuses.values()];
-        // 插件会自行恢复短暂故障。若进程已退出，SSE 心跳仍在，需要重建订阅。
-        if (!states.includes("unavailable")) {
-          window.clearTimeout(recovery);
-          recovery = undefined;
+          status = { state: code };
+        } else if (code === "unavailable" && Number.isSafeInteger(retryAttempt) && retryAttempt > 0) {
+          status = { state: "reconnecting", retryAttempt };
         } else {
-          recovery ??= window.setTimeout(disconnect, 8000);
+          // 插件已结束订阅，只有重新打开 SSE 才能恢复。
+          disconnect();
+          return;
         }
-        const failure = states.find(value => value !== "ready" && value !== "connecting");
-        const ready = states.length === symbols.size && states.every(value => value === "ready");
-        setConnection(failure ?? (ready ? "ready" : "connecting"));
+        if (status.state !== "ready" && status.state !== "connecting") {
+          const selectors = symbols.get(sourceId)!;
+          setUnconfirmed(previous => new Set([...previous, ...selectors.values()]));
+        }
+        setReported(previous => new Map(previous).set(sourceId, status));
       } catch {
-        statuses.clear();
-        setConnection("unavailable");
+        disconnect();
       }
     };
     const params = new URLSearchParams({ scope: entries.map(entry => entry[2]).join("."), revision });
+    if (isManualRetry()) params.set("retry", "1");
     const stream = new EventSource("/api/asset-sources/stream?" + params);
     let closed = false;
     function close() {
@@ -180,7 +215,6 @@ export function useQuoteStream(
       stream.removeEventListener("scope-invalidated", invalidate);
       stream.removeEventListener("error", disconnect);
       stream.close();
-      window.clearTimeout(recovery);
       document.removeEventListener("visibilitychange", visibilityChanged);
       window.removeEventListener("offline", disconnect);
       cancel();
@@ -189,7 +223,6 @@ export function useQuoteStream(
     function disconnect() {
       if (closed) return;
       close();
-      setConnection("reconnecting");
       onDisconnect();
     }
     function invalidate() {
@@ -209,16 +242,28 @@ export function useQuoteStream(
     return close;
   }, [subscriptionKey, paused, onDisconnect, onInvalidated]);
 
-  return { state, quotes: batch.key === subscriptionKey ? batch.quotes : EMPTY_QUOTES } as const;
+  return { state, statuses, unconfirmed, quotes: batch.key === subscriptionKey ? batch.quotes : EMPTY_QUOTES } as const;
+}
+
+export const PausedQuotes = createContext<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+
+export function usePausedQuotes() {
+  return useContext(PausedQuotes);
 }
 
 export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
   const feed = useContext(QuoteFeed);
   const status = useContext(QuoteState);
   if (!feed) throw new Error("行情只能在工作台中使用");
-  const { quotes, retry } = feed;
+  const { quotes } = feed;
   const active = sources.some(source => source.kind === "longbridge" && source.lifecycle !== "disconnected");
-  const state = active ? status ?? "connecting" : "idle";
+  const sourceState = useMemo(() => (id: string): LongbridgeRealtimeState => {
+    const own = feed.statuses.get(id)?.state;
+    if (own && own !== "reconnecting" && own !== "connecting") return own;
+    if (!own && feed.scope?.state === "forbidden" && !feed.scope.entries.some(([sourceId]) => sourceId === id)) return "forbidden";
+    if (status === "retrying" || status === "retry-failed" || status === "unavailable") return status;
+    return own ?? status ?? "connecting";
+  }, [feed, status]);
   const liveSources = useMemo(() => {
     if (!active || !quotes.size) return sources;
     const live = sources.map(source => {
@@ -228,6 +273,6 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
     return live.some((source, index) => source !== sources[index]) ? live : sources;
   }, [active, sources, quotes]);
 
-  return useMemo(() => ({ active, liveSources, quotes, state, retry } as const),
-    [active, liveSources, quotes, state, retry]);
+  return useMemo(() => ({ liveSources, quotes, sourceState } as const),
+    [liveSources, quotes, sourceState]);
 }

@@ -115,14 +115,13 @@ function createChartSession(sourceId: string, symbol: string) {
 
 export type CandleViewport = { period: LongbridgeHoldingCandlePeriod; window?: CandleWindow };
 
-export function HoldingCandlestickChart({ viewport, onViewportChange, holding, name, inline, onClose, onRetryRealtime, profitColorScheme, realtimeQuote, realtimeState, sourceId }: {
+export function HoldingCandlestickChart({ viewport, onViewportChange, holding, name, inline, onClose, profitColorScheme, realtimeQuote, realtimeState, sourceId }: {
   viewport?: CandleViewport;
   onViewportChange?(value: CandleViewport): void;
   holding: AssetHolding;
   name: string;
   inline?: boolean;
   onClose(): void;
-  onRetryRealtime?: () => void;
   profitColorScheme: ProfitColorScheme;
   realtimeQuote?: LongbridgeRealtimeQuote;
   realtimeState?: LongbridgeRealtimeState;
@@ -259,7 +258,7 @@ export function HoldingCandlestickChart({ viewport, onViewportChange, holding, n
   );
   const chart = (
       <div className="holding-candlestick-chart" data-testid="holding-candlestick-chart">
-        {realtimeState && onRetryRealtime ? <LongbridgeRealtimeNotice state={realtimeState} retry={onRetryRealtime} sourceId={sourceId} /> : null}
+        {realtimeState && (!inline || expanded) ? <LongbridgeRealtimeNotice state={realtimeState} /> : null}
         {current && plotReady ? (
           <div aria-busy={loading}>
             <HoldingCandlestickPlot initialWindow={range.current} onWindowChange={window => {

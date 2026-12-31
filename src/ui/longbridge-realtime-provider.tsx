@@ -1,10 +1,10 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import type { AssetRefreshRegistration } from "./asset-refresh-provider";
 import { lockOnUnauthorizedResponse } from "./owner-request-lock";
-import { QuoteFeed, type QuoteScope, QuoteState, useQuoteStream } from "./use-longbridge-realtime";
+import { PausedQuotes, QuoteFeed, type LongbridgeRealtimeState, type QuoteScope, QuoteState, useQuoteStream } from "./use-longbridge-realtime";
 
 const WorkbenchQuotes = createContext<(() => () => void) | null>(null);
 export const InvalidateQuoteScope = createContext<(() => void) | null>(null);
@@ -17,29 +17,42 @@ export function useWorkbenchQuotes(registration?: AssetRefreshRegistration) {
 
 export function LongbridgeRealtimeProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState(false);
-  const [request, setRequest] = useState({ delayed: false });
+  const failures = useRef(0);
+  const [request, setRequest] = useState({ delay: 0 });
+  const [reopening, setReopening] = useState(false);
+  const [manual, setManual] = useState<"pending" | "failed" | null>(null);
+  const [prolonged, setProlonged] = useState(false);
   const [scope, setScope] = useState<QuoteScope | null>(null);
   const [interrupted, setInterrupted] = useState(false);
-  const refresh = useCallback(() => setRequest({ delayed: false }), []);
+  const refresh = useCallback(() => setRequest({ delay: 0 }), []);
+  const recheck = useCallback(() => {
+    if (!failures.current) refresh();
+  }, [refresh]);
   const disconnect = useCallback(() => {
     setInterrupted(true);
-    setRequest({ delayed: true });
+    setReopening(true);
+    setManual(value => value ? "failed" : null);
+    setRequest({ delay: Math.min(3000 * 2 ** failures.current++, 30_000) });
   }, []);
   const retry = useCallback(() => {
+    setManual("pending");
     setInterrupted(true);
     refresh();
   }, [refresh]);
   const invalidate = useCallback(() => {
     setScope(null);
+    failures.current = 0;
+    setReopening(false);
+    setManual(null);
     setInterrupted(false);
     refresh();
   }, [refresh]);
   // 切页时旧壳退出和新壳进入在同一轮提交，只有真正离开工作台才释放连接。
   const enter = useCallback(() => {
     setActive(true);
-    refresh();
+    recheck();
     return () => setActive(false);
-  }, [refresh]);
+  }, [recheck]);
 
   useEffect(() => {
     if (!active) {
@@ -65,7 +78,7 @@ export function LongbridgeRealtimeProvider({ children }: { children: ReactNode }
       }
     }
     // 上次读取失败后才安排重试，慢请求只有自身的超时限制。
-    const timer = window.setTimeout(readScope, request.delayed ? 3000 : 0);
+    const timer = window.setTimeout(readScope, request.delay);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -76,10 +89,10 @@ export function LongbridgeRealtimeProvider({ children }: { children: ReactNode }
     if (!active) return;
     const lock = () => setActive(false);
     const foreground = () => {
-      if (document.visibilityState === "visible") refresh();
+      if (document.visibilityState === "visible") recheck();
     };
     const updates = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("pad:portfolio");
-    if (updates) updates.onmessage = event => { if (event.data === "changed") refresh(); };
+    if (updates) updates.onmessage = event => { if (event.data === "changed") recheck(); };
     window.addEventListener(OWNER_LOCK_EVENT, lock);
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", foreground);
@@ -89,19 +102,55 @@ export function LongbridgeRealtimeProvider({ children }: { children: ReactNode }
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", foreground);
     };
-  }, [active, refresh]);
+  }, [active, refresh, recheck]);
 
   const key = useMemo(() => active && scope?.entries.length ? JSON.stringify(scope) : "",
     [active, scope]);
-  const stream = useQuoteStream(key, interrupted, disconnect, invalidate);
-  const feed = useMemo(() => ({ quotes: stream.quotes, retry }), [stream.quotes, retry]);
-  const state = !active ? null : interrupted ? "reconnecting"
-    : !scope ? "connecting" : scope.state === "available" ? stream.state : scope.state;
+  const stream = useQuoteStream(key, interrupted, manual === "pending", disconnect, invalidate);
+  const current = !active ? null : interrupted ? "reconnecting" : !scope ? "connecting"
+    : scope.state !== "available" && (!scope.entries.length || stream.state === "ready")
+      ? scope.state : stream.state;
+  // 读取范围成功还不代表行情已恢复。跨重试保留中断状态，直到订阅确认结果。
+  const recovering = current === "reconnecting" || (current === "connecting" && (reopening || !!manual));
+  useEffect(() => {
+    if (!recovering) {
+      failures.current = 0;
+      setReopening(false);
+      setManual(null);
+      setProlonged(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setProlonged(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [recovering]);
+  useEffect(() => {
+    if (current === "reconnecting" && !interrupted && manual === "pending") setManual("failed");
+    if (manual !== "pending") return;
+    const timer = window.setTimeout(() => setManual("failed"), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [current, interrupted, manual]);
+  const state: LongbridgeRealtimeState | null = !recovering ? current
+    : manual === "pending" ? "retrying" : manual === "failed" ? "retry-failed"
+    : prolonged ? "unavailable" : "reconnecting";
+  const paused = useMemo(() => {
+    const result = new Map<string, Set<string>>();
+    for (const [id, symbol, selector] of scope?.entries ?? []) {
+      if (!interrupted && !stream.unconfirmed.has(selector)) continue;
+      const symbols = result.get(id) ?? new Set<string>();
+      symbols.add(symbol);
+      result.set(id, symbols);
+    }
+    return result;
+  }, [scope, interrupted, stream.unconfirmed]);
+  const feed = useMemo(() => ({ quotes: stream.quotes, statuses: stream.statuses, paused, scope, retry }),
+    [stream.quotes, stream.statuses, paused, scope, retry]);
   return (
     <WorkbenchQuotes value={enter}>
       <QuoteState value={state}>
         <InvalidateQuoteScope value={invalidate}>
-          <QuoteFeed value={feed}>{children}</QuoteFeed>
+          <QuoteFeed value={feed}>
+            <PausedQuotes value={paused}>{children}</PausedQuotes>
+          </QuoteFeed>
         </InvalidateQuoteScope>
       </QuoteState>
     </WorkbenchQuotes>

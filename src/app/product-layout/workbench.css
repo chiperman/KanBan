@@ -764,7 +764,7 @@
     margin-inline-start: 0;
   }
 
-  .workbench-shell .portfolio-actions > .longbridge-realtime-status {
+  .workbench-shell .portfolio-actions > .quote-trigger {
     grid-area: quote;
   }
 
@@ -822,7 +822,7 @@
   }
 }
 @media (min-width: 640px) and (max-width: 1023px) {
-  @container (max-width: 44rem) {
+  @container (max-width: 47rem) {
     .workbench-shell .workbench-sidebar .workbench-navigation-brand-copy { display: none; }
     .workbench-shell .workbench-sidebar .workbench-navigation-link { padding-inline: var(--vibe-space-1); }
     .workbench-shell .portfolio-actions .vibe-select { width: 5rem; }

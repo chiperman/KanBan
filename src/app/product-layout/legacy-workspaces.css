@@ -236,17 +236,6 @@ html {
   gap: var(--vibe-space-6);
 }
 
-.assets-holdings__realtime-notice {
-  max-width: none;
-  margin: 0;
-}
-
-.assets-holdings__realtime-notice code {
-  color: var(--display);
-  font-family: var(--f-mono);
-  font-size: inherit;
-}
-
 .assets-holdings__observations {
   min-width: 0;
   padding: var(--vibe-space-6);

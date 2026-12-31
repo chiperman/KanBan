@@ -30,7 +30,6 @@ import type { SourceAccountHistory } from "./asset-source-card/longbridge-accoun
 import { AssetSourceCard } from "@/ui/asset-source-card";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
-import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -327,7 +326,7 @@ export function AssetSourceDetail({
     showSensitiveInfo,
   } = useWorkbenchDisplayPreferences();
   const realtimeSources = useMemo(() => [source], [source]);
-  const { liveSources, quotes: realtimeQuotes, state: realtimeState, retry } = useLongbridgeRealtime(realtimeSources);
+  const { liveSources, quotes: realtimeQuotes, sourceState } = useLongbridgeRealtime(realtimeSources);
   const [editingRecord, setEditingRecord] = useState<ManualAssetRecord | null | undefined>(
     initialUpdate && source.kind === "manual" ? undefined : null,
   );
@@ -407,13 +406,11 @@ export function AssetSourceDetail({
       {view === "overview" ? <section aria-label="账户分析" className="asset-source-detail__analysis">
         {manual && checkRecordDay ? <ManualAssetRecordCheck sourceId={source.id} sourceName={name} day={checkRecordDay} records={source.manualRecords ?? []} /> : null}
         {member && !directory ? <p className="trend-note">本来源提供资产余额。<VibeLink href={`/performance?book=${member.bookId}`} variant="text">查看账本的本金与收益</VibeLink></p> : null}
-        <LongbridgeRealtimeNotice state={realtimeState} retry={retry} sourceId={source.id} />
         {directory && syncNotice && <VibeNotice tone={syncNotice.tone}>{syncNotice.label}</VibeNotice>}
         <AssetSourceCard
           directory={directory}
           realtimeQuotes={realtimeQuotes.get(source.id)}
-          realtimeState={realtimeState}
-          onRetryRealtime={retry}
+          realtimeState={sourceState(source.id)}
           trendRange={manual && !firstDay ? null : trendRange}
           totalAnimationKey={source.kind === "longbridge" ? source.snapshot.syncedAt : undefined}
           assetScopeHref={source.kind.startsWith("evm-watch-")

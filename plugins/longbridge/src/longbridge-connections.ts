@@ -10,7 +10,7 @@ import { connectionReference, parseConnection, requireSourceConnection, type Lon
 import { ServeLongbridgeHoldingCandlestickReader, ServeLongbridgeBenchmarkCandlestickReader, ServeLongbridgeFormalSettlementCandleReader } from "./longbridge";
 import { ServeLongbridgeSourceRefresher } from "./longbridge-serve-assets";
 import { LongbridgeServeMarketData } from "./longbridge-serve-market-data";
-import { LongbridgeServeError, LongbridgeServeQuoteHub, type LongbridgeServeErrorCode, type LongbridgeServeQuote, type LongbridgeServeStatus } from "./longbridge-serve-client";
+import { classifyLongbridgeServeError, LongbridgeServeError, LongbridgeServeQuoteHub, type LongbridgeServeErrorCode, type LongbridgeServeQuote, type LongbridgeServeStatus } from "./longbridge-serve-client";
 import { LongbridgeTradingCalendar } from "./longbridge-trading-calendar";
 import { readMarketCloses } from "./market-close";
 
@@ -185,8 +185,8 @@ export class LongbridgeConnections implements LongbridgeCli, AssetSourceRefreshe
 
   /** 页面各自核验来源绑定，只有已验证的同一 CLI 账户共享订阅和行情缓存。 */
   subscribeQuotes(
-    source: AssetSourceSummary, symbols: string[], listener: (quote: LongbridgeServeQuote) => void,
-    status: (value: LongbridgeServeStatus) => void, verified?: () => void,
+    source: AssetSourceSummary, symbols: string[], listener: (quote: LongbridgeServeQuote, replay?: boolean) => void,
+    status: (value: LongbridgeServeStatus) => void, retryNow = false, verified?: () => void,
   ) {
     const bound = this.binding(source);
     const controller = new AbortController();
@@ -216,7 +216,7 @@ export class LongbridgeConnections implements LongbridgeCli, AssetSourceRefreshe
         if (value.state === "error" && value.code !== "unavailable") return fail(value.code);
         if (value.state === "ready") this.store.recordLongbridgeTransport(source.credentialReference!, { transport: "cli", at: new Date().toISOString() });
         status(value);
-      }));
+      }), retryNow);
       subscription = { close: () => {
         sub.close();
         if (this.quoteFeed === feed && !feed.hub.hasSubscribers) this.quoteFeed = null;
@@ -236,7 +236,7 @@ export class LongbridgeConnections implements LongbridgeCli, AssetSourceRefreshe
         else verified?.();
         timer = setTimeout(() => { void cycle(); }, 15_000);
       } catch (error) {
-        fail(error instanceof LongbridgeServeError ? error.code : "unavailable");
+        fail(classifyLongbridgeServeError(error).code);
       }
     };
     status({ state: "connecting" });

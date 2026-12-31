@@ -47,12 +47,10 @@ export function AssetSourceCard({
   showSensitiveInfo,
   realtimeQuotes,
   realtimeState,
-  onRetryRealtime,
 }: {
   directory?: SourceAccountHistory | null;
   realtimeQuotes?: ReadonlyMap<string, ReceivedQuote>;
   realtimeState?: LongbridgeRealtimeState;
-  onRetryRealtime?: () => void;
   trendRange: AssetTrendRange | null;
   totalAnimationKey?: string;
   source: AssetSourceView;
@@ -189,7 +187,6 @@ export function AssetSourceCard({
           holding={chartHolding}
           name={assetHoldingDisplayName(chartHolding)}
           onClose={() => setChartKey(null)}
-          onRetryRealtime={onRetryRealtime}
           profitColorScheme={profitColorScheme}
           realtimeQuote={realtimeQuotes?.get(chartHolding.symbol)?.quote}
           realtimeState={realtimeState}
