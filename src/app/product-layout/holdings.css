@@ -192,7 +192,6 @@
   .slim-share i span {transition:width var(--vibe-duration-fast) var(--ease);}
   .slim-table tr {transition:background-color var(--vibe-duration-fast) var(--ease);}
 }
-.slim-toolbar {justify-self:end;}
 .slim-row > .slim-actions:has(.vibe-search) {flex-wrap:nowrap;}
 .slim-actions > .vibe-field:has(.vibe-search) {width:min(16rem,100%);min-width:0;}
 .slim-assets .slim-stats {padding-block-start:0;}

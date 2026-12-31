@@ -251,10 +251,6 @@ html {
   gap: var(--vibe-space-6);
 }
 
-.longbridge-realtime-status {
-  white-space: nowrap;
-}
-
 .assets-holdings__realtime-notice {
   max-width: none;
   margin: 0;

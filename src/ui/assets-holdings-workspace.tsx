@@ -15,7 +15,7 @@ import { AssetFinancialValue } from "./asset-financial-value";
 import { createHoldingSearch } from "./asset-holding-display";
 import { formatAssetAmount } from "./asset-price-display";
 import { AssetGlobalRefreshControl } from "./asset-refresh-controls";
-import { AddSourceLink, PortfolioToolbar } from "./assets-header";
+import { AddSourceLink } from "./assets-header";
 import { AccountDirectory } from "./holdings/account-directory";
 import { VibeSegmentedControl } from "./vibe/vibe-segmented-control";
 import { useHoldingsNavigation } from "./holdings/navigation";
@@ -76,7 +76,6 @@ export function HistoricalAccount({ day, source, archived, fallback, manualRecor
   const unit = exact?.total[currency] != null ? currency : manual?.currency ?? currency;
   const name = archived?.label || (source && assetSourceDisplayName(source));
   return <section className="slim-section slim-enter">
-    <PortfolioToolbar />
     <div className="slim-row"><ReturnLink href={from} />
       {source && <VibeLink variant="outline" href={accountHref(id, "/assets?" + params.toString())}>查看当前资产</VibeLink>}
     </div>
@@ -210,7 +209,6 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
       variant="outline"><VibeIcon name="sliders" />账户设置</VibeLink>}
   </div>;
   return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">
-    <PortfolioToolbar />
     {view ? <>
       {heading}
       {position && entry ? <PositionView {...common} group={position} entry={entry} back={back} context={context}

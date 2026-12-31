@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -37,14 +38,22 @@ function isDemoModeLocation(): boolean {
     new URLSearchParams(window.location.search).get("mode") === "demo";
 }
 
-function storedCurrency(): ReportingCurrency {
+function storedCurrency(): ReportingCurrency | null {
   try {
     const value = window.localStorage.getItem("reporting-currency");
     if (value === "USD" || value === "CNY" || value === "HKD") return value;
   } catch {
     // 本地偏好不可用时安全回退为默认计价货币。
   }
-  return "USD";
+  return null;
+}
+
+function storeCurrencyCookie(name: string, currency: ReportingCurrency) {
+  try {
+    document.cookie = `${name}=${currency}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  } catch {
+    // Cookie 受限时仍可用当前站点的本地偏好。
+  }
 }
 
 function sensitiveInfoIsHidden(): boolean {
@@ -66,15 +75,19 @@ function storeSensitiveInfoPreference(showSensitiveInfo: boolean): void {
 
 export function WorkbenchDisplayPreferencesProvider({
   children,
+  currencyCookie,
+  initialCurrency = null,
   initialSensitiveInfoPreference = null,
   persist = true,
 }: {
   children: ReactNode;
+  currencyCookie?: string;
+  initialCurrency?: ReportingCurrency | null;
   initialSensitiveInfoPreference?: SensitiveInfoPreference | null;
   persist?: boolean;
 }) {
   const persistenceEnabled = persist && !isDemoModeLocation();
-  const [currency, setCurrentCurrency] = useState<ReportingCurrency>("USD");
+  const [currency, setCurrentCurrency] = useState<ReportingCurrency>(initialCurrency ?? "USD");
   // Cookie 缺失时保持安全隐藏，挂载后再迁移旧的会话偏好。
   const [showSensitiveInfo, setShowSensitiveInfo] = useState(
     !persist || initialSensitiveInfoPreference === "shown",
@@ -82,9 +95,16 @@ export function WorkbenchDisplayPreferencesProvider({
   const [trendLine, setCurrentTrendLine] = useState<TrendLine>("auto");
   const [showTrendDots, setCurrentTrendDots] = useState(true);
 
+  useLayoutEffect(() => {
+    if (!persistenceEnabled || initialCurrency || !currencyCookie) return;
+    const saved = storedCurrency();
+    if (!saved) return;
+    setCurrentCurrency(saved);
+    storeCurrencyCookie(currencyCookie, saved);
+  }, [currencyCookie, initialCurrency, persistenceEnabled]);
+
   useEffect(() => {
     if (!persistenceEnabled) {
-      setCurrentCurrency("USD");
       setShowSensitiveInfo(true);
       setCurrentTrendDots(true);
       setCurrentTrendLine("auto");
@@ -97,7 +117,6 @@ export function WorkbenchDisplayPreferencesProvider({
     }
     // 恢复本地显示偏好可以让位给首次点击。隐私设置、手动切换和会话锁定仍立即处理。
     startTransition(() => {
-      setCurrentCurrency(storedCurrency());
       try {
         const line = window.localStorage.getItem("pad-trend-line");
         setCurrentTrendLine(line === "linear" || line === "monotone" ? line : "auto");
@@ -128,12 +147,13 @@ export function WorkbenchDisplayPreferencesProvider({
   const setCurrency = useCallback((nextCurrency: ReportingCurrency) => {
     setCurrentCurrency(nextCurrency);
     if (!persistenceEnabled) return;
+    if (currencyCookie) storeCurrencyCookie(currencyCookie, nextCurrency);
     try {
       window.localStorage.setItem("reporting-currency", nextCurrency);
     } catch {
       // 计价货币仍在当前已认证会话内生效。
     }
-  }, [persistenceEnabled]);
+  }, [currencyCookie, persistenceEnabled]);
 
   const toggleSensitiveInfo = useCallback(() => {
     setShowSensitiveInfo((current) => {

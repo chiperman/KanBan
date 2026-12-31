@@ -157,7 +157,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.portfolio-actions {display:none;}
 .portfolio-bar {
   display:flex;
   position:relative;
@@ -245,27 +244,6 @@
   [data-portfolio] .portfolio-distribution ul {grid-template-columns:repeat(auto-fit,minmax(min(100%, 15rem),1fr));}
 
 }
-@media (min-width: 640px) {
-  /* 桌面首帧就把工具留在顶栏，等待 portal 挂载时不占用正文行。 */
-  .workbench-shell[data-portfolio] :is(.slim-toolbar, .source-directory__utilities, .daily-overview > .workbench-page-header) {
-    display: none;
-  }
-  .workbench-shell .portfolio-actions:not(:empty) {
-    margin-inline-start:auto;
-    display:flex;
-    align-items:center;
-    gap:var(--vibe-space-4);
-  }
-  [data-portfolio] .portfolio-actions .workbench-page-header__actions {
-    display:flex;
-    align-items:center;
-    gap:var(--vibe-space-2);
-    width:auto;
-  }
-  [data-portfolio] .portfolio-actions .workbench-page-header__actions > * {width:auto;flex:none;}
-  .workbench-shell .portfolio-actions .vibe-select__trigger {min-width:var(--vibe-space-24);}
-}
-
 .portfolio-source-summary {
   display:grid;
   min-width:0;
@@ -366,8 +344,6 @@
 
 }
 @media (min-width:1200px) {
-  [data-portfolio] .portfolio-actions .asset-refresh-button > span {display:none;}
-  [data-portfolio] .portfolio-actions .asset-refresh-button {min-width:var(--vibe-control-height);padding:0;}
   .workbench-shell .workbench-sidebar .workbench-navigation-links {gap:var(--vibe-space-5);}
   [data-portfolio] .page {padding-block-start:var(--vibe-space-8);}
   /* Let the navigation take its actual height and stretch both columns below it. */
@@ -834,7 +810,6 @@
 }
 .source-directory__heading,
 .source-directory__toolbar,
-.source-directory__utilities,
 .source-directory__actions {
   display: flex;
   align-items: center;
@@ -847,7 +822,6 @@
   color: var(--display);
   font: 600 var(--vibe-type-heading)/1.25 var(--f-head);
 }
-.source-directory__utilities { justify-content: space-between; }
 .source-directory__basis {
   margin-inline-start: auto;
   color: var(--secondary);
@@ -959,13 +933,6 @@
   .source-directory tbody tr td:last-child {grid-column:1/-1;}
   .source-directory__actions {flex-wrap:wrap;}
   .source-directory__toolbar {gap: var(--vibe-space-2);}
-  .source-directory__utilities {gap:var(--vibe-space-2);}
-  .source-directory__utilities .workbench-page-header__actions {width:auto; margin-inline-start:auto;}
-  .source-directory__utilities .workbench-page-header__actions > :is(.vibe-select,.asset-refresh-controls) {
-    min-width:0;
-    width:auto;
-    flex:none;
-  }
 }
 @container (max-width: 760px) {
   .source-directory__toolbar > .vibe-field {width: 100%;}

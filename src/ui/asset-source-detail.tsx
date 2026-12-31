@@ -30,7 +30,7 @@ import type { SourceAccountHistory } from "./asset-source-card/longbridge-accoun
 import { AssetSourceCard } from "@/ui/asset-source-card";
 import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
-import { LongbridgeRealtimeNotice, LongbridgeRealtimeStatus } from "@/ui/longbridge-realtime-notice";
+import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { useLongbridgeRealtime } from "@/ui/use-longbridge-realtime";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
@@ -40,7 +40,6 @@ import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeField } from "@/ui/vibe/vibe-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
-import { PortfolioToolbar } from "./assets-header";
 import { useSourceSettingDraft } from "@/ui/use-source-setting-draft";
 import { AssetSourceCommandFeedback, useAssetSourceCommand } from "@/ui/asset-source-command";
 
@@ -328,7 +327,7 @@ export function AssetSourceDetail({
     showSensitiveInfo,
   } = useWorkbenchDisplayPreferences();
   const realtimeSources = useMemo(() => [source], [source]);
-  const { active: realtimeActive, liveSources, quotes: realtimeQuotes, state: realtimeState, retry } = useLongbridgeRealtime(realtimeSources);
+  const { liveSources, quotes: realtimeQuotes, state: realtimeState, retry } = useLongbridgeRealtime(realtimeSources);
   const [editingRecord, setEditingRecord] = useState<ManualAssetRecord | null | undefined>(
     initialUpdate && source.kind === "manual" ? undefined : null,
   );
@@ -371,7 +370,6 @@ export function AssetSourceDetail({
     <>
       {view === "overview" ? (
         <>
-          <PortfolioToolbar realtime={realtimeActive ? realtimeState : undefined} />
           <header className="source-account-heading">
             <VibeLink variant="text" size="compact" href={fromDirectory ? "/asset-sources" : "/assets"}
               aria-label={fromDirectory ? "返回来源管理" : "返回资产"}>
@@ -401,7 +399,6 @@ export function AssetSourceDetail({
       ) : (
         <section className="asset-source-detail__header">
           <WorkbenchPageHeader
-            description={realtimeActive ? <LongbridgeRealtimeStatus state={realtimeState} /> : undefined}
             title={name + " · 账户设置"}
             backLink={{ href: returnTo, label: fromDirectory ? "返回来源管理" : "返回账户详情" }}
           />
