@@ -17,18 +17,10 @@ export function historicalAssets(
   if (scope.kind === "accounts") throw new AssistantQueryError("指定账户不支持历史总览或账本收益查询");
   if (kind === "trend" && scope.kind !== "all") throw new AssistantQueryError("历史总览仅支持全部账户");
 
-  const state = new SqliteInvestmentBookStore(db, read).preview();
-  const sources = read.listSourcesSync().map(source => portfolioSourceAt(source, now));
-  const manualRecords = read.listManualAssetRecordsSync();
-  const common = { sources, currentDay, state, manualRecords, now };
-  const observations = read.listDailyAssetTrendObservationsSync().filter(row => row.day <= end);
-  const history = projectPortfolioHistory(common, observations,
-    read.listImportedSourceHistoryObservationsSync().filter(row => row.day <= end));
-  const { scoped, imported, valuationMembers, historyDays } = history;
-
+  const inputs = historyInputs(db, read, currentDay, now);
   if (kind === "trend") {
-    const points = projectTotalAssetTrendObservations(scoped, imported)
-      .filter(row => row.day >= start)
+    const points = projectTotalAssetTrendObservations(inputs.scoped, inputs.imported)
+      .filter(row => row.day >= start && row.day <= end)
       .map(row => ({
         day: row.day,
         amount: totalAssetTrendStatus(row, currency) === "complete" ? row.total[currency] : null,
@@ -39,20 +31,41 @@ export function historicalAssets(
     return { kind, total, opening, issue, points } as const;
   }
 
-  const indexes = INVESTMENT_BOOKS.filter(book => scope.kind === "all" || scope.id === book.id).map(({ id }) => {
+  return performanceReader(inputs, currency, scope.kind === "book" ? scope.id : undefined)(start, end);
+}
+
+export function historyInputs(db: DatabaseSync, read: SqliteDashboardReadModel, currentDay: string, now: Date) {
+  const state = new SqliteInvestmentBookStore(db, read).preview();
+  const sources = read.listSourcesSync().map(source => portfolioSourceAt(source, now));
+  const manualRecords = read.listManualAssetRecordsSync();
+  const common = { sources, currentDay, state, manualRecords, now };
+  const observations = read.listDailyAssetTrendObservationsSync().filter(row => row.day <= currentDay);
+  const history = projectPortfolioHistory(common, observations,
+    read.listImportedSourceHistoryObservationsSync().filter(row => row.day <= currentDay));
+  return { ...common, ...history };
+}
+
+// 同一只读快照中的日报与周报共用账本索引，修订历史不逐日重读全库。
+export function performanceReader(
+  common: ReturnType<typeof historyInputs>, currency: Selection["currency"], bookId?: string,
+) {
+  const { scoped, valuationMembers, historyDays, currentDay, state, sources } = common;
+  const indexes = INVESTMENT_BOOKS.filter(book => !bookId || bookId === book.id).map(({ id }) => {
     const automaticValues = automaticBookValues(id, valuationMembers, scoped, currentDay, state.records, historyDays);
     const ledger = analyzeInvestmentBook({ ...common, bookId: id, automaticValues });
     return indexInvestmentBook(ledger, state.unassignedLegacyIds.length > 0);
   });
   const convert = bookConversion(currency, bookRatesByDay(scoped), currentDay, longbridgeReferenceRates(sources));
-  const period = readInvestmentPeriod(indexes, calendarPeriod(start, end), currency, convert);
-  const active = period.rows.filter(row => row.active);
-  const issue = !active.length ? "empty" : period.missingFX ? "missing-rate" :
-    active.find(row => row.issue)?.issue ?? null;
-  // 工作台可回显单账原币。助手固定使用选择的币种，缺汇率时不得把原币金额标成目标币。
-  return {
-    kind, issue, total: period.missingFX ? null : period.total,
-    profit: period.missingFX ? null : period.profit, returnRatio: period.returnRatio,
-    net: period.missingFX ? null : period.net, scopeAdjustment: period.missingFX ? null : period.scope,
-  } as const;
+  return (start: string, end: string) => {
+    const period = readInvestmentPeriod(indexes, calendarPeriod(start, end), currency, convert);
+    const active = period.rows.filter(row => row.active);
+    const issue = !active.length ? "empty" : period.missingFX ? "missing-rate" :
+      active.find(row => row.issue)?.issue ?? null;
+    // 工作台可回显单账原币。助手固定使用选择的币种，缺汇率时不得把原币金额标成目标币。
+    return {
+      kind: "performance", issue, total: period.missingFX ? null : period.total,
+      profit: period.missingFX ? null : period.profit, returnRatio: period.returnRatio,
+      net: period.missingFX ? null : period.net, scopeAdjustment: period.missingFX ? null : period.scope,
+    } as const;
+  };
 }

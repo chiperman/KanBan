@@ -75,6 +75,7 @@ export interface MarketServices {
 }
 
 export interface OwnerServices {
+  assistant?: import("./assistant/service").AssistantService;
   auth: OwnerAuth;
   ownerCredentials: OwnerCredentialStore;
   ownerRecoveryCredentials: OwnerRecoveryCredentialStore;
@@ -92,6 +93,7 @@ export interface AppServices extends
 }
 
 export interface ProductionAppServices extends AppServices {
+  assistant: import("./assistant/service").AssistantService;
   pluginManagement: import("@/server/asset-source-plugins/distribution").PluginDistribution;
   backgroundCollection: BackgroundAssetCollection;
 }

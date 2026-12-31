@@ -64,8 +64,8 @@ export class SqliteAssistantStore {
       .run(JSON.stringify(reports)));
   }
 
-  bulletins(): Bulletin[] {
-    return this.db.prepare("SELECT * FROM assistant_reports ORDER BY at DESC,id DESC LIMIT 60").all() as unknown as Bulletin[];
+  bulletins(limit = 60): Bulletin[] {
+    return this.db.prepare("SELECT * FROM assistant_reports ORDER BY at DESC,id DESC LIMIT ?").all(limit) as unknown as Bulletin[];
   }
 
   revise(reports: Reports, rows: Omit<Bulletin, "revision">[], version: string) {

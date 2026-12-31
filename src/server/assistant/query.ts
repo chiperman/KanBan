@@ -32,6 +32,20 @@ function modelSummary({ start, end, currency, scope }: Selection, result: Result
   }
 }
 
+export function readAssistantSnapshot<T>(path: string, read: (db: DatabaseSync, model: SqliteDashboardReadModel) => T) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return new SqliteTransactionStore(db, null).read(() => {
+      if (new SqliteMetadataStore(db).get("schema_version") !== String(SQLITE_SCHEMA_VERSION)) {
+        throw new AssistantQueryError("数据库版本不匹配，请先核对主程序版本");
+      }
+      return read(db, new SqliteDashboardReadModel(db));
+    });
+  } finally {
+    db.close();
+  }
+}
+
 // 每个会话各自持有条件。范围和授权由服务端、用户选择提供，模型只能选择已有的查询动作。
 export function createAssistantConversation({ databasePath, now, authorize }: Dependencies) {
   let previous: Selection | undefined;
@@ -54,23 +68,13 @@ export function createAssistantConversation({ databasePath, now, authorize }: De
       const asOf = now();
       const today = shanghaiDay(asOf);
       const selection = selectionFor(prior, userSelection, today, access);
-      const db = new DatabaseSync(databasePath, { readOnly: true });
-      try {
-        const result = new SqliteTransactionStore(db, null).read(() => {
-          if (new SqliteMetadataStore(db).get("schema_version") !== String(SQLITE_SCHEMA_VERSION)) {
-            throw new AssistantQueryError("数据库版本不匹配，请先核对主程序版本");
-          }
-          const read = new SqliteDashboardReadModel(db);
-          return kind === "performance" || kind === "trend"
-            ? historicalAssets(db, read, kind, selection, { currentDay: today, now: asOf })
-            : currentAssets(read, kind, selection, { currentDay: today, now: asOf });
-        });
-        const summary = modelSummary(selection, result);
-        previous = selection;
-        return { selection: structuredClone(selection), result, summary };
-      } finally {
-        db.close();
-      }
+      const result = readAssistantSnapshot(databasePath, (db, read) =>
+        kind === "performance" || kind === "trend"
+          ? historicalAssets(db, read, kind, selection, { currentDay: today, now: asOf })
+          : currentAssets(read, kind, selection, { currentDay: today, now: asOf }));
+      const summary = modelSummary(selection, result);
+      previous = selection;
+      return { selection: structuredClone(selection), result, summary };
     } catch (error) {
       if (error instanceof AssistantQueryError) throw error;
       throw new AssistantQueryError("无法读取本机资产，请检查数据后重试");

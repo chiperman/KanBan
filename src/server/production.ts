@@ -1,3 +1,4 @@
+import { AssistantService } from "./assistant/service";
 import { longbridgePluginClient } from "@/server/asset-source-plugins/longbridge-client";
 import { pluginReferencePrices, pluginConfigurationVerifier } from "@/server/asset-source-plugins/service-client";
 import { PluginDistribution } from "@/server/asset-source-plugins/distribution";
@@ -130,6 +131,7 @@ export function createProductionServices(
     undefined, longbridge.tradingCalendar, database.formalSettlementMarkets,
   ), formalSettlementExecutions, clock);
   return {
+    assistant: new AssistantService(database, readySecrets, clock),
     backgroundCollection: new BackgroundAssetCollection(database, assetSources, dailyAssetSnapshots, fullRefreshState, assetSynchronization, formalDailySettlementRunner, clock, longbridgeDailyAssets),
     clock,
     assetCards: new DatabaseAssetCardStore(database),
