@@ -253,7 +253,7 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
     </section>
     {!single && <BookBreakdown result={result} visible={visible} scheme={scheme} onBook={onBook} />}
     <section className="earnings-chart" aria-label="投资走势">
-      <PerformanceChart hideRange chartHeight={260} label={label} scope={JSON.stringify([scope, selectedDay, from])}
+      <PerformanceChart hideRange animateOnAppear chartHeight={260} label={label} scope={JSON.stringify([scope, selectedDay, from])}
         startDay={basis.start} latestDay={lastPoint?.period.end}
         comparisonInput={{ points: benchmarkRows, records, sources, visible: benchmarkVisible, combinedRatio: compare,
           latest: latestPoint, latestRatio }}

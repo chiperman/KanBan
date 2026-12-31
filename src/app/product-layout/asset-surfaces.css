@@ -279,6 +279,28 @@ body {
   gap: var(--vibe-space-3);
 }
 
+/* 首帧 SVG 和交互 SVG 从同一个容器继承淡入进度。 */
+@property --asset-trend-series-opacity {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .asset-trend-comparison[data-appearing] {
+    animation: asset-trend-appear var(--vibe-duration-fast) var(--ease) forwards;
+  }
+
+  .asset-trend-series {
+    opacity: var(--asset-trend-series-opacity, 1);
+  }
+}
+
+@keyframes asset-trend-appear {
+  from { --asset-trend-series-opacity: 0.6; }
+  to { --asset-trend-series-opacity: 1; }
+}
+
 .asset-trend-event-legend {
   display: flex;
   align-items: center;

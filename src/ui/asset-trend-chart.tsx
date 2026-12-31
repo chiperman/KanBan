@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Surface } from "recharts";
 import { marketBenchmarkLabel } from "@/domain/market-benchmark";
 import { benchmarkPlot } from "./asset-trend/benchmark-plot";
@@ -17,7 +17,7 @@ import { valuePlot } from "./asset-trend/value-plot";
 
 type Plot = NonNullable<ReturnType<typeof benchmarkPlot>> | Exclude<ReturnType<typeof valuePlot>, { empty: unknown }>;
 
-export function AssetTrendChart(props: AssetTrendChartProps) {
+export function AssetTrendChart({ onFirstPlot, ...props }: AssetTrendChartProps & { onFirstPlot?(): void }) {
   const { ariaLabel, benchmark, currency, currentDay, emptyMessage, formatAmount, historicalSeries,
     fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency, variant = "total" } = props;
   // 选点、悬停和拖动只改变标记，不重建整条曲线、比例尺和提示框。
@@ -27,9 +27,43 @@ export function AssetTrendChart(props: AssetTrendChartProps) {
     return benchmarkPlot(input) ?? valuePlot(input);
   }, [ariaLabel, benchmark, currency, currentDay, emptyMessage, formatAmount, historicalSeries,
     fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency]);
+  const host = useRef<HTMLDivElement>(null);
+  const [entrance, setEntrance] = useState<"waiting" | "playing" | "done">("waiting");
+  const starts = entrance === "waiting" && !!onFirstPlot && !("empty" in plot) &&
+    [plot.values, ...(plot.dataKey === "value" && plot.historical ? [plot.historical.values] : [])]
+      .some(values => values.filter(Number.isFinite).length >= 2);
+  const playing = entrance === "playing";
+
+  useLayoutEffect(() => {
+    if (!starts) return;
+    onFirstPlot?.();
+    setEntrance(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "done" : "playing");
+  }, [starts, onFirstPlot]);
+
+  useLayoutEffect(() => {
+    if (!playing) return;
+    // 首屏样式可能先于交互脚本执行，补收已经在 hydration 前结束的动画。
+    const ended = host.current?.getAnimations().some(animation =>
+      "animationName" in animation && animation.animationName === "asset-trend-appear" && animation.playState === "finished");
+    if (ended) {
+      setEntrance("done");
+      return;
+    }
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function stopIfReduced() {
+      if (motion.matches) setEntrance("done");
+    }
+    stopIfReduced();
+    motion.addEventListener("change", stopIfReduced);
+    return () => motion.removeEventListener("change", stopIfReduced);
+  }, [playing]);
 
   return (
-    <div className={`asset-trend-comparison asset-trend-comparison--${variant}`}>
+    <div className={`asset-trend-comparison asset-trend-comparison--${variant}`} ref={host}
+      data-appearing={starts || playing || undefined}
+      onAnimationEnd={event => {
+        if (event.target === event.currentTarget) setEntrance("done");
+      }}>
       {"empty" in plot ? plot.empty : <>
         {benchmark && !benchmark.returnComparison && (
           <div aria-hidden={plot.dataKey !== "assets"} aria-label="已显示曲线" className="investment-performance__benchmark-series">
@@ -109,11 +143,13 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
           )}
           {hit && <line className="recharts-tooltip-cursor" stroke="var(--secondary)" strokeDasharray="3 3"
             x1={hit.x} x2={hit.x} y1={bounds.top} y2={bounds.bottom} />}
-          <TrendLines values={plot.values} data={plot.data} bounds={bounds} type={lineType}
-            showEndMarker={marker} glow={glow} dots={showDotFill ? dots : undefined}
-            historical={plot.dataKey === "value" ? plot.historical : undefined}
-            comparisons={plot.dataKey === "assets" ? plot.lines : undefined}
-            breakOnMissing={breakOnMissing} fundingOnAxis={fundingOnAxis} />
+          <g className="asset-trend-series">
+            <TrendLines values={plot.values} data={plot.data} bounds={bounds} type={lineType}
+              showEndMarker={marker} glow={glow} dots={showDotFill ? dots : undefined}
+              historical={plot.dataKey === "value" ? plot.historical : undefined}
+              comparisons={plot.dataKey === "assets" ? plot.lines : undefined}
+              breakOnMissing={breakOnMissing} fundingOnAxis={fundingOnAxis} />
+          </g>
           {hit && active != null && (fundingOnAxis || !plot.data[hit.index].events?.length) && (
             <circle cx={bounds.x(hit.index)} cy={bounds.y(active)} r={5}
               fill="var(--trend-ink, var(--display))" stroke="var(--surface)" strokeWidth={2} />
