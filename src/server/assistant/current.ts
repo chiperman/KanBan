@@ -48,7 +48,7 @@ export function currentAssets(
   // 保持数量及其他资产不变，只把市值差加到来源权威总额，最后统一舍入。
   const impact = decimalMultiply(group.value, decimalDivide(trial.changePercent.toFixed(4), "100"));
   return {
-    kind, total, changePercent: trial.changePercent, impact: decimalToFixed(impact, 2),
+    kind, total, position: group.value, price: group.price, quantity: group.quantity, changePercent: trial.changePercent, impact: decimalToFixed(impact, 2),
     after: decimalToFixed(decimalAdd(total, impact), 2),
     impactPercent: decimalCompare(total, "0") === 0 ? null :
       decimalToFixed(decimalMultiply(decimalDivide(impact, total), "100"), 2),
