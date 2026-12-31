@@ -50,17 +50,17 @@ export function SourceSelector({ sources, local, selected, totals, visible, init
             <VibeCheckbox checked={selected.includes(source.id)} aria-label={`筛选 ${name}`}
               onCheckedChange={next => onChange(next ? [...selected, source.id] : selected.filter(id => id !== source.id))} />
             <VibeButton type="button" variant="text" onClick={() => {changeOpen(false); onVisit(source.id);}}>
-              <SourceSymbol source={source} /><span>{name}</span>
+              <SourceSymbol source={source} /><span className="source-option__name">{name}</span>
               <AssetFinancialValue>{!visible ? "••••••" : total == null ? "—" : formatAssetAmount(total)}</AssetFinancialValue>
               <VibeIcon name="arrow-right" />
             </VibeButton>
           </div>;
         })}
-        {readOnly.map(({ id, name }) => <div className="source-option" key={id}>
+        {readOnly.map(({ id, name }) => <div className="source-option source-option--read-only" key={id}>
           <VibeCheckbox checked={selected.includes(id)} aria-label={`筛选 ${name}`}
             onCheckedChange={next => onChange(next ? [...selected, id] : selected.filter(key => key !== id))} />
           <VibeButton type="button" variant="text" onClick={() => { changeOpen(false); onChange([id]); }}>
-            <span>{name}</span><small>原币</small><VibeIcon name="arrow-right" />
+            <span className="source-option__name">{name}</span><small>原币</small><VibeIcon name="arrow-right" />
           </VibeButton>
         </div>)}
         {!filtered.length && !readOnly.length && <p className="slim-empty">{query.trim() ? "没有匹配的账户" : "暂无账户"}</p>}
