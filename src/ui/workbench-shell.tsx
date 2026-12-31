@@ -2,6 +2,7 @@
 
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import {
   type ReactNode,
@@ -31,6 +32,8 @@ import {
   type AssetRefreshRegistration,
   useAssetRefreshLifecycle,
 } from "@/ui/asset-refresh-provider";
+
+const Assistant = dynamic(() => import("./assistant/workspace").then(module => module.Assistant), { ssr: false });
 
 function isCurrentDestination(pathname: string, href: string) {
   if (href === "/assets" && pathname.startsWith("/asset-sources")) return true;
@@ -258,6 +261,7 @@ export function WorkbenchShell({
   return (
     <div className="workbench-shell" data-portfolio={portfolioPage || undefined} data-testid="workbench-shell">
       <a className="skip-link" href="#main-content">跳到主要内容</a>
+      {portfolioPage && <Assistant />}
       <aside
         aria-label="工作台导航与工具"
         className="workbench-sidebar"

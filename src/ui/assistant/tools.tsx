@@ -44,7 +44,7 @@ export function Models({ state, request, update, run, busy }: ToolProps) {
           ...(clear ? { apiKey: null } : key ? { apiKey: key } : {}),
         } });
         update(next);
-        select(next.models.find(m => m.name === value("name") && m.model === value("model")) ?? null);
+        select(next.models.find(m => !state.models.some(old => old.id === m.id)) ?? null);
         setSaved("已保存，请在对话中核对所选模型。");
       });
     }}>
@@ -125,7 +125,7 @@ export function Journal({ state, request, run, busy, entry, change, recorded }: 
     <VibeDateField fieldId="assistant-day" label="日期（上海）" max={state.today} value={funding.day} onValueChange={day => edit({ day })} />
     <VibeField fieldId="assistant-amount" label="金额" inputMode="decimal" value={funding.amount}
       onChange={e => edit({ amount: e.target.value })} />
-    <VibeSelect fieldId="assistant-unit" label="原币" value={funding.currency}
+    <VibeSelect fieldId="assistant-unit" disabled label="账本原币" value={funding.currency}
       options={currencies.filter(c => c.value !== "HKD").map(({value}) => ({ value: value as Funding["currency"], label: value }))}
       onValueChange={currency => edit({ currency })} />
     <VibeButton disabled={busy || !funding.day || !/^\d+(\.\d+)?$/.test(funding.amount) || Number(funding.amount) <= 0}
