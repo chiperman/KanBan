@@ -51,8 +51,10 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const latest = records[0];
   const firstDay = [records.at(-1)?.day, trendHistory?.firstDay].filter(Boolean).sort()[0];
   const manual = source.kind === "manual";
-  const { data, retry } = useAccountHistory(manual ? null : source.id, snapshot);
-  const history = data && "history" in data ? data.history : [];
+  const { data, error, retry } = useAccountHistory(manual ? null : source.id, snapshot);
+  const history = data ?? [];
+  const historyError = error && <p className="trend-note" role="alert">{error}
+    <VibeButton variant="text" size="compact" type="button" onClick={retry}>重试</VibeButton></p>;
   const name = assetSourceDisplayName(source);
   const review = visible && balanceReview(records);
   const range = useAssetTrendRange(trend ?? { preset: manual ? "all" : "1m", customRange: null });
@@ -75,13 +77,13 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
     {manual && <VibeButton type="button" variant="outline" onClick={() => setEditing(undefined)}>
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
-  return <div className="slim-account slim-section slim-enter">
+  return <div className="slim-account slim-section">
       <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}
         range={{ ...range, currentDay, firstDay: manual ? firstDay : history[0]?.day }}
         reportingCurrency={manual && latest ? latest.currency : currency} showSensitiveInfo={visible} formatAmount={formatAssetAmount}
-        historyStatus={!data ? <p className="trend-note" role="status">正在读取余额走势…</p> :
-          "error" in data ? <p className="trend-note" role="alert">{data.error}
-            <VibeButton variant="text" size="compact" type="button" onClick={retry}>重试</VibeButton></p> : null}
+        historyPending={!data && !error}
+        historyStatus={!data ? historyError || <p className="trend-note" role="status">正在读取余额走势…</p> : null}
+        historyNotice={data && historyError}
         account={{ heading, trend, onTrendChange, count: manual ? records.length : count, latest: manual ? latest?.amount : total, share,
           conversion: latest && latest.currency !== currency && visible &&
             <small>≈ <PositionAmount visible value={total ?? null} unit={currency} /></small>,

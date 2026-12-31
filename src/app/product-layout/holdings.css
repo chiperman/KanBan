@@ -223,6 +223,8 @@
   gap:var(--vibe-space-4);
 }
 .holding-metrics article {min-width:0;overflow-wrap:anywhere;}
+.account-metrics .account-trend-change {min-block-size:calc(1.25 * var(--vibe-type-heading));}
+.account-trend-notice {min-block-size:1lh;}
 .holding-metrics article + article {
   border-inline-start:.5px solid var(--line);
   padding-inline-start:var(--vibe-space-5);

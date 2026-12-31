@@ -32,7 +32,9 @@ export function AssetSourceTrend({
   source,
   account,
   history,
+  historyPending,
   historyStatus,
+  historyNotice,
   reportingCurrency,
   range,
   showSensitiveInfo,
@@ -53,7 +55,9 @@ export function AssetSourceTrend({
     holdings?: ReactNode;
   };
   history: SourceTrendEntry[];
+  historyPending?: boolean;
   historyStatus?: ReactNode;
+  historyNotice?: ReactNode;
   reportingCurrency: ReportingCurrency;
   range: AssetTrendRange;
   showSensitiveInfo: boolean;
@@ -105,17 +109,22 @@ export function AssetSourceTrend({
     {display(balance)}
     {delta != null && <span>变动 {display(delta, true)}</span>}
   </div>;
+  const coverageNotice = !historyStatus && showSensitiveInfo && notice && points.some(point => point.amount !== null) &&
+    <p className="trend-note">{notice}</p>;
   const chart = <section
       className="asset-trend source-trend"
       data-testid={`asset-source-trend-${source.id}`}
     >
-      {historyStatus ?? <AssetTrendPanel
+      <AssetTrendPanel
         title={isManual && !account ? "手动记录 · 余额走势" : "余额走势"}
         {...selection.chart}
+        range={{ ...selection.chart.range, pending: historyPending }}
+        chartStatus={historyStatus}
         onHoverDay={setHoverDay}
         selectionSummary={!account && <div className="trend-readout">{readout}{selection.controls}</div>}
         expandedDetails={account && readout}
         chartHeight={account ? 240 : undefined}
+        animateOnAppear
         animateCurrencyChange
         showLineGlow={false}
         ariaLabel={`${assetSourceDisplayName(source)}来源总额趋势`}
@@ -124,12 +133,10 @@ export function AssetSourceTrend({
         isSensitiveHidden={!showSensitiveInfo}
         lineType={isManual ? "stepAfter" : undefined}
         points={points}
-        emptyMessage={emptyMessage ?? (firstDay ? "所选区间无可用趋势" : isManual ? "等待首条记录" : "等待首次同步")}
+        emptyMessage={emptyMessage ?? (firstDay ? "所选区间无可用趋势" : isManual ? "等待首条记录" : "暂无余额历史")}
         variant="source"
-      />}
-      {!historyStatus && showSensitiveInfo && notice ? (
-        <p className="trend-note">{notice}</p>
-      ) : null}
+      />
+      {account && !isManual ? <div className="trend-note account-trend-notice">{historyNotice}{coverageNotice}</div> : coverageNotice}
     </section>;
   return <>
     {account && <>
@@ -142,10 +149,12 @@ export function AssetSourceTrend({
         </article>
         {!historical && <article><span>占总资产</span><div><AssetFinancialValue>{showSensitiveInfo ? account.share ?? "—" : "••••••"}</AssetFinancialValue></div></article>}
         <article><span>{isManual ? "记录数量" : "持仓数量"}</span><div><AssetFinancialValue unit={isManual ? "笔" : "项"}>{showSensitiveInfo ? account.count : "••••••"}</AssetFinancialValue></div></article>
-        {(historyStatus || (isManual && !historical)) ?
+        {isManual && !historical ?
           <article><span>{account.updateLabel}</span><div className="slim-quantity">{account.updated ?? "—"}</div></article> :
-          <article><span>{single ? "较上次变化" : "区间变动"}</span><div>{display(delta, true)}</div>
-          <small>{first && end ? dateSpan(first, end) : "需两条完整记录"}</small>
+          <article><span>{single ? "较上次变化" : "区间变动"}</span>
+            <div className="account-trend-change">{historyStatus ? "—" : display(delta, true)}</div>
+            <small>{historyStatus ? account.updated ? `${account.updateLabel} ${account.updated}` : "—" :
+              first && end ? dateSpan(first, end) : "需两条完整记录"}</small>
         </article>}
       </div>
     </>}
