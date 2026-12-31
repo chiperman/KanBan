@@ -213,18 +213,6 @@ body {
   display: none;
 }
 
-.workbench-privacy-toggle.vibe-button {
-
-  box-sizing: border-box;
-
-  width: 100%;
-
-  min-height: 44px;
-
-  justify-content: center;
-  padding-inline: var(--vibe-space-2);
-}
-
 .workbench-command {
   overflow: hidden;
   border: 0.5px solid var(--line-2);

@@ -119,19 +119,21 @@ const WorkbenchDestinationLinks = memo(function WorkbenchDestinationLinks({
 function WorkbenchPrivacyToggle() {
   const { showSensitiveInfo, toggleSensitiveInfo } =
     useWorkbenchDisplayPreferences();
+  const privacyLabel = "隐藏关键信息";
+  const nextActionLabel = showSensitiveInfo ? privacyLabel : "显示关键信息";
 
   return (
-    <VibeTooltip label="隐藏或显示关键信息" side="bottom">
+    <VibeTooltip label={nextActionLabel} side="bottom">
       <VibeToggle
-        aria-label="隐藏关键信息"
+        aria-label={privacyLabel}
         pressed={!showSensitiveInfo}
         className="workbench-privacy-toggle"
         data-testid="global-sensitive-info-toggle"
         onPressedChange={toggleSensitiveInfo}
         variant="outline"
+        shape="square"
       >
         <VibeIcon name={showSensitiveInfo ? "eye" : "eye-off"} />
-        <span className="workbench-control-label">{showSensitiveInfo ? "隐藏关键信息" : "显示关键信息"}</span>
       </VibeToggle>
     </VibeTooltip>
   );
@@ -180,7 +182,6 @@ const WorkbenchUtilities = memo(function WorkbenchUtilities({ refreshEnabled, so
     <div className="workbench-utilities" data-testid="workbench-utilities">
       <div className="workbench-utility-group">
         <div className="workbench-utility-group__controls workbench-utility-primary">
-          <WorkbenchPrivacyToggle />
           <div className="workbench-command">
             <CommandMenu refreshEnabled={refreshEnabled} sources={sources} />
           </div>
@@ -279,7 +280,10 @@ export function WorkbenchShell({
         </nav>
         <div className="portfolio-actions">
           <LongbridgeRealtimeStatus state={quoteState} />
-          <ReportingCurrencySelect investment={pathname === "/performance"} />
+          <div className="portfolio-actions__display">
+            <WorkbenchPrivacyToggle />
+            <ReportingCurrencySelect investment={pathname === "/performance"} />
+          </div>
         </div>
         <WorkbenchUtilities sources={refreshRegistration?.sources} refreshEnabled={refreshEnabled} onNavigate={setPendingHref} />
       </aside>
