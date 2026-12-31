@@ -48,6 +48,7 @@
   text-align:center;
   font:var(--vibe-type-body-sm) var(--f-ui);
 }
+.slim-table .quote-paused {display:block;color:var(--secondary);font-size:var(--vibe-type-caption);}
 .slim-table-wrap { overflow-x:auto; min-width:0; }
 .slim-table {
   width:100%;

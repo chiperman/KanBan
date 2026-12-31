@@ -24,7 +24,7 @@ import { useHoldingsNavigation } from "./holdings/navigation";
 import { categoryOf, groupPositions, positionsFor, share, sumKnown, type SourceCategory } from "./holdings/model";
 import { CategoryStrip, SourceSelector } from "./holdings/source-selector";
 import { HoldingsTable, PositionAmount, useHoldingsTable } from "./holdings/table";
-import { PortfolioRealtimeNotice } from "./longbridge-realtime-notice";
+import { usePausedQuotes } from "./use-longbridge-realtime";
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
 import { accountHref, portfolioReturn } from "./portfolio-navigation";
 import type { ProfitColorScheme } from "./profit-color-scheme";
@@ -215,6 +215,9 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
   const localList = showLocal && <TzzbAccounts key={mode} mode={mode} connection={connection}
     accounts={localRows} today={currentDay} visible={visible} />;
   const count = groups.length + (showLocal && visible ? localRows.reduce((n, a) => n + (a.balance?.holdings?.length ?? 0), 0) : 0);
+  const paused = usePausedQuotes();
+  const includesPaused = visible && (matching ? groups.flatMap(group => group.parts) : scoped).some(row =>
+    row.holding && row.value !== null && paused.get(row.source.id)?.has(row.holding.symbol));
   const showTotal = !showLocal || (eligible.length > 0 && (!matching || groups.length > 0));
   const table = <div className="slim-section">
     <header className="slim-row">
@@ -271,7 +274,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
       {(directory || showTotal) && <div className="slim-row slim-stats">
         {showTotal && <div className="slim-total">
           <div className="slim-actions"><small>{matching ? "匹配市值" : !directory && (selected.length || category) ? "筛选合计" : "资产总额"}{showLocal && "（不含 TZZB）"} · {currency}
-            {(!matching && filtered.incomplete) && "（估值不完整）"}</small>
+            {(!matching && filtered.incomplete) && "（估值不完整）"}{includesPaused && " · 含停更报价"}</small>
             <AssetGlobalRefreshControl sources={eligible} currentDay={currentDay} onSource={onSource} hideSourceNames={!visible} />
           </div>
           <div><AssetFinancialValue>{!visible ? "••••••" : total == null ? "—" :
@@ -280,7 +283,6 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
         {directory ? <VibeSearchField label="搜索账户" fieldId="account-directory-query" hideLabel placeholder="搜索账户"
           value={directoryQuery} onValueChange={setDirectoryQuery} /> : <CategoryStrip sources={base} selected={category} onChange={setCategory} valuation={distribution} visible={visible} />}
       </div>}
-      <PortfolioRealtimeNotice />
       {liveSources.length || connection.state.phase !== "idle" ? directory ? <>
         {localList}
         <AccountDirectory sources={accounts} hasLocal={showLocal} groups={allGroups} manualRecords={manualRecords}

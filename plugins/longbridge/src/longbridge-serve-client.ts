@@ -21,7 +21,7 @@ interface JsonRpcNotification {
   params?: unknown;
 }
 
-type QuoteListener = (quote: LongbridgeServeQuote) => void;
+type QuoteListener = (quote: LongbridgeServeQuote, replay?: boolean) => void;
 
 export type LongbridgeServeErrorCode =
   | "authentication-required"
@@ -31,7 +31,7 @@ export type LongbridgeServeErrorCode =
 export type LongbridgeServeStatus =
   | { state: "connecting" }
   | { state: "ready" }
-  | { state: "error"; code: LongbridgeServeErrorCode };
+  | { state: "error"; code: LongbridgeServeErrorCode; retryAttempt?: number };
 
 export class LongbridgeServeError extends Error {
   readonly code: LongbridgeServeErrorCode;
@@ -49,6 +49,8 @@ export class LongbridgeServeError extends Error {
 }
 
 function rawErrorMessage(error: unknown): string {
+  // execFile 的 message 包含命令名 auth status，不能据此把超时判成授权错误。
+  if (isRecord(error) && typeof error.stderr === "string") return error.stderr;
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
   return "";
@@ -362,10 +364,12 @@ export class LongbridgeServeQuoteHub {
     this.resetSession();
     for (const subscriber of this.subscribers.values()) subscriber.ready = false;
     const code = classifyLongbridgeServeError(error).code;
-    this.broadcast({ state: "error", code });
+    // 只有共享行情进程仍负责恢复时才携带次数，避免网页同时拆掉订阅。
+    const retryAttempt = code === "unavailable" ? ++this.reconnectAttempt : undefined;
+    this.broadcast({ state: "error", code, retryAttempt });
     // Missing CLI / expired authorization need an explicit user retry.
     if (code !== "unavailable" || !this.hasSubscribers) return;
-    const delay = Math.min(1_000 * 2 ** this.reconnectAttempt++, 30_000);
+    const delay = Math.min(1_000 * 2 ** (this.reconnectAttempt - 1), 30_000);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.subscribers.size > 0) void this.sync();
@@ -387,7 +391,6 @@ export class LongbridgeServeQuoteHub {
     if (this.referenceTimer !== null) clearTimeout(this.referenceTimer);
     this.reconnectTimer = null;
     this.referenceTimer = null;
-    this.reconnectAttempt = 0;
     this.refreshingReferences = false;
     this.subscribedSymbols.clear();
     this.referenceQueue.clear();
@@ -462,6 +465,7 @@ export class LongbridgeServeQuoteHub {
     symbols: string[],
     listener: QuoteListener,
     statusListener?: StatusListener,
+    retryNow = false,
   ): LongbridgeServeQuoteSubscription {
     const id = randomUUID();
     const normalizedSymbols = new Set(
@@ -475,9 +479,16 @@ export class LongbridgeServeQuoteHub {
     });
     for (const symbol of normalizedSymbols) {
       const quote = this.latest.get(symbol);
-      if (quote) listener(quote);
+      if (quote) listener(quote, true);
     }
-    statusListener?.({ state: "connecting" });
+    // 多个标签页共用一个进程。手动重试只提前当前等待，已有的在途请求由 sync 合并。
+    if (retryNow && this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    statusListener?.(!retryNow && this.reconnectTimer !== null
+      ? { state: "error", code: "unavailable", retryAttempt: this.reconnectAttempt }
+      : { state: "connecting" });
     this.sync();
     return {
       close: () => {

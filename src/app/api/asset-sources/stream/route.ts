@@ -110,8 +110,8 @@ export async function GET(request: Request): Promise<Response> {
         const sourceId = target.source.id;
         try {
           const item = services.longbridgeConnections?.subscribeQuotes(target.source, [...target.symbols],
-            quote => { if (target.symbols.has(quote.symbol)) send("quote", { sourceId, quote }); },
-            status => send("stream-status", { sourceId, ...status }));
+            (quote, replay) => { if (target.symbols.has(quote.symbol)) send("quote", { sourceId, quote, replay }); },
+            status => send("stream-status", { sourceId, ...status }), params.get("retry") === "1");
           if (item) subscriptions.push(item);
           else send("stream-status", { sourceId, state: "error", code: "unavailable" });
         } catch {

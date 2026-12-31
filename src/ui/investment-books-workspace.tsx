@@ -28,7 +28,6 @@ import { AssetFinancialValue } from "@/ui/asset-financial-value";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { bookRequest, RecordSaveOutcomeUnknown } from "@/ui/financial-record-requests";
 import type { AssetTrendRangeSelection } from "@/ui/asset-trend-panel";
-import { PortfolioRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { VibeDialog } from "@/ui/vibe/vibe-dialog";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButton } from "@/ui/vibe/vibe-button";
@@ -259,7 +258,6 @@ export function InvestmentBooksWorkspace({
           ) : null}
         </div>
       ) : null}
-      <PortfolioRealtimeNotice />
       {view === "performance" && <BookPerformanceView years={years} year={year}
         onYear={year => setEarningsParams({year, range:undefined, start:undefined, end:undefined, ...clearIntervalFilter})}
         indexes={indexes} historical={historical} scheme={profitColorScheme} history={state.records}

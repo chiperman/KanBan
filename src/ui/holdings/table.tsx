@@ -1,3 +1,6 @@
+import { longbridgeQuoteTime } from "@/domain/longbridge-realtime";
+import { QuoteTime } from "../longbridge-realtime-notice";
+import { usePausedQuotes } from "../use-longbridge-realtime";
 import { Fragment, useId, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ReportingCurrency } from "@/domain/valuation";
@@ -48,7 +51,7 @@ function PositionCells({ row, visible, scheme }: { row: Position | HoldingGroup 
     <td className="slim-quantity">{!visible ? "••••••" : quantity == null ? "—" : formatAssetQuantity(quantity)}</td>
     <td><PositionAmount value={row.cost} visible={visible} /></td>
     <td><PositionAmount value={row.profit} scheme={scheme} visible={visible} /></td>
-    <td><PositionAmount value={row.value} visible={visible} /></td>
+    <td><PositionAmount value={row.value} visible={visible} />{visible && <PausedPrice row={row} />}</td>
   </>;
 }
 
@@ -142,6 +145,17 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
   </section>;
 }
 
+function PausedPrice({ row }: { row: Position | HoldingGroup }) {
+  const paused = usePausedQuotes();
+  const stopped = ("parts" in row ? row.parts : [row]).filter(part =>
+    part.holding && paused.get(part.source.id)?.has(part.holding.symbol));
+  const timestamp = stopped.length === 1 ? longbridgeQuoteTime(stopped[0].holding?.quoteEvidence?.quotedAt) : null;
+  if (!stopped.length) return null;
+  return <small className="quote-paused">
+    {"parts" in row && stopped.length < row.parts.length ? "部分停更" : "停更"} {timestamp && <QuoteTime time={timestamp} />}
+  </small>;
+}
+
 function MarketCells({ row, total, visible }: { row: Position | HoldingGroup; total: string | null; visible: boolean }) {
   const { holding, price, value } = row;
   const quantity = "quantity" in row ? row.quantity : holding?.quantity;
@@ -149,7 +163,8 @@ function MarketCells({ row, total, visible }: { row: Position | HoldingGroup; to
   return <>
     <td className="slim-quantity">{!visible ? "••••••" : quantity == null ? "—" : formatAssetQuantity(quantity)}</td>
     <td>{!visible ? "••••••" : price != null && holding ?
-      <AssetFinancialValue>{formatAssetUnitPrice(price, holding.assetClass)}</AssetFinancialValue> : "—"}</td>
+      <AssetFinancialValue>{formatAssetUnitPrice(price, holding.assetClass)}</AssetFinancialValue> : "—"}
+      {visible && <PausedPrice row={row} />}</td>
     <td>{visible && value == null ? holding?.valuation.status === "quote-unavailable" ? "暂无报价" : holding?.valuation.status === "unvalued" ? "未估值" : "无法折算" :
       <PositionAmount value={value} visible={visible} />}</td>
     <td>{ratio ? <div className="slim-share"><i><span style={{ width: ratio.width + "%" }} /></i>{ratio.label}</div> : "—"}</td>

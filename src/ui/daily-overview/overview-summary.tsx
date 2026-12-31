@@ -3,7 +3,6 @@ import { AssetGlobalRefreshControl } from "../asset-refresh-controls";
 
 import { assetTotalTransition } from "@/ui/asset-financial-value";
 import { TREND_CHART_ANIMATION_DURATION } from "@/ui/asset-trend/shared";
-import { PortfolioRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 
 import { type PortfolioObservation } from "@/domain/investment-performance";
 import type { ReportingCurrency, TotalValuation } from "@/domain/valuation";
@@ -107,7 +106,6 @@ export function OverviewSummary({
           {valuationNotice}
         </p>
       )}
-      <PortfolioRealtimeNotice />
     </div>
   );
 }
