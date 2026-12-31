@@ -60,13 +60,23 @@
 
 ### 同花顺只读连接
 
-通过「资产 → 添加账户 → 同花顺 TZZB MCP」或插件市场的「连接 MCP」进入[接入教程](tonghuashun.md)。[内置插件](../../plugins/tzzb/manifest.json)仅声明 `extension.call`。它用 OAuth 授权码和 PKCE 连接官方 [TZZB MCP](https://tzzb.10jqka.com.cn/mcp)，只申请 `tools.read`。连接成功需要令牌核验和 [MCP 初始化](../../plugins/tzzb/src/mcp.ts)均通过。初始化后关闭传输，不枚举或调用业务工具，不产生资产来源、行情订阅、快照或账本记录。
+通过「资产 → 添加账户 → 同花顺 TZZB MCP」或插件市场的「连接 MCP」进入[接入教程](tonghuashun.md)。[内置插件](../../plugins/tzzb/manifest.json)仅声明 `extension.call`。它用 OAuth 授权码和 PKCE 连接官方 [TZZB MCP](https://tzzb.10jqka.com.cn/mcp)，只申请 `tools.read`。连接成功需要令牌核验和 [MCP 初始化](../../plugins/tzzb/src/mcp.ts)均通过。「验证连接」和命令行核对到此结束。网页授权成功后同步一次，后续在总览手动同步。旧授权只在用户点击「同步资产」后读取。
+
+[插件](../../plugins/tzzb/src/queries.ts)从当前会话的 `tools/list` 核对工具名、用途、只读声明及参数。重复声明、用途冲突或契约不符时不调用。[应用层](../../src/server/asset-source-plugins/tzzb-assets.ts)通过私有回调 `tzzb.plan` 选择查询，每次调用前重新核对本机会话和插件状态。仅支持以下读取，浏览器不能传入账户参数或指定任意工具。
+
+| 工具 | 范围 |
+| --- | --- |
+| `promptAccountSelection` | `scope=all`，发现电脑端已同步账户。仅有分类范围时按声明查询 `stock`、`fund` |
+| `queryStockPosition` | 普通、融资融券或手工股票账户，每次只填 `fundKey`、`rzrqFundKey`、`manualId` 中的一项 |
+| `queryFundAccount` | 基金账本或爱基金，每次只填 `fundId`、`custId` 中的一项 |
+
+账户与参数映射参考[公开客户端](https://github.com/Nickszy/dsh-wealth/blob/c06dbb1159cd049f022735e36980f63c57744e9e/ths-mcp.mjs)，实际能力以授权后工具声明和返回字段为准。相同选择器的重复记录只查一次，爱基金与基金账本同标识且原名非空相同时，本轮优先爱基金，不跨类型沿用旧余额。标识冲突、工具不支持或无法校验的范围不做合计。无回传标识的逐户结果仅供查看，标识不符则丢弃。账户总额和估值口径见[业务规则](../../CONTEXT.md#来源与账户)。
 
 [本机接口](../../src/app/api/asset-sources/tzzb/route.ts)仅接受已登录所有者的同源 POST。[本机策略](../../src/server/asset-source-plugins/tzzb-access.ts)核对 Host、转发头、请求来源及会话登录来源。正式版还要求[本机启动器](../../scripts/run-local-next.mjs)标记网页进程的监听端口。Passkey 取验证过的来源，备用登录须在 10 秒内通过[随机回环端口](../../src/server/auth/loopback-session.ts)返回一次性挑战。浏览器与授权回调须在同一台电脑。外部 HTTPS 入口、跨端口请求和演示页不能访问连接。
 
-[本机连接服务](../../src/server/asset-source-plugins/tzzb-sync.ts)使用各实例的 `PAD_SECRET_ENCRYPTION_KEY` 加密保存 OAuth 凭证。正式版使用 `KANBAN_DATA_DIR/tzzb-3001/authorization.json`，开发版使用 `KANBAN_DATA_DIR/tzzb-local/authorization.json`。服务启动、查看状态、关闭页面和常规刷新均不连接远端。重启后只恢复本机授权状态，需手动验证连接。此前已被阻止使用的授权仍需重新授权或断开，不能用于验证或续期。
+[本机连接服务](../../src/server/asset-source-plugins/tzzb-sync.ts)使用各实例的 `PAD_SECRET_ENCRYPTION_KEY` 加密保存 OAuth 凭证和本次授权的归一化快照。正式版使用 `KANBAN_DATA_DIR/tzzb-3001/authorization.json`，开发版使用 `KANBAN_DATA_DIR/tzzb-local/authorization.json`。服务启动、查看状态、关闭页面和常规刷新均不连接远端。重启后可读取上次快照。重新授权成功或断开时清除旧快照。此前已被阻止使用的授权仍需重新授权或断开，不能用于验证或续期。
 
-- [插件](../../plugins/tzzb/src/preview.ts)在 `127.0.0.1` 随机端口接收回调。授权码不经过 KanBan 路由，令牌不返回浏览器。每次建立连接前通过 introspection 核验令牌有效、仅有 `tools.read` 且未过期。开发版和正式版网页均以 `KanBan TZZB` 注册。新连接和重新授权只注册 `authorization_code`。旧页面请求续期会被拒绝。意外收到续期凭据时不保存、不连接，尝试撤销两种令牌并核验失效。
+- [插件](../../plugins/tzzb/src/preview.ts)在 `127.0.0.1` 随机端口接收回调。授权码不经过 KanBan 路由，令牌不返回浏览器。每次建立连接前通过 introspection 核验令牌有效、仅有 `tools.read` 且未过期。开发版和正式版网页均以 `KanBan TZZB` 注册。新连接和重新授权只注册 `authorization_code`。旧页面未确认资产同步或请求续期时会被拒绝。意外收到续期凭据时不保存、不连接，尝试撤销两种令牌并核验失效。
 - 已保存的可续期授权仍按原规则独立核验，设置 `KANBAN_TZZB_MANUAL_ONLY=1` 后只能断开或重新授权。独立命令行核对使用不同的名称，便于撤销时区分。
 - [官方授权元数据](https://tzzb.10jqka.com.cn/.well-known/oauth-authorization-server)声明支持续期。[RFC 7662 §2.2](https://datatracker.ietf.org/doc/html/rfc7662#section-2.2)允许核验响应省略 `scope`，但[访问令牌的权限](https://datatracker.ietf.org/doc/html/rfc6749#section-6)不足以证明刷新令牌的权限。两种令牌分别核验，缺少权限范围时不接受该授权。已有连接在续期前遇到此情况会停用原授权，保留撤销能力。
 - 兑换和续期前通过私有回调 `tzzb.exchanging` 保存中断标记。仅此插件可通过 `tzzb.save` 保存凭证。首次连接和重新授权均在验证通过且本机会话仍有效时原子保存。重新授权成功后尝试撤销旧授权。续期时先保存轮换后的凭证再验证 MCP，避免重复使用已消耗的令牌。

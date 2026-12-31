@@ -1,0 +1,240 @@
+import { createHash, randomUUID } from "node:crypto";
+import { decimalCompare } from "@/domain/decimal";
+import { isCalendarDay, isIsoInstant, isRecord, type RecordValue } from "@/shared/guards";
+import type { StoredAssets, TzzbAccount, TzzbAssets, TzzbBalance, TzzbHolding } from "@/shared/tzzb-assets";
+
+const listing = "promptAccountSelection";
+const stocks = "queryStockPosition";
+const funds = "queryFundAccount";
+// A cust_id may also occur in fund_id. Keep the more specific selector.
+const groups = [
+  ["cust_id", "custId", "爱基金", funds],
+  ["fund_id", "fundId", "基金账本", funds],
+  ["fund_key", "fundKey", "普通股票", stocks],
+  ["rzrq_fund_key", "rzrqFundKey", "融资融券", stocks],
+  ["manual_id", "manualId", "手工股票", stocks],
+] as const;
+type Group = typeof groups[number];
+type Target = { group: Group; id: string; row: RecordValue; identity: string; index?: number };
+type StoredAccount = StoredAssets["accounts"][number];
+
+function identifier(value: unknown) {
+  if (typeof value !== "string" && !Number.isSafeInteger(value)) return null;
+  const id = String(value).trim();
+  return id && id !== "0" && id.length <= 512 && !/[\p{C}\s,;|]/u.test(id) ? id : null;
+}
+
+function label(value: unknown, id: string) {
+  if (typeof value !== "string" || value.length > 80 || /[\p{C}<>]|https?:|bearer |basic /iu.test(value)) return null;
+  return value.trim().replaceAll(id, "••").replace(/\d{5,}/g, "••") || null;
+}
+
+function amount(value: unknown) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  if (typeof value === "number" && Math.abs(value) > Number.MAX_SAFE_INTEGER) return null;
+  const raw = String(value).trim();
+  return /^[+-]?(?:\d{1,20}|\d{1,3}(?:,\d{3}){1,6})(?:\.\d{1,12})?$/.test(raw) ? raw.replaceAll(",", "") : null;
+}
+
+function currency(row: RecordValue) {
+  const code = row.currency ?? row.currencyCode;
+  return typeof code === "string" && /^[A-Za-z]{3}$/.test(code) ? code.toUpperCase() : null;
+}
+
+// Preserve day-only precision. A missing valuation date is never today's date.
+function date(value: unknown, now: number) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const raw = String(value).trim().replaceAll("/", "-").replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
+  const local = (ms: number) => new Date(ms + 28_800_000).toISOString().slice(0, 19).replace("T", " ");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return isCalendarDay(raw) && raw <= local(now).slice(0, 10) ? raw : null;
+  }
+  const iso = raw.replace(" ", "T").replace(/(T\d\d:\d\d)$/, "$1:00") + (/T| /.test(raw) && !/(?:Z|[+-]\d\d:\d\d)$/.test(raw) ? "+08:00" : "");
+  const ms = /^\d{10}(?:\d{3})?$/.test(raw) ? Number(raw) * (raw.length === 10 ? 1000 : 1)
+    : isIsoInstant(iso) ? Date.parse(iso) : NaN;
+  return ms > 0 && ms <= now ? local(ms) : null;
+}
+
+function rows(table: unknown): unknown[] | null {
+  if (Array.isArray(table)) return table;
+  if (!isRecord(table) || !Array.isArray(table.rows) || !Array.isArray(table.columns)) return null;
+  const columns = table.columns;
+  if (!columns.length || !columns.every(c => typeof c === "string") || new Set(columns).size !== columns.length) return null;
+  return table.rows.map(row => Array.isArray(row) && row.length === columns.length
+    ? Object.fromEntries(columns.map((key, i) => [key, row[i]])) : null);
+}
+
+function readBalance(target: Target, data: RecordValue, now: number, confirmed: boolean): TzzbBalance | null {
+  const fund = target.group[3] === funds;
+  const summary = fund ? data.account : data;
+  if (!isRecord(summary)) return null;
+  const source = rows(fund ? data.funds : data.holdings);
+  const holdings = new Map<string, TzzbHolding>();
+  const duplicates = new Set<string>();
+  const market = amount(summary.totalMarketValue);
+  let partial = source?.length === 0 && market !== null && decimalCompare(market, "0") !== 0;
+  for (const row of source ?? []) {
+    if (!isRecord(row)) { partial = true; continue; }
+    const code = fund ? row.fundcode ?? row.fundCode : row.stockCode;
+    if (typeof code !== "string" || !/^[a-zA-Z0-9._-]{1,32}$/.test(code)) { partial = true; continue; }
+    const unit = currency(row);
+    const key = JSON.stringify([code, unit]);
+    if (holdings.has(key) || duplicates.has(key)) {
+      partial = true;
+      holdings.delete(key);
+      duplicates.add(key);
+      continue;
+    }
+    const quantity = amount(fund ? row.fundcount ?? row.holdShare ?? row.holdQuantity : row.holdQuantity);
+    const value = amount(fund ? row.fundvalue ?? row.marketValue : row.marketValue);
+    if (quantity === null || value === null) partial = true;
+    holdings.set(key, {
+      code, name: label(fund ? row.fundname ?? row.fundName : row.stockName, target.id),
+      quantity, value, price: amount(row.currentPrice), currency: unit, date: date(row.date ?? row.transDate, now),
+    });
+  }
+  return {
+    confirmed, readAt: now, uploaded: date(target.row.lastSyncTime, now),
+    date: date(summary.transDate ?? summary.date, now),
+    currency: currency(summary) ?? currency(target.row),
+    total: amount(summary.totalAsset), cash: amount(summary.cashBalance),
+    available: amount(summary.availableFunds), market,
+    liability: amount(summary.totalLiability), holdings: source ? [...holdings.values()] : null, partial,
+  };
+}
+
+function match(target: Target, data: RecordValue) {
+  let confirmed = false;
+  for (const row of [data, data.account]) {
+    if (!isRecord(row)) continue;
+    for (const [field, param] of groups) {
+      for (const selector of [field, param]) {
+        const value = row[selector];
+        if (value == null || value === "") continue;
+        if (param !== target.group[1] || identifier(value) !== target.id) return "mismatch";
+        confirmed = true;
+      }
+    }
+  }
+  return confirmed ? "confirmed" : "scoped";
+}
+
+export class TzzbRead {
+  private targets: Target[] = [];
+  private issue: TzzbAssets["issue"] = null;
+  private round = 0;
+  private scopes: string[] = [];
+  private covered = new Set<string>();
+
+  plan(input: unknown) {
+    if (!isRecord(input) || !Array.isArray(input.names) || !Array.isArray(input.results)) throw new Error();
+    const { names, results } = input;
+    if (++this.round === 1) {
+      if (names.includes(listing) && Array.isArray(input.scopes)) {
+        const offered = input.scopes;
+        const scopes = offered.includes("all") ? ["all"] : ["stock", "fund"].filter(s => offered.includes(s));
+        if (scopes.length) {
+          this.scopes = scopes;
+          return scopes.map(scope => ({ name: listing, arguments: { scope } }));
+        }
+      }
+      this.issue = "unsupported";
+      return [];
+    }
+    if (this.round !== 2) throw new Error();
+    if (this.issue) return [];
+    const lists = this.scopes.flatMap((scope, index) => {
+      const row = results[index];
+      if (!isRecord(row)) return [];
+      const scoped = groups.filter(([, , , tool]) => scope === "all" || (tool === funds ? "fund" : "stock") === scope);
+      const valid = scoped.filter(([key]) => Array.isArray(row[key]));
+      if (!valid.length) return [];
+      for (const [, , kind] of valid) this.covered.add(kind);
+      if (Object.entries(row).some(([key, value]) => Array.isArray(value) && value.length &&
+        !scoped.some(([group]) => group === key))) this.issue = "partial";
+      return [Object.fromEntries(scoped.map(([key]) => [key, row[key]]))];
+    });
+    if (!lists.length) {
+      this.issue = "failed";
+      return [];
+    }
+    if (lists.length !== this.scopes.length || (this.scopes.length === 1 && this.scopes[0] !== "all")) {
+      this.issue = "partial";
+    }
+    const calls = [];
+    const seen = new Set<string>();
+    const ids = new Map<string, Target>();
+    for (const group of groups) {
+      const [key, param, , tool] = group;
+      const list = lists.flatMap(accounts => {
+        const value = accounts[key];
+        if (value != null && !Array.isArray(value)) this.issue = "partial";
+        return Array.isArray(value) ? value : [];
+      });
+      for (const row of list) {
+        const id = isRecord(row) && identifier(row.id);
+        if (!id || !isRecord(row) || (row.param != null && row.param !== param)) {
+          this.issue = "partial";
+          continue;
+        }
+        const identity = createHash("sha256").update(JSON.stringify([param, id])).digest("hex");
+        if (seen.has(identity)) continue;
+        seen.add(identity);
+        const existing = ids.get(id);
+        if (existing) {
+          // Deduplicate a documented alias only within this response. Never
+          // reuse another selector's balance, even when display names match.
+          if (param === "fundId" && existing.group[1] === "custId" &&
+            typeof row.name === "string" && row.name.trim() && existing.row.name === row.name) continue;
+          this.issue = "partial";
+        }
+        const target: Target = { group, id, row, identity };
+        ids.set(id, target);
+        this.targets.push(target);
+        if (!names.includes(tool)) continue;
+        const args = tool === stocks ? { fundKey: "", rzrqFundKey: "", manualId: "" } : { fundId: "", custId: "" };
+        target.index = calls.length;
+        calls.push({ name: tool, arguments: { ...args, [param]: id } });
+      }
+    }
+    return calls;
+  }
+
+  finish(results: unknown, previous?: StoredAssets, now = Date.now()): StoredAssets {
+    if (this.round !== 2 || !Array.isArray(results)) throw new Error();
+    if (this.issue === "failed" || this.issue === "unsupported") {
+      return { issue: this.issue, readAt: now, accounts: previous?.accounts ?? [] };
+    }
+    const accounts = this.targets.map((target): StoredAccount => {
+      const { group, row, id, index, identity } = target;
+      const name = label(row.name, id);
+      const last = previous?.accounts.find(account => account.identity === identity);
+      const data = index === undefined ? null : results[index];
+      const association = isRecord(data) && match(target, data);
+      let issue: TzzbAccount["issue"] = index === undefined ? "unsupported" :
+        !isRecord(data) ? "failed" : association === "mismatch" ? "mismatch" : null;
+      const next = !issue && isRecord(data) ? readBalance(target, data, now, association === "confirmed") : null;
+      const prior = last?.balance;
+      if (!issue && next?.total == null) issue = "missing";
+      if (next && prior) {
+        if ((prior.date && !next.date) || (prior.uploaded && !next.uploaded) ||
+          (prior.currency && !next.currency) || (prior.confirmed && !next.confirmed) ||
+          (prior.holdings && !prior.partial && (!next.holdings || next.partial))) issue = "incomplete";
+        if ((next.date && prior.date && next.date < prior.date) ||
+            (next.uploaded && prior.uploaded && next.uploaded < prior.uploaded)) issue = "older";
+      }
+      return {
+        identity, key: last?.key ?? randomUUID(), kind: group[2], name,
+        issue, balance: issue && prior ? prior : next,
+      };
+    });
+    if (previous?.accounts.some(account => !this.covered.has(account.kind))) this.issue = "partial";
+    if (this.issue === "partial" && previous) {
+      const present = new Set(accounts.map(a => a.identity));
+      for (const old of previous.accounts) {
+        if (!present.has(old.identity)) accounts.push({ ...old, issue: "unlisted" });
+      }
+    }
+    return { accounts, issue: this.issue, readAt: now };
+  }
+}

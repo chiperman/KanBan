@@ -1,4 +1,4 @@
-import { localTzzbHost, localTzzbRequest, localTzzbSession } from "@/server/asset-source-plugins/tzzb-access";
+import { localTzzbHost, localTzzbRequest, localTzzbSession, tzzbEnabled } from "@/server/asset-source-plugins/tzzb-access";
 import { localTzzbSync } from "@/server/asset-source-plugins/tzzb-sync";
 import { readCookie } from "@/server/auth/cookies";
 import { rejectCrossOrigin } from "@/server/auth/request-origin";
@@ -14,29 +14,36 @@ export async function POST(request: Request) {
   const action = request.headers.get("x-kanban-tzzb");
   if (!localTzzbHost(request.headers) || url.search) return new Response(null, { status: 404 });
   if (!localTzzbRequest(request) || rejectCrossOrigin(request) ||
-      (action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "verify" && action !== "disconnect")) {
+      (action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "verify" && action !== "sync" && action !== "disconnect")) {
     return new Response(null, { status: 403 });
   }
   const token = readCookie(request, SESSION_COOKIE);
-  const { auth, clock } = getServices();
+  const { auth, clock, pluginManagement } = getServices();
   if (!token || !(await auth.currentSession())) return new Response(null, { status: 401 });
 
   if (!localTzzbSession(request.headers)) return new Response(null, { status: 403 });
   const mode = request.headers.get("x-kanban-mode");
   // Reject stale pages requesting renewal. Never silently change the owner's consent.
-  if ((action === "connect" || action === "reauthorize") && mode !== "manual") {
+  if ((action === "connect" || action === "reauthorize") && mode !== "manual-assets") {
     return new Response(null, { status: 409 });
   }
+  const enabled = () => tzzbEnabled(pluginManagement?.status());
+  if (action !== "disconnect" && !enabled()) return new Response(null, { status: 404 });
   const connection = localTzzbSync();
   await connection.ready;
   const valid = () => !request.signal.aborted && !!lookupSession(token, clock.now());
   if (!valid()) return new Response(null, { status: 401 });
-  if (action === "status" || action === "verify" || action === "disconnect") {
-    // A saved connection can still carry an earlier success after a skipped check.
-    const verified = action === "verify" ? await connection.verify() : undefined;
+  if (action === "status" || action === "verify" || action === "sync" || action === "disconnect") {
+    const verified = action === "verify" || action === "sync"
+      ? await connection.check(action, () => valid() && enabled()) : undefined;
     const issue = action === "disconnect" ? await connection.disconnect() : null;
+    const status = connection.status();
+    if (status.connected && action !== "disconnect" && request.headers.get("x-kanban-view") === "assets") {
+      status.assets = await connection.assets();
+      if (!enabled()) return new Response(null, { status: 404 });
+    }
     if (!valid()) return new Response(null, { status: 401 });
-    return Response.json({ status: connection.status(), issue, verified }, {
+    return Response.json({ status, issue, verified }, {
       headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
     });
   }
@@ -66,7 +73,7 @@ export async function POST(request: Request) {
           controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
         } catch { close(); }
       };
-      void connection.connect(abort.signal, send, action, valid).then(send)
+      void connection.connect(abort.signal, send, action, () => valid() && enabled()).then(send)
         .catch(() => send({ phase: "error", issue: "connection", diagnostic: { stage: "channel", category: "failed" } }))
         .finally(close);
     },

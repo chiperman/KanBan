@@ -11,11 +11,12 @@ type Progress = { phase: "opening" } | { phase: "waiting"; link?: string } | { p
 type Authorization = Progress | Extract<TzzbEvent, { phase: "error" }> |
   { phase: "updated" };
 type Attempt = { action: Action | TzzbAuthorization; controller: AbortController; popup: Window | null };
-type Action = "status" | "verify" | "disconnect";
+type Action = "status" | "sync" | "verify" | "disconnect";
 
-function request(action: Action | TzzbAuthorization, signal: AbortSignal) {
+function request(action: Action | TzzbAuthorization, signal: AbortSignal, assets = false) {
   const headers = new Headers({ "x-kanban-tzzb": action });
-  if (action === "connect" || action === "reauthorize") headers.set("x-kanban-mode", "manual");
+  if (assets) headers.set("x-kanban-view", "assets");
+  if (action === "connect" || action === "reauthorize") headers.set("x-kanban-mode", "manual-assets");
   return fetch("/api/asset-sources/tzzb", {
     method: "POST", headers,
     signal, cache: "no-store", redirect: "error",
@@ -54,10 +55,11 @@ async function authorize(action: TzzbAuthorization, attempt: Attempt, update: (s
   }
 }
 
-export function useTzzbConnection(initial: TzzbStatus) {
-  const [state, setState] = useState<State>(() => initial.connected
+export function useTzzbConnection(initial?: TzzbStatus) {
+  const home = !initial;
+  const [state, setState] = useState<State>(() => initial?.connected
     ? { phase: "connected", status: initial }
-    : initial.issue ? { phase: "error", issue: initial.issue } : { phase: "idle" });
+    : initial?.issue ? { phase: "error", issue: initial.issue } : { phase: "idle" });
   const [pending, setPending] = useState<Action | null>(null);
   // Authorization is separate from the active connection. A cancelled consent
   // window must never send a connected user back through the setup wizard.
@@ -80,7 +82,7 @@ export function useTzzbConnection(initial: TzzbStatus) {
   const perform = useCallback(async (action: Action) => {
     if (active.current) {
       // A background status read must never swallow an explicit verification.
-      if (action !== "verify" || active.current.action !== "status") return;
+      if ((action !== "verify" && action !== "sync") || active.current.action !== "status") return;
       active.current.controller.abort();
     }
     const attempt = { action, controller: new AbortController(), popup: null };
@@ -92,14 +94,19 @@ export function useTzzbConnection(initial: TzzbStatus) {
         (current.issue === "revokeLocal" || current.issue === "storage") ? current : null);
     }
     try {
-      const response = await request(action, attempt.controller.signal);
+      const response = await request(action, attempt.controller.signal, home);
+      if (home && (response.status === 403 || response.status === 404)) {
+        if (active.current === attempt) setState({ phase: "idle" });
+        return;
+      }
       if (lockOnUnauthorizedResponse(response)) return;
       if (!response.ok) throw new Error();
       const { status, issue, verified }: { status: TzzbStatus; issue: TzzbIssue | null; verified?: boolean } = await response.json();
       if (active.current !== attempt) return;
-      const passed = action === "verify" && verified === true && !!status.lastVerifiedAt && !status.running;
+      const checking = action === "verify" || action === "sync";
+      const passed = checking && verified === true && !!status.lastVerifiedAt && !status.running;
       let problem = issue ?? status.issue;
-      if (action === "verify" && !passed && !problem) problem = status.running ? "busy" : "verificationUnknown";
+      if (checking && !passed && !problem) problem = status.running ? "busy" : "verificationUnknown";
       if (status.connected) {
         if (action === "verify") setAuthorization(null);
         setState({ phase: "connected", verified: passed && !problem, status: { ...status, issue: problem } });
@@ -123,7 +130,7 @@ export function useTzzbConnection(initial: TzzbStatus) {
         setPending(null);
       }
     }
-  }, []);
+  }, [home]);
 
   useEffect(() => {
     if (window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin) return;

@@ -3,6 +3,7 @@ import type { AssetSourcePluginManifest } from "../../sdk/protocol";
 import { serveAssetSourcePlugin } from "../../sdk/stdio-server";
 import { credentialsFrom } from "@/shared/tzzb-credentials";
 import { revokeGrant, verifyGrant, type Observation, type SaveGrant } from "./oauth";
+import { connectMcp } from "./mcp";
 import { preview } from "./preview";
 
 serveAssetSourcePlugin((_prices, host) => {
@@ -14,15 +15,20 @@ serveAssetSourcePlugin((_prices, host) => {
   const done = Promise.withResolvers<void>();
   return {
     manifest: manifest as AssetSourcePluginManifest,
-    read: async () => { throw new Error("TZZB MCP 仅提供连接验证，不支持资产读取"); },
+    read: async () => { throw new Error("TZZB MCP 仅提供只读连接"); },
     async call(method, input, context) {
-      if (!used && (method === "verify" || method === "disconnect")) {
+      if (!used && (method === "verify" || method === "sync" || method === "disconnect")) {
         used = true;
         const saved = credentialsFrom(input);
         if (method === "disconnect") return { revoked: await revokeGrant(saved) };
-        const result = await verifyGrant(saved, context.signal, beforeExchange, save);
+        let results: unknown[] | undefined;
+        const result = await verifyGrant(saved, context.signal, beforeExchange, save, method === "verify" ? {} : {
+          probe: async (token, signal) => {
+            results = await connectMcp(token, signal, input => host.host("tzzb.plan", input));
+          },
+        });
         return "verified" in result
-          ? { phase: "verified" }
+          ? { phase: "verified", results }
           : { phase: "error", issue: result.issue };
       }
       const connecting = method === "connectManual";

@@ -60,7 +60,7 @@
     {
       "id": "plugin:tzzb",
       "label": "同花顺 TZZB MCP",
-      "summary": "只读连接同花顺投资账本 MCP 服务，仅验证连接，不读取资产。",
+      "summary": "通过只读 MCP 连接，在本机总览查看同花顺账户余额和持仓。",
       "publisher": "KanBan",
       "homepage": "https://github.com/chiperman/KanBan",
       "assetSource": false

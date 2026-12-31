@@ -8,7 +8,7 @@ import type { AssetSourcePlugin, AssetSourcePluginContext } from "./protocol";
 import type { InstalledPluginManifest } from "./manifest";
 
 export interface PluginPackage { directory: string; manifest: InstalledPluginManifest; available(): boolean }
-type Invocation = { resolve(value: unknown): void; reject(error: unknown): void; context: AssetSourcePluginContext; method: string; callbacks: number; cleanup(): void; event?: (event: unknown) => void };
+type Invocation = { resolve(value: unknown): void; reject(error: unknown): void; context: AssetSourcePluginContext; method: string; callbacks: number; plannedReads?: number; cleanup(): void; event?: (event: unknown) => void };
 async function pluginEnvironment(pkg: PluginPackage): Promise<NodeJS.ProcessEnv> {
   const names = ["LANG", "TZ", "NODE_USE_ENV_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
   // CLI login and discovery are Longbridge-specific permissions, never inherited by other plugins.
@@ -98,7 +98,9 @@ export class PluginSession {
         if (!this.pkg.available()) { this.close(new AssetSourcePluginUnavailableError()); return; }
         p.event(value.params); return;
       }
-      if (typeof value.id !== "string" || !/^host:\d+$/.test(value.id) || (!p.event && ++p.callbacks > 16)) throw new Error();
+      if (typeof value.id !== "string" || !/^host:\d+$/.test(value.id)) throw new Error();
+      if (value.method === "tzzb.plan" && value.params === null && p.plannedReads) p.plannedReads--;
+      else if (!p.event && ++p.callbacks > 16) throw new Error();
       const id = value.id, child = this.child;
       const reply = (message: unknown) => { if (this.child === child) this.send(message); };
       void this.host(value.method, value.params, p).then(result => reply({ jsonrpc: "2.0", id, result }), () => reply({ jsonrpc: "2.0", id, error: { code: -32000, message: "核心能力调用失败" } }));
@@ -144,7 +146,12 @@ export class PluginSession {
     }
     if (this.callback && this.pkg.manifest.id === "longbridge") return this.callback(method, input);
     if (this.callback && this.pkg.manifest.id === "plugin:tzzb" && p.method === "extension.call" &&
-      (method === "tzzb.save" || method === "tzzb.exchanging")) return this.callback(method, input);
+      (method === "tzzb.save" || method === "tzzb.exchanging" || method === "tzzb.plan")) {
+      const result = await this.callback(method, input);
+      // Allow one owner-session recheck per host-planned call, independent of account count.
+      if (method === "tzzb.plan" && Array.isArray(result)) p.plannedReads = result.length;
+      return result;
+    }
     throw new Error("不支持插件请求的核心能力");
   }
 
