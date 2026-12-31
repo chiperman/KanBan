@@ -13,7 +13,7 @@ export function TzzbInstructions({ full = false }: { full?: boolean }) {
     <ol className="tzzb-instructions">
       <li>
         <strong>在 KanBan 发起只读连接</strong>
-        <p>点「下一步」核对权限，再点「授权并连接」。仅申请短期只读授权，到期后需重新授权。连接后自动同步各账户资产。</p>
+        <p>点「下一步」核对权限。需要持续只读访问时，勾选「允许自动续期」。点「授权并连接」后将同步一次各账户资产。</p>
       </li>
       <li>
         <strong>核对应用名和权限</strong>

@@ -41,18 +41,23 @@ async function authorizationMetadata(signal: AbortSignal, fetcher: typeof fetch 
   return metadata;
 }
 
-export async function startGrant(redirectUri: string, signal: AbortSignal, mode: "web" | "preview" | "observe") {
+export async function startGrant(redirectUri: string, signal: AbortSignal, mode?: PreviewMode) {
   const metadata = await authorizationMetadata(signal);
-  const observe = mode === "observe";
-  const name = mode === "web" ? tzzbClientName : observe ? observationName : clientName;
-  requirePreview(!observe || metadata.grant_types_supported?.includes("refresh_token"),
+  const renewable = requestsRenewal(mode);
+  const name = typeof mode === "object" ? tzzbClientName : renewable ? observationName : clientName;
+  requirePreview(!renewable || metadata.grant_types_supported?.includes("refresh_token"),
     "官方未声明刷新令牌支持，未开始持续授权。");
   const client = await registerClient(issuer, {
     metadata, fetchFn: restrictedFetch(endpoint("register"), signal),
-    clientMetadata: { client_name: name, redirect_uris: [redirectUri],
-      grant_types: observe ? ["authorization_code", "refresh_token"] : ["authorization_code"],
+    clientMetadata: { client_name: name, scope, redirect_uris: [redirectUri],
+      grant_types: renewable ? ["authorization_code", "refresh_token"] : ["authorization_code"],
       response_types: ["code"], token_endpoint_auth_method: basic },
   });
+  requirePreview((client.scope === undefined || exactScope(client.scope)) &&
+    (client.grant_types === undefined || (client.grant_types.includes("authorization_code") &&
+      client.grant_types.includes("refresh_token") === renewable &&
+      client.grant_types.every(type => type === "authorization_code" || type === "refresh_token"))),
+    "同花顺返回的注册权限或续期方式与申请不符，未请求授权。");
   requirePreview(client.client_id && client.client_secret && client.token_endpoint_auth_method === basic
     && client.redirect_uris?.length === 1 && client.redirect_uris[0] === redirectUri,
     "官方未确认本机回调或撤销所需的客户端凭据，未请求授权。");
@@ -153,11 +158,18 @@ async function introspect(auth: string, token: string, kind: TokenKind,
 }
 
 export type Outcome = { ok: boolean; lines: string[]; issue?: TzzbIssue; diagnostic?: TzzbDiagnostic };
-export type SaveGrant = (credentials: TzzbCredentials) => Promise<void>;
+export type SaveGrant = (credentials: TzzbCredentials, priorUnconfirmed: boolean) => Promise<void>;
 export type PreviewMode = {
+  renewable: boolean;
+  checkOwner: () => Promise<void>;
   beforeExchange: () => Promise<void>;
   save: SaveGrant;
 } | ((observation: Observation) => void);
+// Registration and exchange use the same consent. CLI observation is memory-only.
+function requestsRenewal(mode?: PreviewMode) {
+  return typeof mode === "function" || mode?.renewable === true;
+}
+
 export type Observation = {
   check(signal: AbortSignal): Promise<Outcome>;
   close(): Promise<Outcome>;
@@ -194,6 +206,7 @@ export class ReadSession implements Observation {
   private refreshInfo?: { active: true; expiry: number };
   private refreshSpent = false;
   private issuanceUnknown = false;
+  private priorUnconfirmed = false;
   stage: TzzbDiagnostic["stage"] = "exchange";
   private closed = false;
   private pending?: Promise<Outcome>;
@@ -252,6 +265,11 @@ export class ReadSession implements Observation {
     if (!isRecord(raw) || (!Object.hasOwn(raw, "access_token") && !Object.hasOwn(raw, "refresh_token"))) return;
     const access = raw.access_token;
     const refresh = raw.refresh_token;
+    // A failed exchange may replace one or both values before normal validation completes.
+    if ((this.access && typeof access === "string" && access && access !== this.access) ||
+        (this.refresh && typeof refresh === "string" && refresh && refresh !== this.refresh)) {
+      this.priorUnconfirmed = true;
+    }
     if (typeof access === "string" && access) this.access = access;
     if (typeof refresh === "string" && refresh) this.refresh = refresh;
     this.issuanceUnknown = typeof access !== "string" || !access ||
@@ -261,14 +279,22 @@ export class ReadSession implements Observation {
     this.validUntil = 0;
   }
 
+  private async confirmRetirement(token: string, kind: TokenKind) {
+    // Revoking an earlier value could invalidate its whole family. Only check inactivity.
+    const read = await introspect(this.auth, token, kind, this.fetcher);
+    return read.ok && !read.data.active;
+  }
+
   private async accept(tokens: Record<string, unknown>, lines: string[], mode: "manual" | "renewable" | "refresh") {
     const renewed = mode === "refresh";
     const previous = this.refresh;
     const priorExpiry = this.refreshInfo?.expiry;
     const oldAccess = this.access;
+    const alreadyUnconfirmed = this.priorUnconfirmed;
     this.rememberIssued(tokens);
     const access = typeof tokens.access_token === "string" ? tokens.access_token : "";
-    if (!access || access === oldAccess) {
+    if (!access || access === oldAccess || access === this.refresh || access === previous ||
+        (this.refresh && this.refresh === oldAccess)) {
       throw new AuthorizationError("connection", "未获得新的访问令牌，未连接 MCP。");
     }
     if (tokens.refresh_token !== undefined &&
@@ -304,6 +330,13 @@ export class ReadSession implements Observation {
     const refreshCheck = await this.verify(this.refresh, "refresh_token");
     if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message, refreshCheck.category);
     this.refreshInfo = { active: true, expiry: refreshCheck.expiresAt };
+    if (renewed) {
+      const retired = await Promise.all([
+        this.confirmRetirement(oldAccess, "access_token"),
+        ...(previous === this.refresh ? [] : [this.confirmRetirement(previous, "refresh_token")]),
+      ]);
+      this.priorUnconfirmed = alreadyUnconfirmed || !retired.every(Boolean);
+    }
     const shift = priorExpiry ? refreshCheck.expiresAt - priorExpiry : null;
     lines.push("刷新令牌报告的到期时间　" + new Date(refreshCheck.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + "（北京时间）" +
       (shift === null ? "" : shift === 0 ? "，与上次相同" : shift > 0 ? "，比上次延后" : "，比上次提前"));
@@ -386,7 +419,12 @@ export class ReadSession implements Observation {
           : "刷新请求未完成，未连接 MCP。";
       throw new AuthorizationError(issue, reason + (status ? "（HTTP " + status + "）" : ""));
     }
-    void cleanupResponse?.body?.cancel().catch(() => {});
+    // The SDK fills an empty scope from the request. Reject malformed explicit values.
+    const raw: unknown = await cleanupResponse?.json().catch(() => null);
+    if (!isRecord(raw) || (Object.hasOwn(raw, "scope") && !exactScope(raw.scope))) {
+      this.rememberIssued(tokens);
+      throw new AuthorizationError("reauthorize", "续期返回的权限范围不符合只读要求。", "scope");
+    }
     await this.accept(tokens, lines, "refresh");
     requirePreview(this.validUntil > this.now(), "未确认新访问令牌到期时间。");
     this.refreshSpent = false;
@@ -410,7 +448,7 @@ export class ReadSession implements Observation {
 
   async verifyConnection(saved: TzzbCredentials, signal: AbortSignal, beforeExchange: () => Promise<void>, save: SaveGrant):
     Promise<{ verified: true } | { issue: TzzbIssue }> {
-    if ((saved.refreshUntil ?? saved.validUntil) <= this.now()) return { issue: "reauthorize" };
+    if (saved.access === saved.refresh || (saved.refreshUntil ?? saved.validUntil) <= this.now()) return { issue: "reauthorize" };
     let exchanged = false;
     try {
       const access = await this.ensureAccess(signal, [], async () => {
@@ -421,7 +459,7 @@ export class ReadSession implements Observation {
       if (!access.ok) return { issue: access.issue };
       // Persist rotated credentials even if the subsequent MCP handshake fails.
       if (exchanged) {
-        await save(this.credentials());
+        await save(this.credentials(), this.priorUnconfirmed);
         exchanged = false;
       }
       await this.probe(this.access, signal);
@@ -465,7 +503,7 @@ export class ReadSession implements Observation {
   async close(): Promise<Outcome> {
     this.closed = true;
     await this.pending;
-    let accepted = !this.issuanceUnknown;
+    let accepted = !this.issuanceUnknown && !this.priorUnconfirmed;
     const lines: string[] = [];
     for (const kind of ["refresh_token", "access_token"] as const) {
       const token = kind === "refresh_token" ? this.refresh : this.access;
@@ -509,7 +547,12 @@ export async function revokeGrant(saved: TzzbCredentials, deps: Partial<SessionD
 
 export async function finishGrant(grant: Grant, code: string, signal: AbortSignal,
   mode?: PreviewMode, deps: Partial<SessionDeps> = {}): Promise<Outcome> {
-  const session = new ReadSession(grant, deps);
+  const session = new ReadSession(grant, typeof mode !== "object" ? deps : {
+    ...deps, probe: async (access, signal) => {
+      await mode.checkOwner();
+      await (deps.probe ?? verifyMcp)(access, signal);
+    },
+  });
   const lines: string[] = [];
   let verified = false;
   let issue: TzzbIssue = "connection";
@@ -520,13 +563,13 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
       try { await mode.beforeExchange(); }
       catch { return { ok: false, lines: [], issue: "storage", diagnostic: { stage: "storage", category: "failed" } }; }
     }
-    await session.open(grant, code, signal, lines, typeof mode !== "function");
+    await session.open(grant, code, signal, lines, !requestsRenewal(mode));
     if (typeof mode === "object") {
       session.stage = "access";
-      const credentials = session.credentials(true);
+      const credentials = session.credentials(!mode.renewable);
       session.stage = "storage";
       issue = "storage";
-      await mode.save(credentials);
+      await mode.save(credentials, false);
       return { ok: true, lines: [] };
     }
     if (mode) {

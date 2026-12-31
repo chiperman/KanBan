@@ -7,19 +7,21 @@ import { bundledPluginPackages, bundledPluginRoot } from "./registry";
 import { PluginSession } from "./stdio-host";
 import type { StoredAssets } from "@/shared/tzzb-assets";
 import { TzzbRead } from "./tzzb-assets";
-import { localTzzbSite } from "./tzzb-access";
+import { allowsTzzbRenewal, localTzzbSite } from "./tzzb-access";
 
-type Save = (credentials: TzzbCredentials) => Promise<void>;
+type Save = (credentials: TzzbCredentials, priorUnconfirmed: boolean) => Promise<void>;
 
-function workerFor(writer?: { save: Save; beforeExchange: () => Promise<void>; read?: (input: unknown) => unknown }) {
+function workerFor(writer?: { authorized: () => boolean; save: Save; beforeExchange: () => Promise<void>; read?: (input: unknown) => unknown }) {
   const pkg = bundledPluginPackages(bundledPluginRoot()).find(p => p.manifest.id === "plugin:tzzb");
   if (!pkg?.available() || pkg.manifest.capabilities.length !== 1 ||
     pkg.manifest.capabilities[0] !== "extension.call" || pkg.manifest.configuration?.length) throw new Error();
   return new PluginSession(pkg, undefined, undefined, async (method, input) => {
+    if (writer && method === "tzzb.authorized" && input === null) return writer.authorized();
     if (writer?.read && method === "tzzb.plan") return writer.read(input);
     if (writer && method === "tzzb.exchanging" && input === null) await writer.beforeExchange();
-    else if (writer && method === "tzzb.save") await writer.save(credentialsFrom(input));
-    else throw new Error("不允许此凭证操作");
+    else if (writer && method === "tzzb.save" && isRecord(input) && typeof input.priorUnconfirmed === "boolean") {
+      await writer.save(credentialsFrom(input.credentials), input.priorUnconfirmed);
+    } else throw new Error("不允许此凭证操作");
     return null;
   });
 }
@@ -32,8 +34,8 @@ function context(timeoutMs: number) {
 }
 
 export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) => void,
-  beforeExchange: () => Promise<void>, accept: Save): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
-  if (!localTzzbSite()) return { phase: "error", issue: "consent" };
+  renewable: boolean, authorized: () => boolean, beforeExchange: () => Promise<void>, accept: Save): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
+  if (!localTzzbSite() || (renewable && !allowsTzzbRenewal())) return { phase: "error", issue: "consent" };
   let finishing = false;
   let worker: PluginSession | undefined;
   const ctx = context(8 * 60_000);
@@ -42,16 +44,18 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
     void worker?.invoke("extension.call", { method: "cancelWeb", input: null }, ctx).catch(() => {});
   };
   try {
-    worker = workerFor({ beforeExchange, save: async credentials => {
+    worker = workerFor({ authorized, beforeExchange, save: async (credentials, priorUnconfirmed) => {
       signal.throwIfAborted();
-      if (!finishing || credentials.refresh !== null || credentials.refreshUntil !== null) throw new Error();
-      await accept(credentials);
+      if (!finishing || priorUnconfirmed || credentials.access === credentials.refresh || (credentials.refresh !== null) !== renewable ||
+          credentials.validUntil <= Date.now() || (renewable &&
+            (!allowsTzzbRenewal() || !credentials.refreshUntil || credentials.refreshUntil <= Date.now()))) throw new Error();
+      await accept(credentials, false);
     } });
     await worker.invoke("initialize", {}, ctx);
     signal.throwIfAborted();
     signal.addEventListener("abort", cancel, { once: true });
     const result = await worker.invoke("extension.call", {
-      method: "connectManual", input: null,
+      method: renewable ? "connectRenewable" : "connectManual", input: null,
     }, ctx, 60_000, event => {
       if (!isRecord(event) || signal.aborted) return;
       if (isPreviewLaunchUrl(event.url)) send({ phase: "authorize", url: event.url });
@@ -81,7 +85,7 @@ export async function readTzzb(action: "verify" | "sync", input: TzzbCredentials
     if (!authorized()) throw new Error();
     return input === null ? true : query.plan(input);
   } : undefined;
-  const worker = workerFor({ save, beforeExchange, read });
+  const worker = workerFor({ authorized, save, beforeExchange, read });
   try {
     const result = await worker.invoke("extension.call", { method: action, input }, context(180_000), 180_000);
     if (isRecord(result) && result.phase === "verified") return query ? query.finish(result.results, previous) : null;

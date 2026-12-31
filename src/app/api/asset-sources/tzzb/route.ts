@@ -1,4 +1,4 @@
-import { localTzzbHost, localTzzbRequest, localTzzbSession, tzzbEnabled } from "@/server/asset-source-plugins/tzzb-access";
+import { allowsTzzbRenewal, localTzzbHost, localTzzbRequest, localTzzbSession, tzzbEnabled } from "@/server/asset-source-plugins/tzzb-access";
 import { localTzzbSync } from "@/server/asset-source-plugins/tzzb-sync";
 import { readCookie } from "@/server/auth/cookies";
 import { rejectCrossOrigin } from "@/server/auth/request-origin";
@@ -35,8 +35,10 @@ export async function POST(request: Request) {
 
   if (!localTzzbSession(request.headers)) return new Response(null, { status: 403 });
   const mode = request.headers.get("x-kanban-mode");
-  // Reject stale pages requesting renewal. Never silently change the owner's consent.
-  if ((action === "connect" || action === "reauthorize") && mode !== "manual-assets") {
+  const renewable = mode === "renewable-assets";
+  // Both modes require explicit consent to the initial asset sync.
+  if ((action === "connect" || action === "reauthorize") &&
+      (renewable ? !allowsTzzbRenewal() : mode !== "manual-assets")) {
     return new Response(null, { status: 409 });
   }
   const enabled = () => tzzbEnabled(pluginManagement?.status());
@@ -102,7 +104,7 @@ export async function POST(request: Request) {
           controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
         } catch { close(); }
       };
-      void connection.connect(abort.signal, send, action, () => valid() && enabled(), revision).then(send)
+      void connection.connect(abort.signal, send, action, renewable, () => valid() && enabled(), revision).then(send)
         .catch(() => send({ phase: "error", issue: "connection", diagnostic: { stage: "channel", category: "failed" } }))
         .finally(close);
     },

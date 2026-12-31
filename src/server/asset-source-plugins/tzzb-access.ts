@@ -13,9 +13,11 @@ export function localTzzbSite() {
   return site;
 }
 
-// Existing verified grants remain subject to the deployment's renewal policy.
+export function allowsTzzbRenewal() {
+  return process.env.KANBAN_TZZB_MANUAL_ONLY !== "1";
+}
 export function allowsSavedTzzbGrant(refresh: string | null) {
-  return refresh === null || process.env.KANBAN_TZZB_MANUAL_ONLY !== "1";
+  return refresh === null || allowsTzzbRenewal();
 }
 
 export function localTzzbHost(headers: Pick<Headers, "get">) {
