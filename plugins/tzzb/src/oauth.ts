@@ -108,35 +108,36 @@ function exactScope(value: unknown) {
 }
 
 /** Introspection is an allow/deny input, never a best-effort hint. */
-export function validateIntrospection(read: IntrospectionRead, now: number, fallback: {
-  fallbackExpiry?: number;
-  label: string;
-}): TokenCheck {
+export function validateIntrospection(read: IntrospectionRead, now: number, kind: TokenKind, fallbackExpiry?: number): TokenCheck {
+  const access = kind !== "refresh_token";
+  const label = access ? "访问令牌" : "刷新令牌";
   if (!read.ok) {
     return { ok: false, issue: "connection", reason: "unavailable",
-      message: `未能确认${fallback.label}状态，未连接 MCP。` };
+      message: `未能确认${label}状态，未连接 MCP。` };
   }
   const { active, scope: reportedScope, expiry } = read.data;
   if (active !== true) {
     return { ok: false, issue: "reauthorize", reason: "inactive",
-      message: `${fallback.label}已失效，未连接 MCP。` };
+      message: `${label}已失效，未连接 MCP。` };
   }
-  if (reportedScope === undefined) {
+  // RFC 7662 permits an omitted scope. Only access tokens reach MCP, and
+  // every one must explicitly prove tools.read, including after rotation.
+  if (access && reportedScope === undefined) {
     return { ok: false, issue: "connection", reason: "unavailable",
-      message: `${fallback.label}未确认单一只读权限，未连接 MCP。` };
+      message: `${label}未确认单一只读权限，未连接 MCP。` };
   }
-  if (!exactScope(reportedScope)) {
+  if (reportedScope !== undefined && !exactScope(reportedScope)) {
     return { ok: false, issue: "reauthorize", reason: "scope",
-      message: `${fallback.label}权限不只是 tools.read，未连接 MCP。` };
+      message: `${label}权限不只是 tools.read，未连接 MCP。` };
   }
-  const expiresAt = expiry ?? fallback.fallbackExpiry;
+  const expiresAt = expiry ?? (access ? fallbackExpiry : undefined);
   if (expiresAt === undefined || !Number.isFinite(expiresAt)) {
     return { ok: false, issue: "connection", reason: "unavailable",
-      message: `未能确认${fallback.label}有效期，未连接 MCP。` };
+      message: `未能确认${label}有效期，未连接 MCP。` };
   }
   if (expiresAt <= now) {
     return { ok: false, issue: "reauthorize", reason: "expired",
-      message: `${fallback.label}已过期，未连接 MCP。` };
+      message: `${label}已过期，未连接 MCP。` };
   }
   return { ok: true, expiresAt };
 }
@@ -250,14 +251,12 @@ export class ReadSession implements Observation {
 
   private async verify(token: string, kind: TokenKind, fallbackExpiry?: number): Promise<TokenCheck & { category?: TzzbDiagnostic["category"] }> {
     const read = await introspect(this.auth, token, kind, this.fetcher);
-    const check = validateIntrospection(read, this.now(), {
-      fallbackExpiry,
-      label: kind === "access_token" ? "访问令牌" : "刷新令牌",
-    });
+    const check = validateIntrospection(read, this.now(), kind, fallbackExpiry);
     if (check.ok) return check;
     const category: TzzbDiagnostic["category"] = !read.ok ? read.category ?? "invalid"
       : check.reason === "inactive" || check.reason === "expired" ? "expired"
-      : read.data.scope === undefined ? "scopeMissing" : !exactScope(read.data.scope) ? "scope" : "expiry";
+      : check.reason === "scope" ? "scope"
+      : kind === "access_token" && read.data.scope === undefined ? "scopeMissing" : "expiry";
     return { ...check, category };
   }
 

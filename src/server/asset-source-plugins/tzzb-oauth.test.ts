@@ -98,21 +98,21 @@ function deps(fetcher: typeof fetch, probe: SessionDeps["probe"]): Partial<Sessi
   return { fetcher, probe, now: () => now };
 }
 
-test("授权 introspection 必须明确 active、tools.read 和有效期", () => {
-  assert.deepEqual(validateIntrospection({ ok: false }, now, { label: "访问令牌" }), {
+test("访问令牌核验必须明确 active、tools.read 和有效期", () => {
+  assert.deepEqual(validateIntrospection({ ok: false }, now, "access_token"), {
     ok: false, issue: "connection", reason: "unavailable", message: "未能确认访问令牌状态，未连接 MCP。",
   });
-  const inactive = validateIntrospection({ ok: true, data: { active: false } }, now, { label: "访问令牌" });
+  const inactive = validateIntrospection({ ok: true, data: { active: false } }, now, "access_token");
   assert.ok(!inactive.ok); assert.equal(inactive.issue, "reauthorize");
-  const extraScope = validateIntrospection({ ok: true, data: { active: true, expiry: now + 1000, scope: "tools.read tools.write" } }, now, { label: "访问令牌" });
+  const extraScope = validateIntrospection({ ok: true, data: { active: true, expiry: now + 1000, scope: "tools.read tools.write" } }, now, "access_token");
   assert.ok(!extraScope.ok); assert.equal(extraScope.issue, "reauthorize");
-  const expired = validateIntrospection({ ok: true, data: { active: true, expiry: now - 1, scope: "tools.read" } }, now, { label: "访问令牌" });
+  const expired = validateIntrospection({ ok: true, data: { active: true, expiry: now - 1, scope: "tools.read" } }, now, "access_token");
   assert.ok(!expired.ok); assert.equal(expired.issue, "reauthorize");
-  const noScope = validateIntrospection({ ok: true, data: { active: true, expiry: now + 1000 } }, now, { label: "访问令牌" });
+  const noScope = validateIntrospection({ ok: true, data: { active: true, expiry: now + 1000 } }, now, "access_token");
   assert.ok(!noScope.ok); assert.equal(noScope.issue, "connection");
-  const noExpiry = validateIntrospection({ ok: true, data: { active: true, scope: "tools.read" } }, now, { label: "访问令牌" });
+  const noExpiry = validateIntrospection({ ok: true, data: { active: true, scope: "tools.read" } }, now, "access_token");
   assert.ok(!noExpiry.ok); assert.equal(noExpiry.issue, "connection");
-  assert.deepEqual(validateIntrospection({ ok: true, data: { active: true, expiry: now + 1000, scope: "tools.read" } }, now, { label: "访问令牌" }), {
+  assert.deepEqual(validateIntrospection({ ok: true, data: { active: true, expiry: now + 1000, scope: "tools.read" } }, now, "access_token"), {
     ok: true, expiresAt: now + 1000,
   });
 });
@@ -351,8 +351,9 @@ test("同花顺注册拒绝和服务不可用单独提示，不透传响应或�
   assert.equal(registrations, 3);
 });
 
-test("持续只读必须独立确认续期权限和截止时间，失败撤销且不向网页泄露凭据", async () => {
-  for (const scenario of ["valid", "missing", "invalid", "broader", "expired", "no-expiry", "absent", "same"]) {
+test("仅刷新令牌可省略范围，仍须有效且有截止时间，拒绝异常授权并撤销", async () => {
+  for (const scenario of ["valid", "missing", "invalid", "empty", "broader", "expired", "no-expiry",
+    "missing-both", "missing-access", "absent", "same"]) {
     const revoked = new Set<string>();
     const original = baseFetch({ active: token => !revoked.has(token) });
     const fetcher: typeof fetch = async (url, init) => {
@@ -362,10 +363,13 @@ test("持续只读必须独立确认续期权限和截止时间，失败撤销�
           refresh_token: scenario === "same" ? "access-old" : undefined });
       }
       if (String(url).endsWith("/revoke")) revoked.add(token!);
+      if (String(url).endsWith("/introspect") && token === "access-old" && !revoked.has(token) && scenario === "missing-access") {
+        return json({ active: true, exp: now / 1000 + 300 });
+      }
       if (String(url).endsWith("/introspect") && token === "refresh-old" && !revoked.has(token)) {
-        const scope = scenario === "missing" ? undefined : scenario === "invalid" ? null :
-          scenario === "broader" ? "tools.read tools.write" : "tools.read";
-        const exp = scenario === "no-expiry" ? undefined : now / 1000 + (scenario === "expired" ? 0 : 12345);
+        const scope = scenario.startsWith("missing") ? undefined : scenario === "invalid" ? null :
+          scenario === "empty" ? "" : scenario === "broader" ? "tools.read tools.write" : "tools.read";
+        const exp = scenario === "no-expiry" || scenario === "missing-both" ? undefined : now / 1000 + (scenario === "expired" ? 0 : 12345);
         return json({ active: true, scope, exp });
       }
       return original(url, init);
@@ -379,18 +383,23 @@ test("持续只读必须独立确认续期权限和截止时间，失败撤销�
       },
     }, deps(fetcher, async () => { events.push("probe"); }));
     assert.doesNotMatch(JSON.stringify(outcome), /access-old|refresh-old|Basic client/);
-    assert.equal(outcome.ok, scenario === "valid", scenario);
+    assert.equal(outcome.ok, scenario === "valid" || scenario === "missing", scenario);
     assert.deepEqual(events, outcome.ok ? ["marker", "probe", "save"] : ["marker"]);
     if (!outcome.ok) {
       assert.ok(revoked.has("access-old"));
       if (scenario !== "absent" && scenario !== "same") assert.ok(revoked.has("refresh-old"));
     }
-    if (scenario === "missing") assert.deepEqual(outcome.diagnostic, { stage: "refresh", category: "scopeMissing" });
+    if (scenario === "missing-access") assert.deepEqual(outcome.diagnostic, { stage: "access", category: "scopeMissing" });
+    if (scenario === "no-expiry" || scenario === "missing-both") {
+      assert.equal(outcome.issue, "refreshExpiry");
+      assert.deepEqual(outcome.diagnostic, { stage: "refresh", category: "expiry" });
+    }
   }
 });
 
-test("续期前、换发后都要求独立只读证明，已过期授权不触发兑换", async () => {
-  for (const scenario of ["expired", "alias", "missing-before", "broad-before", "missing-after", "broad-access", "empty-scope", "retained"]) {
+test("续期前后兼容刷新令牌省略范围，严格核验换发的访问权限和续期截止时间", async () => {
+  for (const scenario of ["expired", "alias", "missing-before", "broad-before", "no-expiry-before", "missing-after",
+    "broad-after", "missing-access", "broad-access", "empty-scope", "retained"]) {
     const saved = credentials();
     if (scenario === "expired") saved.refreshUntil = now;
     if (scenario === "alias") saved.refresh = saved.access;
@@ -409,9 +418,11 @@ test("续期前、换发后都要求独立只读证明，已过期授权不触�
       const token = (init?.body as URLSearchParams)?.get("token");
       if (String(url).endsWith("/revoke")) revoked.add(token!);
       if (String(url).endsWith("/introspect") && token && !revoked.has(token)) {
+        if (token === "refresh-old" && scenario === "no-expiry-before") return json({ active: true });
+        if (token === "refresh-old" && scenario === "retained") return json({ active: true, exp: now / 1000 + 100 });
         if ((token === "refresh-old" && scenario.endsWith("-before")) ||
-            (token === "refresh-new" && scenario === "missing-after") ||
-            (token === "access-new" && scenario === "broad-access")) {
+            (token === "refresh-new" && scenario.endsWith("-after")) ||
+            (token === "access-new" && scenario.endsWith("-access"))) {
           return json({ active: true, exp: now / 1000 + 100,
             scope: scenario.startsWith("missing") ? undefined : "tools.read tools.write" });
         }
@@ -422,15 +433,18 @@ test("续期前、换发后都要求独立只读证明，已过期授权不触�
     const session = ReadSession.restore(saved, deps(fetcher, async () => { events.push("probe"); }));
     const result = await session.verifyConnection(saved, new AbortController().signal,
       async () => { events.push("marker"); }, async value => {
-        assert.equal(value.refresh, "refresh-old");
+        assert.equal(value.refresh, scenario === "retained" ? "refresh-old" : "refresh-new");
+        assert.equal(value.access, "access-new");
+        assert.equal(value.scope, "tools.read");
         events.push("save");
       });
-    const blocked = scenario === "expired" || scenario === "alias" || scenario.endsWith("-before");
+    const blocked = ["expired", "alias", "broad-before", "no-expiry-before"].includes(scenario);
+    const success = ["missing-before", "missing-after", "retained"].includes(scenario);
     assert.equal(exchanges, blocked ? 0 : 1, scenario);
-    assert.deepEqual(events, blocked ? [] : scenario === "retained" ? ["marker", "save", "probe"] : ["marker"]);
-    if (scenario === "missing-before") assert.deepEqual(result, { issue: "refreshScope" });
-    if (!blocked && scenario !== "retained") assert.deepEqual([...revoked], ["refresh-new", "access-new"]);
-    assert.equal("verified" in result, scenario === "retained");
+    assert.deepEqual(events, blocked ? [] : success ? ["marker", "save", "probe"] : ["marker"], scenario);
+    if (scenario === "no-expiry-before") assert.deepEqual(result, { issue: "refreshExpiry" });
+    assert.deepEqual([...revoked], blocked || success ? [] : ["refresh-new", "access-new"], scenario);
+    assert.equal("verified" in result, success, scenario);
   }
 });
 
