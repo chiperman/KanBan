@@ -136,8 +136,8 @@ export function accountDetails(account: TzzbAccount, today: string, snapshot: Re
     messages.push("同花顺上次同步于 " + balance.uploaded + "。请先在投资账本 App 更新，再到来源管理点「同步资产」。");
   } else if (!balance.uploaded) messages.push("同花顺未提供同步时间。");
   const gaps = [];
-  if (stale(balance.date, today) && !stale(balance.uploaded, today)) gaps.push("估值已过期");
-  else if (!balance.date) gaps.push("缺少估值日期");
+  if (stale(balance.date, today) && !stale(balance.uploaded, today)) gaps.push("账户估值已过期");
+  else if (!balance.date) gaps.push("缺少账户估值日期");
   if (!balance.confirmed) gaps.push("逐户查询未回传账号");
   if (!balance.currency) gaps.push("币种未知");
   if (balance.partial) gaps.push("持仓未能完整核对");
