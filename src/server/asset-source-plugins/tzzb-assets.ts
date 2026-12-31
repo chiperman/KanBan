@@ -74,6 +74,7 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   const source = rows(fund ? data.funds : data.holdings);
   const holdings = new Map<string, TzzbHolding>();
   const duplicates = new Set<string>();
+  const unknownUnits = new Set<string>();
   const market = amount(summary.totalMarketValue);
   let partial = source?.length === 0 && market !== null && decimalCompare(market, "0") !== 0;
   for (const row of source ?? []) {
@@ -82,6 +83,10 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
     const code = fund ? row.fundcode ?? row.fundCode ?? row.code ?? row.symbol : row.stockCode;
     if (typeof code !== "string" || ids.has(code) || !/^[a-zA-Z0-9._-]{1,32}$/.test(code)) { partial = true; continue; }
     const unit = currency(row);
+    if (!unit) {
+      partial = true;
+      unknownUnits.add(code);
+    }
     const key = JSON.stringify([code, unit]);
     if (holdings.has(key) || duplicates.has(key)) {
       partial = true;
@@ -97,7 +102,13 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
       quantity, value, price: amount(row.currentPrice), currency: unit, date: date(row.date ?? row.transDate, now),
     });
   }
-  const details = source ? [...holdings.values()] : null;
+  // A unitless row cannot prove that a second occurrence of its code is
+  // a separate instrument. Discard the ambiguous rows in either order.
+  const ambiguous = new Set<string>();
+  for (const row of holdings.values()) {
+    if (row.currency && unknownUnits.has(row.code)) ambiguous.add(row.code);
+  }
+  const details = source ? [...holdings.values()].filter(row => !ambiguous.has(row.code)) : null;
   if (unit && market !== null && details && details.every(h => h.currency === unit && h.value !== null)) {
     const sum = details.reduce((total, h) => decimalAdd(total, h.value!), "0");
     if (decimalCompare(market, sum) !== 0) partial = true;
@@ -134,6 +145,7 @@ export class TzzbRead {
   private round = 0;
   private scopes: string[] = [];
   private ids = new Set<string>();
+  private aliases = new Map<string, string>();
 
   plan(input: unknown) {
     if (!isRecord(input) || !Array.isArray(input.names) || !Array.isArray(input.results)) throw new Error();
@@ -192,6 +204,7 @@ export class TzzbRead {
         const existing = ids.get(id);
         const alias = param === "fundId" && existing?.group[1] === "custId" &&
           typeof row.name === "string" && row.name.trim() && existing.row.name === row.name;
+        if (alias) this.aliases.set(identity, existing.identity);
         const duplicate = seen.get(identity) ?? (alias ? existing : undefined);
         if (duplicate) {
           if (duplicate.row.name !== row.name || currency(duplicate.row) !== currency(row) ||
@@ -247,8 +260,10 @@ export class TzzbRead {
           (prior.currency && !next.currency) || (prior.confirmed && !next.confirmed) ||
           (prior.holdings && !prior.partial && (!next.holdings || next.partial))) issue = "incomplete";
         const previousRows = new Map(prior.holdings?.map(row => [row.code + "/" + row.currency, row]));
+        const knownCodes = new Set(prior.holdings?.filter(row => row.currency).map(row => row.code));
         for (const row of next.holdings ?? []) {
-          const old = previousRows.get(row.code + "/" + row.currency);
+          if (!row.currency && knownCodes.has(row.code)) issue = "incomplete";
+          const old = previousRows.get(row.code + "/" + row.currency) ?? previousRows.get(row.code + "/null");
           if (old?.date && !row.date) issue = "incomplete";
           if (old?.date && row.date && row.date < old.date) { issue = "older"; break; }
         }
@@ -262,9 +277,11 @@ export class TzzbRead {
     });
     // Omission and an empty category are both ambiguous. Keep old rows
     // explicitly unconfirmed until rediscovery or a new authorization.
-    const present = new Set(accounts.map(a => a.identity));
+    const present = new Map(accounts.map(a => [a.identity, a]));
     for (const old of previous?.accounts ?? []) {
       if (present.has(old.identity)) continue;
+      const alias = present.get(this.aliases.get(old.identity) ?? "");
+      if (alias && !alias.issue && alias.name && alias.name === old.name) continue;
       this.issue = "partial";
       accounts.push({ ...old, issue: "unlisted" });
     }

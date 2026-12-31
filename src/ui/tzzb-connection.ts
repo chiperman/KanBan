@@ -7,7 +7,7 @@ import { isPreviewLaunchUrl, tzzbSite, type TzzbAuthorization, type TzzbEvent, t
 import { lockOnUnauthorizedResponse } from "./owner-request-lock";
 
 type State = { phase: "connected"; status: TzzbStatus; verified?: boolean } |
-  Extract<TzzbEvent, { phase: "error" }> | { phase: "idle"; disconnected?: boolean };
+  Extract<TzzbEvent, { phase: "error" }> | { phase: "idle"; checked?: boolean; disconnected?: boolean };
 type Progress = { phase: "opening" } | { phase: "waiting"; link?: string } | { phase: "finishing" };
 type Authorization = Progress | Extract<TzzbEvent, { phase: "error" }> |
   { phase: "updated" };
@@ -98,7 +98,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
     try {
       const response = await request(action, attempt.controller.signal, home);
       if (home && (response.status === 403 || response.status === 404)) {
-        if (active.current === attempt) setState({ phase: "idle" });
+        if (active.current === attempt) setState({ phase: "idle", checked: true });
         return;
       }
       if (lockOnUnauthorizedResponse(response)) return;
@@ -114,7 +114,7 @@ export function useTzzbConnection(initial?: TzzbStatus) {
         setState({ phase: "connected", verified: passed && !problem, status: { ...status, issue: problem } });
       } else {
         setAuthorization(null);
-        setState(problem ? { phase: "error", issue: problem } : { phase: "idle", disconnected: action === "disconnect" });
+        setState(problem ? { phase: "error", issue: problem } : { phase: "idle", checked: true, disconnected: action === "disconnect" });
       }
     } catch {
       if (active.current !== attempt) return;
@@ -213,6 +213,6 @@ export function useTzzbConnection(initial?: TzzbStatus) {
     });
   }
 
-  const current: State = demo && home ? { phase: "idle" } : state;
+  const current: State = demo && home ? { phase: "idle", checked: true } : state;
   return { state: current, pending, start, clear, perform, authorization, progress, cancelAuthorization };
 }

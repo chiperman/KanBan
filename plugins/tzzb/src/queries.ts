@@ -89,8 +89,12 @@ export async function runQueries(client: Client, signal: AbortSignal, plan: (inp
       const { keys } = contracts[name];
       requirePreview(Object.keys(args).length === keys.length && keys.every(key =>
         typeof args[key] === "string" && args[key].length <= 512), "只读查询参数无效");
+      // Page-level requests do not populate the SDK catalog cache. Bind
+      // validation to the exact definition approved in this session.
+      const toolDefinition = tools.find(tool => tool.name === name);
+      requirePreview(toolDefinition, "只读工具声明缺失");
       try {
-        results.push(payload(await client.callTool({ name, arguments: args }, options)));
+        results.push(payload(await client.callTool({ name, arguments: args }, { ...options, toolDefinition })));
       } catch (error) {
         if (denied() || signal.aborted) throw error;
         results.push(null);

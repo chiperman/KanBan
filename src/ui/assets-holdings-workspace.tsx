@@ -132,7 +132,8 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
     name: tzzbName + " · " + (visible && account.name || account.kind + " " + (index + 1)),
   }));
   const validSelection = selected.filter(id => liveSources.some(row => row.id === id) ||
-    options.some(row => row.id === id));
+    options.some(row => row.id === id) ||
+    (id.startsWith("tzzb:") && connection.state.phase === "idle" && !connection.state.checked));
   if (validSelection.length !== selected.length) setSelected(validSelection);
   const base = useMemo(() => !directory && selected.length
     ? liveSources.filter(row => selected.includes(row.id)) : liveSources, [directory, selected, liveSources]);
