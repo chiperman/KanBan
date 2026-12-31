@@ -57,12 +57,12 @@ export function LocalCard({ row, visible, visit }: { row: LocalAccount; visible:
   </div>;
 }
 
-export function LocalRow({ row, visible, currency, first, onVisit }: {
-  row: LocalPosition; visible: boolean; currency: string; first: boolean; onVisit(key: string, holding?: string): void;
+export function LocalRow({ row, visible, onVisit }: {
+  row: LocalPosition; visible: boolean; onVisit(key: string, holding?: string): void;
 }) {
   const { local: { account, title, messages }, holding } = row;
   const visit = () => onVisit(account.key, holding && holdingId(holding));
-  const unit = holding?.currency === currency ? undefined : holding?.currency ?? "币种未知";
+  const unit = holding?.currency ?? "币种未知";
   return <tr onClick={event => {
     if ((event.target as Element).closest("tr") === event.currentTarget && !(event.target as Element).closest("button")) visit();
   }}>
@@ -76,7 +76,7 @@ export function LocalRow({ row, visible, currency, first, onVisit }: {
       <VibeButton type="button" className="slim-source-name" size="compact" variant="text" onClick={() => onVisit(account.key)}>
         {logo}{title}
       </VibeButton>
-      {visible && first && <Details title={title} messages={messages} />}
+      {visible && <Details title={title} messages={messages} />}
     </span></td>
     <td className="slim-quantity">{!visible ? "••••••" : holding?.quantity == null ? "—" : formatAssetQuantity(holding.quantity)}</td>
     <td>{!visible ? "••••••" : holding?.price == null ? <span title="未提供单价">—</span> :
@@ -125,7 +125,7 @@ export function LocalDetail({ row, selected, today, visible, onVisit }: {
         {date && <small>估值 {date}</small>}
         {data.uploaded && <small>同花顺同步 {data.uploaded}</small>}
         <small>KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}</small>
-        {(holding ? holding.defaulted : data.defaulted || rows?.some(h => h.defaulted)) && <small>A 股默认人民币</small>}
+        {(holding ? holding.defaulted : data.defaulted || rows?.some(h => h.defaulted)) && <small>看板默认人民币</small>}
       </>}
       <small>未计入组合</small>
     </div>

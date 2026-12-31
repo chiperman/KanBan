@@ -64,7 +64,7 @@ function Holdings({ data, today }: { data: TzzbBalance; today: string }) {
       {data.liability !== null && <span>负债 {money(data.liability, currency)}</span>}
     </div>
     <small>KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}
-      {(data.defaulted || holdings?.some(row => row.defaulted)) && " · A 股默认人民币"}
+      {(data.defaulted || holdings?.some(row => row.defaulted)) && " · 看板默认人民币"}
     </small>
     {!holdings ? <span>{data.partial ? "持仓明细格式异常或缺失" : "未提供持仓明细"}</span> : !holdings.length ?
       <span>{data.partial ? "没有可核对的持仓" : "来源返回空持仓"}</span> :
@@ -113,8 +113,8 @@ const accountIssues = {
 function snapshotNotice(status: TzzbStatus) {
   const issue = status.assets?.issue;
   if (status.issue) return previewIssues[status.issue] + " 当前显示本机快照，请在来源管理核对连接。";
-  if (issue === "partial") return "同花顺账户目录不完整，可能有账户未列出，本次未汇总。请在来源管理重新同步。";
-  if (issue) return listingIssues[issue] + "，显示上次快照。";
+  // A partial directory does not invalidate the accounts that did refresh.
+  if (issue && issue !== "partial") return listingIssues[issue] + "，显示上次快照。";
 }
 
 export function snapshotContext(status: TzzbStatus | null) {
