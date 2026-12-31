@@ -1,3 +1,4 @@
+import { accountPortfolio } from "@/domain/account-portfolio";
 import { isSourceEnrollment } from "@/domain/source-investment-book";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import {
@@ -267,6 +268,8 @@ export function createConfirmRoute(
       return Response.json({ error: messages.invalid }, { status: 400 });
     }
     const now = services.clock.now();
+    const category = accountPortfolio.shape.category.optional().safeParse(body.category);
+    if (!category.success) return Response.json({ error: "投资分类无效" }, { status: 400 });
     const enrollment = body.enrollment;
     if (enrollment !== undefined && !isSourceEnrollment(enrollment, shanghaiDay(now))) {
       return Response.json({ error: "请核对收益归属和纳入日期，日期不能晚于今天" }, { status: 400 });
@@ -284,6 +287,7 @@ export function createConfirmRoute(
         undefined,
         enrollment,
         selection ? { selection } : undefined,
+        category.data,
       );
       return Response.json({ ok: true }, { status: 201 });
     } catch (error) {

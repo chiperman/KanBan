@@ -33,7 +33,7 @@ export function AccountDirectory({ sources, local, query, groups, manualRecords,
     <div className="account-directory">
       {rows.map(source => {
         const value = totals.get(source.id) ?? null;
-        const ratio = visible && share(value, total);
+        const ratio = visible && source.portfolio?.included !== false && share(value, total);
         const latest = source.kind === "manual" && manualRecords.find(record => record.sourceId === source.id);
         return <VibeButton type="button" key={source.id} wrap onClick={() => onSource(source.id)}>
           <span className="slim-actions"><SourceSymbol source={source} /><strong>{assetSourceDisplayName(source)}</strong>
@@ -41,6 +41,7 @@ export function AccountDirectory({ sources, local, query, groups, manualRecords,
           <span><PositionAmount value={value} visible={visible} unit={currency} /></span>
           <small>{source.kind === "manual" ? latest ? `最近记录 ${latest.day}` : "暂无余额记录" :
             `${counts.get(source.id) ?? 0} 项持仓`}
+            {source.portfolio?.included === false && " · 未计入总资产"}
             {ratio && ` · 占总资产 ${ratio.label}`}
             {source.lifecycle === "disconnected" ? " · 已断开" : source.sync.status === "expired" && " · 沿用上次同步"}
           </small>

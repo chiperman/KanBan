@@ -72,7 +72,7 @@ export function SourceSelector({ sources, local, selected, totals, visible, init
 export function CategoryStrip({ selected, onChange, sources, valuation, visible }: {
   selected: SourceCategory | null;
   onChange(category: SourceCategory | null): void;
-  sources: WorkbenchSource[];
+  sources: Pick<WorkbenchSource, "id" | "kind" | "portfolio">[];
   valuation: TotalValuation;
   visible: boolean;
 }) {
@@ -94,7 +94,7 @@ export function CategoryStrip({ selected, onChange, sources, valuation, visible 
     onFocus: () => setActive(category), onBlur: () => setActive(null),
     onClick: () => onChange(selected === category ? null : category), weight,
   }));
-  return <div className="category-strip" role="group" aria-label="按账户类型筛选">
+  return <div className="category-strip" role="group" aria-label="按投资分类筛选">
     {current && visible && current.amount != null && <div role="tooltip">{current.category} <AssetFinancialValue unit={valuation.currency}>{formatAssetAmount(current.amount)}</AssetFinancialValue></div>}
     {rows.every(row => row.weight) && <div className="category-strip__bar" aria-hidden="true">
       {buttons.map(({key, weight, ...props}) => <VibeButton key={key} type="button" variant="text" tabIndex={-1}

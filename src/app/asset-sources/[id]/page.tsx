@@ -4,7 +4,6 @@ import { notFound, redirect } from "next/navigation";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { longbridgeReferenceRates } from "@/domain/valuation";
 import { defaultManualAssetRecordCurrency } from "@/domain/manual-asset-records";
-import { manualSourceBookAssetHistory } from "@/domain/investment-books";
 import {
   redirectLoopbackIpToLocalhost,
   type PageSearchParams,
@@ -57,9 +56,7 @@ export default async function AssetSourceDetailPage({
   const { credentialReference: _credentialReference, ...source } = storedSource;
   const manual = source.kind === "manual";
   const books = await services.investmentBooks.readInvestmentBooks();
-  const trendHistory = overview && manual
-    ? manualSourceBookAssetHistory({ state: books, source, currentDay }) : null;
-  const firstDay = [trendHistory?.firstDay, detail.firstDay, detail.funding[0]?.day]
+  const firstDay = [detail.firstDay, detail.funding[0]?.day]
     .filter(day => day !== undefined).sort()[0];
   const longbridge = overview && source.kind === "longbridge";
   const [profitColorScheme, directory] = await Promise.all([
@@ -91,7 +88,7 @@ export default async function AssetSourceDetailPage({
         initialUpdate={query?.action === "update"}
         checkRecordDay={validDay(query?.checkDay) ? query.checkDay : undefined}
         defaultCurrency={defaultManualAssetRecordCurrency(manualRecords)}
-        member={books.members.find(member => member.sourceId === id)}
+        member={books.members.findLast(member => member.sourceId === id)}
         initialPreset={effectivePreset}
         initialCustomRange={customRange}
         firstDay={firstDay}
@@ -100,7 +97,7 @@ export default async function AssetSourceDetailPage({
         funding={detail.funding}
         profitColorScheme={profitColorScheme}
         reportingExchangeRates={overview ? longbridgeReferenceRates(sources) : []}
-        source={manual ? { ...source, manualRecords, trendHistory } : source}
+        source={manual ? { ...source, manualRecords } : source}
       />
     </WorkbenchPage>
   );

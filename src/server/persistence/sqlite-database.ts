@@ -1,4 +1,5 @@
 import { sourceTrendFunding } from "@/domain/source-trend-funding";
+import { categoryBook } from "@/domain/account-portfolio";
 import { SqliteAssistantStore } from "./sqlite-assistant-store";
 import { walletRefresh } from "@/server/valuation-scope";
 import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
@@ -532,6 +533,15 @@ export class SqliteDashboardDatabase
 
   async setAssetCardHidden(sourceId: string, hidden: boolean): Promise<void> {
     this.transaction(() => this.stores.cards.setHidden(sourceId, hidden));
+  }
+
+  async setAccountPortfolio(sourceId: string, value: import("@/domain/account-portfolio").AccountPortfolio): Promise<void> {
+    this.transaction(() => {
+      const source = this.stores.readModel.sourceById(sourceId);
+      if (!source) throw new Error("资产来源不存在");
+      this.stores.investmentBooks.assignBook(source, categoryBook(value.category), shanghaiDay(new Date()));
+      this.stores.sourceData.setPortfolio(sourceId, value);
+    });
   }
 
   async setAssetSourceDisplayName(

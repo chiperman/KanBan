@@ -1,6 +1,6 @@
 import { activeBookRecords, investmentBook, type BookMemberSource, type BookSource, type InvestmentBookState } from "@/domain/investment-books";
 import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
-import { historicalRecordTotals, holdingMakesTotalIncomplete, sourceValuationInputs } from "@/domain/valuation";
+import { convertCurrencyAmount, historicalRecordTotals, holdingMakesTotalIncomplete, sourceValuationInputs } from "@/domain/valuation";
 import { decimalAdd, decimalCompare, decimalMultiply, decimalSubtract } from "@/domain/decimal";
 import { hasCurrentAssetBalance, shanghaiDay, sourceSnapshot } from "@/domain/daily-asset-snapshots";
 import { evmAssetAmount, evmAssetFilter, isEvmManagedAssetKey, withEffectiveEvmSnapshot, withoutEvmQuote, type EvmPreferences } from "@/domain/evm-token-preferences";
@@ -66,22 +66,24 @@ function fillWalletPrices(prices: NonNullable<ScopeChange["pendingPrices"]>, sou
 
 export function changeWalletScope(state: InvestmentBookState, source: BookSource,
   preferences: EvmPreferences, keys: string[], day: string) {
-  const member = state.members.find(row => row.sourceId === source.id);
+  const member = state.members.find(row => row.sourceId === source.id && isBookMemberOnDay(row, day));
   if (!member?.confirmed || !isBookMemberOnDay(member, day)) return;
   const before = evmAssetFilter(source);
   const after = evmAssetFilter(preferences);
   const changes = state.scopeChanges ??= [];
+  const currency = investmentBook(member.bookId).currency;
   for (const assetKey of new Set(keys)) {
     if (before(assetKey) === after(assetKey)) continue;
     const pending = changes.findIndex(row => row.reason === "follow" && row.assetKey === assetKey &&
-      row.sourceId === source.id && row.amount === null);
+      row.sourceId === source.id && row.bookId === member.bookId && isBookMemberOnDay(member, row.day) && row.amount === null);
     // 从未拿到过报价的关注项没有进入过可计算估值。
     if (pending >= 0 && !after(assetKey)) {
       changes.splice(pending, 1);
       continue;
     }
     // 取消关注后行情不再更新。重新关注须等新报价，不能复用退出时的缓存。
-    const value = after(assetKey) ? null : evmAssetAmount(source, assetKey);
+    const usd = after(assetKey) ? null : evmAssetAmount(source, assetKey);
+    const value = usd === null ? null : convertCurrencyAmount(usd, "USD", currency, source.snapshot.exchangeRates);
     const pendingPrices = !after(assetKey) && value === null ? pendingWalletPrices(source, day, assetKey) : undefined;
     changes.push({ bookId: member.bookId, sourceId: source.id, assetKey, day,
       reason: after(assetKey) ? "follow" : "unfollow", ...(pendingPrices && { pendingPrices }),
@@ -126,7 +128,7 @@ function reconcileManualJoin(state: InvestmentBookState, facts: InvestmentBookFa
   changes: ScopeChange[], opening: string | undefined) {
   const { fromDay, sourceId, bookId } = member;
   if (!fromDay) return false;
-  const join = changes.find(row => row.reason === "join" && row.sourceId === sourceId && row.day === fromDay);
+  const join = changes.find(row => row.reason === "join" && row.sourceId === sourceId && row.bookId === bookId && row.day === fromDay);
   if (!join && (!opening || fromDay <= opening)) return false;
   const amount = manualValue(facts, member, fromDay, true);
   if (!join) {
@@ -138,7 +140,7 @@ function reconcileManualJoin(state: InvestmentBookState, facts: InvestmentBookFa
   join.amount = amount;
   if (previous !== null && amount !== null && decimalCompare(previous, amount) === 0) return changed;
   for (const record of state.records) {
-    if (!record.voidedAt && record.joinSourceId === sourceId && !record.joinNeedsReview) {
+    if (!record.voidedAt && record.joinSourceId === sourceId && record.bookId === bookId && record.day === fromDay && !record.joinNeedsReview) {
       record.joinNeedsReview = true;
       changed = true;
     }
@@ -157,7 +159,7 @@ export function reconcileManualScope(state: InvestmentBookState, facts: Investme
     const opening = openingDay(state, member);
     if (reconcileManualJoin(state, facts, member, changes, opening)) changed = true;
     if (!toDay) continue;
-    const exit = changes.find(row => row.reason === "exit" && row.sourceId === sourceId && row.day === toDay);
+    const exit = changes.find(row => row.reason === "exit" && row.sourceId === sourceId && row.bookId === bookId && row.day === toDay);
     if (!exit) {
       if (!opening || toDay < opening) continue;
       // 补录期初的时间不能区分实时退出和回溯退出。没有退出证据时只恢复范围。
@@ -210,7 +212,7 @@ function exitAmount(changes: ScopeChange[], member: BookMember, day: string, val
   if (value === null) return null;
   // 退出日整日排除，只有实时余额已反映退出日的盘中切换。
   const sameDay = valuationDay === day ? changes.filter(row => row.reason !== "removed" &&
-    row.reason !== "exit" && row.sourceId === member.sourceId && row.day === day) : [];
+    row.reason !== "exit" && row.sourceId === member.sourceId && row.bookId === member.bookId && row.day === day) : [];
   if (sameDay.some(row => row.amount === null)) return null;
   return decimalSubtract(decimalAdd("0", ...sameDay.map(row => row.amount!)), value);
 }
@@ -225,9 +227,9 @@ export function changeMemberScope(state: InvestmentBookState, facts: InvestmentB
     (previous.toDay !== null && previous.toDay === previous.fromDay);
   const exitChanged = !previous?.confirmed || previous.toDay !== toDay;
   const changes = state.scopeChanges = (state.scopeChanges ?? []).filter(row => {
-    if (row.reason === "removed" || row.sourceId !== sourceId) return true;
-    if (row.reason === "join") return !joinChanged && !empty;
-    if (row.reason === "exit") return !exitChanged;
+    if (!previous || row.reason === "removed" || row.sourceId !== sourceId || row.bookId !== bookId) return true;
+    if (row.reason === "join") return row.day !== previous.fromDay || (!joinChanged && !empty);
+    if (row.reason === "exit") return row.day !== previous.toDay || !exitChanged;
     return true;
   });
   if (joinChanged && fromDay && !empty) {
@@ -256,23 +258,28 @@ function followAmount(source: BookSource, assetKey: string, day: string, exit: S
 
 export function resolveScopeValues(state: InvestmentBookState, facts: InvestmentBookFacts, source: BookSource) {
   if (source.kind === "manual") return reconcileManualScope(state, facts, [source]);
-  const member = state.members.find(m => m.sourceId === source.id);
-  if (!member) return false;
+
   const changes = state.scopeChanges ?? [];
   const day = shanghaiDay(source.snapshot.syncedAt);
-  const exit = changes.find(row => row.reason === "exit" && row.sourceId === source.id && row.day === day);
+
   let changed = false;
   for (const row of changes) {
     if (row.reason === "removed" || row.sourceId !== source.id || row.amount !== null) continue;
+    const member = state.members.find(m => m.sourceId === source.id && m.bookId === row.bookId &&
+      (appliesToMember(row, m) || (row.reason === "follow" && m.toDay === row.day && m.fromDay !== row.day)));
+    if (!member) continue;
+    const exit = changes.find(item => item.reason === "exit" && item.sourceId === source.id && item.bookId === member.bookId && item.day === day);
     const boundaryDay = row.reason === "exit" ? row.valuationDay ?? row.day : row.day;
     if (row.reason !== "follow" && day !== boundaryDay) continue;
     const previous = row.amount;
     const pending = row.pendingPrices;
     const remaining = pending?.positions.length;
-    const filled = pending ? fillWalletPrices(pending, source, day) : null;
+    const convert = (amount: string | null) => amount === null ? null :
+      convertCurrencyAmount(amount, "USD", investmentBook(member.bookId).currency, source.snapshot.exchangeRates);
+    const filled = pending ? convert(fillWalletPrices(pending, source, day)) : null;
     if (remaining !== pending?.positions.length) changed = true;
     if (row.reason === "follow" && day >= row.day && (!member.toDay || day <= member.toDay)) {
-      row.amount = followAmount(source, row.assetKey, day, exit);
+      row.amount = convert(followAmount(source, row.assetKey, day, exit));
     } else if (row.reason === "unfollow") {
       if (filled !== null) row.amount = decimalSubtract("0", filled);
     } else if (row.reason === "join" || row.reason === "exit") {
@@ -289,16 +296,18 @@ export function resolveScopeValues(state: InvestmentBookState, facts: Investment
 
 export function removeScopeSource(state: InvestmentBookState, facts: InvestmentBookFacts,
   sourceId: string, source?: BookSource) {
-  const member = state.members.find(row => row.sourceId === sourceId);
+  const member = state.members.findLast(row => row.sourceId === sourceId);
   const day = shanghaiDay(new Date());
   const changes = state.scopeChanges ?? [];
   const opening = member && openingDay(state, member);
   // 删除账户后仅留账本级金额，不能保留来源标识或合约地址。
   state.scopeChanges = changes.flatMap((row): typeof changes => {
     if (row.reason === "removed" || row.sourceId !== sourceId) return [row];
+    const interval = state.members.find(m => m.sourceId === sourceId && row.bookId === m.bookId && appliesToMember(row, m));
+    const opening = interval && openingDay(state, interval);
     if (!opening || row.day < opening || (row.reason === "join" && row.day === opening)) return [];
-    if (!source || !member || !appliesToMember(row, member)) return [];
-    const amount = row.reason === "join" ? resolveJoinFunding(row, state.records).amount : row.amount;
+    if (!source || !interval) return [];
+    const amount = row.reason === "join" ? resolveJoinFunding(row, state.records, state.members).amount : row.amount;
     return [{ reason: "removed", day: row.day, bookId: row.bookId, amount }];
   });
   if (!source || !member?.confirmed || !isBookMemberOnDay(member, day)) return;

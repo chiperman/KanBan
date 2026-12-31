@@ -1,3 +1,5 @@
+import { accountPortfolio } from "@/domain/account-portfolio";
+import { z } from "zod";
 import { allowsTzzbRenewal, localTzzbHost, localTzzbRequest, localTzzbSession, tzzbEnabled } from "@/server/asset-source-plugins/tzzb-access";
 import { localTzzbSync } from "@/server/asset-source-plugins/tzzb-sync";
 import { readCookie } from "@/server/auth/cookies";
@@ -26,7 +28,7 @@ export async function POST(request: Request) {
   const action = request.headers.get("x-kanban-tzzb");
   if (!localTzzbHost(request.headers) || url.search) return new Response(null, { status: 404 });
   if (!localTzzbRequest(request) || rejectCrossOrigin(request) ||
-      (action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "verify" && action !== "sync" && action !== "disconnect" && action !== "restore" && action !== "delete-source-data")) {
+      (action !== "portfolio" && action !== "connect" && action !== "reauthorize" && action !== "status" && action !== "verify" && action !== "sync" && action !== "disconnect" && action !== "restore" && action !== "delete-source-data")) {
     return new Response(null, { status: 403 });
   }
   const token = readCookie(request, SESSION_COOKIE);
@@ -47,6 +49,15 @@ export async function POST(request: Request) {
   await connection.ready;
   const valid = () => !request.signal.aborted && !!lookupSession(token, clock.now());
   if (!valid()) return new Response(null, { status: 401 });
+  if (action === "portfolio") {
+    const revision = request.headers.get("x-kanban-revision");
+    const input = z.object({ key: z.uuid(), portfolio: accountPortfolio }).strict()
+      .safeParse(await request.json().catch(() => null));
+    if (!revision || !input.success) return Response.json({ error: "请核对账户和分类。" }, { status: 400 });
+    const saved = await connection.setPortfolio(input.data.key, input.data.portfolio, revision, () => valid() && enabled());
+    return saved ? Response.json({ ok: true }) :
+      Response.json({ error: "账户已变化，请刷新后重新选择。" }, { status: 409 });
+  }
   if (action === "disconnect" || action === "restore" || action === "delete-source-data") {
     const revision = request.headers.get("x-kanban-revision");
     if (!revision || await hasBody(request) || (action === "delete-source-data" &&

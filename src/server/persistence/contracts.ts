@@ -46,6 +46,7 @@ export interface AssetSourceDatabase {
   listSources(): Promise<AssetSourceSummary[]>;
   replaceSources(sources: AssetSourceSummary[]): Promise<void>;
   updateSource(source: AssetSourceSummary): Promise<void>;
+  setAccountPortfolio(sourceId: string, value: import("@/domain/account-portfolio").AccountPortfolio): Promise<void>;
   setAssetSourceDisplayName(
     sourceId: string,
     displayName: string | null,

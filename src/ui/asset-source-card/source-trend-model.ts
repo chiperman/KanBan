@@ -5,14 +5,12 @@ import { hasDailyAmount } from "@/domain/daily-asset-snapshots";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { ReportingCurrency } from "@/domain/valuation";
 import { missingRateLabel, trendRateMessages, type AssetTrendChartPoint } from "@/ui/asset-trend/shared";
-import type { AssetSourceView } from "./types";
 
 type ManualTrendRecord = Pick<ManualAssetRecord, "day" | "amount" | "currency">;
 
 export function indexSourceTrend(
   history: readonly SourceTrendEntry[],
   manualRecords: readonly ManualTrendRecord[] | null,
-  trendHistory?: AssetSourceView["trendHistory"],
 ) {
   let byDay: Map<string, SourceTrendEntry> | undefined;
   function sourceOn(day: string) {
@@ -23,12 +21,11 @@ export function indexSourceTrend(
     return byDay.get(day);
   }
   const recordOn = manualRecords && createManualRecordLookup(manualRecords);
-  const bookOn = trendHistory && createManualRecordLookup(trendHistory.records);
-  return { sourceOn, recordOn, bookOn, until: trendHistory?.until };
+  return { sourceOn, recordOn };
 }
 
 export function assetSourceTrendModel(
-  { sourceOn, recordOn, bookOn, until }: ReturnType<typeof indexSourceTrend>,
+  { sourceOn, recordOn }: ReturnType<typeof indexSourceTrend>,
   reportingCurrency: ReportingCurrency,
   trendDays: readonly string[],
   funding?: SourceTrendFunding[],
@@ -39,9 +36,7 @@ export function assetSourceTrendModel(
   let abnormal = 0;
   const points = trendDays.map((day): AssetTrendChartPoint => {
     if (recordOn) {
-      const own = recordOn(day);
-      const book = !until || day < until ? bookOn?.(day) : undefined;
-      const record = book && (!own || book.day >= own.day) ? book : own;
+      const record = recordOn(day);
       if (!record) {
         return {
           day,

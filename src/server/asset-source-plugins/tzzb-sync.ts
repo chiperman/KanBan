@@ -1,3 +1,7 @@
+import { shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { categoryBook } from "@/domain/account-portfolio";
+import { localAccountAmount } from "@/domain/current-portfolio";
+import type { TzzbAccount } from "@/shared/tzzb-assets";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { existsSync } from "node:fs";
@@ -9,6 +13,16 @@ import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
 import { allowsSavedTzzbGrant, allowsTzzbRenewal, localTzzbSite } from "./tzzb-access";
 import { connectTzzb, disconnectTzzb, readTzzb } from "./tzzb-client";
 import { storedAssets, tzzbAssets } from "@/shared/tzzb-assets";
+
+// 仅保留归类期间的日末原币余额及切换时的金额。持仓和身份不进入普通账本。
+function captureLocalValue(account: TzzbAccount, day: string) {
+  const range = account.ranges?.at(-1);
+  const value = localAccountAmount(account, day);
+  if (range && !range.toDay && range.fromDay <= day && value) {
+    if (range.fromDay === day) range.initial ??= value;
+    range.values[day] = value;
+  }
+}
 
 type Grant = {
   assets?: unknown;
@@ -258,7 +272,11 @@ class LocalTzzbSync {
         const completed = Date.now();
         if (current.phase !== "active" || !canRead() ||
           (current.credentials.refreshUntil ?? current.credentials.validUntil) <= completed) return false;
-        if (result) await this.commit(current, { ...current, assets: result }, canRead);
+        if (result) {
+          const day = shanghaiDay(new Date(completed));
+          for (const account of result.accounts) captureLocalValue(account, day);
+          await this.commit(current, { ...current, assets: result }, canRead);
+        }
         this.state.issue = null;
         this.state.lastVerifiedAt = completed;
         return true;
@@ -275,6 +293,34 @@ class LocalTzzbSync {
       this.state.issue = "reauthorize";
     }
     return false;
+  }
+
+  async setPortfolio(key: string, portfolio: import("@/domain/account-portfolio").AccountPortfolio,
+    revision: string, authorized: () => boolean) {
+    if (this.state.running || revision !== this.state.revision) return false;
+    const saved = await this.load();
+    if (!saved || saved === notice || saved.phase === "disconnecting" || this.state.running ||
+        revision !== this.state.revision || this.digest(saved) !== this.runtime.digest || !authorized()) return false;
+    const assets = storedAssets.parse(saved.assets);
+    const account = assets.accounts.find(row => row.key === key);
+    if (!account) return false;
+    const day = shanghaiDay(new Date());
+    const bookId = categoryBook(portfolio.category);
+    const prior = account.portfolio ? categoryBook(account.portfolio.category) : null;
+    if (prior !== bookId) {
+      const ranges = account.ranges ??= [];
+      const last = ranges.at(-1);
+      if (last && !last.toDay) {
+        captureLocalValue(account, day);
+        if (last.fromDay === day) ranges.pop();
+        else last.toDay = day;
+      }
+      if (bookId) ranges.push({ bookId, fromDay: day, toDay: null, values: {} });
+    }
+    account.portfolio = portfolio;
+    captureLocalValue(account, day);
+    await this.commit(saved, { ...saved, assets }, authorized);
+    return true;
   }
 
   async change(action: TzzbLifecycleAction, revision: string, authorized: () => boolean): Promise<TzzbIssue | null> {

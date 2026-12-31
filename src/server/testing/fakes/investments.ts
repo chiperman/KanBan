@@ -139,6 +139,9 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
   registerSource(source: BookSource, capturedAt: string, enrollment?: import("@/domain/source-investment-book").SourceEnrollment) {
     return this.run(ledger => ledger.registerSource(source, capturedAt, enrollment));
   }
+  assignBook(source: BookSource, bookId: InvestmentBookId | null, day: string) {
+    return this.run(ledger => ledger.assignBook(source, bookId, day));
+  }
   classifyManualSource(source: BookMemberSource, assetClass: ManualAssetClass | null) {
     return this.run(ledger => ledger.classifyManualSource(source, assetClass));
   }

@@ -39,15 +39,17 @@ export function compareOverviewObservations({
   current,
   history,
   recordedSources,
+  allowRecordedToday = true,
 }: {
   currency: ReportingCurrency;
   currentDay: string;
   current: PortfolioObservation | null;
   history: OverviewTrend;
+  allowRecordedToday?: boolean;
   recordedSources: WorkbenchSource[];
 }) {
   const { today, prior: priorObservation } = history[currency];
-  const changeEndpoint = current?.complete ? current : today?.observation ?? null;
+  const changeEndpoint = current?.complete ? current : allowRecordedToday ? today?.observation ?? null : null;
   const usesRecordedTodayObservation = !current?.complete && changeEndpoint !== null;
   const daysSincePriorObservation =
     priorObservation === null ? null : daysBetweenShanghaiDays(priorObservation.day, currentDay);

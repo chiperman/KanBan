@@ -1,4 +1,4 @@
-import type { ManualAssetClass, ManualAssetRecord } from "@/server/ports";
+import type { ManualAssetRecord } from "@/server/ports";
 import {
   lockOnUnauthorizedResponse,
   OWNER_SESSION_EXPIRED_MESSAGE,
@@ -7,8 +7,8 @@ import {
 import { isRecord } from "@/shared/guards";
 
 export type AssetSourceSettingCommand =
+  | { action: "portfolio"; portfolio: import("@/domain/account-portfolio").AccountPortfolio; key?: string }
   | { action: "rename"; displayName: string }
-  | { action: "manual-asset-class"; manualAssetClass: ManualAssetClass | null }
   | {
     action: "evm-token-preference";
     assetKeys: string[];
@@ -27,13 +27,13 @@ export type AssetSourceCommandResult =
   | { outcome: "unconfirmed"; message: string };
 
 const COMMAND_FEEDBACK = {
+  portfolio: {
+    rejected: "账户设置未保存，请重试。",
+    unconfirmed: "保存结果暂时无法确认，请刷新核对账户设置。",
+  },
   rename: {
     rejected: "保存名称失败，请重试。",
     unconfirmed: "尚未确认名称是否保存。请先在新标签页核对当前设置，确认未保存后再重试。",
-  },
-  "manual-asset-class": {
-    rejected: "保存类别失败，请重试。",
-    unconfirmed: "尚未确认类别是否保存。请先在新标签页核对当前设置，确认未保存后再重试。",
   },
   "evm-token-preference": {
     rejected: "保存资产范围失败，请重试。",
@@ -80,7 +80,9 @@ export async function requestAssetSourceCommand(
   try {
     const response = tzzbRevision !== undefined ? await fetch("/api/asset-sources/tzzb", {
       method: "POST", signal, redirect: "error",
+      body: command.action === "portfolio" ? JSON.stringify({ key: command.key, portfolio: command.portfolio }) : undefined,
       headers: {
+        ...(command.action === "portfolio" && { "Content-Type": "application/json" }),
         "x-kanban-tzzb": command.action,
         "x-kanban-revision": tzzbRevision,
         ...(command.action === "delete-source-data" && { "x-kanban-confirmation": command.confirmation }),

@@ -1,6 +1,5 @@
-import type { ManualAssetClass } from "@/domain/assets";
-import { investmentBook, type InvestmentBookId } from "@/domain/investment-books";
-import { MANUAL_ASSET_CLASS_OPTIONS } from "../source-manual-asset-class-form";
+import { categoryOptions, type SourceCategory } from "@/domain/account-portfolio";
+import type { InvestmentBookId } from "@/domain/source-investment-book";
 import { EvmAssetPicker } from "../evm-asset-picker";
 import { VibeDateField } from "../vibe/vibe-date-field";
 import { VibeSelectField } from "../vibe/vibe-field";
@@ -23,7 +22,7 @@ import {
 } from "./shared";
 
 export function SourcePreviewStep({
-  manualClass, onManualClass, currentDay, bookId, fromDay, onFromDay,
+  category, onCategory, currentDay, bookId, fromDay, onFromDay,
   providerId,
   savedProviders,
   manualLabel,
@@ -40,8 +39,8 @@ export function SourcePreviewStep({
   confirm,
   isReauthorizing,
 }: {
-  manualClass: ManualAssetClass | "";
-  onManualClass(value: ManualAssetClass | ""): void;
+  category: SourceCategory;
+  onCategory(value: SourceCategory): void;
   currentDay?: string;
   bookId: InvestmentBookId | null;
   fromDay: string;
@@ -155,12 +154,8 @@ export function SourcePreviewStep({
         </>
       )}
       {!reauthorization && <div className="slim-section source-enrollment">
-        {providerId === "manual" && <VibeSelectField fieldId="new-source-class" label="资产类别"
-          disabled={pending} value={manualClass} onValueChange={onManualClass} options={MANUAL_ASSET_CLASS_OPTIONS} />}
-        <div className="slim-row">
-          <span>收益归属</span>
-          <strong>{bookId ? investmentBook(bookId).name : "仅计入资产"}</strong>
-        </div>
+        <VibeSelectField fieldId="new-source-class" label="投资分类" disabled={pending || savedProviders.length > 0}
+          value={category} onValueChange={onCategory} options={categoryOptions} />
         {bookId && currentDay && <VibeDateField fieldId="new-source-from" label="纳入日期"
           value={fromDay} max={currentDay} disabled={pending || savedProviders.length > 0} onValueChange={onFromDay} />}
         {bookId && providerId !== "manual" && <small>已接入的账户沿用原有账本范围。</small>}

@@ -11,16 +11,7 @@ import type { AssetHolding } from "@/server/ports";
 import { assetHoldingKeys } from "../asset-holding-display";
 import { holdingFloatingProfit } from "../asset-source-card/holding-detail-model";
 
-export const categories = ["证券", "交易所", "钱包", "手工", "其他"] as const;
-export type SourceCategory = typeof categories[number];
-
-export function categoryOf(source: WorkbenchSource): SourceCategory {
-  if (source.kind === "manual") return "手工";
-  if (source.kind === "longbridge") return "证券";
-  if (source.kind.startsWith("evm-watch-")) return "钱包";
-  if (["binance", "okx", "bitget", "bit"].includes(source.kind)) return "交易所";
-  return "其他";
-}
+export { categories, categoryOf, type SourceCategory } from "@/domain/account-portfolio";
 
 export type Position = {
   key: string;
@@ -61,7 +52,7 @@ export function positionsFor(sources: WorkbenchSource[], records: ManualAssetRec
 
 // 仅合并具有明确身份且单位一致的仓位。不同合约、包装币和相似代码保持独立。
 function groupKey({ key, holding, source }: Position) {
-  if (!holding) return key;
+  if (!holding || source.portfolio?.included === false) return key;
   const { economicAssetKey, symbol, currency, assetClass } = holding;
   const identity = economicAssetKey || (source.kind === "longbridge" && assetClass === "securities" ? symbol : null);
   return identity ? JSON.stringify([source.kind, assetClass, identity, symbol, currency]) : key;

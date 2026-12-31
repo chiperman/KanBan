@@ -1,10 +1,10 @@
+import { accountPortfolio } from "@/domain/account-portfolio";
 import type { SourceConnection } from "@/server/ports";
 import type { AppServices, AssetServices } from "@/server/app-services";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput } from "@/domain/source-investment-records";
 import { InvalidEvmTokenPreferenceError } from "@/domain/evm-token-preferences";
 import {
   InvalidManualAssetRecordError,
-  parseManualAssetClass,
   parseManualAssetRecordDay,
   parseManualAssetRecordInput,
 } from "@/domain/manual-asset-records";
@@ -13,6 +13,7 @@ import { InvestmentBookCommandError, requireValuationChoices } from "@/server/in
 
 export interface AssetSourceCommandBody {
   action?: unknown;
+  portfolio?: unknown;
   displayName?: unknown;
   hidden?: unknown;
   assetKeys?: unknown;
@@ -20,7 +21,6 @@ export interface AssetSourceCommandBody {
   amount?: unknown;
   currency?: unknown;
   day?: unknown;
-  manualAssetClass?: unknown;
   addresses?: unknown;
   recordId?: unknown;
   confirmation?: unknown;
@@ -64,6 +64,12 @@ export async function executeAssetSourcePatch(
   context: SourceCommandContext,
   body: AssetSourceCommandBody | null,
 ): Promise<boolean> {
+  if (body?.action === "portfolio") {
+    const result = accountPortfolio.safeParse(body.portfolio);
+    if (!result.success) throw new AssetSourceCommandError("请核对投资分类和计入选择");
+    await context.services.assetSourceLifecycle.setAccountPortfolio(context.id, result.data);
+    return true;
+  }
   if (body?.action === "visibility" && typeof body.hidden === "boolean") {
     await context.services.assetSourceLifecycle.setHidden(context.id, body.hidden);
     return true;
@@ -113,16 +119,6 @@ export async function executeAssetSourcePatch(
       context.id,
       parseSourceInvestmentRecordInput(body, capturedAt),
       capturedAt,
-    );
-    return true;
-  }
-  if (body?.action === "manual-asset-class") {
-    if (context.source.kind !== "manual") {
-      throw new AssetSourceCommandError("只有手工资产来源可以设置资产类别");
-    }
-    await context.services.assetSourceLifecycle.setManualAssetClass(
-      context.id,
-      parseManualAssetClass(body.manualAssetClass),
     );
     return true;
   }

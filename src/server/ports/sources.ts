@@ -231,6 +231,7 @@ export interface AssetSourceRefreshGuard {
 
 export interface AssetSourceLifecycle {
   setHidden(sourceId: string, hidden: boolean): Promise<void>;
+  setAccountPortfolio(sourceId: string, value: import("@/domain/account-portfolio").AccountPortfolio): Promise<void>;
   setDisplayName(sourceId: string, displayName: string): Promise<void>;
   setManualAssetClass(
     sourceId: string,

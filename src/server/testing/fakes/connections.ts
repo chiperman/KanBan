@@ -1,3 +1,4 @@
+import { categoryBook } from "@/domain/account-portfolio";
 import { assertNewSource, checkPrivateBindings } from "@/server/source-identity";
 import type {
   AssetFullRefreshState,
@@ -63,6 +64,7 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
       `test-${config.kind}-source-${currentSources.length + 1}`;
     const connected: AssetSourceSummary = {
       ...(!existing && "evmPreferences" in result && result.evmPreferences),
+      ...("investmentBookId" in result && { investmentBookId: result.investmentBookId as AssetSourceSummary["investmentBookId"] }),
       ...(existing ?? {}),
       id: sourceId,
       kind: config.kind,
@@ -248,6 +250,14 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     await this.cards.replaceAll(
       cards.map((item) => item.id === card.id ? { ...item, hidden } : item),
     );
+  }
+
+  async setAccountPortfolio(sourceId: string, value: import("@/domain/account-portfolio").AccountPortfolio): Promise<void> {
+    const source = (await this.sources.list()).find(row => row.id === sourceId);
+    if (!source) throw new Error("资产来源不存在");
+    const investmentBookId = categoryBook(value.category);
+    await this.investmentBooks.assignBook(source, investmentBookId, shanghaiDay(this.clock.now()));
+    await this.sources.update({ ...source, investmentBookId, portfolio: value });
   }
 
   async setDisplayName(

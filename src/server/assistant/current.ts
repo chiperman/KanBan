@@ -1,3 +1,4 @@
+import { includedInPortfolio } from "@/domain/account-portfolio";
 import { hasCurrentAssetBalance } from "@/domain/daily-asset-snapshots";
 import { decimalAdd, decimalCompare, decimalDivide, decimalMultiply, decimalToFixed } from "@/domain/decimal";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
@@ -17,7 +18,7 @@ export function currentAssets(
     const source = read.sourceById(id);
     if (!source || !hasManualAssetRecord(source)) throw new AssistantQueryError("所选账户不可用");
     return source;
-  }) : read.listSourcesSync().filter(hasManualAssetRecord);
+  }) : read.listSourcesSync().filter(hasManualAssetRecord).filter(includedInPortfolio);
   const sources = selected.map(source => portfolioSourceAt(source, now));
   const valuation = buildTotalValuation(sources, currency, "source");
   const issue = !sources.length ? "empty" : valuation.missingConversion ? "missing-rate" :

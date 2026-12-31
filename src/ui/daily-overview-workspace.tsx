@@ -8,7 +8,9 @@ import { availableSnapshots, changeBreakdown, explainChange, type SnapshotHistor
 import { SnapshotBreakdown, ChangeInsight } from "./daily-overview/snapshot-view";
 
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
-import { buildTotalValuation, longbridgeReferenceRates } from "@/domain/valuation";
+import { currentPortfolio } from "@/domain/current-portfolio";
+import { useTzzbConnection } from "./tzzb-connection";
+import { longbridgeReferenceRates } from "@/domain/valuation";
 import { ReportingCurrencySelect } from "@/ui/assets-header";
 import { AssetTrendPanel, useAssetTrendRange } from "@/ui/asset-trend-panel";
 import { type ProfitColorScheme } from "@/ui/profit-color-scheme";
@@ -60,20 +62,24 @@ export function DailyOverviewWorkspace({
   const params = useSearchParams();
   const { currency, showSensitiveInfo } = useWorkbenchDisplayPreferences();
 
-  const recordedSources = useMemo(() => sources.filter(hasManualAssetRecord), [sources]);
-  const valuation = useMemo(
-    () => buildTotalValuation(recordedSources, currency, "source"),
-    [currency, recordedSources],
-  );
+  const connection = useTzzbConnection();
+  const status = !demoMode && connection.state.phase === "connected" ? connection.state.status : null;
+  const regular = useMemo(() => sources.filter(hasManualAssetRecord), [sources]);
+  const scope = useMemo(() => currentPortfolio(regular, status, currentDay, showSensitiveInfo),
+    [regular, status, currentDay, showSensitiveInfo]);
+  const recordedSources = scope.accounts;
+  const valuation = useMemo(() => scope.value(currency), [scope, currency]);
   const longbridgeRates = useMemo(
-    () => longbridgeReferenceRates(recordedSources),
-    [recordedSources],
+    () => longbridgeReferenceRates(regular),
+    [regular],
   );
   const current = useMemo(
     () => buildOverviewTotal({ currentObservedAt, recordedSources, valuation }),
     [currentObservedAt, recordedSources, valuation],
   );
   const currentValuationComplete = current !== null && !valuation.incomplete;
+  const scopeChanged = scope.unavailable.size > 0 || recordedSources.length !== regular.length ||
+    recordedSources.some(source => source.kind === "plugin:tzzb");
   const comparison = useMemo(
     () =>
       compareOverviewObservations({
@@ -82,8 +88,9 @@ export function DailyOverviewWorkspace({
         current,
         history,
         recordedSources,
+        allowRecordedToday: !scopeChanged,
       }),
-    [currency, currentDay, current, history, recordedSources],
+    [currency, currentDay, current, history, recordedSources, scopeChanged],
   );
   const requested = useAssetTrendRange(readRange(params, currentDay));
   const needsHistory = !!recent.since &&
@@ -103,12 +110,12 @@ export function DailyOverviewWorkspace({
         currency,
         longbridgeRates,
         priorObservation: comparison.priorObservation,
-        recordedSources,
+        recordedSources: regular,
       }),
-    [currentDay, currency, longbridgeRates, comparison.priorObservation, recordedSources],
+    [currentDay, currency, longbridgeRates, comparison.priorObservation, regular],
   );
   const reviewSource = recordedSources.find(source => source.kind === "manual" && source.id === review?.sourceId);
-  const overviewEmpty = !demoMode && recordedSources.length === 0;
+  const overviewEmpty = !demoMode && regular.length === 0 && !status?.assets?.accounts.length;
   const available = useMemo(() => availableSnapshots(snapshots, currency), [snapshots, currency]);
   const lastDay = trend.points.at(-1)?.day;
   const visible = lastDay ? available.filter(row => row.day >= trend.points[0].day && row.day <= lastDay) : [];
@@ -120,7 +127,7 @@ export function DailyOverviewWorkspace({
   const selected = visible.find(row => row.day === (selection.selectedDay ?? custom?.endDay));
   const endpoint = useMemo(() => historical ? selected : current?.complete ? {
     day: currentDay, amount: current.amount, groups: valuation.groups, rates: valuation.exchangeRateObservations,
-  } : available.find(row => row.day === currentDay), [historical, selected, current, currentDay, valuation, available]);
+  } : scopeChanged ? undefined : available.find(row => row.day === currentDay), [historical, selected, current, currentDay, valuation, available, scopeChanged]);
   const from = selection.from ?? (!selection.selectedDay ? custom?.startDay : undefined);
   const start = endpoint && (from ? visible.find(row => row.day === from && from < endpoint.day)
     : historical ? available.findLast(row => row.day < endpoint.day)
@@ -142,7 +149,7 @@ export function DailyOverviewWorkspace({
         <WorkbenchPageHeader actionsLabel="总览快捷操作" title="总览" actions={<ReportingCurrencySelect />} />
       ) : <h1 className="portfolio-page-title">总览</h1>}
 
-      {!demoMode && !historical && overviewEmpty && <TzzbOverview today={currentDay} visible={showSensitiveInfo} />}
+      {!demoMode && !historical && overviewEmpty && <TzzbOverview connection={connection} today={currentDay} visible={showSensitiveInfo} />}
       {overviewEmpty ? (
         <section
           aria-labelledby="overview-getting-started-title"
@@ -168,9 +175,10 @@ export function DailyOverviewWorkspace({
                 <h2>{from ? "期末资产" : "历史资产快照"} · {selected?.day ?? custom?.endDay}</h2>
                 <MetricValue useSymbol currency={currency} hidden={!showSensitiveInfo} value={selected?.amount ?? null} unavailableLabel="当日没有完整快照" />
               </div> : <OverviewSummary
+              emptyScope={!recordedSources.length && !scope.unavailable.size}
               dailySummary={<DailySummary
                 currentDay={currentDay} currency={currency} snapshots={available} history={snapshots}
-                opening={opening} sources={recordedSources} demo={demoMode}
+                opening={opening} sources={regular} demo={demoMode}
                 visible={showSensitiveInfo} scheme={profitColorScheme}
               />}
               currentDay={currentDay}
@@ -232,10 +240,10 @@ export function DailyOverviewWorkspace({
               historicalDay={historical ? selected?.day : undefined} profitColorScheme={profitColorScheme}
               currency={currency} endDay={endpoint?.day ?? currentDay}
               explanation={distributionChange} changeLabel={!historical || from ? "区间变动" : "较上次"}
-              valuation={selected ? { ...valuation, amount: selected.amount, groups: selected.groups, incomplete: false, missingConversion: false } : valuation} sources={recordedSources} visible={showSensitiveInfo} demo={demoMode} />}
+              valuation={selected ? { ...valuation, amount: selected.amount, groups: selected.groups, incomplete: false, missingConversion: false } : valuation} sources={historical ? regular : recordedSources} visible={showSensitiveInfo} demo={demoMode} />}
             {historical && !selected && <p>当日没有完整快照</p>}
           </div>
-          {!demoMode && !historical && <TzzbOverview today={currentDay} visible={showSensitiveInfo} />}
+          {!demoMode && !historical && <TzzbOverview connection={connection} today={currentDay} visible={showSensitiveInfo} />}
           {showSensitiveInfo && !historical && review && reviewSource &&
             <BalanceReview record={review} name={assetSourceDisplayName(reviewSource)} link />}
         </div>

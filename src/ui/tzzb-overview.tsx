@@ -4,6 +4,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import type { TzzbAccount, TzzbBalance, TzzbHolding } from "@/shared/tzzb-assets";
 import { needsTzzbAuthorization, previewIssues, tzzbEntry, type TzzbStatus } from "@/shared/tzzb-preview";
+import { localScopeLabel } from "@/domain/current-portfolio";
 import { tzzbTotals } from "@/domain/tzzb-totals";
 import { formatAssetQuantity, formatRecordedAmount } from "./asset-price-display";
 import { SourceSymbol } from "./source-symbol";
@@ -175,6 +176,7 @@ function Account({ account, today, visible, number, snapshot }: {
       {visible && <Details title={title} messages={accountDetails(account, today, snapshot)} />}
     </span>
     {visible && name && <small>{kind}</small>}
+    <small>{localScopeLabel(account, today)}</small>
     {visible && old && <small>上次快照</small>}
     {visible && !old && balance && (stale(balance.uploaded, today) || stale(balance.date, today)) && <small>已过期</small>}
     {visible && balance?.date && <small>估值 {balance.date}</small>}
@@ -239,7 +241,7 @@ export function TzzbSourceRow({ connection }: { connection: Connection }) {
       {status ? tzzbEntry(status).label : "连接异常"}</VibeStatusTag>
       <small role="status">{feedback}</small></td>
     <td data-label="账户总额">{hasAccounts ? <VibeLink variant="text" href={tzzbHref} prefetch={false}>按原币查看</VibeLink> : "—"}
-      <small>未计入组合</small></td>
+      {hasAccounts && <small>{assets.accounts.filter(row => row.portfolio?.included).length} 个选择计入</small>}</td>
     <td data-label="变动金额">—</td>
     <td data-label="最近更新">{assets ? <>{formatShanghaiShortDateTime(new Date(assets.readAt))}<small>最近读取</small></> : "—"}</td>
     <td data-label="历史覆盖">仅本机快照</td>
@@ -247,8 +249,7 @@ export function TzzbSourceRow({ connection }: { connection: Connection }) {
   </tr>;
 }
 
-export function TzzbOverview({ today, visible }: { today: string; visible: boolean }) {
-  const connection = useTzzbConnection();
+export function TzzbOverview({ today, visible, connection }: { today: string; visible: boolean; connection: Connection }) {
   const { state } = connection;
   if (state.phase === "error") return <div className="tzzb-assets__label">
     <VibeLink href="/asset-sources" variant="text" size="compact">{tzzbName}</VibeLink>
@@ -260,10 +261,11 @@ export function TzzbOverview({ today, visible }: { today: string; visible: boole
   const totals = visible && !issue && tzzbTotals(assets, today);
   return <section aria-label="同花顺投资账本" className="slim-section tzzb-assets">
     <div className="slim-row">
-      <h2>{tzzbName}<small>{state.status.paused && "已断开 · "}未计入组合</small></h2>
+      <h2>{tzzbName}{state.status.paused && <small>已断开</small>}</h2>
+      <VibeLink href="/asset-sources/tzzb?from=sources" prefetch={false} variant="text" size="compact">账户设置</VibeLink>
       <VibeLink variant="text" size="compact" href={tzzbHref}>查看持仓<VibeIcon name="arrow-right" /></VibeLink>
     </div>
-    {totals && <div className="slim-actions">账户总资产{Array.from(totals, ([unit, value]) =>
+    {totals && <div className="slim-actions">全部账户原币合计{Array.from(totals, ([unit, value]) =>
       <strong key={unit}>{money(value, unit)}</strong>)}</div>}
     {assets.accounts.map((account, index) =>
       <Account key={account.key} account={account} number={index + 1} today={today} visible={visible} snapshot={snapshotContext(state.status)} />)}

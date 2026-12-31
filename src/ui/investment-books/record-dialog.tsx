@@ -78,10 +78,11 @@ export function RecordDialog({
   const inputDay = dateCleared ? "" : day;
   const joins = kind === "deposit" && inputDay && isSourceInvestmentRecordAmount(amount, kind) &&
     (inputDay !== opening?.day || record?.joinSourceId != null) ? scopeChanges.flatMap(row => {
-      if (!matchesJoin(row, book.id, inputDay, amount) ||
+      if (!matchesJoin(row, book.id, inputDay, amount, members) ||
           !members.some(member => member.sourceId === row.sourceId && member.confirmed &&
             member.fromDay === inputDay && member.toDay !== inputDay) ||
-          records.some(other => !other.voidedAt && other.id !== record?.id && other.joinSourceId === row.sourceId)) return [];
+          records.some(other => !other.voidedAt && other.id !== record?.id && other.bookId === book.id &&
+            other.day === inputDay && other.joinSourceId === row.sourceId)) return [];
       const source = sources.find(item => item.id === row.sourceId);
       return source ? [{ value: "join:" + source.id, label: "已计入" + assetSourceDisplayName(source) + "的纳入市值" }] : [];
     }) : [];
@@ -226,7 +227,7 @@ export function RecordDialog({
         <VibeNotice tone="info" role="status">请选择记录日期，查看当天的资产金额。</VibeNotice>
       ) : asset && !selected ? (
         <VibeNotice tone="info" role="status">
-          {available.length ? "账户范围已变化，请重新选择资产账户。" : "所选日期没有可用的 A 股账户，请检查手工证券来源及其纳入日期。"}
+          {available.length ? "账户范围已变化，请重新选择资产账户。" : "所选日期没有可用的 A 股账户，请检查手工账户的投资分类及纳入日期。"}
         </VibeNotice>
       ) : hidden ? reveal : <>
         {kind === "opening" && <VibeSegmentedControl label="期初本金" value={zeroOpening ? "zero" : "known"}

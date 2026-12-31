@@ -20,15 +20,22 @@ export type ScopeChange = {
 
 type Join = Extract<ScopeChange, { reason: "join" }>;
 
-export function matchesJoin(change: ScopeChange, bookId: InvestmentBookId, day: string, amount: string): change is Join {
+// 更改投资分类只移动已有余额，与手工入金无关。
+function categoryTransfer(join: Join, members: readonly BookMember[]) {
+  return members.some(member => member.categoryStart && member.sourceId === join.sourceId &&
+    member.bookId === join.bookId && member.fromDay === join.day && isBookMemberOnDay(member, join.day));
+}
+
+export function matchesJoin(change: ScopeChange, bookId: InvestmentBookId, day: string, amount: string,
+  members: readonly BookMember[]): change is Join {
   return change.reason === "join" && change.bookId === bookId && change.day === day &&
-    change.amount !== null && decimalCompare(change.amount, amount) === 0;
+    change.amount !== null && decimalCompare(change.amount, amount) === 0 && !categoryTransfer(change, members);
 }
 
 // 同日同额只能提示核对。明确关联的入金仍全额计入本金，原始纳入市值保持不变。
-export function resolveJoinFunding(join: Join, records: readonly BookRecord[]): Join {
+export function resolveJoinFunding(join: Join, records: readonly BookRecord[], members: readonly BookMember[]): Join {
   const amount = join.amount;
-  if (amount === null) return join;
+  if (amount === null || categoryTransfer(join, members)) return join;
   const deposits = records.filter(row => row.kind === "deposit" && !row.voidedAt &&
     row.bookId === join.bookId && row.day === join.day);
   const linked = deposits.find(row => row.joinSourceId === join.sourceId);
@@ -54,9 +61,8 @@ export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], memb
     // 期初日已在账内的来源属于起始组合，本金和当日出入金已单独入账。
     if (change.reason === "join" && change.day === openingDay) return false;
     if (change.reason === "removed") return true;
-    const member = members.find(row => row.sourceId === change.sourceId && row.bookId === bookId);
-    return member && appliesToMember(change, member);
-  }).map(row => row.reason === "join" ? resolveJoinFunding(row, records) : row);
+    return members.some(row => row.sourceId === change.sourceId && row.bookId === bookId && appliesToMember(change, row));
+  }).map(row => row.reason === "join" ? resolveJoinFunding(row, records, members) : row);
 }
 
 /** 范围调整与资金流共用时间权重，但始终独立于累计净投入和出入金。 */

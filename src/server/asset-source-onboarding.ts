@@ -1,3 +1,4 @@
+import { categoryBook, type SourceCategory } from "@/domain/account-portfolio";
 import { assertNewSource } from "./source-identity";
 import type { AssetSourceDirectory } from "@/server/ports";
 import { evmNativeKey, walletAssetChoices, type EvmPreferences } from "@/domain/evm-token-preferences";
@@ -86,6 +87,7 @@ export class AssetSourceOnboarding {
     expectedReauthorizationSourceId?: string,
     enrollment?: SourceEnrollment,
     wallet?: { selection: string[] } | { existing: EvmPreferences },
+    category?: SourceCategory,
   ): Promise<void> {
     await this.previews.consume(provider, id, async (original, reauthorization) => {
       const adapter = this.adapter(original.provider);
@@ -134,10 +136,13 @@ export class AssetSourceOnboarding {
       ) {
         throw new Error("输入的公开地址或账户与此来源不一致，请核对原账户后重试。");
       }
-      if (enrollment && (reauthorization || enrollment.bookId !== previewBookId(provider, revalidated.investmentBookId))) {
+      const bookId = category ? categoryBook(category) : previewBookId(provider, revalidated.investmentBookId);
+      if ((reauthorization && (category || enrollment)) || (category && bookId !== (enrollment?.bookId ?? null)) ||
+          (enrollment && enrollment.bookId !== bookId)) {
         throw new AssetSourceOnboardingError("scope-changed", "收益归属已变化，请重新验证来源");
       }
       const confirmed = { ...revalidated };
+      if (category) confirmed.investmentBookId = bookId;
       delete confirmed.enrollment;
       delete confirmed.evmPreferences;
       if (evmPreferences) confirmed.evmPreferences = evmPreferences;

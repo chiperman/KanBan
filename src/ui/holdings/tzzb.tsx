@@ -1,3 +1,5 @@
+import { localScopeLabel } from "@/domain/current-portfolio";
+import { share } from "./model";
 import type { TzzbAccount, TzzbHolding } from "@/shared/tzzb-assets";
 import { AssetFinancialValue } from "../asset-financial-value";
 import { formatAssetQuantity, formatRecordedAmount } from "../asset-price-display";
@@ -7,7 +9,7 @@ import { accountDetails, Details, holdingDetails, type snapshotContext, tzzbName
 import { VibeButton } from "../vibe/vibe-button";
 import { VibeIcon } from "../vibe/vibe-icon";
 
-export type LocalAccount = { account: TzzbAccount; title: string; snapshot: ReturnType<typeof snapshotContext>; messages: string[] };
+export type LocalAccount = { account: TzzbAccount; category: string; today: string; title: string; snapshot: ReturnType<typeof snapshotContext>; messages: string[] };
 export type LocalPosition = {
   local: LocalAccount;
   holding?: TzzbHolding;
@@ -35,11 +37,11 @@ const logo = <SourceSymbol source={{ kind: "plugin:tzzb" }} />;
 
 export function localPositions(row: LocalAccount, terms: string[], visible: boolean, currency: string): LocalPosition[] {
   const { account, title } = row;
-  const label = [tzzbName, title, account.kind, "证券 投资账本"].join(" ").toLowerCase();
+  const label = [tzzbName, title, account.kind, row.category, "投资账本"].join(" ").toLowerCase();
   const remaining = terms.filter(word => !label.includes(word));
   const holdings = visible && account.balance?.holdings;
   if (!holdings || !holdings.length) return remaining.length ? [] : [{ local: row, key: account.key, value: null }];
-  // 仅同币种可与组合持仓排序。原值仍由持仓直接显示，不从数量和价格重算。
+  // 原币市值始终取自同花顺，不从数量和价格重算。
   return holdings.filter(h => remaining.every(word => [h.code, h.name].join(" ").toLowerCase().includes(word)))
     .map(h => ({ local: row, holding: h, key: account.key + holdingId(h), value: h.currency === currency ? h.value : null }));
 }
@@ -49,16 +51,16 @@ export function LocalCard({ row, visible, visit }: { row: LocalAccount; visible:
   const count = balance?.holdings?.length;
   return <div className="tzzb-card">
     <VibeButton type="button" wrap onClick={visit}>
-      <span className="slim-actions">{logo}<strong>{title}</strong><small>{kind}</small><VibeIcon name="arrow-right" /></span>
+      <span className="slim-actions">{logo}<strong>{title}</strong><small>{row.category} · {kind}</small><VibeIcon name="arrow-right" /></span>
       <span><LocalAmount visible={visible} value={balance?.total ?? null} unit={balance?.currency ?? "币种未知"} /></span>
-      <small>{visible && count != null && count + " 项持仓 · "}同花顺 · 未计入组合</small>
+      <small>{visible && count != null && count + " 项持仓 · "}同花顺 · {localScopeLabel(row.account, row.today)}</small>
     </VibeButton>
     {visible && <Details title={title} messages={messages} />}
   </div>;
 }
 
-export function LocalRow({ row, visible, onVisit }: {
-  row: LocalPosition; visible: boolean; onVisit(key: string, holding?: string): void;
+export function LocalRow({ row, visible, onVisit, total }: {
+  row: LocalPosition; total: string | null; visible: boolean; onVisit(key: string, holding?: string): void;
 }) {
   const { local: { account, title, messages }, holding } = row;
   const visit = () => onVisit(account.key, holding && holdingId(holding));
@@ -82,7 +84,7 @@ export function LocalRow({ row, visible, onVisit }: {
     <td>{!visible ? "••••••" : holding?.price == null ? <span title="未提供单价">—</span> :
       <AssetFinancialValue unit={unit}>{formatAssetQuantity(holding.price)}</AssetFinancialValue>}</td>
     <td><LocalAmount visible={visible} value={holding?.value ?? null} unit={unit} /></td>
-    <td><small>未计入</small></td>
+    <td><small>{account.portfolio?.included ? visible && share(row.value, total)?.label || "—" : account.portfolio ? "未计入" : "待选择"}</small></td>
   </tr>;
 }
 
@@ -126,7 +128,7 @@ export function LocalDetail({ row, selected, today, visible, onVisit }: {
         <small>KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}</small>
         {(holding ? holding.defaulted : data.defaulted || rows?.some(h => h.defaulted)) && <small>看板默认人民币</small>}
       </>}
-      <small>未计入组合</small>
+      <small>{localScopeLabel(account, today)}</small>
     </div>
     {!holding && visible && <section className="slim-section">
       <h2>账户持仓{rows && <small>{rows.length} 项</small>}</h2>

@@ -40,6 +40,10 @@ export class DashboardSchema {
           ),
         lifecycle TEXT CHECK (lifecycle IS NULL OR lifecycle IN ('connected', 'disconnected'))
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS account_inclusion (
+        source_id TEXT PRIMARY KEY REFERENCES asset_sources(id) ON DELETE CASCADE,
+        included INTEGER NOT NULL CHECK (included IN (0, 1))
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS longbridge_market_closes (
         source_id TEXT NOT NULL REFERENCES asset_sources(id) ON DELETE CASCADE,
         day TEXT NOT NULL,

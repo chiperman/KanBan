@@ -1,9 +1,10 @@
 "use client";
 
+import { AccountPortfolioForm } from "./account-portfolio-form";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { LongbridgeConnectionSummary } from "@/ui/longbridge-connection-settings";
 
-import { lazy, Suspense, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { portfolioReturn } from "./portfolio-navigation";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
@@ -46,13 +47,6 @@ import { AssetSourceCommandFeedback, useAssetSourceCommand } from "@/ui/asset-so
 type DetailSource = AssetSourceView & {
   permissions: AssetPermission[];
 };
-
-// 资产类别表单只服务手工来源，动态导入避免自动来源页面下载其代码。
-const SourceManualAssetClassForm = lazy(() =>
-  import("./source-manual-asset-class-form").then((module) => ({
-    default: module.SourceManualAssetClassForm,
-  })),
-);
 
 function permissionSummary(permissions: AssetPermission[]): string {
   const labels: Record<AssetPermission, string> = {
@@ -282,16 +276,8 @@ export function AssetSourceDetail({
               </div>
             </dl>
             <SourceDisplayNameForm key={source.id} source={source} />
-            {manual ? (
-              <Suspense fallback={null}>
-                <SourceManualAssetClassForm
-                  key={source.id}
-                  manualAssetClass={source.manualAssetClass ?? null}
-                  sourceId={source.id}
-                />
-              </Suspense>
-            ) : null}
-            {member ? <SourceBookRange member={member} currentDay={currentDay} /> : null}
+            <AccountPortfolioForm key={"portfolio:" + source.id} source={source} />
+            {member && source.investmentBookId ? <SourceBookRange member={member} currentDay={currentDay} /> : null}
             <VibeDisclosure className="asset-source-detail__disclosure" summary="来源标识">
 <p>{source.label.replace(/\s+[·・]\s+/g, "，")}</p>
             </VibeDisclosure>

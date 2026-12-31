@@ -5,6 +5,8 @@ import { type ComponentType, useMemo } from "react";
 import { hasPortfolioSnapshot } from "@/domain/asset-sources";
 import type { PortfolioData } from "@/server/portfolio";
 import { prepareBookBalances } from "@/domain/investment-book-balances";
+import { useTzzbConnection } from "./tzzb-connection";
+import { withLocalBooks } from "./investment-books/local-books";
 import { prepareBookIndexes } from "./investment-books/portfolio-indexes";
 import type { TrendWorkspaceProps } from "./portfolio-trends";
 import { PortfolioDetails } from "./portfolio-details";
@@ -65,7 +67,10 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
   pathname: string;
   retry?: () => void;
 }) {
-  const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
+  const { sources, currentDay, profitColorScheme, manualRecords, members, overview } = data;
+  const local = useTzzbConnection(undefined, pathname === "/performance");
+  const status = local.state.phase === "connected" ? local.state.status : null;
+  const performance = useMemo(() => withLocalBooks(data, status), [data, status]);
   const currentSources = useMemo(() => sources.filter(hasPortfolioSnapshot), [sources]);
   const realtime = useLongbridgeRealtime(currentSources);
   const common = { currentDay, profitColorScheme };
@@ -88,7 +93,7 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
 
   function view() {
     if (pathname === "/assets") {
-      return <Assets {...common} sources={sources} liveSources={liveSources} manualRecords={manualRecords} members={members} bookHistory={bookHistory} />;
+      return <Assets {...common} sources={sources} liveSources={liveSources} manualRecords={manualRecords} members={members} />;
     }
     if (pathname === "/performance" && performance && readIndexes) {
       const { snapshots: _calendar, ...analysis } = performance;

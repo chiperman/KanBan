@@ -26,6 +26,7 @@ export class SqliteManualAssetSourceStore {
       kind: "manual",
       label: input.label,
       manualAssetClass: input.manualAssetClass,
+      investmentBookId: input.enrollment?.bookId,
       hasManualRecord: false,
       accountId: `manual:${sourceId}`,
       permissions: [],

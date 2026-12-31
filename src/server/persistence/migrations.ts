@@ -1,3 +1,4 @@
+import { accountPortfolio } from "@/domain/account-portfolio";
 import { existsSync, readFileSync } from "node:fs";
 
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
@@ -112,6 +113,7 @@ export function migrateAssetSource(raw: unknown): AssetSourceSummary {
   return {
     ...source,
     kind: source.kind,
+    ...(source.portfolio === undefined ? {} : { portfolio: accountPortfolio.parse(source.portfolio) }),
     investmentBookId: normalizedSourceBookId({ ...source, kind: source.kind }),
     ...(ignoredAssetKeys.length === 0 ? {} : { ignoredAssetKeys }),
     ...(includedAssetKeys.length === 0 ? {} : { includedAssetKeys }),

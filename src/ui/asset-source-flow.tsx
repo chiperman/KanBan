@@ -51,9 +51,9 @@ import {
   type FlowStep,
 } from "./asset-source/shared";
 
-import { previewBookId, sourceInvestmentBookId } from "@/domain/source-investment-book";
+import { previewBookId } from "@/domain/source-investment-book";
 import type { TzzbEntry } from "@/shared/tzzb-preview";
-import type { ManualAssetClass } from "@/domain/assets";
+import { categoryBook, bookCategory, type SourceCategory } from "@/domain/account-portfolio";
 
 export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDirectory }: {
   fromDirectory?: boolean;
@@ -102,11 +102,11 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
   const [fields, setFields] = useState(initialAssetSourceFields);
   const [previewAddresses, setPreviewAddresses] = useState<string | null>(null);
   const [manualLabel, setManualLabel] = useState("");
-  const [manualClass, setManualClass] = useState<ManualAssetClass | "">("");
+  const [selectedCategory, setCategory] = useState<SourceCategory>();
   const [fromDay, setFromDay] = useState(currentDay ?? "");
-  const bookId = reauthorization ? null : providerId === "manual" ?
-    sourceInvestmentBookId({kind:"manual", manualAssetClass:manualClass || undefined}) :
-    previews.length ? previewBookId(previews[0].provider, previews[0].investmentBookId) : null;
+  const category = selectedCategory ?? bookCategory(previews.length
+    ? previewBookId(previews[0].provider, previews[0].investmentBookId) : null);
+  const bookId = reauthorization ? null : categoryBook(category);
   const enrollment = bookId ? {bookId, fromDay} : undefined;
   const [evmServiceStatus, setEvmServiceStatus] =
     useState<ExternalServiceConfigurationStatus | null>(null);
@@ -170,6 +170,7 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
       return;
     }
     setLongbridgeReady(false);
+    setCategory(undefined);
     setProviderId(id);
     setFromDay(currentDay ?? "");
     setFields(initialAssetSourceFields(providers.find((p) => p.id === id)));
@@ -323,7 +324,7 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
     const response = await fetch("/api/asset-sources/manual", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ label: manualLabel, manualAssetClass: manualClass, enrollment }),
+      body: JSON.stringify({ label: manualLabel, enrollment }),
       signal,
     });
     if (lockOnUnauthorizedResponse(response)) {
@@ -357,6 +358,7 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
           body: JSON.stringify({
             id: current.id,
             provider: current.provider,
+            category: reauthorization ? undefined : category,
             enrollment,
             walletSelection: current.walletAssets
               ?.filter(asset => asset.followed)
@@ -533,8 +535,8 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
 
       {step === "preview" ? (
         <SourcePreviewStep
-          manualClass={manualClass}
-          onManualClass={setManualClass}
+          category={category}
+          onCategory={setCategory}
           bookId={bookId}
           fromDay={fromDay}
           currentDay={currentDay}

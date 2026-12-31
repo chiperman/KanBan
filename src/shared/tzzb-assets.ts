@@ -1,3 +1,4 @@
+import { accountPortfolio } from "@/domain/account-portfolio";
 import { z } from "zod";
 
 export const rejection = z.enum(["absent", "duplicate", "purpose", "hints", "schema"]);
@@ -11,7 +12,13 @@ const balance = z.object({
   confirmed: z.boolean(), readAt: z.number(), uploaded: text, date: text, currency: text, total: text, cash: text,
   available: text, market: text, liability: text, holdings: z.array(holding).nullable(), partial: z.boolean(),
 });
+const dailyValue = z.object({ amount: z.string(), currency: z.string() });
 const account = z.object({
+  portfolio: accountPortfolio.optional(),
+  ranges: z.array(z.object({
+    bookId: z.enum(["us-stocks", "a-shares", "crypto"]), fromDay: z.iso.date(), toDay: z.iso.date().nullable(),
+    initial: dailyValue.optional(), values: z.record(z.iso.date(), dailyValue),
+  })).optional(),
   key: z.uuid(), kind: z.string(), name: text,
   issue: z.enum(["missing", "unsupported", "failed", "mismatch", "conflict", "older", "incomplete", "unlisted", ...rejection.options]).nullable(),
   balance: balance.nullable(),

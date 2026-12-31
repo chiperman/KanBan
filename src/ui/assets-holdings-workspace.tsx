@@ -10,6 +10,7 @@ import type { SourceTrendEntry } from "@/domain/daily-trend-observations";
 import { decimalCompare } from "@/domain/decimal";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { PortfolioData } from "@/server/portfolio";
+import { currentPortfolio } from "@/domain/current-portfolio";
 import { buildTotalValuation, compareNullableDecimalDescending } from "@/domain/valuation";
 import { AssetFinancialValue, assetTotalTransition } from "./asset-financial-value";
 import { createHoldingSearch } from "./asset-holding-display";
@@ -43,7 +44,6 @@ type AssetsProps = {
   currentDay: string;
   liveSources: WorkbenchSource[];
   members: PortfolioData["members"];
-  bookHistory: PortfolioData["bookHistory"];
   manualRecords: ManualAssetRecord[];
   sources: WorkbenchSource[];
   profitColorScheme: ProfitColorScheme;
@@ -110,7 +110,7 @@ function aboveThreshold({ value }: Valued) {
   return value === null || decimalCompare(value.replace(/^-/, ""), "10") >= 0;
 }
 
-function CurrentAssets({ nav, connection, sources, manualRecords, members, bookHistory, liveSources, profitColorScheme: scheme, currentDay }: AssetsProps & { connection: ReturnType<typeof useTzzbConnection>; nav: ReturnType<typeof useHoldingsNavigation> }) {
+function CurrentAssets({ nav, connection, sources, manualRecords, members, liveSources, profitColorScheme: scheme, currentDay }: AssetsProps & { connection: ReturnType<typeof useTzzbConnection>; nav: ReturnType<typeof useHoldingsNavigation> }) {
   const params = useSearchParams();
   const { frame, view, saved, back } = nav;
   const [mode, setMode] = useState(saved?.mode ?? "assets");
@@ -137,20 +137,22 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
   const [ascending, setAscending] = useState(saved?.ascending ?? false);
   const [picker, setPicker] = useState(!view && !saved && params.get("picker") === "open");
   const source = liveSources.find(row => row.id === view?.source);
-  const portfolio = useMemo(() => buildTotalValuation(liveSources, currency, "source"), [liveSources, currency]);
-  const totals = new Map(portfolio.groups.map(row => [row.key, row.amount]));
+  const status = connection.state.phase === "connected" ? connection.state.status : null;
+  const scope = useMemo(() => currentPortfolio(liveSources, status, currentDay, visible), [liveSources, status, currentDay, visible]);
+  const portfolio = useMemo(() => scope.value(currency), [scope, currency]);
+  const balances = useMemo(() => buildTotalValuation(liveSources, currency, "source"), [liveSources, currency]);
+  const totals = new Map(balances.groups.map(row => [row.key, row.amount]));
   const accounts = visible ? [...liveSources].sort((a,b) => compareNullableDecimalDescending(totals.get(a.id) ?? null, totals.get(b.id) ?? null)) : liveSources;
   const positions = useMemo(() => positionsFor(liveSources, manualRecords, currentDay, currency),
     [liveSources, manualRecords, currentDay, currency]);
-  // Keep local read-only accounts out of the valuation, FX and history inputs.
-  const status = connection.state.phase === "connected" ? connection.state.status : null;
   const local = status?.assets?.accounts ?? [];
   const snapshot = snapshotContext(status);
   const localAccounts = local.map((account, index) => ({
-    account, title: visible && account.name || account.kind + " " + (index + 1),
+    account, category: categoryOf({ kind: "plugin:tzzb", portfolio: account.portfolio }), today: currentDay, title: visible && account.name || account.kind + " " + (index + 1),
     snapshot, messages: visible ? accountDetails(account, currentDay, snapshot) : [],
   }));
   const options = localAccounts.map(({ account, title }) => ({
+    kind: "plugin:tzzb" as const, portfolio: account.portfolio,
     id: "tzzb:" + account.key, name: tzzbName + " · " + title,
   }));
   const activeLocal = localAccounts.find(row => row.account.key === view?.local?.key);
@@ -160,14 +162,15 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
   if (validSelection.length !== selected.length) setSelected(validSelection);
   const base = useMemo(() => !directory && selected.length
     ? liveSources.filter(row => selected.includes(row.id)) : liveSources, [directory, selected, liveSources]);
-  if (category && !base.some(row => categoryOf(row) === category)) setCategory(null);
+  const types = [...base, ...options.filter(row => directory || !selected.length || selected.includes(row.id))];
+  const classified = types.filter(row => row.portfolio?.included ?? row.kind !== "plugin:tzzb");
+  if (category && !classified.some(row => categoryOf(row) === category)) setCategory(null);
   const eligible = useMemo(() => !directory && category
     ? base.filter(row => categoryOf(row) === category) : base, [directory, category, base]);
-  // 账户和类型分别决定分布与占比分母，汇率仍取自整个组合。
-  const distribution = useMemo(() => base === liveSources ? portfolio
-    : buildTotalValuation(base, currency, "source", liveSources), [base, liveSources, portfolio, currency]);
-  const filtered = useMemo(() => eligible === base ? distribution
-    : buildTotalValuation(eligible, currency, "source", liveSources), [eligible, base, distribution, currency, liveSources]);
+  const distribution = useMemo(() => directory || !selected.length ? portfolio
+    : scope.value(currency, new Set(selected)), [directory, selected, currency, portfolio, scope]);
+  const filtered = !directory && category
+    ? scope.value(currency, new Set(types.filter(row => categoryOf(row) === category).map(row => row.id))) : distribution;
   const allGroups = useMemo(() => groupPositions(positions), [positions]);
   const scoped = useMemo(() => {
     if (source) return positions.filter(row => row.source.id === source.id);
@@ -200,16 +203,19 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
     !source && visible && small && "隐藏小额",
   ].filter(Boolean).join(" · ");
   const matching = !directory && (!!query.trim() || (visible && small));
-  const total = matching ? sumKnown(groups.map(row => row.value)) : filtered.missingConversion ? null : filtered.amount;
   const basis = filtered.incomplete || filtered.missingConversion ? null : filtered.amount;
   const tableScope = JSON.stringify([source?.id,selected,category,search,small,visible,ascending]);
   const terms = (directory ? directoryQuery : query).toLowerCase().split(/\s+/).filter(Boolean);
-  const localRows = localAccounts.filter(({ account }, i) => {
-    if (view || (!directory && ((category && category !== "证券") || (selected.length && !selected.includes(options[i].id))))) return false;
-    return !directory || terms.every(word => (options[i].name + " " + account.kind + " 证券 投资账本").toLowerCase().includes(word));
+  const localRows = localAccounts.filter(({ account, category: type }, i) => {
+    if (view || (!directory && ((category && category !== type) || (selected.length && !selected.includes(options[i].id))))) return false;
+    return !directory || terms.every(word => (options[i].name + " " + account.kind + " " + type + " 投资账本").toLowerCase().includes(word));
   });
   const extra = directory ? [] : localRows.flatMap(row => localPositions(row, terms, visible, currency))
     .filter(row => !visible || !small || aboveThreshold(row));
+  const total = matching ? sumKnown([
+    ...groups.filter(row => row.sources[0].portfolio?.included !== false).map(row => row.value),
+    ...extra.filter(row => row.holding && row.local.account.portfolio?.included).map(row => row.value),
+  ]) : filtered.missingConversion ? null : filtered.amount;
   const combined = extra.length ? [...groups, ...extra] : groups;
   if (visible && extra.length) combined.sort(byValue);
   const holdingsTable = useHoldingsTable(combined, tableScope, saved?.table);
@@ -239,10 +245,10 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
   const paused = usePausedQuotes();
   const includesPaused = visible && (matching ? groups.flatMap(group => group.parts) : scoped).some(row =>
     row.holding && row.value !== null && paused.get(row.source.id)?.has(row.holding.symbol));
-  const showTotal = (directory || !tzzbOnly) && eligible.length > 0 && (!matching || groups.length > 0 || !extra.length);
+  const showTotal = types.length > 0 && (directory || !tzzbOnly || total !== null);
   const totalLabel = matching ? (extra.length ? "组合匹配市值" : "匹配市值")
     : !directory && (selected.length || category) ? (extra.length ? "组合筛选合计" : "筛选合计")
-    : local.length ? "组合总额" : "资产总额";
+    : "总资产";
   const count = groups.length + extra.filter(row => row.holding).length;
   const table = <div className="slim-section">
     <header className="slim-row">
@@ -267,7 +273,7 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
         <VibeIcon name="arrow-left" />{parentName}
       </VibeButton>}
     {((source && !view?.position) || (activeLocal && !view?.local?.holding)) && <VibeLink prefetch={false}
-      href={(activeLocal ? "/asset-sources/tzzb?from=assets" : "/asset-sources/" + encodeURIComponent(source!.id) + "?view=manage") +
+      href={(activeLocal ? "/asset-sources/tzzb?from=assets&account=" + activeLocal.account.key : "/asset-sources/" + encodeURIComponent(source!.id) + "?view=manage") +
         "&returnTo=" + encodeURIComponent("/assets?" + params.toString())}
       variant="outline"><VibeIcon name="sliders" />账户设置</VibeLink>}
   </div>;
@@ -277,15 +283,15 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
       {view.local ? activeLocal ? <LocalDetail row={activeLocal} selected={view.local.holding} today={currentDay}
         visible={visible} onVisit={onLocal} /> : <p className="slim-empty">当前快照中没有这个账户。</p> :
         position && entry ? <PositionView {...common} group={position} entry={entry} back={back} context={context}
-        total={portfolioTotal} focus={view.focus} onFocus={focus => { view.focus = focus; }}
+        total={position.sources[0].portfolio?.included === false ? null : portfolioTotal} focus={view.focus} onFocus={focus => { view.focus = focus; }}
         viewport={frame.candle} onViewportChange={next => { frame.candle = next; }} /> :
         !source || view.position ? <p className="slim-empty">当前快照中没有这项资产。</p> :
         <AccountView source={source} sources={accounts} snapshot={sources} manualRecords={manualRecords}
-          members={members} trendHistory={bookHistory[source.id]} visible={visible} currency={currency} scheme={scheme} currentDay={currentDay}
+          members={members} visible={visible} currency={currency} scheme={scheme} currentDay={currentDay}
           trend={frame.trend} onTrendChange={next => { frame.trend = next; }}
           count={allGroups.filter(group => group.sources.some(row => row.id === source.id)).length}
           onSource={id => onSource(id,true)} total={totals.get(source.id)}
-          share={visible ? share(totals.get(source.id) ?? null, portfolioTotal)?.label : undefined}>
+          share={visible && source.portfolio?.included !== false ? share(totals.get(source.id) ?? null, portfolioTotal)?.label : undefined}>
           {table}
         </AccountView>}
     </> : <>
@@ -307,11 +313,12 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
             {(!matching && filtered.incomplete) && "（估值不完整）"}{includesPaused && " · 含停更报价"}</small>
             <AssetGlobalRefreshControl sources={eligible} currentDay={currentDay} onSource={onSource} hideSourceNames={!visible} />
           </div>
+          {visible && !matching && !scope.accounts.length && !scope.unavailable.size && <small>暂无计入总资产的账户</small>}
           <div><AssetFinancialValue>{!visible ? "••••••" : total == null ? "—" :
             <VibeLiveCounter value={formatAssetAmount(total)} animate transition={assetTotalTransition(currency)} />}</AssetFinancialValue></div>
         </div>}
         {directory ? <VibeSearchField label="搜索账户" fieldId="account-directory-query" hideLabel placeholder="搜索账户"
-          value={directoryQuery} onValueChange={setDirectoryQuery} /> : <CategoryStrip sources={base} selected={category} onChange={setCategory} valuation={distribution} visible={visible} />}
+          value={directoryQuery} onValueChange={setDirectoryQuery} /> : <CategoryStrip sources={classified} selected={category} onChange={setCategory} valuation={distribution} visible={visible} />}
       </div>}
       {liveSources.length || connection.state.phase !== "idle" ? directory ?
         <AccountDirectory sources={accounts} local={localRows} groups={allGroups} manualRecords={manualRecords}

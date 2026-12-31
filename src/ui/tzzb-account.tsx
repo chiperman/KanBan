@@ -13,6 +13,8 @@ import { tzzbHref } from "./tzzb-overview";
 import { useTzzbConnection } from "./tzzb-connection";
 import { formatShanghaiDateTime } from "./shanghai-date-time";
 import { VibeButton, VibeLink } from "./vibe/vibe-button";
+import { useWorkbenchDisplayPreferences } from "./workbench-display-preferences";
+import { AccountPortfolioForm } from "./account-portfolio-form";
 import { VibeDisclosure } from "./vibe/vibe-disclosure";
 import { VibeIcon } from "./vibe/vibe-icon";
 import { VibeNotice } from "./vibe/vibe-notice";
@@ -138,7 +140,7 @@ function TzzbSetup({ connection, back, allowRenewal }: {
         </div>
         {confirming ? <>
           <p>请在 5 分钟内完成授权。在同花顺官网核对应用名 <strong>{tzzbClientName}</strong>，确认「仅限读取」后点「同意并连接」。</p>
-          <p>同花顺的只读授权覆盖电脑端全部已同步数据。KanBan 将同步各账户余额、持仓和来源日期，加密保存在本机，在来源管理、资产页和总览独立展示，不计入组合。</p>
+          <p>同花顺的只读授权覆盖电脑端全部已同步数据。KanBan 将同步各账户余额、持仓和来源日期，加密保存在本机，在来源管理、资产页和总览展示。你可以逐户选择投资分类和是否计入本机总资产。</p>
           <GrantChoice allowed={allowRenewal} renewable={renewable} onChange={setOptIn} disabled={!!pending || !!progress} />
         </> : <TzzbInstructions />}
         {state.phase === "error" && <VibeNotice
@@ -169,6 +171,7 @@ function TzzbSetup({ connection, back, allowRenewal }: {
 
 export function TzzbConnection({ status: initial, allowRenewal, from }: Props) {
   const connection = useTzzbConnection(initial);
+  const { showSensitiveInfo } = useWorkbenchDisplayPreferences();
   const { state, pending, perform } = connection;
   const [renew, setRenew] = useState<string>();
   const [optIn, setOptIn] = useState(false);
@@ -189,6 +192,8 @@ export function TzzbConnection({ status: initial, allowRenewal, from }: Props) {
 
   const { status } = state;
   const deadline = status.refreshUntil ?? status.accessUntil;
+  const accountKey = params.get("account");
+  const single = status.assets?.accounts.find(account => account.key === accountKey);
   const working = !!pending || !!status.running || !!connection.progress || operation.blocked;
   const needsAuthorization = needsTzzbAuthorization(status.issue);
   const verifying = pending === "verify" || status.running === "verify";
@@ -207,8 +212,14 @@ export function TzzbConnection({ status: initial, allowRenewal, from }: Props) {
               <div><dt>来源类型</dt><dd>同花顺投资账本 · MCP</dd></div>
               <div><dt>管理范围</dt><dd>{scope}</dd></div>
             </dl>
+            {status.assets?.accounts.map((account, index) => (!single || single === account) && <section className="slim-section" key={account.key}>
+              <h3>{showSensitiveInfo && account.name || account.kind + " " + (index + 1)}</h3>
+              <AccountPortfolioForm source={{ id: "tzzb", kind: "plugin:tzzb", portfolio: account.portfolio }}
+                local={{ key: account.key, revision: status.revision ?? "", reload: () => void perform("status") }}
+                busy={working || !status.revision} />
+            </section>)}
             {!status.cleanupPending && <>
-              <p>断开、恢复、重新授权和删除均对全部账户生效。同花顺快照不计入组合和收益账本。</p>
+              <p>断开、恢复、重新授权和删除均对全部账户生效。已归类的账户在本机收益页按账本汇总。</p>
               <div className="asset-source-detail__metadata-actions">
                 <VibeLink href={tzzbHref} variant="outline" prefetch={false}>查看持仓</VibeLink>
               </div>
@@ -223,7 +234,7 @@ export function TzzbConnection({ status: initial, allowRenewal, from }: Props) {
               已移除全部本机快照，凭证清理与授权撤销尚未确认。请检查本机存储后再次确认永久删除，并核对同花顺授权。
               <CheckAuthorizedApps />
             </VibeNotice> : <>
-              {status.snapshotInvalid && <VibeNotice role="alert" tone="warning">本机快照无法读取，已暂停同步。请先检查备份。重新授权将替换全部快照。</VibeNotice>}
+              {status.snapshotInvalid && <VibeNotice role="alert" tone="warning">本机快照无法读取，已暂停同步。请先检查备份。重新授权将替换全部快照，请重新确认各账户的计入选择。</VibeNotice>}
               <ConnectionFeedback status={status} connection={connection} />
               <dl>
                 <div><dt>只读权限</dt><dd>账户读取，持仓读取</dd></div>
@@ -247,10 +258,10 @@ export function TzzbConnection({ status: initial, allowRenewal, from }: Props) {
           disabled={!!pending || !!status.running || !!connection.progress || !status.revision}
           hideConnectionAction={status.cleanupPending} disconnected={!!status.paused} restoreDisabled={needsAuthorization}
           disconnectImpact={"暂停" + scope + "的同步。保留授权、余额与持仓快照，授权到期后需重新授权。"}
-          deleteImpact={status.cleanupPending ? "继续移除整份授权的本机凭证并申请撤销。已移除的快照不会恢复。" : "永久删除" + scope + "的本机余额和持仓快照、连接凭证，并申请撤销授权。同花顺平台数据保留。"} />
+          deleteImpact={status.cleanupPending ? "继续移除整份授权的本机凭证并申请撤销。已移除的快照不会恢复。" : "永久删除" + scope + "的本机余额、持仓快照、分类记录和连接凭证，并申请撤销授权。同花顺平台数据保留。"} />
       </div>
       {renew && renew === status.revision && <VibeDialog title="重新授权 TZZB MCP？" titleId="tzzb-reauthorize" onClose={() => setRenew(undefined)}
-        description={`请在同花顺官网核对 ${tzzbClientName} 和「仅限读取」。验证后将替换原授权和本机资产快照，重新同步全部账户。`}
+        description={`请在同花顺官网核对 ${tzzbClientName} 和「仅限读取」。验证后将替换原授权和本机资产快照，清除同花顺的本机分类和日余额记录，重新同步后需逐户重新选择分类和是否计入总资产。`}
         actions={<>
           <VibeButton type="button" variant="text" onClick={() => setRenew(undefined)}>取消</VibeButton>
           <VibeButton type="button" variant="primary" disabled={working}

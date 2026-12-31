@@ -27,6 +27,10 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
     return this.database.setAssetCardHidden(sourceId, hidden);
   }
 
+  async setAccountPortfolio(sourceId: string, value: import("@/domain/account-portfolio").AccountPortfolio): Promise<void> {
+    await this.database.setAccountPortfolio(sourceId, value);
+  }
+
   setDisplayName(sourceId: string, displayName: string): Promise<void> {
     return this.database.setAssetSourceDisplayName(
       sourceId,

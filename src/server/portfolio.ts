@@ -5,7 +5,6 @@ import {
   findBookVoidCheck,
   INVESTMENT_BOOKS,
   linkedFundingRecordIds,
-  manualSourceBookAssetHistory,
 } from "@/domain/investment-books";
 import { trendRangeBounds } from "@/domain/investment-performance-trend";
 import { latestBalanceReview, parseManualAssetRecordDay } from "@/domain/manual-asset-records";
@@ -115,8 +114,6 @@ export async function readPortfolio(
     currentDay, sources, manualRecords, profitColorScheme, revision: inputs?.history.revision ?? revision(common),
     registration: assetRefreshRegistration(refresh, stored),
     members: state.members,
-    bookHistory: Object.fromEntries(sources.filter(source => source.kind === "manual").map(source =>
-      [source.id, manualSourceBookAssetHistory({ state, source, currentDay })])),
     overview: inputs && entry !== "performance" ? await overviewData(services, inputs, recent) : undefined,
     performance: inputs && entry !== "overview" ? await performanceData(services, inputs, query, calendar) : undefined,
   };

@@ -1,10 +1,10 @@
 import { useState } from "react";
 
-function unchanged<Value extends string>(value: Value): Value {
+function unchanged<Value extends string | boolean | undefined>(value: Value): Value {
   return value;
 }
 
-export function useSourceSettingDraft<Value extends string>(
+export function useSourceSettingDraft<Value extends string | boolean | undefined>(
   receivedValue: Value,
   normalize: (value: Value) => Value = unchanged,
 ) {

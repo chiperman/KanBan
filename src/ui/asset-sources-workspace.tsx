@@ -64,10 +64,13 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
 
   const connection = useTzzbConnection();
   const hasTzzb = connection.state.phase !== "idle";
+  const local = connection.state.phase === "connected" ? connection.state.status.assets?.accounts : undefined;
+  const localTypes = new Set(local?.map(account => account.portfolio?.category ?? "未归类"));
+  const localGroup = localTypes.size > 1 ? "多类账户" : local?.[0]?.portfolio?.category ?? "未归类";
   const manualCount = rows.filter(row => row.source.kind === "manual").length;
   const key = searchKey(query);
   const showTzzb = hasTzzb && (filter === "all" || filter === "onDemand") &&
-    searchKey(tzzbName + " MCP 投资账本 按需同步 证券账户").includes(key);
+    searchKey([tzzbName, "MCP 投资账本 按需同步", localGroup, ...localTypes].join(" ")).includes(key);
   const visible = filter === "onDemand" ? [] : rows.filter(({ source, name, type, provider, method, group }) =>
     (filter === "all" || (source.kind === "manual") === (filter === "manual")) &&
     searchKey([name, type, provider, method, group].join(" ")).includes(key));
@@ -130,7 +133,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
                 </thead>
                 {accountGroups.map(group => {
                   const accounts = visible.filter(row => row.group === group);
-                  const includeTzzb = showTzzb && group === "证券账户";
+                  const includeTzzb = showTzzb && group === localGroup;
                   if (!accounts.length && !includeTzzb) return null;
                   return <tbody key={group}>
                     <tr className="source-directory__group"><th colSpan={8} scope="rowgroup">{group} <small>{accounts.length + Number(includeTzzb)}</small></th></tr>
@@ -143,7 +146,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
                       return (
                         <tr key={source.id}>
                           <td data-label="账户"><VibeLink variant="text" className="source-directory__name" href={href} aria-label={name} wrap>
-                            <SourceSymbol source={source} /><span>{name}{name !== type && <small>{type}</small>}</span>
+                            <SourceSymbol source={source} /><span>{name}{name !== type && <small>{type}{source.portfolio?.included === false && " · 未计入总资产"}</small>}</span>
                           </VibeLink></td>
                           <td data-label="数据来源">{provider}{method && <small>{method}</small>}</td>
                           <td data-label="连接状态">

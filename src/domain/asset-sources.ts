@@ -5,6 +5,7 @@ import type { AssetSourceSyncState } from "@/domain/asset-sync";
 
 /** 外部资产来源的持久化摘要；凭证正文永不进入这个接口。 */
 export interface AssetSourceSummary {
+  portfolio?: import("./account-portfolio").AccountPortfolio;
   id: string;
   kind: AssetSourceKind;
   /** 持久化业务归属；null 为未归属。缺省仅供旧来源迁移，不依赖插件安装状态。 */

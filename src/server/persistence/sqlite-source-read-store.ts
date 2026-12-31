@@ -1,3 +1,5 @@
+import { bookCategory } from "@/domain/account-portfolio";
+import type { InvestmentBookId } from "@/domain/source-investment-book";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import { normalizeIgnoredAssetKeys, withEffectiveEvmSnapshot } from "@/domain/evm-token-preferences";
 import type { BookMemberSource } from "@/domain/investment-books";
@@ -7,6 +9,9 @@ import type { SqliteRow } from "@/server/persistence/contracts";
 import { migrateAssetSource } from "@/server/persistence/migrations";
 import type { AssetSourceSummary, ManualAssetClass, ManualAssetRecord, SourceConnection } from "@/server/ports";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+
+const sourceQuery = `SELECT s.*, p.included FROM asset_sources s
+  LEFT JOIN account_inclusion p ON p.source_id = s.id`;
 
 function decodeSourceKind(kind: unknown) {
   if (!isPersistedAssetSourceKind(kind)) throw new Error("资产来源类型无效或不受支持");
@@ -29,6 +34,9 @@ function decodeSource(row: SqliteRow, snapshot: SqliteRow, sync: SqliteRow): Ass
   );
   return withEffectiveEvmSnapshot(migrateAssetSource({
     ...decodeConnection(row),
+    ...(row.included == null ? {} : {
+      portfolio: { category: bookCategory(row.investment_book_id as InvestmentBookId | null), included: row.included === 1 },
+    }),
     investmentBookId: row.investment_book_id ?? null,
     label: row.label as string,
     ...(typeof row.display_name === "string"
@@ -95,7 +103,7 @@ export class SqliteSourceReadStore {
   }
 
   sourceById(id: string) {
-    const row = this.database.prepare("SELECT * FROM asset_sources WHERE id = ?").get(id) as SqliteRow | undefined;
+    const row = this.database.prepare(sourceQuery + " WHERE s.id = ?").get(id) as SqliteRow | undefined;
     if (!row) return undefined;
     const snapshot = this.database.prepare("SELECT * FROM asset_source_snapshots WHERE source_id = ?").get(id) as SqliteRow | undefined;
     const sync = this.database.prepare("SELECT * FROM asset_source_sync_states WHERE source_id = ?").get(id) as SqliteRow | undefined;
@@ -131,7 +139,7 @@ export class SqliteSourceReadStore {
 
   listSourcesSync(detailSourceId?: string): AssetSourceSummary[] {
     const rows = this.database
-      .prepare("SELECT * FROM asset_sources ORDER BY position")
+      .prepare(sourceQuery + " ORDER BY s.position")
       .all() as SqliteRow[];
     // 保留全局汇率与注册元数据，但详情查询不解码无关来源持仓。
     const snapshots = this.database.prepare(detailSourceId === undefined
