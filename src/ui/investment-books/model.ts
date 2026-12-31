@@ -114,6 +114,7 @@ export function buildBookValuePoints(
       events: funding.byDay.get(day),
       inferred: inferred || undefined,
       manualRecordDay: manual?.day,
+      referenceFromDay: manual?.day ?? row?.estimateFromDay,
       observed: !!row && !inferred && estimate === undefined,
       status: estimate !== undefined ? "expired" as const
         : inferred || amount == null ? "incomplete" as const : "complete" as const,

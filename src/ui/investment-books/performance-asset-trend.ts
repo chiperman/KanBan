@@ -9,22 +9,18 @@ type Funding = ReturnType<typeof buildBookChartFunding>;
 
 function bookAssetPoints({ ledger }: InvestmentIndex, days: string[], funding: Funding) {
   const carryLimit = createBookCarryLimit(ledger.members, ledger.scopeChanges);
-  const complete = ledger.points.filter(point => point.total !== null);
   const flows = ledger.records.filter(row => row.kind === "deposit" || row.kind === "withdrawal")
     .map(row => row.day).sort();
-  let valuation = 0;
   let flow = 0;
   return buildBookValuePoints(ledger, days, funding).map(point => {
-    const { day, amount, manualRecordDay, status } = point;
+    const { day, amount, manualRecordDay, referenceFromDay, status } = point;
     if (amount === null) return { ...point, reference: false };
     if (status === "complete" && !manualRecordDay) return { ...point, reference: false };
-    while (complete[valuation + 1]?.day <= day) valuation++;
     while (flows[flow + 1] <= day) flow++;
-    const previous = manualRecordDay ?? complete[valuation]?.day;
-    const until = previous && carryLimit(previous);
-    // 估值沿用没有计入后续资金或范围变化。资金本身也不能补做估值。
-    const usable = !!previous && previous < day && (!until || day < until) &&
-      !(flows[flow] > previous && flows[flow] <= day);
+    const until = referenceFromDay && carryLimit(referenceFromDay);
+    // 分项沿用按最早的来源记录日检查，不能借用更晚的整账估值日期。
+    const usable = !!referenceFromDay && referenceFromDay <= day && (!until || day < until) &&
+      !(flows[flow] > referenceFromDay && flows[flow] <= day);
     return { ...point, amount: usable ? amount : null, reference: usable };
   });
 }

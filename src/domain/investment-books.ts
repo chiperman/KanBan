@@ -588,12 +588,14 @@ export type BookValuation = {
   basis: string;
   usesBookTotal?: true;
   estimate?: string;
+  /** 参考估值所用的最早记录日，供资金和范围边界核对。来源估算没有可核对的记录日。 */
+  estimateFromDay?: string;
   automatic?: { amount: string; at?: string; historyBasis?: CryptoBasis };
   record?: BookRecord;
   assetAction?: "补录" | "更新资产" | "修改";
 };
 
-type AutomaticValue = Pick<BookValuation, "day" | "amount" | "estimate"> & {
+type AutomaticValue = Pick<BookValuation, "day" | "amount" | "estimate" | "estimateFromDay"> & {
   syncedAt?: string;
   marketClose?: "official" | "pending";
   historyBasis?: CryptoBasis;
@@ -720,7 +722,7 @@ export function automaticBookValues(
   const { roster, daily, firstValuation, observed } = bookObservations(bookId, members, observations, records, historyDays, !!throughDay);
   if (!firstValuation && !daily.size && (!roster.length || !observed.size)) return [];
   const values: AutomaticValue[] = [];
-  const previous = new Map<string, string>();
+  const previous = new Map<string, { amount: string; day: string }>();
   function collect(day: string, byId?: ScopedObservations[number]["byId"]) {
     const amounts: string[] = [];
     let missing = 0;
@@ -728,6 +730,7 @@ export function automaticBookValues(
     let bookObserved = false;
     let historyBasis: CryptoBasis | undefined;
     let hasEstimated = false;
+    let carriedFrom: string | undefined;
     let syncedAt: string | undefined;
     const settlements = daily.get(day);
     const sourceId = bookId === "us-stocks" && dailyAssetSourceId(roster, day);
@@ -744,7 +747,7 @@ export function automaticBookValues(
       if (member.confirmed && amount != null) {
         amounts.push(amount);
         if (throughDay) {
-          previous.set(member.sourceId, amount);
+          previous.set(member.sourceId, { amount, day });
           const time = marketClose === "official" ? row?.capturedAt : settlement?.recordedAt ?? row?.capturedAt;
           if (time && (!syncedAt || compareObservationTimes(time, syncedAt) > 0)) syncedAt = time;
         }
@@ -753,9 +756,16 @@ export function automaticBookValues(
         missing++;
         if (throughDay) {
           const estimate = member.confirmed && row?.historyBasis === "estimated" ? row.total.USD : null;
-          if (estimate != null) hasEstimated = true;
-          const last = estimate ?? previous.get(member.sourceId);
-          if (last !== undefined) amounts.push(last);
+          if (estimate != null) {
+            hasEstimated = true;
+            amounts.push(estimate);
+          } else {
+            const last = previous.get(member.sourceId);
+            if (last) {
+              amounts.push(last.amount);
+              if (!carriedFrom || last.day < carriedFrom) carriedFrom = last.day;
+            }
+          }
         }
       }
       if (!throughDay && missing && bookObserved) break;
@@ -773,7 +783,7 @@ export function automaticBookValues(
     else values.push({
       day, amount: null, ...(marketClose && { marketClose }),
       ...(throughDay && amounts.length === fresh + missing && { estimate: decimalAdd(...amounts),
-        ...(hasEstimated && { historyBasis: "estimated" as const }) }),
+        ...(hasEstimated ? { historyBasis: "estimated" as const } : carriedFrom && { estimateFromDay: carriedFrom }) }),
       ...(!bookObserved && { unobserved: true }),
       ...(throughDay && !fresh && { missingAll: true }),
     });
@@ -877,7 +887,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
         basis, assetAction: "修改" });
     }
     const closes = new Map<string, "official" | "pending">();
-    for (const { day, amount, estimate, missingAll, syncedAt, historyBasis, marketClose } of input.automaticValues) {
+    for (const { day, amount, estimate, estimateFromDay, missingAll, syncedAt, historyBasis, marketClose } of input.automaticValues) {
       if (day > currentDay) continue;
       if (marketClose) closes.set(day, marketClose);
       const historyGap = marketClose !== "official" && !acceptsAutomatic(day) && !explicit.has(day);
@@ -889,7 +899,9 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
           : historyBasis === "estimated" ? "含来源估算，仅供参考"
           : estimate === undefined ? "数据不完整"
           : missingAll ? "数据不完整，沿用上次金额" : "数据不完整，部分沿用上次金额";
-        totals.set(day, { day, amount: null, basis, assetAction: "补录", ...(reference !== undefined && { estimate: reference }) });
+        const referenceDay = amount !== null ? day : estimateFromDay;
+        totals.set(day, { day, amount: null, basis, assetAction: "补录",
+          ...(reference !== undefined && { estimate: reference }), ...(referenceDay && { estimateFromDay: referenceDay }) });
       }
     }
     if (needsToday && (acceptsAutomatic(currentDay) || todayRecord)) {
@@ -948,7 +960,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
         if (prior?.amount != null && row?.amount == null && (!partial || row.estimate === undefined) &&
             (!until || day < until)) {
           const basis = partial ? `数据不完整，沿用 ${prior.day} 整账金额` : "数据不完整，沿用上次金额";
-          totals.set(day, { day, amount: null, estimate: prior.amount, basis, assetAction: "补录" });
+          totals.set(day, { day, amount: null, estimate: prior.amount, estimateFromDay: prior.day, basis, assetAction: "补录" });
         } else {
           lastRecord = row?.record ? row : undefined;
         }
@@ -1071,7 +1083,8 @@ function analyzeBookLedger(
   ledger: Ledger,
   state: BookViewState,
   funding = bookFunding(ledger, state.unassignedLegacyIds.length > 0),
-  history?: (Pick<BookPoint, "day" | "total" | "netInvestment" | "basis"> & { estimate?: string })[],
+  history?: (Pick<BookPoint, "day" | "total" | "netInvestment" | "basis"> &
+    Pick<BookValuation, "estimate" | "estimateFromDay">)[],
 ) {
   const { book, members, opening, records, scopeChanges, valuations, historyComparison } = ledger;
   const firstRecordDay = records.reduce<string | null>((day, row) =>
@@ -1082,12 +1095,13 @@ function analyzeBookLedger(
     ? (firstRecordDay < firstAssetPointDay ? firstRecordDay : firstAssetPointDay)
     : firstRecordDay ?? firstAssetPointDay;
   // 历史点是区间计算的输入。仅为当前值和摘要计算自期初以来的累计盈亏与收益率。
-  const points = valuations.map(({ day, amount, basis, estimate }, index) => {
+  const points = valuations.map(({ day, amount, basis, estimate, estimateFromDay }, index) => {
     const prior = history?.[index];
-    if (prior?.day === day && prior.total === amount && prior.basis === basis && prior.estimate === estimate) return prior;
+    if (prior?.day === day && prior.total === amount && prior.basis === basis &&
+      prior.estimate === estimate && prior.estimateFromDay === estimateFromDay) return prior;
     return {
       day, total: amount, netInvestment: funding.point(day, null).netInvestment,
-      basis, ...(estimate !== undefined && { estimate }),
+      basis, ...(estimate !== undefined && { estimate }), ...(estimateFromDay && { estimateFromDay }),
     };
   });
   function cumulative(point: typeof points[number] | undefined) {
