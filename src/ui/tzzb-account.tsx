@@ -14,7 +14,7 @@ import { SourceFlowSteps } from "./asset-source/flow-steps";
 import { SourceSymbol } from "./source-symbol";
 import { TzzbGuideButton, TzzbInstructions, tzzbManagement } from "./tzzb-guide";
 
-const time = (ms: number) => formatShanghaiDateTime(new Date(ms));
+const time = (ms: number) => formatShanghaiDateTime(new Date(ms), "second");
 type Connection = ReturnType<typeof useTzzbConnection>;
 
 function CheckAuthorizedApps() {
@@ -60,7 +60,7 @@ function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connec
   return <>
     {status.previousRevocationUnconfirmed &&
       <VibeNotice role="alert" tone="warning">此前授权的撤销结果未确认。请核对多余授权，保留当前连接。<CheckAuthorizedApps /></VibeNotice>}
-    {issue && authorization?.phase !== "error" &&
+    {issue && connection.pending !== "verify" && (authorization?.phase !== "error" || authorization.issue !== issue) &&
       <VibeNotice role="alert" tone="warning">{previewIssues[issue]}
       {issue === "revokeLocal" && <CheckAuthorizedApps />}
     </VibeNotice>}
@@ -158,11 +158,13 @@ export function TzzbConnection({ status: initial, from }: Props) {
   const deadline = status.refreshUntil ?? status.accessUntil;
   const working = !!pending || !!status.running || !!connection.progress;
   const needsAuthorization = needsTzzbAuthorization(status.issue);
+  const verifying = pending === "verify" || status.running === "verify";
+  const heading = verifying ? "正在验证连接…" : state.verified ? "连接验证通过" : tzzbEntry(status).label;
   return (
     <section className="asset-source-flow tzzb-setup" aria-label="管理连接">
       <WorkbenchPageHeader title="同花顺 TZZB MCP" actions={<TzzbGuideButton />} />
       <section className="asset-source-flow__panel">
-        <h2 role="status">{tzzbEntry(status).label}</h2>
+        <h2 role="status" aria-atomic="true">{heading}</h2>
         <ConnectionFeedback status={status} connection={connection} />
         <p>仅验证 MCP 连接，不读取资产。{!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
         {status.lastVerifiedAt && <p>上次验证通过 {time(status.lastVerifiedAt)}</p>}
@@ -175,8 +177,9 @@ export function TzzbConnection({ status: initial, from }: Props) {
             <VibeButton type="button" variant={needsAuthorization ? "primary" : "text"} disabled={working}
               onClick={() => setRenew(true)}>重新授权<VibeIcon name="arrow-up-right" /></VibeButton>
             {!needsAuthorization && status.issue !== "revokeLocal" && status.issue !== "storage" &&
-              <VibeButton type="button" variant="primary" disabled={working} onClick={() => void perform("verify")}>
-                {pending === "verify" || status.running === "verify" ? "验证中…" : "验证连接"}
+              <VibeButton type="button" variant="primary" aria-busy={verifying}
+                disabled={!!status.running || (!!pending && pending !== "status")} onClick={() => void perform("verify")}>
+                {verifying ? "验证中…" : "验证连接"}
               </VibeButton>}
           </div>
         </div>}

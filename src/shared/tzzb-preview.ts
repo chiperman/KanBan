@@ -10,15 +10,15 @@ export function tzzbSite(environment: string) {
 export type TzzbEntry = { manage: boolean; label: string };
 
 export function needsTzzbAuthorization(issue: TzzbIssue | null) {
-  return issue === "reauthorize" || issue === "refreshScope";
+  return issue === "reauthorize" || issue === "refreshScope" || issue === "grantExpired";
 }
 
 export function tzzbEntry(status: TzzbStatus): TzzbEntry {
   const { issue, running, connected } = status;
   const label = running === "disconnect" ? "正在断开" : running === "verify" ? "正在验证" :
     running ? "正在授权" : issue === "storage" ? "连接存储异常" : issue === "revokeLocal" ? "撤销待核对" :
-    !connected ? "未连接" : needsTzzbAuthorization(issue) ? "需重新授权" :
-    issue ? "验证失败" : status.lastVerifiedAt ? "已连接" : "已保存授权，待验证";
+    !connected ? "未连接" : issue === "grantExpired" ? "授权已到期" : needsTzzbAuthorization(issue) ? "需重新授权" :
+    issue === "verificationUnknown" ? "验证结果未确认" : issue ? "验证失败" : status.lastVerifiedAt ? "已连接" : "已保存授权，待验证";
   return { manage: connected || !!running || !!issue, label };
 }
 export type TzzbAuthorization = "connect" | "reauthorize";
@@ -52,6 +52,8 @@ export const previewIssues = {
   consent: "连接设置已变化，请刷新页面后重新确认授权方式。",
   cancelled: "已取消同花顺授权。",
   expired: "授权入口已过期，请重新开始。",
+  grantExpired: "本次授权已到期，请重新授权后再验证连接。",
+  verificationUnknown: "未能确认本次验证结果，请检查网络后重新验证。",
   revokeLocal: "未能确认同花顺端的撤销结果。请在同花顺「已授权应用」核对本次授权。",
   storage: "本机加密凭证不可用。请检查本机数据目录权限和加密密钥，重启服务后再试。",
   refreshScope: "未能核实续期权限，已停止续期。请重新申请短期只读授权。",

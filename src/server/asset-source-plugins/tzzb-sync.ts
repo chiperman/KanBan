@@ -45,7 +45,7 @@ function decode(raw: string): Grant {
 class LocalRuntime {
   readonly store: FileEncryptedSecretStore;
   state = empty();
-  pending?: Promise<void>;
+  pending?: Promise<boolean>;
   ready?: Promise<void>;
 
   constructor(readonly directory: string, readonly reference: string) {
@@ -115,7 +115,7 @@ class LocalTzzbSync {
     const status = { ...this.state };
     const expires = status.refreshUntil ?? status.accessUntil;
     if (expires && expires <= Date.now() && status.issue !== "storage" && status.issue !== "revokeLocal") {
-      status.issue = "reauthorize";
+      status.issue = "grantExpired";
     }
     return status;
   }
@@ -185,10 +185,11 @@ class LocalTzzbSync {
 
   verify() {
     if (this.runtime.pending) return this.runtime.pending;
-    if (!this.state.connected || this.state.running) return Promise.resolve();
+    if (!this.state.connected || this.state.running || this.status().issue === "grantExpired") return Promise.resolve(false);
     this.state.running = "verify";
     this.runtime.pending = this.checkConnection().catch(() => {
       this.state.issue = "storage";
+      return false;
     }).finally(() => {
       this.state.running = null;
       this.runtime.pending = undefined;
@@ -196,13 +197,13 @@ class LocalTzzbSync {
     return this.runtime.pending;
   }
 
-  private async checkConnection() {
+  private async checkConnection(): Promise<boolean> {
     const saved = await this.load();
-    if (!saved) { this.runtime.state = empty(); return; }
-    if (saved === notice || saved.phase !== "active") return;
+    if (!saved) { this.runtime.state = empty(); return false; }
+    if (saved === notice || saved.phase !== "active") return false;
     if (!allowsSavedTzzbGrant(saved.credentials.refresh)) {
       this.state.issue = "reauthorize";
-      return;
+      return false;
     }
     this.state.lastAttemptAt = Date.now();
     let current = saved;
@@ -222,8 +223,13 @@ class LocalTzzbSync {
         await replace({ ...current, credentials, renewedAt: Date.now(), phase: "active" });
       });
       this.state.issue = result;
-      if (!result) this.state.lastVerifiedAt = Date.now();
-      else if (current.phase !== "renewing" && needsTzzbAuthorization(result)) {
+      if (result === null && current.phase === "active") {
+        const completed = Date.now();
+        if ((current.credentials.refreshUntil ?? current.credentials.validUntil) <= completed) return false;
+        this.state.lastVerifiedAt = completed;
+        return true;
+      }
+      if (current.phase !== "renewing" && needsTzzbAuthorization(result)) {
         await replace({ ...current, phase: "reauthorize" });
       }
     } catch {
@@ -233,6 +239,7 @@ class LocalTzzbSync {
       this.state.previousRevocationUnconfirmed = true;
       this.state.issue = "reauthorize";
     }
+    return false;
   }
 
   async disconnect(): Promise<TzzbIssue | null> {
