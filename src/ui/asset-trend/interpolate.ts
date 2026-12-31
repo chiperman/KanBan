@@ -39,6 +39,7 @@ export function useTrendVertices(target: Vertex[], days?: Day[], breakOnMissing 
   const [frame, setFrame] = useState({ points: target, days });
   // 中途切换区间时，从当前屏幕上的顶点继续。首次绘制直接显示真实曲线。
   const current = useRef(frame);
+  const deadline = useRef(0);
   useLayoutEffect(() => {
     const previous = current.current;
     if (previous.points === target && previous.days === days) return;
@@ -47,6 +48,7 @@ export function useTrendVertices(target: Vertex[], days?: Day[], breakOnMissing 
       !days || !previous.days || days.length !== previous.days.length ||
       days.some((day, i) => day.day !== previous.days![i].day) ||
       previous.points.some((point, i) => point.index !== target[i].index))) {
+      deadline.current = 0;
       current.current = { points: target, days };
       setFrame(current.current);
       return;
@@ -57,6 +59,7 @@ export function useTrendVertices(target: Vertex[], days?: Day[], breakOnMissing 
     const from = aligned ? alignTrendVertices(previous.points, target) : previous.points;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     function render(points: Vertex[]) {
+      if (points === target) deadline.current = 0;
       // 区间切换期间的顶点不对应具体日期，不能挂上新数据的资金标记。
       current.current = { points, days: points === target || aligned ? days : undefined };
       setFrame(current.current);
@@ -67,8 +70,11 @@ export function useTrendVertices(target: Vertex[], days?: Day[], breakOnMissing 
       return;
     }
     if (days) render(from);
-    const duration = motionDuration.current;
     const start = performance.now();
+    const end = start + motionDuration.current;
+    // 连续报价追到最新坐标，但不会一次次延后这一轮的结束时间。
+    deadline.current = deadline.current > start ? Math.min(end, deadline.current) : end;
+    const duration = deadline.current - start;
     let request: number;
     function draw(now: number) {
       const t = Math.max(0, (now - start) / duration);

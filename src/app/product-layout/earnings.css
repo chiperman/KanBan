@@ -76,18 +76,20 @@
   width: var(--vibe-space-4);
   height: 0;
   margin: 0;
-  border-top: 2px solid var(--trend-ink);
+  border-top: 2px solid var(--benchmark-swatch-color, var(--trend-ink));
   border-radius: 0;
   background: none;
 }
-.earnings-chart .benchmark-color-swatch--spx { border-top: 2px dashed var(--benchmark-spx); }
-.earnings-chart .benchmark-color-swatch--ndx { border-top: 2px dotted var(--benchmark-ndx); }
-.earnings-chart .investment-performance__benchmark .asset-financial-number {
+.earnings-chart .investment-performance__benchmark-reading {
+  display: inline-block;
   min-width: 6ch;
   text-align: end;
+}
+.earnings-chart .investment-performance__benchmark .asset-financial-number {
   font-size: var(--vibe-type-body-sm);
 }
 .earnings-chart .investment-performance__benchmark-state {
+  margin-block-start: var(--vibe-space-2);
   font:400 var(--vibe-type-caption) var(--f-ui);
   color:var(--secondary);
 }

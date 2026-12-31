@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useId, useMemo, type CSSProperties, type ReactNode } from "react";
 import { Surface } from "recharts";
 import { marketBenchmarkLabel } from "@/domain/market-benchmark";
 import { benchmarkPlot } from "./asset-trend/benchmark-plot";
@@ -14,11 +14,13 @@ import { benchmarkAssetLabel, FUNDING_AXIS_HEIGHT, trendFrame, type AssetTrendCh
 import { TrendTooltip } from "./asset-trend/tooltip";
 import { TrendValueAxis } from "./asset-trend/value-axis";
 import { valuePlot } from "./asset-trend/value-plot";
+import { useTrendEntrance } from "./trend-entrance";
 
 type Plot = NonNullable<ReturnType<typeof benchmarkPlot>> | Exclude<ReturnType<typeof valuePlot>, { empty: unknown }>;
 
-export function AssetTrendChart({ onFirstPlot, reserveSpace, status, ...props }: AssetTrendChartProps & {
-  onFirstPlot?(): void;
+export function AssetTrendChart({ entranceKey, pending, reserveSpace, status, ...props }: AssetTrendChartProps & {
+  entranceKey?: string;
+  pending?: boolean;
   reserveSpace?: boolean;
   status?: ReactNode;
 }) {
@@ -31,45 +33,15 @@ export function AssetTrendChart({ onFirstPlot, reserveSpace, status, ...props }:
     return benchmarkPlot(input) ?? valuePlot(input);
   }, [ariaLabel, benchmark, currency, currentDay, emptyMessage, formatAmount, historicalSeries,
     fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency]);
-  const host = useRef<HTMLDivElement>(null);
-  const [entrance, setEntrance] = useState<"waiting" | "playing" | "done">("waiting");
-  const starts = entrance === "waiting" && !!onFirstPlot && !status && !("empty" in plot) &&
+  const ready = !!entranceKey && !pending && !status && !("empty" in plot) &&
     (hasTrendCurve(plot.values, props.breakOnMissing) ||
       (plot.dataKey === "assets" ? plot.lines.some(line => hasTrendCurve(line.values, false)) :
         !!plot.historical && hasTrendCurve(plot.historical.values, props.breakOnMissing)));
-  const playing = entrance === "playing";
+  const entrance = useTrendEntrance(entranceKey, ready);
   const message = status || ("empty" in plot ? plot.empty : null);
 
-  useLayoutEffect(() => {
-    if (!starts) return;
-    onFirstPlot?.();
-    setEntrance(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "done" : "playing");
-  }, [starts, onFirstPlot]);
-
-  useLayoutEffect(() => {
-    if (!playing) return;
-    // 首屏样式可能先于交互脚本执行，补收已经在 hydration 前结束的动画。
-    const ended = host.current?.getAnimations().some(animation =>
-      "animationName" in animation && animation.animationName === "asset-trend-appear" && animation.playState === "finished");
-    if (ended) {
-      setEntrance("done");
-      return;
-    }
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    function stopIfReduced() {
-      if (motion.matches) setEntrance("done");
-    }
-    stopIfReduced();
-    motion.addEventListener("change", stopIfReduced);
-    return () => motion.removeEventListener("change", stopIfReduced);
-  }, [playing]);
-
   return (
-    <div className={`asset-trend-comparison asset-trend-comparison--${variant}`} ref={host}
-      data-appearing={starts || playing || undefined}
-      onAnimationEnd={event => {
-        if (event.target === event.currentTarget) setEntrance("done");
-      }}>
+    <div className={`trend-entrance asset-trend-comparison asset-trend-comparison--${variant}`} {...entrance}>
       {message && (reserveSpace || status ? <TrendChartPlaceholder options={props}>{message}</TrendChartPlaceholder> : message)}
       {!status && !("empty" in plot) && <>
         {benchmark && !benchmark.returnComparison && (

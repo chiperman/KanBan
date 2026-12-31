@@ -210,7 +210,7 @@ export function DailyOverviewWorkspace({
                   {showSensitiveInfo && " · " + amount(selected.amount) + " " + currency}
                 </span>}
                 expandedDetails={endpoint && showSensitiveInfo && <SnapshotBreakdown {...insight} />}
-                animateOnAppear
+                entranceKey={demoMode ? "overview-demo" : "overview"}
                 animateCurrencyChange
                 title="资产走势"
                 ariaLabel="总资产趋势"

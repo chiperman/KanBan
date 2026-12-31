@@ -74,7 +74,7 @@ export function PositionView({ group, entry, groups, focus, onFocus, context, to
     {item.valuation.status !== "valued" && item.currentPrice && <p>{holdingValuationDetail(item)}</p>}
     {cash && item.cashBalances && <SourceCashBalances balances={item.cashBalances} showSensitiveInfo={visible} formatAmount={formatAssetAmount} />}
   </div>);
-  return <section className="slim-section slim-enter" aria-label="资产详情">
+  return <section className="slim-section" aria-label="资产详情">
     <div className="slim-row">
       <div className="slim-actions"><h1>{label}{holding.name !== label && <small>{holding.name}</small>}</h1>
         <span className="holding-scope" aria-live="polite"><VibeIcon name="holdings" still />{name}</span>

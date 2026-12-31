@@ -84,7 +84,7 @@ function ComparisonPlot({ rows, currentDay, beforeLabel, combined, onSelect, sel
       <div><span>差额</span><strong>{money(cryptoDifference(active), hidden, true)}</strong></div>
       <p>{active.day}<br />{basis(active, combined)}</p>
     </div>
-    <AssetTrendChart ariaLabel="虚拟货币历史导入前后对比，单位美元" points={points}
+    <AssetTrendChart entranceKey="import-comparison" reserveSpace ariaLabel="虚拟货币历史导入前后对比，单位美元" points={points}
       currency="USD" currentDay={currentDay} historicalSeries={historicalSeries}
       isSensitiveHidden={hidden} formatAmount={value => money(value, false)} chartHeight={262}
       onHoverDay={setHover} onSelectDay={day => { if (index.has(day)) onSelect(day); }} selectedDay={selectedDay}

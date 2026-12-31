@@ -9,7 +9,7 @@ import { AssetGlobalRefreshControl } from "../asset-refresh-controls";
 import { AssetTrendPanel, AssetTrendRangeControls, type AssetTrendRangeSelection } from "../asset-trend-panel";
 import { useTrendSelection, dateSpan } from "../asset-trend/selection";
 import { useInvestmentBookBenchmarkComparison } from "../market-benchmark";
-import { MarketBenchmarkControls } from "../market-benchmark-controls";
+import { MarketBenchmarkControls, MarketBenchmarkFeedback } from "../market-benchmark-controls";
 import { profitDirection, type ProfitColorScheme } from "../profit-color-scheme";
 import { VibeButton } from "../vibe/vibe-button";
 import { VibeSelect } from "../vibe/vibe-field";
@@ -98,19 +98,21 @@ function PerformanceChart({ label, scope, latestDay, startDay, comparisonInput, 
     assetScopeLabel: label, comparison, enabledSymbols: symbols, returnComparison: true,
   } : null, [comparisonInput.visible, label, comparison, symbols]);
 
-  return <AssetTrendPanel {...panel}
+  const feedback = benchmark && <MarketBenchmarkFeedback dataState={data} enabled={symbols.length} startDay={startDay} />;
+  return <><AssetTrendPanel {...panel}
     benchmark={benchmark}
     metricControls={<>
       {panel.metricControls}
       {benchmark && <MarketBenchmarkControls assetScopeLabel={label} dataState={data}
         focusDay={hoverDay ?? panel.selectedDay ?? latestDay}
-        enabledSymbols={symbols} startDay={startDay} onEnabledSymbolsChange={setSymbols} />}
+        enabledSymbols={symbols} onEnabledSymbolsChange={setSymbols} />}
     </>}
     hoverDay={panel.isSensitiveHidden ? undefined : hoverDay}
     onHoverDay={panel.isSensitiveHidden ? undefined : setHoverDay}
     onSelectDay={(day, touch) => { setHoverDay(undefined); panel.onSelectDay?.(day, touch); }}
     onSelectRange={(from, to) => { setHoverDay(undefined); panel.onSelectRange?.(from, to); }}
-  />;
+    expandedDetails={<>{feedback}{panel.expandedDetails}</>}
+  />{feedback}</>;
 }
 
 export function BookPerformanceView({ year, years, onYear, indexes, historical, history, trendRange, currentDay, visible, sources, onFunds, onBook,
@@ -253,7 +255,7 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
     </section>
     {!single && <BookBreakdown result={result} visible={visible} scheme={scheme} onBook={onBook} />}
     <section className="earnings-chart" aria-label="投资走势">
-      <PerformanceChart hideRange animateOnAppear chartHeight={260} label={label} scope={JSON.stringify([scope, selectedDay, from])}
+      <PerformanceChart hideRange entranceKey="performance" chartHeight={260} label={label} scope={JSON.stringify([scope, selectedDay, from])}
         startDay={basis.start} latestDay={lastPoint?.period.end}
         comparisonInput={{ points: benchmarkRows, records, sources, visible: benchmarkVisible, combinedRatio: compare,
           latest: latestPoint, latestRatio }}
