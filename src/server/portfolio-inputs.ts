@@ -47,7 +47,7 @@ async function readHistory(services: AppServices, common: Common, includeInRevis
 }
 
 export function projectPortfolioHistory(
-  common: Pick<Common, "sources" | "currentDay" | "state" | "manualRecords">,
+  common: Pick<Common, "sources" | "currentDay" | "manualRecords"> & { state: Pick<Common["state"], "members"> },
   observations: DailyAssetTrendObservation[], imported: ImportedAssetSourceHistoryObservation[],
 ) {
   const { sources, currentDay, state: { members }, manualRecords } = common;

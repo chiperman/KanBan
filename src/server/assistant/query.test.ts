@@ -117,3 +117,92 @@ test("助手拒绝写动作、附加字段、日期和币种错误，不用未�
   assert.deepEqual(result, { kind: "overview", issue: "missing-rate", total: null });
   assert.deepEqual(observer.prepare("PRAGMA data_version").get(), before);
 });
+
+test("账户选择或受限授权不能读取整本收益或历史总览；合法追问仍使用原来的范围", async t => {
+  const { db, query, grant } = await fixture(t);
+  const { broker, scope } = await accounts(db);
+  for (const kind of ["performance", "trend"]) {
+    query("overview", { ...all, scope });
+    assert.throws(() => query(kind), /指定账户不支持/);
+    assert.throws(() => query(kind, { ...all, scope }), /指定账户不支持/);
+  }
+  assert.throws(() => query("trend", { ...all, scope: { kind: "book", id: "us-stocks" } }), /仅支持/);
+  grant({ session, accounts: [broker.id] });
+  assert.throws(() => query("performance", { ...all, scope: { kind: "book", id: "us-stocks" } }), /未授权/);
+  assert.throws(() => query("trend", all), /未授权/);
+});
+
+test("只读 preview 复算未落库的旧资金，保留旧助手历史及数据库版本，写锁占用下可查询", async t => {
+  const { db, databasePath, observer, query } = await fixture(t);
+  await db.createManualAssetSource({ label: "private-manual" }, at);
+  const [source] = await db.listSources();
+  await db.saveSourceInvestmentRecord(source.id, {
+    id: "old-opening", kind: "opening", day: "2026-12-25", amount: "100", currency: "CNY",
+  }, at);
+  await db.saveSourceInvestmentRecord(source.id, {
+    id: "old-valuation", kind: "valuation", day, amount: "120", currency: "CNY",
+  }, at);
+  await db.setAssetSourceManualClass(source.id, "securities");
+  assert.equal(await db.readStoredInvestmentBooks(), undefined);
+  const writer = new DatabaseSync(databasePath);
+  writer.exec(`CREATE TABLE assistant_turns (
+    conversation TEXT NOT NULL, turn INTEGER NOT NULL, version TEXT NOT NULL, model TEXT NOT NULL,
+    updated_at TEXT NOT NULL, question TEXT NOT NULL, answer_json TEXT NOT NULL CHECK(json_valid(answer_json)),
+    PRIMARY KEY(conversation, turn)) STRICT;
+    INSERT INTO assistant_turns VALUES ('private-id',1,'1','private-model','2026','private-question','{}');
+    BEGIN IMMEDIATE`);
+  const before = observer.prepare("PRAGMA data_version").get();
+  try {
+    const input = { ...all, start: "2026-12-25", currency: "CNY", scope: { kind: "book", id: "a-shares" } };
+    const { result, summary } = query("performance", input);
+    assert.ok(result.kind === "performance");
+    assert.equal(result.total, "120");
+    assert.equal(result.profit, "20");
+    assert.equal(result.returnRatio, "0.2");
+    assert.doesNotMatch(summary, /private|old-opening|old-valuation/);
+    const missing = query("performance", { currency: "HKD" }).result;
+    assert.ok(missing.kind === "performance");
+    assert.equal(missing.issue, "missing-rate");
+    assert.equal(missing.total, null);
+    assert.equal(missing.profit, null);
+    assert.equal(await db.readStoredInvestmentBooks(), undefined);
+    assert.deepEqual(observer.prepare("PRAGMA data_version").get(), before);
+    assert.equal(observer.prepare("SELECT question FROM assistant_turns").get()?.question, "private-question");
+  } finally {
+    writer.exec("ROLLBACK");
+    writer.close();
+  }
+  const persisted = await db.readInvestmentBooks();
+  assert.deepEqual(persisted.records.map(row => row.amount).sort(), ["100", "120"]);
+  assert.equal(JSON.parse(query("performance", { currency: "CNY" }).summary).profit, "20");
+  assert.deepEqual(await db.readStoredInvestmentBooks(), persisted);
+});
+
+test("收益按上海期末日正反报价择新，过滤未来汇率，未观测日不套用今天或前日价格", async t => {
+  const { db, query } = await fixture(t);
+  const start = "2026-12-23";
+  const end = "2026-12-25";
+  for (const [date, kind, amount] of [[start, "opening", "100"], [end, "valuation", "120"], ["2026-12-26", "valuation", "130"]]) {
+    await db.saveBookRecord("us-stocks", { id: date, kind, day: date, amount, currency: "USD", valuationSource: kind === "valuation" ? "manual" : undefined }, at);
+  }
+  const rate = { baseCurrency: "USD", quoteCurrency: "CNY", source: "private-rate" };
+  await db.createManualAssetSource({ label: "现金" }, at);
+  const [cash] = await db.listSources();
+  await db.recordManualAssetSource(cash.id, { day: end, amount: "10", currency: "USD" }, at);
+  const observation = await db.readDailyAssetTrendObservation(end);
+  assert.ok(observation);
+  await db.recordDailyAssetObservation({
+    ...observation,
+    exchangeRates: [
+      { ...rate, rate: "7", observedAt: end + "T01:00:00Z" },
+      { ...rate, baseCurrency: "CNY", quoteCurrency: "USD", rate: "0.125", observedAt: end + "T02:00:00Z" },
+      { ...rate, rate: "99", observedAt: end + "T16:00:00Z" },
+    ],
+  }, false);
+  const input = { ...all, start, end, currency: "CNY", scope: { kind: "book", id: "us-stocks" } };
+  const selected = query("performance", input);
+  assert.equal(selected.result.total, "960");
+  assert.equal(JSON.parse(selected.summary).profit, "160");
+  assert.equal(query("performance", { end: "2026-12-26" }).result.total, null);
+  assert.equal(query("performance", { currency: "USD" }).result.total, "130");
+});

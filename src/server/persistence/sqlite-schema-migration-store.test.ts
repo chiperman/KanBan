@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { createAssistantConversation } from "../assistant/query";
 import { SQLITE_SCHEMA_VERSION } from "./contracts";
 import { SqliteDashboardDatabase } from "./sqlite-database";
 
@@ -248,6 +249,44 @@ test("SQLite v1 回放补齐日观测的状态、HKD 与观测汇率列", async 
       }
     } finally {
       migrated.close();
+    }
+  });
+});
+
+test("助手不主动迁移 v1，主程序迁移后可只读预览历史，重开仍保留原件", async () => {
+  await withVersionOneFixture(async databasePath => {
+    const now = new Date("2026-07-28T04:00:00Z");
+    const session = { ownerId: "test", authenticatedAt: now, lastActivityAt: now };
+    const query = createAssistantConversation({ databasePath, now: () => now, authorize: () => ({ session, accounts: "all" }) });
+    const selection = { scope: { kind: "all" }, start: "2026-07-27", end: "2026-07-27", currency: "CNY" };
+    assert.throws(() => query("trend", selection), /版本/);
+    const old = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      assert.equal(old.prepare("SELECT value FROM schema_metadata WHERE key='schema_version'").get()?.value, "1");
+    } finally {
+      old.close();
+    }
+    const migrated = new SqliteDashboardDatabase(databasePath);
+    try {
+      assert.equal(await migrated.readStoredInvestmentBooks(), undefined);
+      assert.equal(query("trend", selection).result.total, "720");
+      assert.equal(query("trend", { currency: "USD" }).result.total, "100");
+      assert.equal(query("trend", { currency: "HKD" }).result.total, null);
+      const period = query("performance", { currency: "USD" }).result;
+      assert.ok(period.kind === "performance");
+      assert.equal(period.total, null, "v1 币种观测的采集日是 28 日，不作为 27 日的虚拟货币估值");
+      assert.equal(period.profit, null);
+      assert.equal(await migrated.readStoredInvestmentBooks(), undefined);
+    } finally {
+      migrated.close();
+    }
+    const restarted = new SqliteDashboardDatabase(databasePath);
+    try {
+      assert.equal(await restarted.readStoredInvestmentBooks(), undefined);
+      assert.equal((await restarted.listDailyAssetTrendObservations())[0].total.CNY, "720");
+      assert.equal((await restarted.listSources())[0].credentialReference, "v1-credential-reference");
+    } finally {
+      restarted.close();
     }
   });
 });

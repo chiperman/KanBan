@@ -1,11 +1,10 @@
-import { hasCurrentAssetBalance, shanghaiDay } from "@/domain/daily-asset-snapshots";
+import { hasCurrentAssetBalance } from "@/domain/daily-asset-snapshots";
 import { decimalAdd, decimalCompare, decimalDivide, decimalMultiply, decimalToFixed } from "@/domain/decimal";
 import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { buildTotalValuation } from "@/domain/valuation";
-import { isIsoInstant } from "@/shared/guards";
 import { groupPositions, positionsFor } from "@/ui/holdings/model";
 import type { SqliteDashboardReadModel } from "../persistence/sqlite-read-model";
-import { workbenchSource } from "../workbench-pages";
+import { sourceForDay } from "./sources";
 import { AssistantQueryError, type Selection } from "./context";
 
 export function currentAssets(
@@ -19,13 +18,7 @@ export function currentAssets(
     if (!source || !hasManualAssetRecord(source)) throw new AssistantQueryError("所选账户不可用");
     return source;
   }) : read.listSourcesSync().filter(hasManualAssetRecord);
-  const sources = selected.map(workbenchSource).map(source => ({
-    ...source, snapshot: {
-      ...source.snapshot,
-      exchangeRates: source.snapshot.exchangeRates.filter(rate =>
-        isIsoInstant(rate.observedAt) && shanghaiDay(rate.observedAt) <= today),
-    },
-  }));
+  const sources = selected.map(source => sourceForDay(source, today));
   const valuation = buildTotalValuation(sources, currency, "source");
   const issue = !sources.length ? "empty" : valuation.missingConversion ? "missing-rate" :
     valuation.incomplete || valuation.groups.length !== sources.length ? "incomplete" :
@@ -33,9 +26,10 @@ export function currentAssets(
   const total = issue ? null : valuation.amount;
   if (kind === "overview") return { kind, issue, total } as const;
 
-  const ids = new Set(sources.map(source => source.id));
-  const records = sources.some(source => source.kind === "manual")
-    ? read.listManualAssetRecordsSync().filter(row => ids.has(row.sourceId)) : [];
+  const records = sources.flatMap(source => {
+    const record = source.kind === "manual" ? read.latestManualRecord(source.id) : null;
+    return record ? [record] : [];
+  });
   const groups = groupPositions(positionsFor(sources, records, today, currency));
   if (kind === "holdings") {
     const positions = groups.map(({ holding, value, quantity, price }) => ({
