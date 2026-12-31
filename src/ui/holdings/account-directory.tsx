@@ -1,3 +1,4 @@
+import { LocalCard, type LocalAccount } from "./tzzb";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
@@ -8,9 +9,9 @@ import { VibeIcon } from "../vibe/vibe-icon";
 import { categoryOf, share, type HoldingGroup } from "./model";
 import { PositionAmount } from "./table";
 
-export function AccountDirectory({ sources, hasLocal, query, groups, manualRecords, totals, total, currency, visible, onSource }: {
+export function AccountDirectory({ sources, local, query, groups, manualRecords, totals, total, currency, visible, onSource }: {
   sources: WorkbenchSource[];
-  hasLocal: boolean;
+  local: LocalAccount[];
   query: string;
   groups: HoldingGroup[];
   manualRecords: ManualAssetRecord[];
@@ -22,13 +23,13 @@ export function AccountDirectory({ sources, hasLocal, query, groups, manualRecor
 }) {
   const rows = sources.filter(source =>
     [assetSourceDisplayName(source), categoryOf(source)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
-  if (hasLocal && !rows.length) return null;
+  const count = rows.length + local.length;
   const counts = new Map<string, number>();
   for (const group of groups) {
     for (const { id } of group.sources) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return <section className="slim-section">
-    <h2>{query.trim() ? "匹配账户" : hasLocal ? "组合账户" : "全部账户"} <small>{rows.length} 个</small></h2>
+    <h2>{query.trim() ? "匹配账户" : "全部账户"} <small>{count} 个</small></h2>
     <div className="account-directory">
       {rows.map(source => {
         const value = totals.get(source.id) ?? null;
@@ -45,7 +46,9 @@ export function AccountDirectory({ sources, hasLocal, query, groups, manualRecor
           </small>
         </VibeButton>;
       })}
+      {local.map(row => <LocalCard key={row.account.key} row={row} visible={visible}
+        visit={() => onSource("tzzb:" + row.account.key)} />)}
     </div>
-    {!rows.length && <p className="slim-empty" role="status">没有匹配的账户</p>}
+    {!count && <p className="slim-empty" role="status">没有匹配的账户</p>}
   </section>;
 }

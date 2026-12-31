@@ -56,11 +56,11 @@ export function SourceSelector({ sources, local, selected, totals, visible, init
             </VibeButton>
           </div>;
         })}
-        {readOnly.map(({ id, name }) => <div className="source-option source-option--read-only" key={id}>
+        {readOnly.map(({ id, name }) => <div className="source-option" key={id}>
           <VibeCheckbox checked={selected.includes(id)} aria-label={`筛选 ${name}`}
             onCheckedChange={next => onChange(next ? [...selected, id] : selected.filter(key => key !== id))} />
-          <VibeButton type="button" variant="text" onClick={() => { changeOpen(false); onChange([id]); }}>
-            <span className="source-option__name">{name}</span><small>原币</small><VibeIcon name="arrow-right" />
+          <VibeButton type="button" variant="text" onClick={() => { changeOpen(false); onVisit(id); }}>
+            <SourceSymbol source={{ kind: "plugin:tzzb" }} /><span className="source-option__name">{name}</span><small>原币</small><VibeIcon name="arrow-right" />
           </VibeButton>
         </div>)}
         {!filtered.length && !readOnly.length && <p className="slim-empty">{query.trim() ? "没有匹配的账户" : "暂无账户"}</p>}

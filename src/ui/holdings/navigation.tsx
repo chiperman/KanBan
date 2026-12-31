@@ -19,7 +19,7 @@ type Filters = {
   ascending: boolean;
   table?: TableBookmark;
 };
-type View = { source?: string; position?: string; focus?: HoldingScope };
+type View = { local?: { key: string; holding?: string }; source?: string; position?: string; focus?: HoldingScope };
 type Frame = {
   view?: View;
   candle?: CandleViewport;

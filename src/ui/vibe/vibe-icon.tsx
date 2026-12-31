@@ -1,3 +1,4 @@
+import Info from "kubai-icons-react/line/icons/info";
 import MessageCircle from "kubai-icons-react/line/icons/message-circle";
 import Minus from "kubai-icons-react/line/icons/minus";
 import Settings from "kubai-icons-react/line/icons/settings";
@@ -43,6 +44,7 @@ import Plugin from "kubai-icons-react/line/icons/puzzle";
 
 const icons = {
   assistant: MessageCircle,
+  info: Info,
   minus: Minus,
   settings: Settings,
   logout: LogOut,
