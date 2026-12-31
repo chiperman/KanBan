@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 
 export type SortKey = "amount" | "change";
-export type SourceFilter = "all" | "auto" | "manual";
+export type SourceFilter = "all" | "auto" | "manual" | "onDemand";
 
 function useDirectoryControls() {
   const [filter, setFilter] = useState<SourceFilter>("all");

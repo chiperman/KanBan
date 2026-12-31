@@ -60,9 +60,9 @@
 
 ### 同花顺只读连接
 
-通过「资产 → 添加账户 → 同花顺 TZZB MCP」或插件市场的「连接 MCP」进入[接入教程](tonghuashun.md)。[内置插件](../../plugins/tzzb/manifest.json)仅声明 `extension.call`。它用 OAuth 授权码和 PKCE 连接官方 [TZZB MCP](https://tzzb.10jqka.com.cn/mcp)，只申请 `tools.read`。连接成功需要令牌核验和 [MCP 初始化](../../plugins/tzzb/src/mcp.ts)均通过。「验证连接」和命令行核对到此结束。网页授权成功后同步一次，后续在总览手动同步。旧授权只在用户点击「同步资产」后读取。
+通过「资产 → 添加账户 → 同花顺 TZZB MCP」或插件市场的「连接 MCP」进入[接入教程](tonghuashun.md)。[内置插件](../../plugins/tzzb/manifest.json)仅声明 `extension.call`。它用 OAuth 授权码和 PKCE 连接官方 [TZZB MCP](https://tzzb.10jqka.com.cn/mcp)，只申请 `tools.read`。连接成功需要令牌核验和 [MCP 初始化](../../plugins/tzzb/src/mcp.ts)均通过。「验证连接」和命令行核对到此结束。网页授权成功后同步一次，后续在来源管理、资产页或总览手动同步。旧授权只在用户点击「同步资产」后读取。
 
-[插件](../../plugins/tzzb/src/queries.ts)从当前会话的 `tools/list` 核对工具名、用途、只读声明及参数。重复声明、用途冲突或契约不符时不调用。[应用层](../../src/server/asset-source-plugins/tzzb-assets.ts)通过私有回调 `tzzb.plan` 选择查询，每次调用前重新核对本机会话和插件状态。仅支持以下读取，浏览器不能传入账户参数或指定任意工具。
+[插件](../../plugins/tzzb/src/queries.ts)逐页核对当前会话的 `tools/list`，检查工具名、用途、读写提示及参数。允许只有说明的参数，实际只传固定键的字符串。[MCP 协议](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)的默认提示组合（`readOnlyHint=false`、`destructiveHint=true`）按未提供提示处理，授权始终依赖只读令牌核验。重复声明、用途冲突、单独的写入提示或契约不符时不调用。[应用层](../../src/server/asset-source-plugins/tzzb-assets.ts)通过私有回调 `tzzb.plan` 选择查询，每次调用前重新核对本机会话和插件状态。仅支持以下读取，浏览器不能传入账户参数或指定任意工具。
 
 | 工具 | 范围 |
 | --- | --- |

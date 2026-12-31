@@ -1,11 +1,11 @@
 {
   "id": "plugin:tzzb",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "protocolVersion": 1,
   "capabilities": ["extension.call"],
   "entry": "plugins/tzzb/src/main.mjs",
   "metadata": {
-    "summary": "通过只读 MCP 连接，在本机总览查看同花顺账户余额和持仓。",
+    "summary": "通过只读 MCP 连接，在本机总览和资产页按账户查看同花顺余额与持仓。",
     "publisher": "KanBan",
     "homepage": "https://github.com/chiperman/KanBan"
   }

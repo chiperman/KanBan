@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export const rejection = z.enum(["absent", "duplicate", "purpose", "hints", "schema"]);
 const text = z.string().nullable();
 const holding = z.object({
   code: z.string(), name: text, currency: text, date: text, quantity: text, value: text, price: text,
@@ -10,11 +11,11 @@ const balance = z.object({
 });
 const account = z.object({
   key: z.uuid(), kind: z.string(), name: text,
-  issue: z.enum(["missing", "unsupported", "failed", "mismatch", "older", "incomplete", "unlisted"]).nullable(),
+  issue: z.enum(["missing", "unsupported", "failed", "mismatch", "older", "incomplete", "unlisted", ...rejection.options]).nullable(),
   balance: balance.nullable(),
 });
 export const tzzbAssets = z.object({
-  readAt: z.number(), issue: z.enum(["unsupported", "failed", "partial"]).nullable(), accounts: z.array(account),
+  readAt: z.number(), issue: z.enum(["unsupported", "failed", "partial", "scope", "format", ...rejection.options]).nullable(), accounts: z.array(account),
 });
 export const storedAssets = tzzbAssets.extend({
   accounts: z.array(account.extend({ identity: z.string() })),

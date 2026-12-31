@@ -13,6 +13,8 @@ import type { OverviewPrior } from "@/domain/overview-history";
 import { buildOverviewSources } from "@/ui/daily-overview/sources-model";
 import { LongbridgeRealtimeNotice } from "@/ui/longbridge-realtime-notice";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
+import { useTzzbConnection } from "./tzzb-connection";
+import { TzzbSourceRow, tzzbName } from "./tzzb-overview";
 import { SourceCoverage } from "./source-coverage";
 import { accountGroups, sourceDescription } from "./source-description";
 import { formatShanghaiShortDateTime } from "@/ui/shanghai-date-time";
@@ -61,9 +63,13 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
     });
   }, [currentDay, currency, previous, liveSources]);
 
+  const connection = useTzzbConnection();
+  const hasTzzb = connection.state.phase !== "idle";
   const manualCount = rows.filter(row => row.source.kind === "manual").length;
   const key = searchKey(query);
-  const visible = rows.filter(({ source, name, type, provider, method, group }) =>
+  const showTzzb = hasTzzb && (filter === "all" || filter === "onDemand") &&
+    searchKey(tzzbName + " MCP 投资账本 按需同步 证券账户").includes(key);
+  const visible = filter === "onDemand" ? [] : rows.filter(({ source, name, type, provider, method, group }) =>
     (filter === "all" || (source.kind === "manual") === (filter === "manual")) &&
     searchKey([name, type, provider, method, group].join(" ")).includes(key));
   if (showSensitiveInfo) {
@@ -92,20 +98,21 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
       <AssetsHeader />
       {cleanupPending ? <VibeNotice role="status" tone="warning">来源数据已删除。凭证或长桥历史归档暂未清理，服务启动时会自动重试。</VibeNotice> : null}
       <LongbridgeRealtimeNotice state={state} retry={retry} sourceId={sources.find(source => source.kind === "longbridge" && source.lifecycle !== "disconnected")?.id} />
-      {rows.length === 0 ? <p className="assets-holdings__empty">尚未接入资产来源</p> : (
+      {!hasTzzb && rows.length === 0 ? <p className="assets-holdings__empty">尚未接入资产来源</p> : (
         <>
           <div className="source-directory__toolbar">
             <VibeSegmentedControl<SourceFilter> label="来源类型" value={filter} onValueChange={setFilter}
               options={[
-                { value: "all", label: "全部", count: rows.length },
+                { value: "all", label: "全部", count: rows.length + Number(hasTzzb) },
                 { value: "auto", label: "自动同步", count: rows.length - manualCount },
+                ...(hasTzzb || filter === "onDemand" ? [{ value: "onDemand" as const, label: "按需同步", count: Number(hasTzzb) }] : []),
                 { value: "manual", label: "手工记录", count: manualCount },
               ]} />
             <span className="source-directory__basis">{currency}{previous && ` · 较 ${previous.day} 变化`}</span>
             <VibeSearchField fieldId="source-search" label="搜索来源" hideLabel placeholder="搜索来源"
               value={query} onValueChange={setQuery} />
           </div>
-          {visible.length === 0 ? <div className="source-directory__empty" role="status">
+          {!showTzzb && visible.length === 0 ? <div className="source-directory__empty" role="status">
             没有匹配的来源
             <VibeButton type="button" variant="text" onClick={() => { setQuery(""); setFilter("all"); }}>清空筛选</VibeButton>
           </div> : (
@@ -125,9 +132,10 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
                 </thead>
                 {accountGroups.map(group => {
                   const accounts = visible.filter(row => row.group === group);
-                  if (!accounts.length) return null;
+                  const includeTzzb = showTzzb && group === "证券账户";
+                  if (!accounts.length && !includeTzzb) return null;
                   return <tbody key={group}>
-                    <tr className="source-directory__group"><th colSpan={8} scope="rowgroup">{group} <small>{accounts.length}</small></th></tr>
+                    <tr className="source-directory__group"><th colSpan={8} scope="rowgroup">{group} <small>{accounts.length + Number(includeTzzb)}</small></th></tr>
                     {accounts.map(({ source, name, amount, change, incomplete, type, provider, method }) => {
                       const status = sourceSummaryStatus(source);
                       const path = `/asset-sources/${encodeURIComponent(source.id)}`;
@@ -172,6 +180,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
                         </tr>
                       );
                     })}
+                    {includeTzzb && <TzzbSourceRow connection={connection} />}
                   </tbody>;
                 })}
               </table>

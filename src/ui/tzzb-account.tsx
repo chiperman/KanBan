@@ -115,7 +115,7 @@ function TzzbSetup({ connection, back }: {
           <VibeNotice role="status" tone="success">已断开连接。</VibeNotice>}
         {confirming ? <>
           <p>请在 5 分钟内完成授权。在同花顺官网核对应用名 <strong>{tzzbClientName}</strong>，确认「仅限读取」后点「同意并连接」。</p>
-          <p>同花顺的只读授权覆盖电脑端全部已同步数据。KanBan 将同步各账户余额、持仓和来源日期，加密保存在本机，单独展示在总览。</p>
+          <p>同花顺的只读授权覆盖电脑端全部已同步数据。KanBan 将同步各账户余额、持仓和来源日期，加密保存在本机，在来源管理、资产页和总览独立展示，不计入组合。</p>
           <p>{grantNotice(false)}</p>
         </> : <TzzbInstructions />}
         {state.phase === "error" && <VibeNotice
@@ -166,7 +166,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
       <section className="asset-source-flow__panel">
         <h2 role="status" aria-atomic="true">{heading}</h2>
         <ConnectionFeedback status={status} connection={connection} />
-        <p><VibeLink href="/" variant="text" prefetch={false}>在总览查看和同步资产</VibeLink> {!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
+        <p><VibeLink href="/assets?query=TZZB" variant="text" prefetch={false}>查看和同步资产</VibeLink> {!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
         {status.lastVerifiedAt && <p>上次验证通过 {time(status.lastVerifiedAt)}</p>}
         {status.renewedAt && <p>访问令牌刷新于 {time(status.renewedAt)}</p>}
         {deadline && <p>授权到期时间 {time(deadline)}</p>}
