@@ -29,11 +29,7 @@ function Holdings({ data, today }: { data: TzzbBalance; today: string }) {
       <span>持仓市值 {money(data.market, currency)}</span>
       {data.liability !== null && <span>负债 {money(data.liability, currency)}</span>}
     </div>
-    <small>
-      KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}
-      {data.defaulted && " · A 股默认人民币"}
-      {!data.confirmed && " · 按指定账户查询，来源未回传账号"}
-    </small>
+    <small>KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}</small>
     {data.partial && !!holdings?.length && <small>持仓明细未能完整核对。</small>}
     {!holdings ? <span>{data.partial ? "持仓明细格式异常或缺失" : "未提供持仓明细"}</span> : !holdings.length ?
       <span>{data.partial ? "没有可核对的持仓" : "来源返回空持仓"}</span> :
@@ -85,6 +81,8 @@ function Account({ account, today, visible, number, expanded }: {
   const summary = <>
     <strong>{visible && name || kind + " " + number}</strong>
     {visible && name && <small>{kind}</small>}
+    {visible && balance && !balance.confirmed && <small>按指定账户查询，来源未回传账号</small>}
+    {visible && (balance?.defaulted || balance?.holdings?.some(row => row.defaulted)) && <small>A 股默认人民币</small>}
     {issue && <small>{accountIssues[issue]}{old && " · 上次快照"}</small>}
     {balance?.date && <small>估值 {dated(balance.date, today)}</small>}
     {balance && <small>{balance.uploaded ? "同花顺同步 " + dated(balance.uploaded, today) : "同花顺同步时间未知"}</small>}

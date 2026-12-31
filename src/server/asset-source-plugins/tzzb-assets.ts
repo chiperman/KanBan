@@ -37,17 +37,22 @@ function amount(value: unknown) {
 }
 
 function currency(row: RecordValue) {
-  const code = row.currency ?? row.currencyCode;
+  const code = row.currency === "" ? row.currencyCode : row.currency ?? row.currencyCode;
   return typeof code === "string" && /^[A-Za-z]{3}$/.test(code) ? code.toUpperCase() : null;
 }
+
+const marketFields = ["market", "marketCode", "exchange", "stockMarket", "marketType"];
+const pricingFields = ["currency", "currencyCode", ...marketFields];
 
 // Only default a whole stock snapshot when every position is identifiable
 // as an A share. A market hint can veto a code, never turn a fund into stock.
 function allowsCny(row: RecordValue, markets: string[]) {
   return [row.currency, row.currencyCode].every(value => value == null || value === "" ||
     (typeof value === "string" && value.toUpperCase() === "CNY")) &&
-    [row.market, row.marketCode, row.exchange, row.stockMarket, row.marketType].every(value =>
-      value == null || value === "" || (typeof value === "string" && markets.includes(value.toUpperCase())));
+    marketFields.every(field => {
+      const value = row[field];
+      return value == null || value === "" || (typeof value === "string" && markets.includes(value.toUpperCase()));
+    });
 }
 
 const mainland = ["A股", "沪深A股", "沪深京A股", "CN", "沪深", "沪深京"];
@@ -57,7 +62,7 @@ const beijing = [...mainland, "BJ", "BSE", "北交所"];
 
 function aShareMarkets(code: string) {
   if (/^(?:60[0135]|688)\d{3}$/.test(code)) return shanghai;
-  if (/^(?:00[0234]\d{3}|001[2-9]\d{2}|30[01]\d{3})$/.test(code) && code !== "000000") return shenzhen;
+  if (/^(?:00[0234]\d{3}|001[2-9]\d{2}|30[0-8]\d{3}|309[0-7]\d{2})$/.test(code) && code !== "000000") return shenzhen;
   if (/^920\d{3}$/.test(code)) return beijing;
   return null;
 }
@@ -100,7 +105,6 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
     return markets && allowsCny(row, markets) && allowsCny(summary, markets) && allowsCny(target.row, markets);
   }) ? "CNY" : null;
   const unit = originalUnit ?? defaultUnit;
-  let defaulted = !originalUnit && !!defaultUnit;
   const holdings = new Map<string, TzzbHolding>();
   const duplicates = new Set<string>();
   const unknownUnits = new Set<string>();
@@ -114,7 +118,6 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
     if (typeof code !== "string" || ids.has(code) || !/^[a-zA-Z0-9._-]{1,32}$/.test(code)) { partial = true; continue; }
     const explicit = currency(row);
     const unit = explicit ?? defaultUnit;
-    if (!explicit && defaultUnit) defaulted = true;
     if (!unit) {
       partial = true;
       unknownUnits.add(code);
@@ -131,7 +134,8 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
     if (quantity === null || value === null) partial = true;
     holdings.set(key, {
       code, name: label(fund ? row.fundname ?? row.fundName ?? row.name : row.stockName, target.id),
-      quantity, value, price: amount(row.currentPrice), currency: unit, date: date(row.date ?? row.transDate, now),
+      quantity, value, price: amount(row.currentPrice), currency: unit, defaulted: !explicit && !!defaultUnit,
+      date: date(row.date ?? row.transDate, now),
     });
   }
   // A unitless row cannot prove that a second occurrence of its code is
@@ -148,7 +152,7 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   return {
     confirmed, readAt: now, uploaded: date(target.row.lastSyncTime, now),
     date: date(summary.transDate ?? summary.date, now),
-    currency: unit, defaulted,
+    currency: unit, defaulted: !originalUnit && !!defaultUnit,
     total: amount(summary.totalAsset), cash: amount(summary.cashBalance),
     available: amount(summary.availableFunds), market,
     liability: amount(summary.totalLiability), holdings: details, partial,
@@ -176,8 +180,7 @@ function match(target: Target, data: RecordValue) {
 function regression(prior: TzzbBalance, next: TzzbBalance): "older" | "incomplete" | null {
   if ((next.date && prior.date && next.date < prior.date) ||
       (next.uploaded && prior.uploaded && next.uploaded < prior.uploaded)) return "older";
-  if (next.defaulted && (prior.currency && prior.currency !== "CNY" ||
-      prior.holdings?.some(row => row.currency && row.currency !== "CNY"))) return "incomplete";
+  if (next.defaulted && prior.currency && prior.currency !== next.currency) return "incomplete";
   if ((prior.date && !next.date) || (prior.uploaded && !next.uploaded) ||
       (prior.currency && !next.currency) || (prior.confirmed && !next.confirmed) ||
       (prior.holdings && (!next.holdings || (next.partial && !prior.partial)))) return "incomplete";
@@ -186,7 +189,9 @@ function regression(prior: TzzbBalance, next: TzzbBalance): "older" | "incomplet
   // code. Track coverage separately so row order never consumes evidence.
   const matched = new Set<TzzbHolding>();
   const knownCodes = new Set(prior.holdings?.filter(row => row.currency).map(row => row.code));
+  const foreignCodes = new Set(prior.holdings?.filter(row => row.currency && row.currency !== "CNY").map(row => row.code));
   for (const row of next.holdings ?? []) {
+    if (row.defaulted && foreignCodes.has(row.code)) return "incomplete";
     if (!row.currency && knownCodes.has(row.code)) return "incomplete";
     const old = previousRows.get(row.code + "/" + row.currency) ?? previousRows.get(row.code + "/null");
     if (old?.date && !row.date) return "incomplete";
@@ -260,7 +265,9 @@ export class TzzbRead {
         this.ids.add(id);
         const duplicate = seen.get(identity);
         if (!duplicate) seen.set(identity, { group, id, row, identity });
-        else if (!agrees(duplicate.row, row)) {
+        // A duplicate must not discard evidence that could veto the default.
+        else if (!agrees(duplicate.row, row) || (group[3] === stocks &&
+            pricingFields.some(field => duplicate.row[field] !== row[field]))) {
           duplicate.blocked = "conflict";
           this.issue = "partial";
         }
