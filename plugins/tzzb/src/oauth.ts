@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
-  discoverAuthorizationServerMetadata, prepareAuthorizationCodeRequest, refreshAuthorization, registerClient, startAuthorization,
+  discoverAuthorizationServerMetadata, prepareAuthorizationCodeRequest, refreshAuthorization, registerClient,
+  RegistrationRejectedError, startAuthorization,
 } from "@modelcontextprotocol/client";
 import { isRecord } from "@/shared/guards";
 import type { TzzbCredentials } from "@/shared/tzzb-credentials";
@@ -47,11 +48,18 @@ export async function startGrant(redirectUri: string, signal: AbortSignal, mode?
   const name = typeof mode === "object" ? tzzbClientName : renewable ? observationName : clientName;
   requirePreview(!renewable || metadata.grant_types_supported?.includes("refresh_token"),
     "官方未声明刷新令牌支持，未开始持续授权。");
+  // TZZB rejects scope during registration. Request tools.read at authorization and refresh.
   const client = await registerClient(issuer, {
     metadata, fetchFn: restrictedFetch(endpoint("register"), signal),
-    clientMetadata: { client_name: name, scope, redirect_uris: [redirectUri],
+    clientMetadata: { client_name: name, redirect_uris: [redirectUri],
       grant_types: renewable ? ["authorization_code", "refresh_token"] : ["authorization_code"],
       response_types: ["code"], token_endpoint_auth_method: basic },
+  }).catch(error => {
+    if (!(error instanceof RegistrationRejectedError)) throw error;
+    if (error.status === 429 || error.status >= 500) {
+      throw new PreviewError("同花顺暂时无法注册应用，请稍后重试。", "unavailable");
+    }
+    throw new PreviewError("同花顺拒绝了应用注册，尚未进入授权页。", "denied");
   });
   requirePreview((client.scope === undefined || exactScope(client.scope)) &&
     (client.grant_types === undefined || (client.grant_types.includes("authorization_code") &&

@@ -30,7 +30,7 @@ export function buildSourcePlugin(source, destination, transpiled = new Map()) {
         stdin: {
           resolveDir: workspace,
           contents: 'export { Client, StreamableHTTPClientTransport, discoverAuthorizationServerMetadata, ' +
-            'prepareAuthorizationCodeRequest, refreshAuthorization, registerClient, startAuthorization } from "@modelcontextprotocol/client";',
+            'prepareAuthorizationCodeRequest, refreshAuthorization, registerClient, RegistrationRejectedError, startAuthorization } from "@modelcontextprotocol/client";',
         },
         bundle: true, outfile, legalComments: "linked",
       });
