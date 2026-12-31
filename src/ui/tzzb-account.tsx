@@ -60,8 +60,8 @@ function authorizationMessage(error: Extract<Connection["state"], { phase: "erro
     return "同花顺暂时无法注册应用，尚未进入授权页。请稍后重试。";
   }
   if (diagnostic?.stage !== "refresh") return previewIssues[issue];
-  if (issue === "refreshScope") {
-    return "同花顺没有说明自动续期的权限范围，本次授权已撤销。可以改用短期只读授权，需在同花顺重新确认。";
+  if (issue === "refreshExpiry") {
+    return "无法确认自动续期的截止时间，本次授权已撤销。可以改用短期只读授权，需在同花顺重新确认。";
   }
   if (diagnostic.category === "unexpected") {
     return "本次未申请续期，但同花顺返回了续期凭据。已停止连接，请核对已授权应用。";
@@ -117,7 +117,7 @@ function TzzbSetup({ connection, back, allowRenewal }: {
 }) {
   const { state, start, clear, perform, pending, progress } = connection;
   const [optIn, setOptIn] = useState(false);
-  const shortRetry = state.phase === "error" && state.issue === "refreshScope";
+  const shortRetry = state.phase === "error" && state.issue === "refreshExpiry";
   const renewable = allowRenewal && !shortRetry && optIn;
   const [confirming, setConfirming] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -198,7 +198,7 @@ export function TzzbConnection({ status: initial, allowRenewal, from }: Props) {
   const working = !!pending || !!status.running || !!connection.progress || operation.blocked;
   const needsAuthorization = needsTzzbAuthorization(status.issue);
   const shortRetry = connection.authorization?.phase === "error"
-    ? connection.authorization.issue === "refreshScope" : status.issue === "refreshScope";
+    ? connection.authorization.issue === "refreshExpiry" : status.issue === "refreshExpiry";
   const verifying = pending === "verify" || status.running === "verify";
   const heading = verifying ? "正在验证连接…" : state.verified ? "连接验证通过" : tzzbEntry(status).label;
   const scope = status.cleanupPending ? "整份授权（已移除本机快照）" : "整份授权下的全部账户" + (status.snapshotInvalid ? "（本机数量未知）" : "（本机 " + status.accountCount + " 个）");

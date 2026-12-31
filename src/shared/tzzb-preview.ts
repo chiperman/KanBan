@@ -10,7 +10,7 @@ export function tzzbSite(environment: string) {
 export type TzzbEntry = { manage: boolean; label: string };
 
 export function needsTzzbAuthorization(issue: TzzbIssue | null) {
-  return issue === "reauthorize" || issue === "refreshScope" || issue === "grantExpired";
+  return issue === "reauthorize" || issue === "refreshExpiry" || issue === "grantExpired";
 }
 
 export type TzzbLifecycleAction = "disconnect" | "restore" | "delete-source-data";
@@ -63,7 +63,7 @@ export const previewIssues = {
   verificationUnknown: "未能确认本次验证结果，请检查网络后重新验证。",
   revokeLocal: "未能确认同花顺端的撤销结果。请在同花顺「已授权应用」核对本次授权。",
   storage: "本机加密凭证不可用。请检查本机数据目录权限和加密密钥，重启服务后再试。",
-  refreshScope: "未能核实续期权限，已停止续期。请重新申请短期只读授权。",
+  refreshExpiry: "未能确认续期截止时间，已停止续期。请重新申请短期只读授权。",
   reauthorize: "未能确认只读授权或有效期，请重新授权并确认「仅限读取」。",
   network: "无法连接同花顺，请检查网络后重试。",
   timeout: "同花顺响应超时，请稍后重试。",

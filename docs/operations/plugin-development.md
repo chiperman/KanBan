@@ -83,9 +83,10 @@
 
 [本机连接服务](../../src/server/asset-source-plugins/tzzb-sync.ts)使用各实例的 `PAD_SECRET_ENCRYPTION_KEY` 加密保存 OAuth 凭证和本次授权的归一化快照。正式版使用 `KANBAN_DATA_DIR/tzzb-3001/authorization.json`，开发版使用 `KANBAN_DATA_DIR/tzzb-local/authorization.json`。服务启动、查看状态、关闭页面和常规刷新均不连接远端。重启后可读取上次快照。断开暂停整份授权的验证、续期与同步，保留凭证及全部快照。恢复不发起读取，已过期或被阻止使用的授权需要重新授权。重新授权成功时替换旧快照。
 
-- [插件](../../plugins/tzzb/src/preview.ts)在 `127.0.0.1` 随机端口接收回调。授权码不经过 KanBan 路由，令牌不返回浏览器。每次建立连接前通过 introspection 核验令牌有效、仅有 `tools.read` 且未过期。开发版和正式版网页均以 `KanBan TZZB` 注册。同花顺的动态客户端注册接口不接受 `scope` 字段。在授权和续期请求中明确指定 `tools.read`，注册响应如返回范围也须与之相符。新连接和重新授权默认只注册 `authorization_code`。仅在用户勾选「允许自动续期」且部署允许时额外注册 `refresh_token`。两种方式均需确认资产同步。意外收到续期凭据或未能确认续期权限时不保存、不连接，尝试撤销本次签发的令牌并核验失效。
+- [插件](../../plugins/tzzb/src/preview.ts)在 `127.0.0.1` 随机端口接收回调。授权码不经过 KanBan 路由，令牌不返回浏览器。每次建立连接前通过 introspection 核验访问令牌有效、仅有 `tools.read` 且未过期。开发版和正式版网页均以 `KanBan TZZB` 注册。同花顺的动态客户端注册接口不接受 `scope` 字段。在授权和续期请求中明确指定 `tools.read`，注册响应如返回范围也须与之相符。新连接和重新授权默认只注册 `authorization_code`。仅在用户勾选「允许自动续期」且部署允许时额外注册 `refresh_token`。两种方式均需确认资产同步。意外收到续期凭据或令牌核验失败时不保存、不连接，尝试撤销本次签发的令牌并核验失效。
 - 设置 `KANBAN_TZZB_MANUAL_ONLY=1` 后禁止申请和使用可续期授权，已保存的可续期授权可断开、删除或重新申请短期授权。独立命令行核对使用不同的名称，便于撤销时区分。
-- [官方授权元数据](https://tzzb.10jqka.com.cn/.well-known/oauth-authorization-server)声明支持续期。[RFC 7662 §2.2](https://datatracker.ietf.org/doc/html/rfc7662#section-2.2)允许核验响应省略 `scope`，但[访问令牌的权限](https://datatracker.ietf.org/doc/html/rfc6749#section-6)不足以证明刷新令牌的权限。[OAuth 安全最佳实践](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)要求服务端绑定用户同意的范围与资源。官网授权时长和只读说明不能证明特定刷新令牌的权限。首次保存、续期前及换发后都独立核验刷新令牌有效、仅含 `tools.read` 且明确返回未过期的 `exp`。每次使用访问令牌前也须核实只读范围。权限缺失时不接受该授权。已有连接在续期前遇到此情况会停用原授权，保留撤销能力。
+- [官方授权元数据](https://tzzb.10jqka.com.cn/.well-known/oauth-authorization-server)声明支持续期。[RFC 7662 §2.2](https://datatracker.ietf.org/doc/html/rfc7662#section-2.2)允许核验响应省略 `scope`。首次保存、续期前及换发后，刷新令牌必须有效且明确返回未过期的 `exp`。仅对刷新令牌允许省略 `scope`，此时无法独立确认刷新令牌的全部权限。字段存在时必须严格等于 `tools.read`，空值、格式异常或附加权限均拒绝。
+- 刷新令牌仅用于官方授权服务，不发送给 MCP。[每次续期](https://datatracker.ietf.org/doc/html/rfc6749#section-6)显式限定 `tools.read` 和 TZZB MCP 资源，授权范围与资源绑定由[授权服务器负责](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)。首次兑换必须明确返回 `tools.read`。换发响应若提供范围也须与之相符。首次和换发后的访问令牌均须独立核验通过，缺少只读范围时不保存新授权、不连接 MCP。
 - 兑换和续期前通过私有回调 `tzzb.exchanging` 保存中断标记。写标记后和连接 MCP 前通过 `tzzb.authorized` 重新核对本机会话及插件状态。仅此插件可通过 `tzzb.save` 保存凭证。首次连接和重新授权均在验证通过且本机会话仍有效时原子保存。重新授权成功后尝试撤销旧授权。续期时先保存轮换后的凭证再验证 MCP，避免重复使用已消耗的令牌。核验被替换的令牌是否失效，未确认时保留待核对标记，不对可能关联新凭据的旧值自动发起撤销。
 - 两次确认永久删除后，清除整份授权的本机快照，申请撤销刷新令牌和访问令牌，移除本机凭证。结果未确认时保留待核对标记。中断后仍需在同花顺「已授权应用」核对。
 
