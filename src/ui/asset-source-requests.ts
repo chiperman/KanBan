@@ -22,7 +22,7 @@ export type AssetSourceCommand =
   | { action: "delete-manual-record"; previous: ManualAssetRecord };
 
 export type AssetSourceCommandResult =
-  | { outcome: "confirmed"; cleanupPending?: boolean }
+  | { outcome: "confirmed"; cleanupPending?: boolean; revocationUnconfirmed?: boolean }
   | { outcome: "rejected"; message: string }
   | { outcome: "unconfirmed"; message: string };
 
@@ -61,8 +61,9 @@ export async function requestAssetSourceCommand(
   sourceId: string,
   command: AssetSourceCommand,
   cancellation: AbortSignal,
+  tzzbRevision?: string,
 ): Promise<AssetSourceCommandResult> {
-  const signal = AbortSignal.any([cancellation, AbortSignal.timeout(30_000)]);
+  const signal = AbortSignal.any([cancellation, AbortSignal.timeout(tzzbRevision ? 60_000 : 30_000)]);
   const feedback = COMMAND_FEEDBACK[command.action];
   const unconfirmed = {
     outcome: "unconfirmed",
@@ -75,7 +76,14 @@ export async function requestAssetSourceCommand(
       ? { action: "manual-record", day: command.previous.day, previous: command.previous }
       : command;
   try {
-    const response = await fetch(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {
+    const response = tzzbRevision !== undefined ? await fetch("/api/asset-sources/tzzb", {
+      method: "POST", signal, redirect: "error",
+      headers: {
+        "x-kanban-tzzb": command.action,
+        "x-kanban-revision": tzzbRevision,
+        ...(command.action === "delete-source-data" && { "x-kanban-confirmation": command.confirmation }),
+      },
+    }) : await fetch(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {
       method: deleting ? "DELETE" : "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -96,6 +104,7 @@ export async function requestAssetSourceCommand(
     }
     return {
       outcome: "confirmed",
+      ...(result.revocationUnconfirmed === true && { revocationUnconfirmed: true }),
       ...(isRecord(result) && result.cleanupPending === true
         ? { cleanupPending: true }
         : {}),

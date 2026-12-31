@@ -1,3 +1,4 @@
+import { assertNewSource, checkPrivateBindings } from "@/server/source-identity";
 import type {
   AssetFullRefreshState,
   AssetSourceConnections,
@@ -43,25 +44,19 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
     config: { kind: AssetSourceSummary["kind"]; title: string; body: string },
     reconnectSourceId?: string,
   ): Promise<void> {
+    const currentSources = await this.sources.list();
+    const existing = reconnectSourceId ? currentSources.find(source => source.id === reconnectSourceId) : undefined;
+    if (!reconnectSourceId) assertNewSource(currentSources, config.kind, result.account.id);
+    else if (!existing || existing.kind !== config.kind || existing.accountId !== result.account.id) {
+      throw new Error("新授权对应的账户与原来源不一致");
+    }
+    await checkPrivateBindings(currentSources, config.kind, result.credentials, this.secrets, reconnectSourceId);
     const credentialReference = await this.secrets.put(result.credentials);
     if (this.failMessage) {
       const message = this.failMessage;
       this.failMessage = null;
       await this.secrets.remove(credentialReference);
       throw new Error(message);
-    }
-    const currentSources = await this.sources.list();
-    const existing = reconnectSourceId
-      ? currentSources.find((source) => source.id === reconnectSourceId)
-      : currentSources.find(
-          (source) =>
-            source.kind === config.kind && source.accountId === result.account.id,
-        );
-    if (reconnectSourceId) {
-      if (!existing || existing.kind !== config.kind) {
-        await this.secrets.remove(credentialReference);
-        throw new Error("EVM 观察钱包不存在或链不匹配");
-      }
     }
     const sourceId =
       existing?.id ??
@@ -156,36 +151,36 @@ export class InMemoryAssetSourceConnections implements AssetSourceConnections {
     );
   }
 
-  connectBinance(result: BinanceAuthorizationResult): Promise<void> {
+  connectBinance(result: BinanceAuthorizationResult, sourceId?: string): Promise<void> {
     return this.connect(result, {
       kind: "binance",
       title: "Binance 资产",
       body: "投资产品明细、钱包守恒与覆盖状态",
-    });
+    }, sourceId);
   }
 
-  connectOkx(result: OkxAuthorizationResult): Promise<void> {
+  connectOkx(result: OkxAuthorizationResult, sourceId?: string): Promise<void> {
     return this.connect(result, {
       kind: "okx",
       title: "OKX 资产",
       body: "现货、资金与 Earn 只读账户",
-    });
+    }, sourceId);
   }
 
-  connectBitget(result: BitgetAuthorizationResult): Promise<void> {
+  connectBitget(result: BitgetAuthorizationResult, sourceId?: string): Promise<void> {
     return this.connect(result, {
       kind: "bitget",
       title: "Bitget 资产",
       body: "现货、资金与 Earn 只读账户",
-    });
+    }, sourceId);
   }
 
-  connectBit(result: BitAuthorizationResult): Promise<void> {
+  connectBit(result: BitAuthorizationResult, sourceId?: string): Promise<void> {
     return this.connect(result, {
       kind: "bit",
       title: "BIT / Matrixport 资产",
       body: "Wallet 与理财产品只读账户",
-    });
+    }, sourceId);
   }
 
   connectEvm(result: EvmWatchAuthorizationResult): Promise<void> {

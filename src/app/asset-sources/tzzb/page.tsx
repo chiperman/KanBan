@@ -21,7 +21,7 @@ export default async function TzzbAccountPage({ searchParams }: { searchParams: 
   const setup = await localTzzbSetup(services.pluginManagement?.status());
   if (!setup) notFound();
   return (
-    <WorkbenchPage className="page-workbench-destination page-asset-source-flow">
+    <WorkbenchPage className="page-workbench-destination page-asset-source-detail">
       <TzzbConnection {...setup} from={typeof from === "string" ? from : undefined} />
     </WorkbenchPage>
   );

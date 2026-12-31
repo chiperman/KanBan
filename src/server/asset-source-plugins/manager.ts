@@ -1,3 +1,4 @@
+import { AssetSourceOnboardingError } from "../asset-source-onboarding/types";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
 import type { AssetSourceRefresher, AssetSourceSummary } from "@/server/ports";
 import { AssetSourcePluginUnavailableError } from "@/server/asset-sync-diagnostics";
@@ -136,8 +137,10 @@ export class AssetSourcePluginManager implements AssetSourceRefresher {
 
 function assertPluginAuthorization(value: unknown): asserts value is AssetSourcePluginAuthorization {
   const a = value as AssetSourcePluginAuthorization | null;
-  if (!a || typeof a.credentials !== "string" || !a.credentials || a.credentials.length > 128_000 ||
-      !a.account || typeof a.account.id !== "string" || !a.account.id.trim() || a.account.id.length > 512 ||
+  if (!a?.account || typeof a.account.id !== "string" || !a.account.id || a.account.id.trim() !== a.account.id || a.account.id.length > 512) {
+    throw new AssetSourceOnboardingError("scope-changed", "插件未提供可核对的账户标识，无法排除重复计入。请检查插件或授权后重试。");
+  }
+  if (typeof a.credentials !== "string" || !a.credentials || a.credentials.length > 128_000 ||
       typeof a.account.label !== "string" || !a.account.label.trim() || a.account.label.length > 300 ||
       !Array.isArray(a.permissions) || !a.permissions.length || new Set(a.permissions).size !== a.permissions.length ||
       a.permissions.some(p => !["account", "positions", "market-data", "public-address"].includes(p)) ||

@@ -4,7 +4,7 @@ import { formatAssetQuantity, formatRecordedAmount } from "../asset-price-displa
 import { formatShanghaiDateTime } from "../shanghai-date-time";
 import { SourceSymbol } from "../source-symbol";
 import { accountDetails, Details, holdingDetails, type snapshotContext, tzzbName } from "../tzzb-overview";
-import { VibeButton, VibeLink } from "../vibe/vibe-button";
+import { VibeButton } from "../vibe/vibe-button";
 import { VibeIcon } from "../vibe/vibe-icon";
 
 export type LocalAccount = { account: TzzbAccount; title: string; snapshot: ReturnType<typeof snapshotContext>; messages: string[] };
@@ -111,7 +111,6 @@ export function LocalDetail({ row, selected, today, visible, onVisit }: {
         {visible && <Details title={name} messages={holding ? [...accountDetails(account, today, row.snapshot, false), ...holdingDetails(holding, today)] : messages} />}
         {holding && <VibeButton type="button" variant="text" onClick={() => onVisit(account.key)}>{title}<VibeIcon name="arrow-right" /></VibeButton>}
       </div>
-      <VibeLink variant="outline" href="/asset-sources"><VibeIcon name="database" still />来源管理</VibeLink>
     </div>
     <div className="holding-metrics account-metrics">
       {metrics.map(([label, value]) => <article key={label}><small>{label}</small>

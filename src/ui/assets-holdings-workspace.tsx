@@ -266,7 +266,9 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
       <VibeButton type="button" variant="text" size="compact" onClick={back}>
         <VibeIcon name="arrow-left" />{parentName}
       </VibeButton>}
-    {source && !view?.position && <VibeLink href={`/asset-sources/${encodeURIComponent(source.id)}?view=manage&returnTo=${encodeURIComponent("/assets?" + params.toString())}`}
+    {((source && !view?.position) || (activeLocal && !view?.local?.holding)) && <VibeLink prefetch={false}
+      href={(activeLocal ? "/asset-sources/tzzb?from=assets" : "/asset-sources/" + encodeURIComponent(source!.id) + "?view=manage") +
+        "&returnTo=" + encodeURIComponent("/assets?" + params.toString())}
       variant="outline"><VibeIcon name="sliders" />账户设置</VibeLink>}
   </div>;
   return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">

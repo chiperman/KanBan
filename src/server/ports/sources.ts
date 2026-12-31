@@ -174,10 +174,10 @@ export interface AssetSourceConnections {
     sourceId: string,
     result: LongbridgeAuthorizationResult,
   ): Promise<void>;
-  connectBinance(result: BinanceAuthorizationResult): Promise<void>;
-  connectOkx(result: OkxAuthorizationResult): Promise<void>;
-  connectBitget(result: BitgetAuthorizationResult): Promise<void>;
-  connectBit(result: BitAuthorizationResult): Promise<void>;
+  connectBinance(result: BinanceAuthorizationResult, sourceId?: string): Promise<void>;
+  connectOkx(result: OkxAuthorizationResult, sourceId?: string): Promise<void>;
+  connectBitget(result: BitgetAuthorizationResult, sourceId?: string): Promise<void>;
+  connectBit(result: BitAuthorizationResult, sourceId?: string): Promise<void>;
   connectEvm(result: EvmWatchAuthorizationResult): Promise<void>;
   reconnectEvm(
     sourceId: string,

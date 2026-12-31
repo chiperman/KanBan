@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 
-import { createJsonDecoder, type JsonRecord } from "../../sdk/json";
+import { accountUid, createJsonDecoder, type JsonRecord } from "../../sdk/json";
 import { usdtUsdValuation } from "../../sdk/valuation-policy";
 import { integer } from "./binance-json";
 import {
@@ -400,9 +399,7 @@ export class ProductionBinanceReadOnly implements BinanceReadOnly {
       observedAt,
       prices: this.prices,
     });
-    const uid = typeof account.uid === "number" || typeof account.uid === "string"
-      ? String(account.uid)
-      : createHash("sha256").update(credentials.apiKey).digest("hex").slice(0, 12);
+    const uid = accountUid(account.uid);
     return {
       credentials: JSON.stringify(credentials),
       permissions: [...READ_ONLY_PERMISSIONS],

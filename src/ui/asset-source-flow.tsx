@@ -69,7 +69,7 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
     ...(providers.some((p) => p.id === "ethereum" || p.id === "bsc") ? [EVM_WATCH_WALLET] : []),
     ...(tzzbEntry && !reauthorization ? [{
       id: "plugin:tzzb" as const,
-      label: tzzbEntry.manage ? "同花顺 TZZB MCP · 管理连接" : "同花顺 TZZB MCP",
+      label: tzzbEntry.manage ? "同花顺 TZZB MCP · 账户设置" : "同花顺 TZZB MCP",
     }] : []),
     MANUAL_ASSET_SOURCE,
   ];

@@ -15,7 +15,7 @@ type CommandFailure = Exclude<AssetSourceCommandResult, { outcome: "confirmed" }
   command: AssetSourceCommand;
 };
 
-export function useAssetSourceCommand() {
+export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void }) {
   const router = useRouter();
   const requestRef = useRef<AbortController | null>(null);
   const failureRef = useRef<CommandFailure | null>(null);
@@ -59,13 +59,14 @@ export function useAssetSourceCommand() {
     requestRef.current = controller;
     setPendingRequest({ sourceId, command });
     try {
-      const result = await requestAssetSourceCommand(sourceId, command, controller.signal);
+      const result = await requestAssetSourceCommand(sourceId, command, controller.signal, tzzb?.revision);
       // 离开页面后的旧请求不能触发新页面刷新或清除新草稿。
       if (requestRef.current !== controller) return;
       if (result.outcome === "confirmed") {
         onConfirmed();
+        if (tzzb && (command.action !== "delete-source-data" || result.revocationUnconfirmed)) tzzb.reload();
         startRefresh(() => {
-          if (command.action === "delete-source-data") {
+          if (command.action === "delete-source-data" && !result.revocationUnconfirmed) {
             router.push(
               result.outcome === "confirmed" && result.cleanupPending
                 ? "/asset-sources?notice=source-cleanup-pending"
@@ -104,6 +105,7 @@ function commandCheck(sourceId: string, command: AssetSourceCommand) {
   const sourceHref = `/asset-sources/${encodeURIComponent(sourceId)}`;
   switch (command.action) {
     case "delete-source-data":
+      if (sourceId === "tzzb") return { href: sourceHref, label: "核对整份授权及撤销状态", continueLabel: "确认未删除" };
       return { href: "/assets?picker=open", label: "核对来源列表", continueLabel: "确认未删除" };
     case "delete-manual-record": {
       const { day } = command.previous;

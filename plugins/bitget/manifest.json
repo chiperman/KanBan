@@ -1,6 +1,6 @@
 {
   "id": "bitget",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "protocolVersion": 1,
   "capabilities": [
     "assets.read",

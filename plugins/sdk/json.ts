@@ -57,3 +57,13 @@ export function createJsonDecoder(provider: string): JsonDecoder {
 
   return { record, credentialRecord, list, text, nonNegativeDecimal, identifier };
 }
+
+export class AccountIdentityError extends Error {
+  constructor() { super("平台未返回可核实的账户 UID，无法排除重复计入。请核对账户读取权限后重试。"); }
+}
+
+export function accountUid(value: unknown) {
+  const uid = typeof value === "string" || Number.isSafeInteger(value) ? String(value) : "";
+  if (!/^[1-9][0-9]*$/.test(uid)) throw new AccountIdentityError();
+  return uid;
+}

@@ -3,7 +3,7 @@
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
 import { LongbridgeConnectionSummary } from "@/ui/longbridge-connection-settings";
 
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { lazy, Suspense, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { portfolioReturn } from "./portfolio-navigation";
 import { WorkbenchPageHeader } from "@/ui/workbench-page-header";
@@ -35,7 +35,7 @@ import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { useWorkbenchDisplayPreferences } from "@/ui/workbench-display-preferences";
 import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeStatusTag } from "@/ui/vibe/vibe-data-instrument";
-import { VibeDialog } from "@/ui/vibe/vibe-dialog";
+import { SourceLifecycleActions } from "./source-lifecycle-actions";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeField } from "@/ui/vibe/vibe-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
@@ -45,8 +45,6 @@ import { AssetSourceCommandFeedback, useAssetSourceCommand } from "@/ui/asset-so
 type DetailSource = AssetSourceView & {
   permissions: AssetPermission[];
 };
-
-type SourceCommandController = ReturnType<typeof useAssetSourceCommand>;
 
 // 资产类别表单只服务手工来源，动态导入避免自动来源页面下载其代码。
 const SourceManualAssetClassForm = lazy(() =>
@@ -128,168 +126,6 @@ function SourceDisplayNameForm({ source }: { source: DetailSource }) {
   );
 }
 
-type SourceLifecycleAction = "disconnect" | "restore" | "delete";
-
-function SourceLifecycleActions({
-  operation,
-  source,
-}: {
-  operation: SourceCommandController;
-  source: DetailSource;
-}) {
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const [deleteStep, setDeleteStep] = useState<1 | 2 | null>(null);
-  const deleteCancelRef = useRef<HTMLButtonElement>(null);
-  const name = assetSourceDisplayName(source);
-  const manual = source.kind === "manual";
-  const { busy, blocked, needsCheck, failure } = operation;
-  const pendingAction = operation.pendingRequest?.command.action;
-
-  useEffect(() => {
-    if (deleteStep === 2) deleteCancelRef.current?.focus({ preventScroll: true });
-  }, [deleteStep]);
-
-  async function run(action: SourceLifecycleAction) {
-    if (action === "delete" && deleteStep !== 2) return;
-    if (action === "disconnect" && !confirmDisconnect) return;
-    await operation.run(source.id, action === "delete"
-      ? { action: "delete-source-data", confirmation: "DELETE_SOURCE_DATA" }
-      : { action }, () => {
-      setConfirmDisconnect(false);
-      setDeleteStep(null);
-    });
-  }
-
-  function continueAfterCheck() {
-    operation.continueAfterCheck();
-    setConfirmDisconnect(false);
-    setDeleteStep(null);
-  }
-
-  const feedback = <AssetSourceCommandFeedback failure={failure} onContinue={continueAfterCheck} />;
-
-  return (
-    <>
-      <section aria-busy={busy} aria-labelledby="source-danger-heading" className="asset-source-detail__setting-section">
-        <h2 id="source-danger-heading">危险操作</h2>
-        <div className="asset-source-detail__setting-content">
-          {!manual ? (
-            <div className="asset-source-detail__management-row">
-              <div>
-                <h3>{source.lifecycle === "disconnected" ? "恢复来源连接" : "断开来源"}</h3>
-                <p>{source.lifecycle === "disconnected" ? "已断开；历史数据保留。" : "断开将停止同步；历史数据保留。"}</p>
-              </div>
-              {source.lifecycle === "disconnected" ? (
-                <VibeButton
-                  disabled={blocked}
-                  onClick={() => void run("restore")}
-                  type="button"
-                  variant="outline"
-                >
-                  {pendingAction === "restore" ? "正在恢复…" : operation.refreshing ? "正在更新…" : "恢复连接"}
-                </VibeButton>
-              ) : (
-                <VibeButton
-                  disabled={blocked}
-                  onClick={() => { if (operation.clearFailure()) setConfirmDisconnect(true); }}
-                  type="button"
-                  variant="outline"
-                  tone="danger"
-                >
-                  断开来源
-                </VibeButton>
-              )}
-            </div>
-          ) : null}
-          <div className="asset-source-detail__management-row">
-            <div>
-              <h3>删除来源数据</h3>
-              <p>永久删除来源及全部历史记录，无法恢复。</p>
-            </div>
-            <VibeButton
-              disabled={blocked}
-              onClick={() => { if (operation.clearFailure()) setDeleteStep(1); }}
-              type="button"
-              variant="outline"
-              tone="danger"
-            >
-              永久删除数据
-            </VibeButton>
-          </div>
-          {!confirmDisconnect && deleteStep === null ? (
-            <AssetSourceCommandFeedback failure={failure} focusRecoveryOnMount onContinue={continueAfterCheck} />
-          ) : null}
-        </div>
-      </section>
-
-      {confirmDisconnect ? (
-        <VibeDialog
-          actions={
-            <>
-              <VibeButton disabled={busy} onClick={() => setConfirmDisconnect(false)} type="button" variant="text">
-                取消
-              </VibeButton>
-              {!needsCheck ? (
-                <VibeButton tone="danger" disabled={blocked} onClick={() => void run("disconnect")} type="button" variant="outline">
-                  {operation.pending ? "正在断开…" : "确认断开"}
-                </VibeButton>
-              ) : null}
-            </>
-          }
-          description="停止同步；历史数据保留。"
-          pending={busy}
-          onClose={() => setConfirmDisconnect(false)}
-          title={`确认断开 ${name}`}
-          titleId="source-disconnect-dialog-title"
-        >
-          {feedback}
-        </VibeDialog>
-      ) : null}
-
-      {deleteStep !== null ? (
-        <VibeDialog
-          alert
-          actions={
-            <>
-              <VibeButton ref={deleteCancelRef} disabled={busy} onClick={() => setDeleteStep(null)} type="button" variant="text">
-                取消
-              </VibeButton>
-              {!needsCheck ? (
-                <VibeButton
-                  key={deleteStep}
-                  tone="danger"
-                  disabled={blocked}
-                  onClick={(event) => {
-                    if (event.detail > 1) return;
-                    if (deleteStep === 1) setDeleteStep(2);
-                    else void run("delete");
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && event.repeat) event.preventDefault();
-                  }}
-                  type="button"
-                  variant="outline"
-                >
-                  {operation.pending ? "正在删除…" : deleteStep === 1 ? "继续删除" : "确认永久删除"}
-                </VibeButton>
-              ) : null}
-            </>
-          }
-          description={deleteStep === 1
-            ? "将永久删除来源及全部历史数据，无法恢复。"
-            : `将永久删除 ${name} 及全部历史数据。`}
-          pending={busy}
-          onClose={() => setDeleteStep(null)}
-          title={deleteStep === 1 ? "永久删除来源数据" : "第二次确认永久删除"}
-          titleId={deleteStep === 1 ? "source-delete-dialog-title" : "source-delete-confirmation-dialog-title"}
-        >
-          {deleteStep === 2 ? feedback : null}
-        </VibeDialog>
-      ) : null}
-    </>
-  );
-}
-
 export function AssetSourceDetail({
   view = "overview",
   directory,
@@ -358,6 +194,9 @@ export function AssetSourceDetail({
   if (fromDirectory) backParams.set("returnTo", "/asset-sources");
   const manage = path + "?view=manage&returnTo=" + encodeURIComponent(path + (backParams.size ? "?" + backParams : ""));
   const manual = source.kind === "manual";
+  const deleteImpact = (manual ? "手工余额记录" :
+    "本机连接、余额与持仓快照" + (source.kind === "longbridge" ? "、长桥日结归档" : "")) +
+    "、全部来源历史及范围引用将永久删除。含此来源的组合日结会一并移除，相关区间收益可能无法计算。保留匿名账本调整。";
   const status = sourceSummaryStatus(source);
   const syncNotice = sourceSyncStatus(source);
   const trendRange: AssetTrendRange = {
@@ -391,7 +230,7 @@ export function AssetSourceDetail({
               ) : source.lifecycle !== "disconnected" ? (
                 <AssetSourceRefreshButton sourceId={source.id} sourceName={name} />
               ) : null}
-              <VibeLink variant="outline" href={manage}><VibeIcon name="settings" />管理账户</VibeLink>
+              <VibeLink variant="outline" href={manage}><VibeIcon name="sliders" />账户设置</VibeLink>
             </div>
           </header>
         </>
@@ -502,7 +341,10 @@ export function AssetSourceDetail({
           </section>
         ) : null}
 
-        <SourceLifecycleActions key={source.id} source={source} operation={destructiveOperation} />
+        <SourceLifecycleActions key={source.id} sourceId={source.id} name={name} manual={manual}
+          disconnected={source.lifecycle === "disconnected"} operation={destructiveOperation}
+          disconnectImpact="暂停后续同步，保留连接信息、最近快照和历史。已计入的余额仍计入总资产。"
+          deleteImpact={deleteImpact} />
       </div>}
 
       {view === "overview" && !deletingRecord ? (

@@ -1,3 +1,5 @@
+import { isEvmWatchSourceKind } from "@/domain/asset-source-kinds";
+import { assertCheckedBindings, assertNewSource } from "../source-identity";
 import { walletRefresh } from "@/server/valuation-scope";
 import { verifyNewAccount } from "../../../plugins/sdk/longbridge-binding";
 import { isIsoInstant, isRecord } from "@/shared/guards";
@@ -14,7 +16,7 @@ import type { SqliteAssetSourceDataStore } from "./sqlite-asset-source-data-stor
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
 import type { SqliteMetadataStore } from "./sqlite-metadata-store";
-import type { AssetSourceSummary, Card } from "@/server/ports";
+import type { AssetSourceSummary, Card, SourceConnection } from "@/server/ports";
 import type { AssetSourceExternalCleanup } from "./contracts";
 
 const EXTERNAL_CLEANUP_PREFIX = "asset_source_external_cleanup:";
@@ -57,7 +59,7 @@ export class SqliteAssetSourceConnectionStore {
     private readonly metadata: SqliteMetadataStore,
   ) {}
 
-  connect(connected: { source: AssetSourceSummary; card: Card }, capturedAt: string): void {
+  connect(connected: { source: AssetSourceSummary; card: Card }, capturedAt: string, checked?: SourceConnection[]): void {
     if (connected.source.kind === "longbridge") {
       const connection = parseConnection(connected.source.credentialReference);
       if (connection) {
@@ -65,6 +67,12 @@ export class SqliteAssetSourceConnectionStore {
         const state = this.longbridgeConnectionState();
         verifyNewAccount(state.sources, connection.account, source => state.accounts[source.id] ?? null);
       }
+    }
+    const { kind, accountId } = connected.source;
+    const sources = this.readModel.listSourceConnections();
+    assertNewSource(sources, kind, accountId);
+    if (isEvmWatchSourceKind(kind)) {
+      assertCheckedBindings(sources.filter(source => source.kind === kind), checked);
     }
     const sourcePosition = (
       this.database.prepare("SELECT COUNT(*) AS count FROM asset_sources").get() as SqliteRow
@@ -79,12 +87,14 @@ export class SqliteAssetSourceConnectionStore {
     sourceKind: SourceConnectionKind,
     result: SourceAuthorizationResult,
     credentialReference: string,
+    checked?: SourceConnection[],
   ): void {
     const source = this.readModel.sourceById(sourceId);
     const kind = connectedSourceKind(sourceKind, result);
     if (!source || source.kind !== kind) {
       throw new Error("资产来源不存在或类型不匹配");
     }
+    if (kind === "bit") assertCheckedBindings([source], checked);
     if (source.accountId !== result.account.id) {
       throw new Error("新授权对应的账户与原来源不一致");
     }
