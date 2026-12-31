@@ -22,7 +22,7 @@ export type AssetSourceCommand =
   | { action: "delete-manual-record"; previous: ManualAssetRecord };
 
 export type AssetSourceCommandResult =
-  | { outcome: "confirmed"; cleanupPending?: boolean }
+  | { outcome: "confirmed"; cleanupPending?: boolean; revocationUnconfirmed?: boolean }
   | { outcome: "rejected"; message: string }
   | { outcome: "unconfirmed"; message: string };
 
@@ -61,12 +61,15 @@ export async function requestAssetSourceCommand(
   sourceId: string,
   command: AssetSourceCommand,
   cancellation: AbortSignal,
+  tzzbRevision?: string,
 ): Promise<AssetSourceCommandResult> {
-  const signal = AbortSignal.any([cancellation, AbortSignal.timeout(30_000)]);
+  const signal = AbortSignal.any([cancellation, AbortSignal.timeout(tzzbRevision ? 60_000 : 30_000)]);
   const feedback = COMMAND_FEEDBACK[command.action];
   const unconfirmed = {
     outcome: "unconfirmed",
-    message: feedback.unconfirmed,
+    message: tzzbRevision !== undefined && command.action === "delete-source-data"
+      ? "尚未确认删除是否完成。请在新标签页核对整份授权的状态，仅在仍需清理时重新发起删除。"
+      : feedback.unconfirmed,
   } as const;
   const deleting = command.action === "delete-source-data" || command.action === "delete-manual-record";
   const body = command.action === "delete-source-data"
@@ -75,7 +78,14 @@ export async function requestAssetSourceCommand(
       ? { action: "manual-record", day: command.previous.day, previous: command.previous }
       : command;
   try {
-    const response = await fetch(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {
+    const response = tzzbRevision !== undefined ? await fetch("/api/asset-sources/tzzb", {
+      method: "POST", signal, redirect: "error",
+      headers: {
+        "x-kanban-tzzb": command.action,
+        "x-kanban-revision": tzzbRevision,
+        ...(command.action === "delete-source-data" && { "x-kanban-confirmation": command.confirmation }),
+      },
+    }) : await fetch(`/api/asset-sources/${encodeURIComponent(sourceId)}`, {
       method: deleting ? "DELETE" : "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -96,6 +106,7 @@ export async function requestAssetSourceCommand(
     }
     return {
       outcome: "confirmed",
+      ...(result.revocationUnconfirmed === true && { revocationUnconfirmed: true }),
       ...(isRecord(result) && result.cleanupPending === true
         ? { cleanupPending: true }
         : {}),

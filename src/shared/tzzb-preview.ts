@@ -13,13 +13,20 @@ export function needsTzzbAuthorization(issue: TzzbIssue | null) {
   return issue === "reauthorize" || issue === "refreshScope" || issue === "grantExpired";
 }
 
+export type TzzbLifecycleAction = "disconnect" | "restore" | "delete-source-data";
+
+export function hasTzzbSource(status: TzzbStatus) {
+  return status.connected || !!status.paused;
+}
+
 export function tzzbEntry(status: TzzbStatus): TzzbEntry {
   const { issue, running, connected } = status;
-  const label = running === "disconnect" ? "正在断开" : running === "sync" ? "正在同步" : running === "verify" ? "正在验证" :
-    running ? "正在授权" : issue === "storage" ? "连接存储异常" : issue === "revokeLocal" ? "撤销待核对" :
-    !connected ? "未连接" : issue === "grantExpired" ? "授权已到期" : needsTzzbAuthorization(issue) ? "需重新授权" :
+  const label = running === "delete-source-data" ? "正在删除" : running === "restore" ? "正在恢复" :
+    running === "disconnect" ? "正在断开" : running === "sync" ? "正在同步" : running === "verify" ? "正在验证" :
+    running ? "正在授权" : status.cleanupPending ? "删除待完成" : issue === "storage" ? "连接存储异常" : issue === "revokeLocal" ? "撤销待核对" :
+    status.paused ? "已断开" : status.snapshotInvalid ? "快照异常" : !connected ? "未连接" : issue === "grantExpired" ? "授权已到期" : needsTzzbAuthorization(issue) ? "需重新授权" :
     issue === "verificationUnknown" ? "验证结果未确认" : issue ? "验证失败" : status.lastVerifiedAt ? "已连接" : "已保存授权，待验证";
-  return { manage: connected || !!running || !!issue, label };
+  return { manage: hasTzzbSource(status) || !!running || !!issue, label };
 }
 export type TzzbAuthorization = "connect" | "reauthorize";
 
@@ -69,8 +76,13 @@ export type TzzbIssue = keyof typeof previewIssues;
 export type TzzbStatus = {
   assets?: import("./tzzb-assets").TzzbAssets;
   connected: boolean;
+  paused?: boolean;
+  revision?: string;
+  accountCount?: number;
+  snapshotInvalid?: boolean;
+  cleanupPending?: boolean;
   previousRevocationUnconfirmed?: boolean;
-  running: TzzbAuthorization | "sync" | "verify" | "disconnect" | null;
+  running: TzzbAuthorization | "sync" | "verify" | TzzbLifecycleAction | null;
   issue: TzzbIssue | null;
   lastVerifiedAt: number | null;
   lastAttemptAt: number | null;

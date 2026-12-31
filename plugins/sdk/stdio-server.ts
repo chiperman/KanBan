@@ -1,3 +1,4 @@
+import { AccountIdentityError } from "./json";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AssetRequestError, assetSyncErrorMessage, diagnoseAssetSyncError, withManagedAssetRetry } from "./asset-sync-diagnostics";
 import type { ExternalServiceConfigurationReader, Prices, PriceQuote } from "./host-capabilities";
@@ -66,6 +67,10 @@ export function serveAssetSourcePlugin(create: (prices: Prices, runtime: PluginR
         if (request.method === "extension.call" && plugin.manifest.capabilities.includes("extension.call") && plugin.call) return plugin.call(p.method, p.input, context);
         throw new Error("不支持的插件方法");
       })).then(result => send({ jsonrpc: "2.0", id: request.id, result }), error => {
+        if (error instanceof AccountIdentityError) {
+          send({ jsonrpc: "2.0", id: request.id, error: { code: -32001, message: "账户身份无法确认" } });
+          return;
+        }
         const diagnostic = diagnoseAssetSyncError(error, "refresh", 0);
         const data = error instanceof AssetRequestError && error.retryAfterMs !== null
           ? { ...diagnostic, retryAfterMs: error.retryAfterMs } : diagnostic;

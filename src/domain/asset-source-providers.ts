@@ -182,7 +182,7 @@ export const ASSET_SOURCE_PROVIDERS: AssetSourceProviderDescription[] = [
     previewTitle: "BIT / Matrixport 凭证预览",
     previewScope: () => "Wallet 余额、Balance+、DCP（只读）",
     savedMaterial: "只读 API 凭证",
-    fieldHelp: "对应 Matrixport 创建成功页的 Access Key、Secret Key 和个人中心 UID。权限勾选“读取、理财”，取消“钱包、交易”；理财权限由 Matrixport 强制绑定公网出口 IP。应用不会调用交易、转账、提现或赎回接口。",
+    fieldHelp: "手填 UID 无法通过接口核实，暂仅支持一个账户。请核对个人中心 UID 和对应的 Access Key、Secret Key。权限勾选“读取、理财”，取消“钱包、交易”；理财权限由 Matrixport 强制绑定公网出口 IP。应用不会调用交易、转账、提现或赎回接口。",
   },
   {
     id: "ethereum",

@@ -10,7 +10,7 @@ import { SqliteDashboardDatabase } from "./sqlite-database";
 const capturedAt = "2026-10-01T01:00:00.000Z";
 const authorization: BinanceAuthorizationResult = {
   credentials: "fixture-reference", permissions: ["account", "positions"],
-  account: { id: "fixture-account", label: "Binance" },
+  account: { id: "binance:900001", label: "Binance" },
   snapshot: {
     total: { amount: "100", currency: "USD" }, holdings: [],
     exchangeRates: [

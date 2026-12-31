@@ -1,4 +1,4 @@
-import { createJsonDecoder } from "../../sdk/json";
+import { accountUid, createJsonDecoder } from "../../sdk/json";
 import type { AssetPermission, OkxRegion } from "@/server/ports";
 import { first } from "./okx-json";
 
@@ -48,7 +48,7 @@ export function validateAccountConfig(value: unknown): {
   }
   return {
     permissions,
-    uid: text(config.uid, "uid"),
+    uid: accountUid(config.uid),
     mainUid: text(config.mainUid, "mainUid"),
     type: text(config.type, "type"),
   };

@@ -1,3 +1,5 @@
+import { AccountIdentityError } from "../../../plugins/sdk/json";
+import { AssetSourceOnboardingError } from "../asset-source-onboarding/types";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -112,6 +114,12 @@ export class PluginSession {
     const p = this.pending.get(id); if (!p) throw new Error();
     this.pending.delete(id); p.cleanup();
     if (value.error) {
+      if ((value.error as { code?: unknown }).code === -32001 &&
+          (p.method === "authorization.preview" || p.method === "authorization.revalidate")) {
+        p.reject(new AssetSourceOnboardingError("scope-changed", new AccountIdentityError().message));
+        this.releaseIdle();
+        return;
+      }
       const { data } = value.error as { data?: { retryAfterMs?: unknown } };
       const diagnostic = normalizeAssetSyncDiagnostic(data);
       // 等待时间仅供本轮调度使用，不进入持久化诊断。

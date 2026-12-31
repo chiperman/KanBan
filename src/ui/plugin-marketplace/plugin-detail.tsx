@@ -135,7 +135,7 @@ export function PluginDetail({
           {tzzb && !demoMode && tzzbEntry && installed?.healthy && installed.enabled && <>
             <TzzbGuideButton />
             <VibeLink href="/asset-sources/tzzb" prefetch={false} variant="primary">
-              {tzzbEntry.manage ? "管理连接" : "连接 MCP"}
+              {tzzbEntry.manage ? "账户设置" : "连接 MCP"}
             </VibeLink>
           </>}
           {canAdd && (demoMode

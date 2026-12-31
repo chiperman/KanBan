@@ -1,6 +1,6 @@
 {
   "id": "bit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "protocolVersion": 1,
   "capabilities": [
     "assets.read",
@@ -10,6 +10,7 @@
   "entry": "plugins/bit/src/main.mjs",
   "description": {
     "label": "BIT / Matrixport",
+    "fieldHelp": "UID 由你填写，当前接口无法核实它与密钥的绑定。请核对个人中心 UID，暂仅支持一个账户。",
     "fields": [
       {
         "id": "apiKey",

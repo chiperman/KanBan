@@ -1,3 +1,4 @@
+import { checkPrivateBindings, assertNewSource } from "./source-identity";
 import { randomUUID } from "node:crypto";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 import { normalizeAssetSourceDisplayName } from "@/domain/asset-source-display-name";
@@ -13,7 +14,7 @@ import type {
 } from "@/server/persistence/contracts";
 import type { SourceAuthorizationResult, SourceConnectionKind } from "@/server/persistence/source-record";
 import { connectedSourceKind } from "@/server/persistence/source-record";
-import type { AssetFullRefreshState, AssetSourceConnections, AssetSourceDeletionResult, AssetSourceLifecycle, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Clock, EvmWatchAuthorizationResult, LongbridgeAuthorizationResult, ManualAssetClass, OkxAuthorizationResult, SecretStore } from "@/server/ports";
+import type { SourceConnection, AssetFullRefreshState, AssetSourceConnections, AssetSourceDeletionResult, AssetSourceLifecycle, BinanceAuthorizationResult, BitAuthorizationResult, BitgetAuthorizationResult, Clock, EvmWatchAuthorizationResult, LongbridgeAuthorizationResult, ManualAssetClass, OkxAuthorizationResult, SecretStore } from "@/server/ports";
 
 export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
   constructor(
@@ -68,7 +69,7 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
       requireLongbridgeCli(reference, source.accountId);
     } else if (reference === null || (await this.secrets.get(reference)) === null) {
       throw new Error(
-        "原连接凭证已不存在，无法直接恢复。请重新输入原公开地址；原卡片和历史数据仍保留。",
+        "原连接凭证已不存在，请在账户设置中重新授权原账户或重新输入原公开地址。历史数据仍保留。",
       );
     }
     await this.database.restoreAssetSource(sourceId, reference);
@@ -200,6 +201,9 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
     result: SourceAuthorizationResult,
   ): Promise<void> {
     await this.ready;
+    const checked = sourceKind === "bit"
+      ? await checkPrivateBindings(await this.database.listSourceConnections(), sourceKind, result.credentials, this.secrets, sourceId)
+      : undefined;
     const isFirstAutomaticSource = await this.hasNoAutomaticSources();
     const capturedAt = this.clock.now().toISOString();
     const usesExternalReference = sourceKind === "longbridge";
@@ -229,6 +233,7 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
         sourceKind,
         result,
         credentialReference,
+        checked,
       );
     } catch (error) {
       if (!usesExternalReference) {
@@ -273,37 +278,25 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
     }
   }
 
-  private connectOrReplace(
+  private saveAuthorization(
     sourceKind: SourceConnectionKind,
     result: SourceAuthorizationResult,
-    save: (credentialReference: string, capturedAt: string) => Promise<void>,
+    save: (credentialReference: string, capturedAt: string, checked?: SourceConnection[]) => Promise<void>,
+    sourceId?: string,
   ): Promise<void> {
-    return this.serialize(() =>
-      this.connectOrReplaceSerialized(sourceKind, result, save),
-    );
-  }
-
-  private async connectOrReplaceSerialized(
-    sourceKind: SourceConnectionKind,
-    result: SourceAuthorizationResult,
-    save: (credentialReference: string, capturedAt: string) => Promise<void>,
-  ): Promise<void> {
-    await this.ready;
-    const kind = connectedSourceKind(sourceKind, result);
-    const existing = (await this.database.listSourceConnections()).find(
-      (source) =>
-        source.kind === kind && source.accountId === result.account.id,
-    );
-    if (existing) {
-      if (sourceKind === "longbridge") throw new Error("请从原长桥来源重新连接此账户");
-      await this.replaceExisting(existing.id, sourceKind, result);
-      return;
-    }
-    await this.connect(sourceKind, result, save);
+    return this.serialize(async () => {
+      if (sourceId) return this.replaceExisting(sourceId, sourceKind, result);
+      await this.ready;
+      const kind = connectedSourceKind(sourceKind, result);
+      const sources = await this.database.listSourceConnections();
+      assertNewSource(sources, kind, result.account.id);
+      const checked = await checkPrivateBindings(sources, kind, result.credentials, this.secrets);
+      await this.connect(sourceKind, result, (ref, at) => save(ref, at, checked));
+    });
   }
 
   connectLongbridge(result: LongbridgeAuthorizationResult) {
-    return this.connectOrReplace("longbridge", result, (reference, capturedAt) =>
+    return this.saveAuthorization("longbridge", result, (reference, capturedAt) =>
       this.database.connectLongbridge(result, reference, capturedAt));
   }
 
@@ -317,36 +310,35 @@ export class DatabaseAssetSourceConnections implements AssetSourceConnections {
   }
 
   connectPlugin(kind: import("@/server/asset-source-plugins/protocol").AssetSourcePluginId, result: import("@/server/asset-source-plugins/protocol").AssetSourcePluginAuthorization, sourceId?: string): Promise<void> {
-    if (sourceId) return this.serialize(() => this.replaceExisting(sourceId, kind, result));
-    return this.connectOrReplace(kind, result, async (reference, capturedAt) => {
+    return this.saveAuthorization(kind, result, async (reference, capturedAt, checked) => {
       if (!this.database.connectPlugin) throw new Error("插件连接存储不可用");
-      await this.database.connectPlugin(kind, result, reference, capturedAt);
-    });
+      await this.database.connectPlugin(kind, result, reference, capturedAt, checked);
+    }, sourceId);
   }
 
-  connectBinance(result: BinanceAuthorizationResult) {
-    return this.connectOrReplace("binance", result, (reference, capturedAt) =>
-      this.database.connectBinance(result, reference, capturedAt));
+  connectBinance(result: BinanceAuthorizationResult, sourceId?: string) {
+    return this.saveAuthorization("binance", result, (reference, capturedAt) =>
+      this.database.connectBinance(result, reference, capturedAt), sourceId);
   }
 
-  connectOkx(result: OkxAuthorizationResult) {
-    return this.connectOrReplace("okx", result, (reference, capturedAt) =>
-      this.database.connectOkx(result, reference, capturedAt));
+  connectOkx(result: OkxAuthorizationResult, sourceId?: string) {
+    return this.saveAuthorization("okx", result, (reference, capturedAt) =>
+      this.database.connectOkx(result, reference, capturedAt), sourceId);
   }
 
-  connectBitget(result: BitgetAuthorizationResult) {
-    return this.connectOrReplace("bitget", result, (reference, capturedAt) =>
-      this.database.connectBitget(result, reference, capturedAt));
+  connectBitget(result: BitgetAuthorizationResult, sourceId?: string) {
+    return this.saveAuthorization("bitget", result, (reference, capturedAt) =>
+      this.database.connectBitget(result, reference, capturedAt), sourceId);
   }
 
-  connectBit(result: BitAuthorizationResult) {
-    return this.connectOrReplace("bit", result, (reference, capturedAt) =>
-      this.database.connectBit(result, reference, capturedAt));
+  connectBit(result: BitAuthorizationResult, sourceId?: string) {
+    return this.saveAuthorization("bit", result, (reference, capturedAt) =>
+      this.database.connectBit(result, reference, capturedAt), sourceId);
   }
 
   connectEvm(result: EvmWatchAuthorizationResult) {
-    return this.connectOrReplace("evm", result, (reference, capturedAt) =>
-      this.database.connectEvm(result, reference, capturedAt));
+    return this.saveAuthorization("evm", result, (reference, capturedAt, checked) =>
+      this.database.connectEvm(result, reference, capturedAt, checked));
   }
 
   async reconnectEvm(

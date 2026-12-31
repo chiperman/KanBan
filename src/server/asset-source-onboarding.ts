@@ -1,3 +1,5 @@
+import { assertNewSource } from "./source-identity";
+import type { AssetSourceDirectory } from "@/server/ports";
 import { evmNativeKey, walletAssetChoices, type EvmPreferences } from "@/domain/evm-token-preferences";
 import { previewBookId, type SourceEnrollment } from "@/domain/source-investment-book";
 import { AssetSourcePreviewStore } from "@/server/asset-source-onboarding/preview-store";
@@ -45,6 +47,7 @@ export class AssetSourceOnboarding {
     input: Input,
     observedAt: string,
     reauthorization?: AssetSourceReauthorization,
+    sources?: Pick<AssetSourceDirectory, "listConnections">,
   ): Promise<AssetSourceOnboardingPreview> {
     const adapter = this.adapter(provider) as AssetSourceProviderAdapter<Input>;
     const authorization = await adapter.authorize(input, observedAt);
@@ -55,7 +58,11 @@ export class AssetSourceOnboarding {
       reauthorization !== undefined &&
       authorization.account.id !== reauthorization.expectedAccountId
     ) {
-      throw new Error("输入的公开地址或账户与此来源不一致；请新建资产来源。");
+      throw new Error("输入的公开地址或账户与此来源不一致，请核对原账户后重试。");
+    }
+    if (!reauthorization && sources) {
+      const kind = provider === "ethereum" ? "evm-watch-ethereum" : provider === "bsc" ? "evm-watch-bsc" : provider;
+      assertNewSource(await sources.listConnections(), kind, authorization.account.id);
     }
     const id = this.previews.remember(authorization, reauthorization);
     return this.publicPreview(provider, id)!;
@@ -82,10 +89,7 @@ export class AssetSourceOnboarding {
   ): Promise<void> {
     await this.previews.consume(provider, id, async (original, reauthorization) => {
       const adapter = this.adapter(original.provider);
-      if (
-        expectedReauthorizationSourceId !== undefined &&
-        reauthorization?.sourceId !== expectedReauthorizationSourceId
-      ) {
+      if (reauthorization?.sourceId !== expectedReauthorizationSourceId) {
         throw new AssetSourceOnboardingError(
           "preview-unavailable",
           "授权预览已失效或不属于当前来源",
@@ -95,7 +99,7 @@ export class AssetSourceOnboarding {
         reauthorization !== undefined &&
         original.account.id !== reauthorization.expectedAccountId
       ) {
-        throw new Error("输入的公开地址或账户与此来源不一致；请新建资产来源。");
+        throw new Error("输入的公开地址或账户与此来源不一致，请核对原账户后重试。");
       }
       let evmPreferences: EvmPreferences | undefined;
       if (provider === "ethereum" || provider === "bsc") {
@@ -128,7 +132,7 @@ export class AssetSourceOnboarding {
         reauthorization !== undefined &&
         revalidated.account.id !== reauthorization.expectedAccountId
       ) {
-        throw new Error("输入的公开地址或账户与此来源不一致；请新建资产来源。");
+        throw new Error("输入的公开地址或账户与此来源不一致，请核对原账户后重试。");
       }
       if (enrollment && (reauthorization || enrollment.bookId !== previewBookId(provider, revalidated.investmentBookId))) {
         throw new AssetSourceOnboardingError("scope-changed", "收益归属已变化，请重新验证来源");

@@ -7,7 +7,7 @@ import { requireLongbridgeCli, sameAccount, type LongbridgeAccountIdentity, type
 import { initialCollectionState, type BackgroundCollectionStore, type CollectionState } from "@/server/background-collection";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { isRefreshableAssetSource, matchesSourceConnection } from "@/domain/asset-sources";
-import type { AssetSourceDetailQuery, SourceHistoryQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
+import type { SourceConnection, AssetSourceDetailQuery, SourceHistoryQuery, AssetSourceRefreshGuard, FormalSettlementMarkets } from "@/server/ports";
 import { parseSourceInvestmentHistory, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import type { BookMemberChange, InvestmentBookId, InvestmentBookStore, ManualAssetWrite } from "@/domain/investment-books";
 import { InvalidSourceInvestmentRecordError, parseSourceInvestmentRecordInput, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
@@ -676,8 +676,8 @@ export class SqliteDashboardDatabase
     this.connectAssetSource("longbridge", result, credentialReference, capturedAt);
   }
 
-  async connectPlugin(kind: import("@/server/asset-source-plugins/protocol").AssetSourcePluginId, result: import("@/server/asset-source-plugins/protocol").AssetSourcePluginAuthorization, reference: string, capturedAt: string): Promise<void> {
-    this.connectAssetSource(kind, result, reference, capturedAt);
+  async connectPlugin(kind: import("@/server/asset-source-plugins/protocol").AssetSourcePluginId, result: import("@/server/asset-source-plugins/protocol").AssetSourcePluginAuthorization, reference: string, capturedAt: string, checked?: SourceConnection[]): Promise<void> {
+    this.connectAssetSource(kind, result, reference, capturedAt, checked);
   }
 
   async connectBinance(
@@ -693,6 +693,7 @@ export class SqliteDashboardDatabase
     sourceKind: SourceConnectionKind,
     result: SourceAuthorizationResult,
     credentialReference: string,
+    checked?: SourceConnection[],
   ): Promise<void> {
     return this.transaction(() => {
       if (sourceKind === "longbridge") {
@@ -710,7 +711,7 @@ export class SqliteDashboardDatabase
           this.stores.metadata.set(key, JSON.stringify({ ...config, credentialReference }));
         }
       }
-      this.stores.sourceConnections.reconnect(sourceId, sourceKind, result, credentialReference);
+      this.stores.sourceConnections.reconnect(sourceId, sourceKind, result, credentialReference, checked);
       const source = this.stores.readModel.sourceById(sourceId);
       if (source) this.stores.investmentBooks.resolveScopeValues(source);
       this.revokeSourceRequests(sourceId);
@@ -745,8 +746,9 @@ export class SqliteDashboardDatabase
     result: EvmWatchAuthorizationResult,
     credentialReference: string,
     capturedAt: string,
+    checked?: SourceConnection[],
   ): Promise<void> {
-    this.connectAssetSource("evm", result, credentialReference, capturedAt);
+    this.connectAssetSource("evm", result, credentialReference, capturedAt, checked);
   }
 
   private connectAssetSource(
@@ -754,12 +756,13 @@ export class SqliteDashboardDatabase
     result: SourceAuthorizationResult,
     credentialReference: string,
     capturedAt: string,
+    checked?: SourceConnection[],
   ): void {
     this.transaction(() => {
       const connected = buildConnectedSource(sourceKind, result, credentialReference);
       connected.source = walletRefresh(undefined, connected.source);
       this.stores.investmentBooks.registerSource(connected.source, capturedAt, result.enrollment);
-      this.stores.sourceConnections.connect(connected, capturedAt);
+      this.stores.sourceConnections.connect(connected, capturedAt, checked);
     });
   }
 }

@@ -1,6 +1,6 @@
 {
   "id": "binance",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "protocolVersion": 1,
   "capabilities": [
     "assets.read",
@@ -10,6 +10,7 @@
   "entry": "plugins/binance/src/main.mjs",
   "description": {
     "label": "Binance",
+    "fieldHelp": "按平台返回的 UID 区分账户。无法核实 UID 时暂停添加，请检查账户读取权限。",
     "fields": [
       {
         "id": "apiKey",

@@ -1,4 +1,4 @@
-import { createJsonDecoder } from "../../sdk/json";
+import { accountUid, createJsonDecoder } from "../../sdk/json";
 import type { AssetPermission, BitgetAccountMode } from "@/server/ports";
 
 const { record, text, identifier } = createJsonDecoder("Bitget");
@@ -70,7 +70,7 @@ export function validateClassicAccountInfo(value: unknown): BitgetIdentity {
   const scope = (config.authorities as string[]).slice().sort();
   return {
     permissions,
-    userId: identifier(config.userId, "userId"),
+    userId: accountUid(config.userId),
     parentId: optionalParentId(config.parentId),
     accountMode: "classic",
     scope,
@@ -107,7 +107,7 @@ export function validateUtaAccountInfo(value: unknown): BitgetIdentity {
   const scope = (config.permissions as string[]).slice().sort();
   return {
     permissions,
-    userId: identifier(config.userId, "userId"),
+    userId: accountUid(config.userId),
     parentId: optionalParentId(config.parentId),
     accountMode: "uta",
     scope,

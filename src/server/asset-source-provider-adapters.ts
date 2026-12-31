@@ -141,8 +141,8 @@ export function createAssetSourceProviderAdapters({
           })),
         };
       },
-      async connect(authorization) {
-        await connections.connectBinance(authorization);
+      async connect(authorization, sourceId) {
+        await connections.connectBinance(authorization, sourceId);
       },
     }] as AssetSourceProviderAdapter[] : []),
     {
@@ -164,14 +164,14 @@ export function createAssetSourceProviderAdapters({
           })),
         };
       },
-      async connect(authorization) {
+      async connect(authorization, sourceId) {
         if (!authorization.scopeFingerprint) {
           throw new Error("OKX 账户范围证明缺失");
         }
         await connections.connectOkx({
           ...authorization,
           scopeFingerprint: authorization.scopeFingerprint,
-        });
+        }, sourceId);
       },
     },
     {
@@ -193,7 +193,7 @@ export function createAssetSourceProviderAdapters({
           })),
         };
       },
-      async connect(authorization) {
+      async connect(authorization, sourceId) {
         if (!authorization.accountMode || !authorization.scopeFingerprint) {
           throw new Error("Bitget 账户范围证明缺失");
         }
@@ -201,7 +201,7 @@ export function createAssetSourceProviderAdapters({
           ...authorization,
           accountMode: authorization.accountMode,
           scopeFingerprint: authorization.scopeFingerprint,
-        });
+        }, sourceId);
       },
     },
     {
@@ -222,8 +222,8 @@ export function createAssetSourceProviderAdapters({
           })),
         };
       },
-      async connect(authorization) {
-        await connections.connectBit(authorization as BitAuthorizationResult);
+      async connect(authorization, sourceId) {
+        await connections.connectBit(authorization as BitAuthorizationResult, sourceId);
       },
     },
     ...(["ethereum", "bsc"] as const).map(

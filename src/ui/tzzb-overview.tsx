@@ -112,6 +112,7 @@ const accountIssues = {
 
 function snapshotNotice(status: TzzbStatus) {
   const issue = status.assets?.issue;
+  if (status.paused) return "来源已断开，显示上次同步的本机快照。";
   if (status.issue) return previewIssues[status.issue] + " 当前显示本机快照，请在来源管理核对连接。";
   // A partial directory does not invalidate the accounts that did refresh.
   if (issue && issue !== "partial") return listingIssues[issue] + "，显示上次快照。";
@@ -198,11 +199,11 @@ function Controls({ connection }: { connection: Connection }) {
   const renew = needsTzzbAuthorization(issue ?? null);
   const busy = pending === "sync" || status?.running === "sync";
   return <>
-    {status && !renew && issue !== "storage" && issue !== "revokeLocal" &&
+    {status && !status.cleanupPending && !status.snapshotInvalid && !status.paused && !renew && issue !== "storage" && issue !== "revokeLocal" &&
       <VibeButton type="button" size="compact" variant="outline" disabled={busy || !!status.running} onClick={() => void perform("sync")}>
         {busy ? "同步中…" : "同步资产"}
       </VibeButton>}
-    <VibeLink href="/asset-sources/tzzb?from=sources" prefetch={false} size="compact" variant="text">{renew ? "重新授权" : "管理连接"}</VibeLink>
+    <VibeLink href="/asset-sources/tzzb?from=sources" prefetch={false} size="compact" variant="text" aria-label="管理 同花顺 TZZB">管理</VibeLink>
   </>;
 }
 
@@ -259,7 +260,7 @@ export function TzzbOverview({ today, visible }: { today: string; visible: boole
   const totals = visible && !issue && tzzbTotals(assets, today);
   return <section aria-label="同花顺投资账本" className="slim-section tzzb-assets">
     <div className="slim-row">
-      <h2>{tzzbName}<small>未计入组合</small></h2>
+      <h2>{tzzbName}<small>{state.status.paused && "已断开 · "}未计入组合</small></h2>
       <VibeLink variant="text" size="compact" href={tzzbHref}>查看持仓<VibeIcon name="arrow-right" /></VibeLink>
     </div>
     {totals && <div className="slim-actions">账户总资产{Array.from(totals, ([unit, value]) =>

@@ -111,6 +111,8 @@ export function createPreviewRoute<Input>(
             config.provider,
             input,
             services.clock.now().toISOString(),
+            undefined,
+            services.assetSources,
           ),
         );
       } catch (error) {
