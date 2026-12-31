@@ -12,6 +12,7 @@ import { HoldingsHistoryProvider } from "@/ui/holdings/navigation";
 import { ThemeProvider } from "@/ui/theme-switcher";
 import { THEME_BOOTSTRAP_SCRIPT } from "@/ui/theme-bootstrap";
 import { LongbridgeRealtimeProvider } from "@/ui/longbridge-realtime-provider";
+import { TrendEntranceProvider } from "@/ui/trend-entrance";
 import { AssetRefreshProvider } from "@/ui/asset-refresh-provider";
 import { DisplayFontPreload } from "@/ui/display-font-preload";
 import {
@@ -55,7 +56,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <AssetRefreshProvider>
               <ThemeProvider>
                 <LongbridgeRealtimeProvider>
-                  <HoldingsHistoryProvider>{children}</HoldingsHistoryProvider>
+                  <TrendEntranceProvider>
+                    <HoldingsHistoryProvider>{children}</HoldingsHistoryProvider>
+                  </TrendEntranceProvider>
                 </LongbridgeRealtimeProvider>
               </ThemeProvider>
             </AssetRefreshProvider>

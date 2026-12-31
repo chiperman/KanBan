@@ -37,6 +37,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 
 import { EarningsCalendar } from "./investment-books/calendar";
 import { BookPerformanceView } from "./investment-books/performance-view";
+import { BookValuationChart } from "./investment-books/valuation-chart";
 import { manualAccountsOn } from "./investment-books/model";
 import type { PeriodActions } from "./investment-books/period-notice";
 import { useBookRecords } from "./investment-books/use-book-records";
@@ -46,7 +47,6 @@ export { bookMoney, type InvestmentBookSource } from "./investment-books/shared"
 
 // 记录管理支持直达时服务端渲染。弹窗只在打开时挂载到浏览器。
 const BookRecordsView = lazy(() => import("./investment-books/records-view").then(module => ({ default: module.BookRecordsView })));
-const BookValuationChart = lazy(() => import("./investment-books/valuation-chart").then(module => ({ default: module.BookValuationChart })));
 const ActionDialog = dynamic(() => import("./investment-books/action-dialog").then(module => module.ActionDialog), { ssr: false });
 const RecordDialog = dynamic(() => import("./investment-books/record-dialog").then(module => module.RecordDialog), { ssr: false });
 const ImportDialog = dynamic(() => import("./investment-books/import-dialog").then(module => module.ImportDialog), { ssr: false });
@@ -268,20 +268,20 @@ export function InvestmentBooksWorkspace({
       {view === "records" && <EarningsCalendar indexes={indexes}
         scheme={profitColorScheme} visible={showSensitiveInfo} currentDay={currentDay} actions={periodActions}
         onEdit={row => setDialog({...record(row.bookId),record:row})} />}
-      <Suspense fallback={<p role="status" className="slim-empty">正在读取记录…</p>}>
-        {view === "manage" ? <section className="slim-section slim-enter">
-          <div className="slim-row">
-            <VibeButton type="button" variant="text" onClick={() => switchView(params.get("returnView") === "performance" ? "performance" : "records")}>
-              <VibeIcon name="arrow-left" />{params.get("returnView") === "performance" ? "收益分析" : "每日记录"}
-            </VibeButton>
-            <VibeSegmentedControl label="记录类型" value={recordList.recordFilter} options={[
-              {value:"all",label:"全部记录"},{value:"funds",label:"资金流水"},{value:"valuations",label:"历史估值"}]}
-              onValueChange={next => setEarningsParams({view:"manage",recordFilter:next,...resetCheck})} />
-          </div>
-          {analysis && recordList.recordFilter === "valuations" && (
-            <BookValuationChart analysis={analysis} history={state.records} visible={showSensitiveInfo}
-              currentDay={currentDay} initialRange={trendRange} />
-          )}
+      {view === "manage" && <section className="slim-section">
+        <div className="slim-row">
+          <VibeButton type="button" variant="text" onClick={() => switchView(params.get("returnView") === "performance" ? "performance" : "records")}>
+            <VibeIcon name="arrow-left" />{params.get("returnView") === "performance" ? "收益分析" : "每日记录"}
+          </VibeButton>
+          <VibeSegmentedControl label="记录类型" value={recordList.recordFilter} options={[
+            {value:"all",label:"全部记录"},{value:"funds",label:"资金流水"},{value:"valuations",label:"历史估值"}]}
+            onValueChange={next => setEarningsParams({view:"manage",recordFilter:next,...resetCheck})} />
+        </div>
+        {analysis && recordList.recordFilter === "valuations" && (
+          <BookValuationChart analysis={analysis} history={state.records} visible={showSensitiveInfo}
+            currentDay={currentDay} initialRange={trendRange} />
+        )}
+        <Suspense fallback={<p role="status" className="slim-empty">正在读取记录…</p>}>
           <BookRecordsView
             sources={sources}
             combined={!bookId}
@@ -296,8 +296,8 @@ export function InvestmentBooksWorkspace({
             onUpdateAsset={periodActions.valuation}
             setVoiding={setVoiding}
           />
-        </section> : null}
-      </Suspense>
+        </Suspense>
+      </section>}
       {dialog?.kind === "settings" && <VibeDialog title="账本设置" titleId="book-settings-title"
         onClose={() => setDialog(null)} actions={<VibeButton type="button" variant="outline" onClick={manage}>管理记录</VibeButton>}>
         <div className="slim-section">

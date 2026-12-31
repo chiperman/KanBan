@@ -124,7 +124,7 @@ export function AssetSourceTrend({
         selectionSummary={!account && <div className="trend-readout">{readout}{selection.controls}</div>}
         expandedDetails={account && readout}
         chartHeight={account ? 240 : undefined}
-        animateOnAppear
+        entranceKey={`balance:${source.id}`}
         animateCurrencyChange
         showLineGlow={false}
         ariaLabel={`${assetSourceDisplayName(source)}来源总额趋势`}

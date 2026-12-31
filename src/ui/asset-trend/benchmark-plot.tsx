@@ -33,8 +33,7 @@ export function benchmarkPlot(props: AssetTrendChartProps) {
     lines.push({ type, stroke: "var(--benchmark-spx)", values: data.map(point => point[".SPX.US"]) });
   }
   if (enabledSymbols.includes(".NDX.US") && !comparison.carriedFrom?.[".NDX.US"]) {
-    lines.push({ type, stroke: "var(--benchmark-ndx)", strokeDasharray: "1 6", strokeWidth: 2.8,
-      values: data.map(point => point[".NDX.US"]) });
+    lines.push({ type, stroke: "var(--benchmark-ndx)", values: data.map(point => point[".NDX.US"]) });
   }
   return {
     dataKey: "assets" as const,

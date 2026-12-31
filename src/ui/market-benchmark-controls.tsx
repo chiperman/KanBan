@@ -39,32 +39,26 @@ export function MarketBenchmarkControls({
   dataState,
   enabledSymbols,
   onEnabledSymbolsChange,
-  startDay,
   focusDay,
 }: {
   assetScopeLabel: string;
   dataState: MarketBenchmarkDataState;
   enabledSymbols: MarketBenchmarkSymbol[];
   onEnabledSymbolsChange(symbols: MarketBenchmarkSymbol[]): void;
-  startDay: string;
   focusDay?: string;
 }) {
   const comparison = dataState.kind === "ready" ? dataState.comparison : null;
-  const baseline = comparison?.baselineDay;
   const point = comparison?.points.find(row => row.day === focusDay);
-  const description = comparisonStatus(dataState, enabledSymbols.length);
-  const retryable = dataState.kind === "failed" || dataState.kind === "missing";
 
   return (
     <div className="investment-performance__benchmark" data-testid="performance-benchmark">
       <div className="investment-performance__benchmark-heading">
-        {baseline && startDay !== baseline && (
-          <span className="investment-performance__benchmark-baseline">对比自 {baseline}</span>
-        )}
         <strong>
           <span className="benchmark-color-swatch benchmark-color-swatch--assets" aria-hidden="true" />
           {assetScopeLabel}
-          {point?.assets != null && <AssetFinancialValue>{periodAmount(point.assets, undefined, true)}</AssetFinancialValue>}
+          <span className="investment-performance__benchmark-reading">
+            {point?.assets != null && <AssetFinancialValue>{periodAmount(point.assets, undefined, true)}</AssetFinancialValue>}
+          </span>
         </strong>
       </div>
       <ToggleGroup<MarketBenchmarkSymbol>
@@ -91,18 +85,30 @@ export function MarketBenchmarkControls({
               >
                 <span aria-hidden="true" className={`benchmark-color-swatch benchmark-color-swatch--${symbol === ".SPX.US" ? "spx" : "ndx"}`} />
                 {label}
-                {carried ? <span className="investment-performance__benchmark-baseline">沿用 {carried.slice(5)}</span> : value != null && <AssetFinancialValue>{periodAmount(value, undefined, true)}</AssetFinancialValue>}
+                <span className="investment-performance__benchmark-reading">
+                  {carried ? <span className="investment-performance__benchmark-baseline">沿用 {carried.slice(5)}</span> :
+                    value != null && <AssetFinancialValue>{periodAmount(value, undefined, true)}</AssetFinancialValue>}
+                </span>
               </VibeToggle>
             </VibeTooltip>
           );
         })}
       </ToggleGroup>
-      {description && (
-        <div className="investment-performance__benchmark-state" role="status">
-          {description}
-          {retryable && <VibeButton onClick={retryMarketBenchmarkCandles} type="button" variant="text">重试</VibeButton>}
-        </div>
-      )}
     </div>
   );
+}
+
+export function MarketBenchmarkFeedback({ dataState, enabled, startDay }: {
+  dataState: MarketBenchmarkDataState; enabled: number; startDay: string;
+}) {
+  const description = comparisonStatus(dataState, enabled);
+  const baseline = dataState.kind === "ready" ? dataState.comparison.baselineDay : null;
+  const differentStart = baseline && startDay !== baseline;
+  if (!description && !differentStart) return null;
+  const retryable = dataState.kind === "failed" || dataState.kind === "missing";
+  return <div className="investment-performance__benchmark-state" role="status">
+    {differentStart && <span>对比自 {baseline}</span>}
+    {description && <span>{description}</span>}
+    {retryable && <VibeButton onClick={retryMarketBenchmarkCandles} type="button" variant="text">重试</VibeButton>}
+  </div>;
 }

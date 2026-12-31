@@ -107,27 +107,11 @@ html {
   width: 20px;
   height: 2px;
   content: "";
+  background: currentColor;
 }
 
 .investment-performance__benchmark-series > .investment-performance__benchmark-series--assets {
   color: var(--display);
-}
-
-.investment-performance__benchmark-series--assets::before {
-  background: currentColor;
-}
-
-.investment-performance__benchmark-series--spx::before {
-  background: currentColor;
-}
-
-.investment-performance__benchmark-series--ndx::before {
-  height: 4px;
-  background: radial-gradient(
-    circle,
-    currentColor 0 1.5px,
-    transparent 1.6px
-  ) 0 50% / 6px 4px repeat-x;
 }
 
 .investment-performance__benchmark-series > .investment-performance__benchmark-series--spx {
@@ -144,14 +128,15 @@ html {
   height: 8px;
   flex: 0 0 auto;
   border-radius: 50%;
+  background: var(--benchmark-swatch-color);
 }
 
 .benchmark-color-swatch--spx {
-  background: var(--benchmark-spx);
+  --benchmark-swatch-color: var(--benchmark-spx);
 }
 
 .benchmark-color-swatch--ndx {
-  background: var(--benchmark-ndx);
+  --benchmark-swatch-color: var(--benchmark-ndx);
 }
 
 .investment-performance__benchmark-state {

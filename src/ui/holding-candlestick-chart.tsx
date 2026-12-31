@@ -91,8 +91,10 @@ function createChartSession(sourceId: string, symbol: string) {
         const trend = (result.trend ?? []).filter((point) =>
           Number.isFinite(Date.parse(point.time)) && chartDecimal(point.price) !== null,
         );
-        if (period === "five-day" ? trend.length === 0 : candles.length === 0) {
-          throw new Error(period === "five-day" ? "长桥暂未返回可展示的近五日走势" : "长桥暂未返回可展示的 K 线数据");
+        const raw = period === "five-day" ? result.trend : result.candles;
+        const valid = period === "five-day" ? trend : candles;
+        if (!Array.isArray(raw) || (raw.length > 0 && !valid.length)) {
+          throw new Error("长桥返回的行情无法显示，请重试。");
         }
         // 请求期间的同秒成交和中间高低点都要保留，盘外报价不参与常规盘投影。
         let data: LoadedData = { candles, trend, receivedAt: Date.now(), quoteAt: quoteAtRequest };
@@ -132,7 +134,7 @@ export function HoldingCandlestickChart({ viewport, onViewportChange, holding, n
   const range = useRef(viewport?.window);
   const session = useMemo(() => createChartSession(sourceId, symbol), [sourceId, symbol]);
   const [loaded, setLoaded] = useState<{ session: typeof session; period: LongbridgeHoldingCandlePeriod; data: LoadedData } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ session: typeof session; period: LongbridgeHoldingCandlePeriod; message: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const requestCurrent = useRef<() => Promise<void>>(async () => {});
   const boundaryAttempt = useRef({ session, key: "", at: 0 });
@@ -145,7 +147,7 @@ export function HoldingCandlestickChart({ viewport, onViewportChange, holding, n
   useEffect(() => {
     let active = true;
     let reading = false;
-    setError(null);
+    setFailure(null);
     const cached = session.cache.get(period);
     if (cached) setLoaded({ session, period, data: cached });
     setLoading(!cached);
@@ -157,12 +159,12 @@ export function HoldingCandlestickChart({ viewport, onViewportChange, holding, n
         const data = await session.read(period, fresh);
         if (active) {
           setLoaded({ session, period, data });
-          setError(null);
+          setFailure(null);
         }
       } catch (caught) {
         if (!active) return;
         if (caught instanceof Error && caught.message === OWNER_SESSION_EXPIRED_MESSAGE) setLoaded(null);
-        setError(caught instanceof Error ? caught.message : "长桥 K 线读取失败");
+        setFailure({ session, period, message: caught instanceof Error ? caught.message : "长桥 K 线读取失败" });
       } finally {
         reading = false;
         if (active) setLoading(false);
@@ -190,6 +192,9 @@ export function HoldingCandlestickChart({ viewport, onViewportChange, holding, n
   }, [quote, period, session]);
 
   const current = loaded?.session === session && loaded.period === period ? loaded.data : session.cache.get(period) ?? null;
+  const error = failure?.session === session && failure.period === period ? failure.message : null;
+  const plotReady = !!(period === "five-day" ? current?.trend.length : current?.candles.length);
+  const waiting = loading || (!current && !error);
   const missingKey = current && quote ? holdingQuotePeriod(current, period, quote)?.missingKey : null;
   useEffect(() => () => {
     if (boundaryTimer.current !== null) window.clearTimeout(boundaryTimer.current);
@@ -255,28 +260,26 @@ export function HoldingCandlestickChart({ viewport, onViewportChange, holding, n
   const chart = (
       <div className="holding-candlestick-chart" data-testid="holding-candlestick-chart">
         {realtimeState && onRetryRealtime ? <LongbridgeRealtimeNotice state={realtimeState} retry={onRetryRealtime} sourceId={sourceId} /> : null}
-        {error ? <VibeNotice
-          actions={current ? (
-            <VibeButton disabled={loading} onClick={reload} size="compact" type="button" variant="text">重试</VibeButton>
-          ) : null}
-          role="alert"
-          tone="error"
-        >
-          {current ? `历史行情更新失败，保留上次数据：${error}` : error}
-        </VibeNotice> : null}
-        {current ? (
+        {current && plotReady ? (
           <div aria-busy={loading}>
             <HoldingCandlestickPlot initialWindow={range.current} onWindowChange={window => {
               range.current = window;
               onViewportChange?.({ period, window });
-            }} candles={current.candles} currency={currency} key={`${sourceId}:${symbol}:${period}`} period={period} profitColorScheme={profitColorScheme} realtimeQuote={quote ?? undefined} symbol={symbol} trend={current.trend} />
+            }} candles={current.candles} currency={currency} key={`${sourceId}:${symbol}:${period}`}
+              entranceKey={`price:${sourceId}:${symbol}`} period={period} profitColorScheme={profitColorScheme}
+              realtimeQuote={quote ?? undefined} symbol={symbol} trend={current.trend} />
           </div>
         ) : (
-          <div className="holding-candlestick-chart__status" role="status">
-            <p>{loading ? "正在读取行情…" : "暂时无法显示行情"}</p>
-            {!loading ? <VibeButton onClick={reload} size="compact" type="button">重试</VibeButton> : null}
+          <div className="holding-candlestick-chart__status" role={error && !waiting ? "alert" : "status"}>
+            <p>{waiting ? "正在读取行情…" : error ?? (period === "five-day" ? "暂无近五日走势" : "暂无可用 K 线")}</p>
+            {!waiting && error && <VibeButton onClick={reload} size="compact" type="button">重试</VibeButton>}
           </div>
         )}
+        {plotReady && error && <VibeNotice
+          actions={<VibeButton disabled={loading} onClick={reload} size="compact" type="button" variant="text">重试</VibeButton>}
+          role="alert" tone="error">
+          历史行情更新失败，保留上次数据：{error}
+        </VibeNotice>}
       </div>
   );
   if (inline && !expanded) return <section className="inline-candles" aria-label={name + " K线"}>

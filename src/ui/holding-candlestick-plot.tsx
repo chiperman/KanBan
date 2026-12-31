@@ -9,6 +9,7 @@ import { longbridgeMarketTimeZone } from "@/domain/longbridge-symbols";
 import type { ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { VibeButton } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
+import { useTrendEntrance } from "@/ui/trend-entrance";
 
 const priceFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
 const percentFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
@@ -17,7 +18,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 export type CandleWindow = { count: number | null; endTime: string | null };
 
-export function HoldingCandlestickPlot({ initialWindow, onWindowChange, candles, currency, period, profitColorScheme, realtimeQuote, symbol, trend }: {
+export function HoldingCandlestickPlot({ initialWindow, onWindowChange, candles, currency, period, profitColorScheme, realtimeQuote, symbol, trend, entranceKey }: {
   initialWindow?: CandleWindow;
   onWindowChange?(range: CandleWindow): void;
   candles: LongbridgeHoldingCandlestick[];
@@ -27,6 +28,7 @@ export function HoldingCandlestickPlot({ initialWindow, onWindowChange, candles,
   realtimeQuote?: LongbridgeRealtimeQuote;
   symbol: string;
   trend: LongbridgeHoldingTrendPoint[];
+  entranceKey: string;
 }) {
   const isTrend = period === "five-day";
   const series = useMemo(() => isTrend
@@ -138,6 +140,7 @@ export function HoldingCandlestickPlot({ initialWindow, onWindowChange, candles,
     });
     return groups;
   }, [isTrend, visible, timeFormat]);
+  const entrance = useTrendEntrance(entranceKey, days.some(day => day.first < day.last));
 
   function setView(nextCount: number, nextEnd: number) {
     const next = { count: nextCount === total ? null : nextCount, endTime: nextEnd === total ? null : series[nextEnd - 1].time };
@@ -189,7 +192,7 @@ export function HoldingCandlestickPlot({ initialWindow, onWindowChange, candles,
   const dateIndices = Array.from({ length: dateTickCount }, (_, index) => Math.round(index * (count - 1) / Math.max(1, dateTickCount - 1)));
 
   return (
-    <div className="holding-candlestick-plot" data-profit-color-scheme={profitColorScheme}>
+    <div className="trend-entrance holding-candlestick-plot" data-profit-color-scheme={profitColorScheme} {...entrance}>
       <div className="holding-candlestick-chart__readout">
         <div className="holding-candlestick-chart__quote">
           <span className="holding-candlestick-chart__price"><AssetFinancialValue unit={currency}>{priceFormat.format(displayPrice)}</AssetFinancialValue></span>

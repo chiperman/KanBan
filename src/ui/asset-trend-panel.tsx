@@ -61,7 +61,7 @@ export function AssetTrendPanel({
   selectionNotice,
   selectionSummary,
   expandedDetails,
-  animateOnAppear,
+  entranceKey,
   chartStatus,
   ...chart
 }: Omit<AssetTrendChartProps, "currentDay" | "showDotFill"> & {
@@ -73,13 +73,11 @@ export function AssetTrendPanel({
   selectionNotice?: string;
   selectionSummary?: ReactNode;
   expandedDetails?: ReactNode;
-  animateOnAppear?: boolean;
+  entranceKey: string;
   chartStatus?: ReactNode;
 }) {
   const appearance = useTrendAppearance(chart.lineType);
   const [expanded, setExpanded] = useState(false);
-  // 面板比走势图活得久。筛选到空数据、展开或切换收益指标后仍记得已显示的走势。
-  const [shown, setShown] = useState<ReadonlySet<"percent" | "amount">>(() => new Set());
   const metric = chart.currency === "%" ? "percent" : "amount";
   const id = useId();
   function draw(large: boolean) {
@@ -94,10 +92,8 @@ export function AssetTrendPanel({
         else range.onChange("custom", { startDay, endDay });
       },
     };
-    return <AssetTrendChart key={metric} {...props} reserveSpace={animateOnAppear} status={chartStatus}
-      onFirstPlot={animateOnAppear && !large && !range.pending && !shown.has(metric)
-        ? () => setShown(previous => previous.has(metric) ? previous : new Set(previous).add(metric))
-        : undefined} />;
+    return <AssetTrendChart key={metric} {...props} reserveSpace status={chartStatus} pending={range.pending}
+      entranceKey={large ? undefined : `${entranceKey}:${metric}`} />;
   }
   const summary = <>
     {selectionNotice && <small role="status" className="trend-selection-notice">{selectionNotice}</small>}

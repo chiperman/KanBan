@@ -31,6 +31,7 @@ export function BookValuationChart({ analysis, history, visible, currentDay, ini
     .map(point => point.day), [chart.points]);
   const selection = useTrendSelection(observed, { ...range, currentDay, firstDay, scope: book.id });
   return <AssetTrendPanel
+    entranceKey="valuation-history"
     title={`总资产 · ${chart.currency}`}
     ariaLabel={book.name + "历史估值"}
     variant="source" chartHeight={220}

@@ -287,11 +287,11 @@ body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .asset-trend-comparison[data-appearing] {
+  .trend-entrance[data-appearing] {
     animation: asset-trend-appear var(--vibe-duration-fast) var(--ease) forwards;
   }
 
-  .asset-trend-comparison[data-appearing] .asset-trend-series .recharts-line-curve {
+  .trend-entrance[data-appearing] :is(.recharts-line-curve, .holding-candlestick-chart__trend) {
     clip-path: inset(-24px var(--asset-trend-reveal-inset) -24px -24px) view-box;
   }
 }
@@ -889,7 +889,16 @@ body {
 
 .holding-candlestick-plot,
 .holding-candlestick-chart__status {
+  position: relative;
   height: calc(var(--holding-candlestick-frame-height) + var(--holding-candlestick-readout-height));
+}
+
+.holding-candlestick-chart__status::before {
+  position: absolute;
+  inset: calc(var(--holding-candlestick-readout-height) + 16px) 0 32px;
+  border-block: 1px solid var(--line);
+  content: "";
+  pointer-events: none;
 }
 
 .holding-candlestick-chart__return {
