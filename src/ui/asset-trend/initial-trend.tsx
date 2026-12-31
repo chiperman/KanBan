@@ -62,7 +62,7 @@ export function InitialTrend({ data, domain, formatValue, height, margin, axisHe
           {dots && <rect width="100%" height="100%" clipPath={`url(#${id}-area)`} fill={`url(#${id})`} />}
           <svg viewBox={`0 0 1000 ${plotHeight}`} preserveAspectRatio="none" overflow="visible">
             {segments.filter(segment => segment.length > 1).map(segment =>
-              <Curve key={segment[0].index} points={segment} layout="horizontal" type={type}
+              <Curve key={segment[0].index} className="recharts-line-curve" points={segment} layout="horizontal" type={type}
                 stroke="var(--trend-ink, var(--display))" strokeWidth={2} strokeLinecap="round"
                 strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />)}
           </svg>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Surface } from "recharts";
 import { marketBenchmarkLabel } from "@/domain/market-benchmark";
 import { benchmarkPlot } from "./asset-trend/benchmark-plot";
@@ -17,7 +17,11 @@ import { valuePlot } from "./asset-trend/value-plot";
 
 type Plot = NonNullable<ReturnType<typeof benchmarkPlot>> | Exclude<ReturnType<typeof valuePlot>, { empty: unknown }>;
 
-export function AssetTrendChart({ onFirstPlot, ...props }: AssetTrendChartProps & { onFirstPlot?(): void }) {
+export function AssetTrendChart({ onFirstPlot, reserveSpace, status, ...props }: AssetTrendChartProps & {
+  onFirstPlot?(): void;
+  reserveSpace?: boolean;
+  status?: ReactNode;
+}) {
   const { ariaLabel, benchmark, currency, currentDay, emptyMessage, formatAmount, historicalSeries,
     fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency, variant = "total" } = props;
   // 选点、悬停和拖动只改变标记，不重建整条曲线、比例尺和提示框。
@@ -29,10 +33,12 @@ export function AssetTrendChart({ onFirstPlot, ...props }: AssetTrendChartProps 
     fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency]);
   const host = useRef<HTMLDivElement>(null);
   const [entrance, setEntrance] = useState<"waiting" | "playing" | "done">("waiting");
-  const starts = entrance === "waiting" && !!onFirstPlot && !("empty" in plot) &&
-    [plot.values, ...(plot.dataKey === "value" && plot.historical ? [plot.historical.values] : [])]
-      .some(values => values.filter(Number.isFinite).length >= 2);
+  const starts = entrance === "waiting" && !!onFirstPlot && !status && !("empty" in plot) &&
+    (hasTrendCurve(plot.values, props.breakOnMissing) ||
+      (plot.dataKey === "assets" ? plot.lines.some(line => hasTrendCurve(line.values, false)) :
+        !!plot.historical && hasTrendCurve(plot.historical.values, props.breakOnMissing)));
   const playing = entrance === "playing";
+  const message = status || ("empty" in plot ? plot.empty : null);
 
   useLayoutEffect(() => {
     if (!starts) return;
@@ -64,7 +70,8 @@ export function AssetTrendChart({ onFirstPlot, ...props }: AssetTrendChartProps 
       onAnimationEnd={event => {
         if (event.target === event.currentTarget) setEntrance("done");
       }}>
-      {"empty" in plot ? plot.empty : <>
+      {message && (reserveSpace || status ? <TrendChartPlaceholder options={props}>{message}</TrendChartPlaceholder> : message)}
+      {!status && !("empty" in plot) && <>
         {benchmark && !benchmark.returnComparison && (
           <div aria-hidden={plot.dataKey !== "assets"} aria-label="已显示曲线" className="investment-performance__benchmark-series">
             <span className="investment-performance__benchmark-series--assets">我的{benchmarkAssetLabel(benchmark)}</span>
@@ -80,6 +87,25 @@ export function AssetTrendChart({ onFirstPlot, ...props }: AssetTrendChartProps 
       </>}
     </div>
   );
+}
+
+function hasTrendCurve(values: (number | null)[], breakOnMissing = false) {
+  return breakOnMissing
+    ? values.some((value, index) => Number.isFinite(value) && Number.isFinite(values[index - 1]))
+    : values.filter(Number.isFinite).length >= 2;
+}
+
+function TrendChartPlaceholder({ options, children }: { options: AssetTrendChartProps; children: ReactNode }) {
+  const { height, margin, axisHeight } = trendFrame(options, !!options.animateCurrencyChange);
+  return <div className="total-trend-chart-wrap asset-trend-placeholder" style={{
+    minHeight: height,
+    "--chart-top": `${margin.top}px`,
+    "--chart-right": `${margin.right}px`,
+    "--chart-bottom": `${margin.bottom + axisHeight}px`,
+    "--chart-left": `${margin.left}px`,
+  } as CSSProperties}>
+    <div className="asset-trend-placeholder__message">{children}</div>
+  </div>;
 }
 
 function DayLine({ index, bounds, dashed, muted }: {

@@ -62,6 +62,7 @@ export function AssetTrendPanel({
   selectionSummary,
   expandedDetails,
   animateOnAppear,
+  chartStatus,
   ...chart
 }: Omit<AssetTrendChartProps, "currentDay" | "showDotFill"> & {
   range: AssetTrendRange;
@@ -73,6 +74,7 @@ export function AssetTrendPanel({
   selectionSummary?: ReactNode;
   expandedDetails?: ReactNode;
   animateOnAppear?: boolean;
+  chartStatus?: ReactNode;
 }) {
   const appearance = useTrendAppearance(chart.lineType);
   const [expanded, setExpanded] = useState(false);
@@ -92,7 +94,7 @@ export function AssetTrendPanel({
         else range.onChange("custom", { startDay, endDay });
       },
     };
-    return <AssetTrendChart key={metric} {...props}
+    return <AssetTrendChart key={metric} {...props} reserveSpace={animateOnAppear} status={chartStatus}
       onFirstPlot={animateOnAppear && !large && !range.pending && !shown.has(metric)
         ? () => setShown(previous => previous.has(metric) ? previous : new Set(previous).add(metric))
         : undefined} />;
@@ -106,7 +108,7 @@ export function AssetTrendPanel({
     {metricControls}
     {!hideRange && <AssetTrendRangeControls range={range} />}
     <div className="trend-actions">
-      <VibeButton variant="outline" size="compact" type="button" shape="square" title="展开走势" aria-label="展开走势" onClick={() => setExpanded(true)}>
+      <VibeButton variant="outline" size="compact" type="button" shape="square" title="展开走势" aria-label="展开走势" disabled={!!chartStatus} onClick={() => setExpanded(true)}>
         <VibeIcon name="fullscreen" still />
       </VibeButton>
     </div>
