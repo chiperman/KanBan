@@ -52,12 +52,21 @@ export function suggest(question: string, current: Query, state: AssistantState)
   if (/人民币|CNY/i.test(question)) s.currency = "CNY";
   else if (/港币|港元|HKD/i.test(question)) s.currency = "HKD";
   else if (/美元|USD/i.test(question)) s.currency = "USD";
-  const matching = state.accounts.filter(a => question.includes(a.name));
+  // 先取完整长名称并消耗对应文字，避免“长桥美股”同时选中“长桥”。
+  let remaining = question;
+  const names = new Set<string>();
+  for (const { name } of [...state.accounts].sort((a, b) => b.name.length - a.name.length)) {
+    if (!name || !remaining.includes(name)) continue;
+    names.add(name);
+    remaining = remaining.replaceAll(name, "\u0000");
+  }
+  const matching = state.accounts.filter(a => names.has(a.name));
+  const unresolved = /账户|帐户/.test(remaining.replace(/(?:全部|所有|\u0000)\s*(?:账户|帐户)/g, ""));
   const book = books.find(b => question.includes(b.label));
   // 有账户指向时，不用账本或原先的全部范围代替。重名及未匹配的账户需手动核对。
-  if (matching.length || /账户|帐户/.test(question.replace(/(?:全部|所有)(?:账户|帐户)/g, ""))) {
-    const ambiguous = new Set(matching.map(a => a.name)).size !== matching.length;
-    s.scope = { kind: "accounts", ids: ambiguous ? [] : matching.map(a => a.id) };
+  if (matching.length || unresolved) {
+    const ambiguous = names.size !== matching.length;
+    s.scope = { kind: "accounts", ids: unresolved || ambiguous ? [] : matching.map(a => a.id) };
   } else if (kind === "performance" && book) s.scope = { kind: "book", id: book.value };
   if (kind === "performance" || kind === "trend") {
     const days = question.match(/近\s*(\d{1,4})\s*天/);
