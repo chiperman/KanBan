@@ -16,7 +16,8 @@ import { createHoldingSearch } from "./asset-holding-display";
 import { formatAssetAmount } from "./asset-price-display";
 import { AssetGlobalRefreshControl } from "./asset-refresh-controls";
 import { useTzzbConnection } from "./tzzb-connection";
-import { TzzbAccounts, tzzbName } from "./tzzb-overview";
+import { LocalDetail, localPositions } from "./holdings/tzzb";
+import { accountDetails, snapshotNotice, tzzbName } from "./tzzb-overview";
 import { AddSourceLink } from "./assets-header";
 import { AccountDirectory } from "./holdings/account-directory";
 import { VibeSegmentedControl } from "./vibe/vibe-segmented-control";
@@ -100,10 +101,16 @@ export function AssetsHoldingsWorkspace(props: AssetsProps) {
 function AssetsSession(props: AssetsProps) {
   const nav = useHoldingsNavigation();
   const params = useSearchParams();
-  return <CurrentAssets key={params.get("detail") ?? params.get("source")} nav={nav} {...props} />;
+  const connection = useTzzbConnection();
+  return <CurrentAssets connection={connection} key={params.get("detail") ?? params.get("source")} nav={nav} {...props} />;
 }
 
-function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, liveSources, profitColorScheme: scheme, currentDay }: AssetsProps & { nav: ReturnType<typeof useHoldingsNavigation> }) {
+type Valued = { value: string | null };
+function aboveThreshold({ value }: Valued) {
+  return value === null || decimalCompare(value.replace(/^-/, ""), "10") >= 0;
+}
+
+function CurrentAssets({ nav, connection, sources, manualRecords, members, bookHistory, liveSources, profitColorScheme: scheme, currentDay }: AssetsProps & { connection: ReturnType<typeof useTzzbConnection>; nav: ReturnType<typeof useHoldingsNavigation> }) {
   const params = useSearchParams();
   const { frame, view, saved, back } = nav;
   const [mode, setMode] = useState(saved?.mode ?? "assets");
@@ -125,12 +132,17 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
   const positions = useMemo(() => positionsFor(liveSources, manualRecords, currentDay, currency),
     [liveSources, manualRecords, currentDay, currency]);
   // Keep local read-only accounts out of the valuation, FX and history inputs.
-  const connection = useTzzbConnection();
-  const local = connection.state.phase === "connected" ? connection.state.status.assets?.accounts ?? [] : [];
-  const options = local.map((account, index) => ({
-    id: "tzzb:" + account.key,
-    name: tzzbName + " · " + (visible && account.name || account.kind + " " + (index + 1)),
+  const status = connection.state.phase === "connected" ? connection.state.status : null;
+  const local = status?.assets?.accounts ?? [];
+  const notice = status ? snapshotNotice(status) : undefined;
+  const localAccounts = local.map((account, index) => ({
+    account, title: visible && account.name || account.kind + " " + (index + 1),
+    notice, messages: visible ? accountDetails(account, currentDay, notice) : [],
   }));
+  const options = localAccounts.map(({ account, title }) => ({
+    id: "tzzb:" + account.key, name: tzzbName + " · " + title,
+  }));
+  const activeLocal = localAccounts.find(row => row.account.key === view?.local?.key);
   const validSelection = selected.filter(id => liveSources.some(row => row.id === id) ||
     options.some(row => row.id === id) ||
     (id.startsWith("tzzb:") && connection.state.phase === "idle" && !connection.state.checked));
@@ -158,14 +170,13 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
     const subset = match ? scoped.filter(row => match(row.holding, row.source)) : scoped;
     return subset.length === positions.length ? allGroups : groupPositions(subset);
   }, [scoped, search, positions, allGroups]);
+  const byValue = useMemo(() => (a: Valued, b: Valued) => ascending && a.value !== null && b.value !== null
+    ? decimalCompare(a.value, b.value)
+    : compareNullableDecimalDescending(a.value, b.value), [ascending]);
   const groups = useMemo(() => {
     if (!visible) return matched;
-    const rows = !source && small ? matched.filter(row =>
-      row.value === null || decimalCompare(row.value.replace(/^-/, ""), "10") >= 0) : [...matched];
-    return rows.sort((a, b) => ascending && a.value !== null && b.value !== null
-      ? decimalCompare(a.value, b.value)
-      : compareNullableDecimalDescending(a.value, b.value));
-  }, [matched, visible, source, small, ascending]);
+    return (!source && small ? matched.filter(aboveThreshold) : [...matched]).sort(byValue);
+  }, [matched, visible, source, small, byValue]);
   const entry = (!view?.source || source) && groups.find(row => row.key === view?.position);
   const position = entry && allGroups.find(row => row.key === entry.key);
   const portfolioTotal = portfolio.incomplete || portfolio.missingConversion ? null : portfolio.amount;
@@ -178,62 +189,61 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
   const total = matching ? sumKnown(groups.map(row => row.value)) : filtered.missingConversion ? null : filtered.amount;
   const basis = filtered.incomplete || filtered.missingConversion ? null : filtered.amount;
   const tableScope = JSON.stringify([source?.id,selected,category,search,small,visible,ascending]);
-  const holdingsTable = useHoldingsTable(groups, tableScope, saved?.table);
+  const terms = (directory ? directoryQuery : query).toLowerCase().split(/\s+/).filter(Boolean);
+  const localRows = localAccounts.filter(({ account }, i) => {
+    if (view || (!directory && ((category && category !== "证券") || (selected.length && !selected.includes(options[i].id))))) return false;
+    return !directory || terms.every(word => (options[i].name + " " + account.kind + " 证券 投资账本").toLowerCase().includes(word));
+  });
+  const extra = directory ? [] : localRows.flatMap(row => localPositions(row, terms, visible, currency))
+    .filter(row => !visible || !small || aboveThreshold(row));
+  const combined = extra.length ? [...groups, ...extra] : groups;
+  if (visible && extra.length) combined.sort(byValue);
+  const holdingsTable = useHoldingsTable(combined, tableScope, saved?.table);
   useLayoutEffect(() => {
     frame.filters = {
       mode, directoryQuery, selected, category, query, small, ascending, accountQuery,
       table: holdingsTable.bookmark,
     };
   });
+  function onLocal(key: string, holding?: string) {
+    setPicker(false);
+    nav.navigate({ local: { key, holding } }, false);
+  }
   function onSource(id: string, replace = false) {
     setPicker(false);
+    if (id.startsWith("tzzb:")) return onLocal(id.slice(5));
     nav.navigate({ source: id }, replace);
   }
   function onPosition(key: string, id?: string) {
     nav.navigate({ source: source?.id, position: key, focus: id ? { kind: "account", id } : undefined }, !!view?.position);
   }
   const parentSource = accounts.find(row => row.id === nav.parent?.source);
-  const parentName = nav.parent?.position ? allGroups.find(row => row.key === nav.parent?.position)?.label ?? "资产详情"
+  const parentLocal = localAccounts.find(row => row.account.key === nav.parent?.local?.key);
+  const parentName = parentLocal ? nav.parent?.local?.holding ? "持仓详情" : parentLocal.title : nav.parent?.position ? allGroups.find(row => row.key === nav.parent?.position)?.label ?? "资产详情"
     : parentSource ? assetSourceDisplayName(parentSource) : "资产";
   const common = { currency, visible, scheme, groups, onPosition, onSource };
-  const terms = (directory ? directoryQuery : query).toLowerCase().split(/\s+/).filter(Boolean);
-  const localRows = local.flatMap((account, i) => {
-    const { id, name } = options[i];
-    if (!directory && selected.length && !selected.includes(id)) return [];
-    const label = (name + " " + account.kind + " 证券 投资账本").toLowerCase();
-    const remaining = terms.filter(word => !label.includes(word));
-    if (!remaining.length) return [account];
-    if (directory || !visible || !account.balance) return [];
-    const holdings = account.balance.holdings?.filter(row => remaining.every(word =>
-      [row.code, row.name].join(" ").toLowerCase().includes(word)));
-    return holdings?.length ? [{ ...account, balance: { ...account.balance, holdings } }] : [];
-  });
-  const showLocal = !view && connection.state.phase !== "idle" &&
-    (directory || !category || category === "证券") &&
-    (localRows.length > 0 || (!local.length && (directory || !selected.length) &&
-      terms.every(word => (tzzbName + " 证券 投资账本").toLowerCase().includes(word))));
-  const localList = showLocal && <TzzbAccounts key={mode} mode={mode} connection={connection}
-    accounts={localRows} today={currentDay} visible={visible} />;
-  const count = groups.length + (showLocal && visible ? localRows.reduce((n, a) => n + (a.balance?.holdings?.length ?? 0), 0) : 0);
   const paused = usePausedQuotes();
   const includesPaused = visible && (matching ? groups.flatMap(group => group.parts) : scoped).some(row =>
     row.holding && row.value !== null && paused.get(row.source.id)?.has(row.holding.symbol));
-  const showTotal = !showLocal || (eligible.length > 0 && (!matching || groups.length > 0));
+  const showTotal = eligible.length > 0 && (!matching || groups.length > 0 || !extra.length);
+  const totalLabel = matching ? (extra.length ? "组合匹配市值" : "匹配市值")
+    : !directory && (selected.length || category) ? (extra.length ? "组合筛选合计" : "筛选合计")
+    : local.length ? "组合总额" : "资产总额";
+  const count = groups.length + extra.filter(row => row.holding).length;
   const table = <div className="slim-section">
     <header className="slim-row">
-      <h2>{source ? "账户持仓" : "持仓"} {(!showLocal || (visible && count > 0)) && <small>{count} 项</small>}</h2>
+      <h2>{source ? "账户持仓" : "持仓"} {(!extra.length || visible) && <small>{count} 项</small>}</h2>
       <div className="slim-actions">
         <VibeSearchField label="搜索持仓" hideLabel fieldId="assets-holding-query"
           placeholder={source ? "搜索持仓" : "搜索代码、名称或账户"} value={search} onValueChange={source ? setAccountQuery : setQuery} />
-        {!source && visible && eligible.length > 0 && <VibeButton type="button" variant="outline" aria-pressed={small}
-          title={`隐藏组合中市值低于 10 ${currency} 的持仓`} onClick={() => setSmall(!small)}>
-          {small && <VibeIcon name="check" />}{showLocal ? "隐藏组合小额" : "隐藏小额"}
+        {!source && visible && (eligible.length > 0 || localRows.length > 0) && <VibeButton type="button" variant="outline" aria-pressed={small}
+          title={`隐藏市值低于 10 ${currency} 的持仓`} onClick={() => setSmall(!small)}>
+          {small && <VibeIcon name="check" />}隐藏小额
         </VibeButton>}
       </div>
     </header>
-    {localList}
-    {(!showLocal || groups.length > 0) && <HoldingsTable {...common} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
-      table={holdingsTable} />}
+    <HoldingsTable {...common} groups={combined} onLocal={onLocal} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
+      table={holdingsTable} />
   </div>;
   const heading = <div className="slim-row">
     {nav.direct ? <ReturnLink href={from}/> :
@@ -246,7 +256,9 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
   return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">
     {view ? <>
       {heading}
-      {position && entry ? <PositionView {...common} group={position} entry={entry} back={back} context={context}
+      {view.local ? activeLocal ? <LocalDetail row={activeLocal} selected={view.local.holding} today={currentDay}
+        visible={visible} onVisit={onLocal} /> : <p className="slim-empty">当前快照中没有这个账户。</p> :
+        position && entry ? <PositionView {...common} group={position} entry={entry} back={back} context={context}
         total={portfolioTotal} focus={view.focus} onFocus={focus => { view.focus = focus; }}
         viewport={frame.candle} onViewportChange={next => { frame.candle = next; }} /> :
         !source || view.position ? <p className="slim-empty">当前快照中没有这项资产。</p> :
@@ -273,7 +285,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
       </header>
       {(directory || showTotal) && <div className="slim-row slim-stats">
         {showTotal && <div className="slim-total">
-          <div className="slim-actions"><small>{matching ? "匹配市值" : !directory && (selected.length || category) ? "筛选合计" : "资产总额"}{showLocal && "（不含 TZZB）"} · {currency}
+          <div className="slim-actions"><small>{totalLabel} · {currency}
             {(!matching && filtered.incomplete) && "（估值不完整）"}{includesPaused && " · 含停更报价"}</small>
             <AssetGlobalRefreshControl sources={eligible} currentDay={currentDay} onSource={onSource} hideSourceNames={!visible} />
           </div>
@@ -283,10 +295,9 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
         {directory ? <VibeSearchField label="搜索账户" fieldId="account-directory-query" hideLabel placeholder="搜索账户"
           value={directoryQuery} onValueChange={setDirectoryQuery} /> : <CategoryStrip sources={base} selected={category} onChange={setCategory} valuation={distribution} visible={visible} />}
       </div>}
-      {liveSources.length || connection.state.phase !== "idle" ? directory ? <>
-        {localList}
-        <AccountDirectory sources={accounts} hasLocal={showLocal} groups={allGroups} manualRecords={manualRecords}
-        query={directoryQuery} totals={totals} total={portfolioTotal} currency={currency} visible={visible} onSource={onSource} /></> : table : <p className="slim-empty">添加账户后，可以在这里查看持仓。</p>}
+      {liveSources.length || connection.state.phase !== "idle" ? directory ?
+        <AccountDirectory sources={accounts} local={localRows} groups={allGroups} manualRecords={manualRecords}
+        query={directoryQuery} totals={totals} total={portfolioTotal} currency={currency} visible={visible} onSource={onSource} /> : table : <p className="slim-empty">添加账户后，可以在这里查看持仓。</p>}
     </>}
   </section>;
 }

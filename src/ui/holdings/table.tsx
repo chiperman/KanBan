@@ -1,6 +1,7 @@
 import { longbridgeQuoteTime } from "@/domain/longbridge-realtime";
 import { QuoteTime } from "../longbridge-realtime-notice";
 import { usePausedQuotes } from "../use-longbridge-realtime";
+import { LocalRow, type LocalPosition } from "./tzzb";
 import { Fragment, useId, useState } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ReportingCurrency } from "@/domain/valuation";
@@ -55,7 +56,7 @@ function PositionCells({ row, visible, scheme }: { row: Position | HoldingGroup 
   </>;
 }
 
-export function useHoldingsTable(groups: HoldingGroup[] | null, scope: string, saved?: TableBookmark) {
+export function useHoldingsTable(groups: (HoldingGroup | LocalPosition)[] | null, scope: string, saved?: TableBookmark) {
   const [expanded, setExpanded] = useState<string | null>(saved?.expanded ?? null);
   const [size, setSize] = useState(saved?.size ?? "25");
   const [initial] = useState(saved);
@@ -65,8 +66,9 @@ export function useHoldingsTable(groups: HoldingGroup[] | null, scope: string, s
   return { expanded, setExpanded, size, setSize, page, bookmark };
 }
 
-export function HoldingsTable({ groups, total, account, table, ascending, onSort, onPosition, ...context }: TableContext & {
-  groups: HoldingGroup[];
+export function HoldingsTable({ groups, total, account, table, ascending, onSort, onPosition, onLocal, ...context }: TableContext & {
+  groups: (HoldingGroup | LocalPosition)[];
+  onLocal(key: string, holding?: string): void;
   total: string | null;
   account?: boolean;
   table: ReturnType<typeof useHoldingsTable>;
@@ -77,6 +79,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
   const { currency, visible, onSource } = context;
   const { expanded, setExpanded, size, setSize, page } = table;
   const id = useId();
+  const seen = new Set<string>();
   const valueSort = <th aria-sort={visible ? ascending ? "ascending" : "descending" : undefined}>
     <VibeButton type="button" variant="text" size="compact" onClick={onSort} disabled={!visible}>
       市值 · {currency}{visible && (ascending ? " ↑" : " ↓")}
@@ -88,6 +91,12 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
           <><th className="slim-sources">持有账户</th><th>数量</th><th>单价</th>{valueSort}<th>范围占比</th></>}</tr>
       </thead><tbody>
         {page.visibleItems.map(group => {
+          if ("local" in group) {
+            const id = group.local.account.key;
+            const first = !seen.has(id);
+            seen.add(id);
+            return <LocalRow key={group.key} row={group} visible={visible} currency={currency} first={first} onVisit={onLocal} />;
+          }
           const { key, label, holding, parts, sources } = group;
           const children = sources.length > 1 ? holdingAccounts(group) : parts;
           const many = children.length > 1;

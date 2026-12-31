@@ -1,22 +1,56 @@
 "use client";
 
-import type { TzzbAccount, TzzbBalance } from "@/shared/tzzb-assets";
-import { needsTzzbAuthorization, previewIssues, tzzbEntry } from "@/shared/tzzb-preview";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
+import type { TzzbAccount, TzzbBalance, TzzbHolding } from "@/shared/tzzb-assets";
+import { needsTzzbAuthorization, previewIssues, tzzbEntry, type TzzbStatus } from "@/shared/tzzb-preview";
 import { tzzbTotals } from "@/domain/tzzb-totals";
 import { formatAssetQuantity, formatRecordedAmount } from "./asset-price-display";
 import { SourceSymbol } from "./source-symbol";
 import { VibeStatusTag } from "./vibe/vibe-data-instrument";
 import { formatShanghaiDateTime, formatShanghaiShortDateTime } from "./shanghai-date-time";
 import { useTzzbConnection } from "./tzzb-connection";
-import { VibeButton, VibeLink } from "./vibe/vibe-button";
-import { VibeDisclosure } from "./vibe/vibe-disclosure";
+import { VibeButton, VibeButtonSurface, VibeLink } from "./vibe/vibe-button";
+import { VibeIcon } from "./vibe/vibe-icon";
 
 function money(value: string | null, currency: string | null) {
-  return value === null ? "缺失" : formatRecordedAmount(value) + " " + (currency ?? "币种缺失");
+  return value === null ? "—" : formatRecordedAmount(value) + " " + (currency ?? "币种未知");
 }
 
-function dated(value: string, today: string) {
-  return value + (value.slice(0, 10) < today ? " · 已过期" : "");
+export function Details({ title, messages }: { title: string; messages: string[] }) {
+  if (!messages.length) return null;
+  return <Popover>
+    <PopoverTrigger aria-label={title + "的数据说明"} render={
+      <VibeButtonSurface size="compact" variant="text" shape="square" className="tzzb-assets__info">
+        <VibeIcon name="info" still />
+      </VibeButtonSurface>
+    } />
+    <PopoverContent className="asset-refresh-popover tzzb-assets__details" align="start" sideOffset={6} collisionPadding={12}>
+      <header className="asset-refresh-popover__heading">
+        <PopoverTitle>{title}</PopoverTitle>
+        <PopoverClose aria-label="关闭说明" render={<VibeButtonSurface variant="text" size="compact" shape="square">
+          <VibeIcon name="close" />
+        </VibeButtonSurface>} />
+      </header>
+      {messages.map(message => <p key={message}>{message}</p>)}
+    </PopoverContent>
+  </Popover>;
+}
+
+function stale(value: string | null, today: string) {
+  return !!value && value.slice(0, 10) < today;
+}
+
+export function holdingDetails(row: TzzbHolding, today: string) {
+  const missing = [];
+  if (row.quantity === null) missing.push("数量");
+  if (row.price === null) missing.push("单价");
+  if (row.value === null) missing.push("市值");
+  if (!row.currency) missing.push("币种");
+  const messages = [];
+  if (missing.length) messages.push("同花顺未提供" + missing.join("、") + "。缺失项用「—」表示。");
+  if (stale(row.date, today)) messages.push("持仓估值已过期，估值日期为 " + row.date + "。");
+  return messages;
 }
 
 function Holdings({ data, today }: { data: TzzbBalance; today: string }) {
@@ -29,20 +63,23 @@ function Holdings({ data, today }: { data: TzzbBalance; today: string }) {
       <span>持仓市值 {money(data.market, currency)}</span>
       {data.liability !== null && <span>负债 {money(data.liability, currency)}</span>}
     </div>
-    <small>KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}</small>
-    {data.partial && !!holdings?.length && <small>持仓明细未能完整核对。</small>}
+    <small>KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}
+      {(data.defaulted || holdings?.some(row => row.defaulted)) && " · A 股默认人民币"}
+    </small>
     {!holdings ? <span>{data.partial ? "持仓明细格式异常或缺失" : "未提供持仓明细"}</span> : !holdings.length ?
       <span>{data.partial ? "没有可核对的持仓" : "来源返回空持仓"}</span> :
       <div className="slim-table-wrap">
         <table className="slim-table" aria-label="持仓明细">
           <thead><tr><th>持仓</th><th>数量</th><th>单价</th><th>市值</th><th>币种</th>{showDates && <th>估值日期</th>}</tr></thead>
           <tbody>{holdings.map(row => <tr key={row.code + "/" + row.currency}>
-            <td>{row.name} {row.code}</td>
-            <td>{row.quantity === null ? "缺失" : formatAssetQuantity(row.quantity)}</td>
-            <td>{row.price === null ? "缺失" : formatAssetQuantity(row.price)}</td>
-            <td>{row.value === null ? "缺失" : formatRecordedAmount(row.value)}</td>
-            <td>{row.currency ?? "缺失"}</td>
-            {showDates && <td>{row.date ? dated(row.date, today) : "—"}</td>}
+            <td><span className="tzzb-assets__label">{row.name} {row.code}
+              <Details title={[row.name, row.code].filter(Boolean).join(" ")} messages={holdingDetails(row, today)} />
+            </span></td>
+            <td>{row.quantity === null ? "—" : formatAssetQuantity(row.quantity)}</td>
+            <td>{row.price === null ? "—" : formatAssetQuantity(row.price)}</td>
+            <td>{row.value === null ? "—" : formatRecordedAmount(row.value)}</td>
+            <td>{row.currency ?? "—"}</td>
+            {showDates && <td>{row.date ?? "—"}</td>}
           </tr>)}</tbody>
         </table>
       </div>}
@@ -73,25 +110,65 @@ const accountIssues = {
   mismatch: "响应账户不符，已丢弃", older: "来源日期倒退",
 };
 
-function Account({ account, today, visible, number, expanded }: {
-  account: TzzbAccount; today: string; visible: boolean; number: number; expanded: boolean;
+export function snapshotNotice(status: TzzbStatus) {
+  const issue = status.assets?.issue;
+  if (status.issue) return previewIssues[status.issue] + " 当前显示本机快照，请在来源管理核对连接。";
+  if (issue && issue !== "partial") return listingIssues[issue] + "，显示上次快照。";
+}
+
+export function accountDetails({ issue, balance }: TzzbAccount, today: string, notice?: string, includeHoldings = true) {
+  const messages = notice ? [notice] : [];
+  if (issue) messages.push(accountIssues[issue] + (balance && (issue !== "missing" || balance.total !== null) ? "，显示上次快照。" : "。"));
+  if (issue === "failed") messages.push("请检查网络和授权后重新同步。");
+  if (!balance) return messages;
+  if (stale(balance.uploaded, today)) {
+    messages.push("同花顺上次同步于 " + balance.uploaded + "。请先在投资账本 App 更新，再到来源管理点「同步资产」。");
+  } else if (!balance.uploaded) messages.push("同花顺未提供同步时间。");
+  const gaps = [];
+  if (stale(balance.date, today) && !stale(balance.uploaded, today)) gaps.push("估值已过期");
+  else if (!balance.date) gaps.push("缺少估值日期");
+  if (!balance.confirmed) gaps.push("逐户查询未回传账号");
+  if (!balance.currency) gaps.push("币种未知");
+  if (balance.partial) gaps.push("持仓未能完整核对");
+  if (includeHoldings && !balance.holdings) messages.push("同花顺未提供可用的持仓明细。");
+  const missingPrices = includeHoldings && balance.holdings?.filter(row => row.price == null);
+  if (missingPrices && missingPrices.length) messages.push(missingPrices.length === 1 ?
+    (missingPrices[0].name || missingPrices[0].code) + " 缺少单价。" : missingPrices.length + " 项持仓缺少单价。");
+  if (gaps.length) messages.push(gaps.join("，") + "，未参与账户汇总。");
+  const missing = [];
+  if (balance.available === null) missing.push("可用资金");
+  if (balance.market === null) missing.push("持仓市值");
+  if (missing.length) messages.push("同花顺未提供" + missing.join("、") + "。");
+  return messages;
+}
+
+function Account({ account, today, visible, number, notice }: {
+  account: TzzbAccount; today: string; visible: boolean; number: number; notice?: string;
 }) {
   const { name, issue, kind, balance } = account;
   const old = issue && balance && (issue !== "missing" || balance.total !== null);
-  const summary = <>
-    <strong>{visible && name || kind + " " + number}</strong>
+  const title = visible && name || kind + " " + number;
+  const summary = <div className="tzzb-assets__summary">
+    <span className="tzzb-assets__label">
+      {visible && balance ? <CollapsibleTrigger className="vibe-disclosure__trigger">
+        <span className="vibe-disclosure__arrow" aria-hidden="true" /> <strong>{title}</strong>
+      </CollapsibleTrigger> : <strong>{title}</strong>}
+      {visible && <Details title={title} messages={accountDetails(account, today, notice)} />}
+    </span>
     {visible && name && <small>{kind}</small>}
-    {visible && balance && !balance.confirmed && <small>按指定账户查询，来源未回传账号</small>}
-    {visible && (balance?.defaulted || balance?.holdings?.some(row => row.defaulted)) && <small>A 股默认人民币</small>}
-    {issue && <small>{accountIssues[issue]}{old && " · 上次快照"}</small>}
-    {balance?.date && <small>估值 {dated(balance.date, today)}</small>}
-    {balance && <small>{balance.uploaded ? "同花顺同步 " + dated(balance.uploaded, today) : "同花顺同步时间未知"}</small>}
+    {visible && old && <small>上次快照</small>}
+    {visible && !old && balance && (stale(balance.uploaded, today) || stale(balance.date, today)) && <small>已过期</small>}
+    {visible && balance?.date && <small>估值 {balance.date}</small>}
+    {visible && balance?.uploaded && <small>同花顺同步 {balance.uploaded}</small>}
     <span>{!visible ? "••••" : balance ? money(balance.total, balance.currency) : "—"}</span>
-  </>;
-  return visible && balance ?
-    <VibeDisclosure defaultOpen={expanded} className="tzzb-assets__account" summary={summary}>
+  </div>;
+  if (!visible || !balance) return summary;
+  return <Collapsible className="tzzb-assets__account">
+    {summary}
+    <CollapsiblePanel className="vibe-disclosure__panel" keepMounted>
       <Holdings data={balance} today={today} />
-    </VibeDisclosure> : <div className="tzzb-assets__summary">{summary}</div>;
+    </CollapsiblePanel>
+  </Collapsible>;
 }
 
 type Connection = ReturnType<typeof useTzzbConnection>;
@@ -107,7 +184,7 @@ function Controls({ connection }: { connection: Connection }) {
       <VibeButton type="button" size="compact" variant="outline" disabled={busy || !!status.running} onClick={() => void perform("sync")}>
         {busy ? "同步中…" : "同步资产"}
       </VibeButton>}
-    <VibeLink href="/asset-sources/tzzb" prefetch={false} size="compact" variant="text">{renew ? "重新授权" : "管理连接"}</VibeLink>
+    <VibeLink href="/asset-sources/tzzb?from=sources" prefetch={false} size="compact" variant="text">{renew ? "重新授权" : "管理连接"}</VibeLink>
   </>;
 }
 
@@ -120,17 +197,17 @@ export function TzzbSourceRow({ connection }: { connection: Connection }) {
   const status = state.phase === "connected" ? state.status : null;
   const assets = status?.assets;
   const problem = state.phase === "error" ? state.issue : status?.issue;
-  const issue = problem ? previewIssues[problem] : assets?.issue ? listingIssues[assets.issue] :
-    assets?.accounts.some(a => a.issue || a.balance?.partial) ? "部分账户数据不完整" : null;
+  const issue = problem ? previewIssues[problem] : assets?.issue ? listingIssues[assets.issue] : null;
+  const hasAccounts = !!assets?.accounts.length;
   return <tr>
-    <td data-label="账户"><VibeLink variant="text" className="source-directory__name" href={tzzbHref} prefetch={false}>
+    <td data-label="账户"><VibeLink variant="text" className="source-directory__name" href={hasAccounts ? tzzbHref : "/asset-sources/tzzb?from=sources"} prefetch={false}>
       <SourceSymbol source={{ kind: "plugin:tzzb" }} /><span>{tzzbName}<small>{assets ? assets.accounts.length + " 个账户" : "投资账本"}</small></span>
     </VibeLink></td>
     <td data-label="数据来源">MCP<small>按需同步 · 只读</small></td>
     <td data-label="连接状态"><VibeStatusTag tone={issue ? "warning" : "muted"}>
       {status ? tzzbEntry(status).label : "连接异常"}</VibeStatusTag>
-      <small role="status">{issue ?? (!assets && "尚未同步")}</small></td>
-    <td data-label="账户总额"><VibeLink variant="text" href={tzzbHref} prefetch={false}>按原币查看</VibeLink>
+      <small role="status">{issue ?? (!assets ? "尚未同步" : !hasAccounts && "未发现账户，请先在投资账本 App 同步")}</small></td>
+    <td data-label="账户总额">{hasAccounts ? <VibeLink variant="text" href={tzzbHref} prefetch={false}>按原币查看</VibeLink> : "—"}
       <small>未计入组合</small></td>
     <td data-label="变动金额">—</td>
     <td data-label="最近更新">{assets ? <>{formatShanghaiShortDateTime(new Date(assets.readAt))}<small>最近读取</small></> : "—"}</td>
@@ -141,41 +218,19 @@ export function TzzbSourceRow({ connection }: { connection: Connection }) {
 
 export function TzzbOverview({ today, visible }: { today: string; visible: boolean }) {
   const connection = useTzzbConnection();
-  return <TzzbAccounts connection={connection} today={today} visible={visible} />;
-}
-
-export function TzzbAccounts({ connection, today, visible, mode, accounts }: {
-  connection: Connection; today: string; visible: boolean;
-  mode?: "accounts" | "assets"; accounts?: TzzbAccount[];
-}) {
-  const { state, pending } = connection;
-  if (state.phase === "idle") return null;
-  if (state.phase === "error") return <div className="slim-row" role="status">
-    {tzzbName} · {previewIssues[state.issue]}<Controls connection={connection} />
-  </div>;
-  const { assets, running, issue } = state.status;
-  const rows = accounts ?? assets?.accounts ?? [];
-  const full = assets && rows.length === assets.accounts.length && rows.every((a, i) => a === assets.accounts[i]);
-  const totals = visible && !issue && full && tzzbTotals(assets, today);
-  const busy = pending === "sync" || running === "sync";
+  const { state } = connection;
+  if (state.phase !== "connected") return null;
+  const { assets, issue } = state.status;
+  if (!assets?.accounts.length) return null;
+  const totals = visible && !issue && tzzbTotals(assets, today);
   return <section aria-label="同花顺投资账本" className="slim-section tzzb-assets">
     <div className="slim-row">
-      <h2>{tzzbName}<small>原币 · 未计入组合总额</small></h2>
-      <div className="slim-actions"><Controls connection={connection} /></div>
+      <h2>{tzzbName}<small>未计入组合</small></h2>
+      <VibeLink variant="text" size="compact" href={tzzbHref}>查看持仓<VibeIcon name="arrow-right" /></VibeLink>
     </div>
-    {issue && <small role="status">{previewIssues[issue]}{assets && " 以下为上次快照。"}</small>}
-    {!assets && !issue && <small role="status">{busy ? "正在读取账户…" : "尚未同步，点击「同步资产」读取全部账户。"}</small>}
-    {assets?.issue && <small role="status">账户发现 · {listingIssues[assets.issue]}。
-      {assets.issue !== "partial" && assets.accounts.length > 0 && " 以下为上次快照。"}</small>}
-    {assets && !assets.issue && !assets.accounts.length && <small>未发现账户，请先打开同花顺投资账本 App 同步，再点「同步资产」。</small>}
-    {rows.some(a => a.balance?.uploaded && a.balance.uploaded.slice(0, 10) < today) &&
-      <small>请先打开同花顺投资账本 App 更新数据，再点「同步资产」。</small>}
-    {assets && !full && <small>账户余额和市值均为整户数据，持仓按筛选条件展示。</small>}
-    {full && rows.length > 1 && !totals && visible && !issue && !assets.issue &&
-      <small>账户、原币总额或当日估值日期未全部确认，暂不汇总。</small>}
     {totals && <div className="slim-actions">账户总资产{Array.from(totals, ([unit, value]) =>
       <strong key={unit}>{money(value, unit)}</strong>)}</div>}
-    {rows.map(account =>
-      <Account key={account.key} account={account} number={assets!.accounts.findIndex(row => row.key === account.key) + 1} today={today} visible={visible} expanded={mode === "assets"} />)}
+    {assets.accounts.map((account, index) =>
+      <Account key={account.key} account={account} number={index + 1} today={today} visible={visible} notice={snapshotNotice(state.status)} />)}
   </section>;
 }

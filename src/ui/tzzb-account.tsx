@@ -151,6 +151,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
   const [renew, setRenew] = useState(false);
   const back = from === "new" || from === "new-source"
     ? <VibeLink href={from === "new-source" ? "/asset-sources/new?from=sources" : "/asset-sources/new"} variant="text">返回选择来源</VibeLink>
+    : from === "sources" ? <VibeLink href="/asset-sources" variant="text">返回来源管理</VibeLink>
     : <VibeLink href="/settings?view=plugins" variant="text">返回插件市场</VibeLink>;
   if (state.phase !== "connected") return <TzzbSetup connection={connection} back={back} />;
 
@@ -166,7 +167,9 @@ export function TzzbConnection({ status: initial, from }: Props) {
       <section className="asset-source-flow__panel">
         <h2 role="status" aria-atomic="true">{heading}</h2>
         <ConnectionFeedback status={status} connection={connection} />
-        <p><VibeLink href="/assets?query=TZZB" variant="text" prefetch={false}>查看和同步资产</VibeLink> {!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
+        <p>{status.assets?.accounts.length ?
+          <VibeLink href="/assets?query=TZZB" variant="text" prefetch={false}>查看持仓</VibeLink> :
+          <VibeLink href="/asset-sources" variant="text">前往来源管理同步</VibeLink>} {!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
         {status.lastVerifiedAt && <p>上次验证通过 {time(status.lastVerifiedAt)}</p>}
         {status.renewedAt && <p>访问令牌刷新于 {time(status.renewedAt)}</p>}
         {deadline && <p>授权到期时间 {time(deadline)}</p>}
