@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
-import { hasTzzbSource, isPreviewLaunchUrl, tzzbSite, type TzzbAuthorization, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
+import { hasTzzbSource, isPreviewLaunchUrl, tzzbSite, type TzzbAuthorization, type TzzbEvent, type TzzbStatus } from "@/shared/tzzb-preview";
 import { lockOnUnauthorizedResponse } from "./owner-request-lock";
 
 type State = { phase: "connected"; status: TzzbStatus; verified?: boolean } |
@@ -89,7 +89,7 @@ export function useTzzbConnection(initial?: TzzbStatus, enabled = true) {
     setState({ phase: "error", issue: "revokeLocal", deleted: true });
   }
 
-  const perform = useCallback(async (action: Action) => {
+  const perform = useCallback(async (action: Action, afterAuthorization = false) => {
     if (active.current) {
       // A background status read must never swallow an explicit verification.
       if ((action !== "verify" && action !== "sync") || active.current.action !== "status") return;
@@ -122,7 +122,12 @@ export function useTzzbConnection(initial?: TzzbStatus, enabled = true) {
         setState({ phase: "connected", verified: passed && !problem, status: { ...status, issue: problem } });
       } else {
         setAuthorization(null);
-        setState(problem ? { phase: "error", issue: problem } : { phase: "idle", checked: true });
+        // An empty local status after a rejected grant must not erase its diagnostic.
+        setState(previous => {
+          if (afterAuthorization && previous.phase === "error" && !status.running &&
+              (!problem || problem === previous.issue)) return previous;
+          return problem ? { phase: "error", issue: problem } : { phase: "idle", checked: true };
+        });
       }
     } catch {
       if (active.current !== attempt) return;
@@ -218,7 +223,7 @@ export function useTzzbConnection(initial?: TzzbStatus, enabled = true) {
       attempt.popup?.close();
       if (active.current === attempt) {
         active.current = null;
-        if (replacing || finishing) void perform("status");
+        if (replacing || finishing) void perform("status", true);
       }
     });
   }
