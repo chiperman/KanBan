@@ -49,10 +49,10 @@ export function buildPerformanceAssetTrend(
       let missingFX = false;
       if (!complete && included.length && included.every(({ point }) => point.amount !== null)) {
         if (reference) {
-          const amounts = included.map(({ row, point }) =>
-            reporting.valuation(point.amount!, row.book.currency, day, point.manualRecordDay));
-          missingFX = amounts.some(value => value === null);
+          // 全部账本的参考合计也要用同一天的汇率，不能混用手工记录日的旧报价。
+          const amounts = included.map(({ row, point }) => reporting.convert(point.amount!, row.book.currency, day));
           if (amounts.every(value => value !== null)) amount = decimalAdd(...amounts);
+          else missingFX = true;
         } else {
           missingFX = period.missingFX;
         }

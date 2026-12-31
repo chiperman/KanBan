@@ -162,6 +162,8 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
   const assets = useMemo(() => rate ? null : buildPerformanceAssetTrend(series, indexes, funding, reporting),
     [rate, series, indexes, funding, reporting]);
   const assetScope = single ? `${label}账本估值` : "仅投资账本合计";
+  const assetNote = assets && [assets.note, assets.historicalSeries && "虚线为参考估值，仅供查看"]
+    .filter(Boolean).join(" · ");
   const benchmarkRows = useMemo(() => {
     const rows = past.map(({ period, total, netInvestment }) => ({ day:period.end, total, netInvestment }));
     // 年度比较也以上年末为基准，图表本身仍从元旦开始。
@@ -275,13 +277,14 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
           if (canViewFunds(day)) onFunds(basis, "all", day);
           else selection.select(day);
         } : undefined}
-        expandedDetails={<div className="slim-actions">{selection.controls}
-          <PeriodValue scheme={scheme} value={result.profit} visible={visible} currency={result.currency} /></div>}
+        expandedDetails={<>
+          {assetNote && <small className="earnings-trend-note">{assetNote}</small>}
+          <div className="slim-actions">{selection.controls}
+            <PeriodValue scheme={scheme} value={result.profit} visible={visible} currency={result.currency} />
+          </div>
+        </>}
       >
-        {assets && (assets.note || assets.historicalSeries) &&
-          <small className="earnings-trend-note">
-            {[assets.note, assets.historicalSeries && "虚线为参考估值，仅供查看"].filter(Boolean).join(" · ")}
-          </small>}
+        {assetNote && <small className="earnings-trend-note">{assetNote}</small>}
       </PerformanceChart>
     </section>
     {single && <BookComposition yearControl={compositionYearControl()} result={result} onFunds={kind => onFunds(result.period,kind)} visible={visible} scheme={scheme} />}

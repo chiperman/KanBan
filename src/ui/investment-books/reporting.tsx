@@ -16,11 +16,6 @@ export function bookReporting(currency: ReportingCurrency, history: BookRates, t
     return converted === null ? { amount, currency: native } : { amount: converted, currency };
   }
 
-  function valuation(amount: string, native: string, day: string, manualRecordDay?: string) {
-    return convert(amount, native, manualRecordDay ?? day)
-      ?? (manualRecordDay ? convert(amount, native, day) : null);
-  }
-
   function series<T extends AssetTrendChartPoint>(points: T[], native: string, preserveDays = false) {
     let missing = false;
     let first = -1;
@@ -33,7 +28,8 @@ export function bookReporting(currency: ReportingCurrency, history: BookRates, t
           originalAmount: event.originalAmount ?? { amount: event.amount, currency: event.currency } };
       });
       if (point.amount === null) return { ...point, events };
-      const amount = valuation(point.amount, native, point.day, point.manualRecordDay);
+      const amount = convert(point.amount, native, point.manualRecordDay ?? point.day)
+        ?? (point.manualRecordDay ? convert(point.amount, native, point.day) : null);
       if (amount === null) {
         missing = true;
         return { ...point, events, amount: null, unavailableLabel: "缺少当日汇率", status: "incomplete" as const };
@@ -51,7 +47,7 @@ export function bookReporting(currency: ReportingCurrency, history: BookRates, t
         : missing ? "缺少当日汇率的日期不显示折算金额" : null,
     };
   }
-  return { currency, convert, money, series, valuation };
+  return { currency, convert, money, series };
 }
 
 export const BookReporting = createContext<ReturnType<typeof bookReporting> | null>(null);
