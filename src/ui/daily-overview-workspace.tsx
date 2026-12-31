@@ -26,6 +26,7 @@ import { BalanceReview } from "./balance-review";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { PortfolioDistribution } from "./portfolio-distribution";
+import { TzzbOverview } from "./tzzb-overview";
 import { DailySummary } from "./daily-overview/daily-summary";
 import { OverviewSummary } from "./daily-overview/overview-summary";
 import { dateSpan, useTrendSelection } from "./asset-trend/selection";
@@ -141,7 +142,7 @@ export function DailyOverviewWorkspace({
         <WorkbenchPageHeader actionsLabel="总览快捷操作" title="总览" actions={<ReportingCurrencySelect />} />
       ) : <h1 className="portfolio-page-title">总览</h1>}
 
-      {/* 未接入来源时只显示接入入口，避免重复的缺数据分区。 */}
+      {!demoMode && !historical && overviewEmpty && <TzzbOverview today={currentDay} visible={showSensitiveInfo} />}
       {overviewEmpty ? (
         <section
           aria-labelledby="overview-getting-started-title"
@@ -233,6 +234,7 @@ export function DailyOverviewWorkspace({
               valuation={selected ? { ...valuation, amount: selected.amount, groups: selected.groups, incomplete: false, missingConversion: false } : valuation} sources={recordedSources} visible={showSensitiveInfo} demo={demoMode} />}
             {historical && !selected && <p>当日没有完整快照</p>}
           </div>
+          {!demoMode && !historical && <TzzbOverview today={currentDay} visible={showSensitiveInfo} />}
           {showSensitiveInfo && !historical && review && reviewSource &&
             <BalanceReview record={review} name={assetSourceDisplayName(reviewSource)} link />}
         </div>

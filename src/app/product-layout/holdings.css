@@ -277,3 +277,25 @@
 @media (max-width:639px) {
   .slim-assets .slim-header > .slim-actions:last-child {gap:var(--vibe-space-1);width:100%;justify-content:space-between;}
 }
+
+.tzzb-assets {
+  grid-column: 1 / -1;
+  font: var(--vibe-type-body-sm)/1.55 var(--f-ui);
+  overflow-wrap: anywhere;
+}
+.tzzb-assets h2 { flex-wrap: wrap; }
+.tzzb-assets__summary, .tzzb-assets__account > .vibe-disclosure__trigger {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vibe-space-2);
+  align-items: center;
+}
+.tzzb-assets :is(.tzzb-assets__summary, .vibe-disclosure__trigger) > span:last-child {
+  margin-inline-start: auto;
+  font: 600 var(--vibe-type-body) var(--f-mono);
+}
+.tzzb-assets .vibe-disclosure__panel .slim-section {
+  padding-block: var(--vibe-space-3);
+  gap: var(--vibe-space-2);
+}
+.tzzb-assets .slim-table tbody tr { cursor: auto; }

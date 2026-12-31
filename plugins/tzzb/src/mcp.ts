@@ -1,4 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { runQueries } from "./queries";
 import manifest from "../manifest.json" with { type: "json" };
 import { tzzbClientName } from "@/shared/tzzb-preview";
 import { isRecord } from "@/shared/guards";
@@ -7,11 +8,14 @@ import { PreviewError, QueryError, requirePreview } from "./errors";
 export const issuer = "https://tzzb.10jqka.com.cn/";
 export const resource = issuer + "mcp";
 
-// A successful MCP initialization proves connectivity without invoking any tools.
 export async function verifyMcp(accessToken: string, signal: AbortSignal) {
+  await connectMcp(accessToken, signal);
+}
+
+export async function connectMcp(accessToken: string, signal: AbortSignal, plan?: (input: unknown) => Promise<unknown>) {
   let networkFailure = false;
   let status: number | undefined;
-  const timeout = AbortSignal.timeout(25_000);
+  const timeout = AbortSignal.timeout(plan ? 120_000 : 25_000);
   const querySignal = AbortSignal.any([signal, timeout]);
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
     authProvider: { token: async () => accessToken },
@@ -37,6 +41,7 @@ export async function verifyMcp(accessToken: string, signal: AbortSignal) {
   try {
     await client.connect(transport, { signal: querySignal, timeout: 20000 });
     querySignal.throwIfAborted();
+    if (plan) return await runQueries(client, querySignal, plan, () => status === 401 || status === 403);
   } catch (e) {
     if (e instanceof PreviewError) throw e;
     if (timeout.aborted ||

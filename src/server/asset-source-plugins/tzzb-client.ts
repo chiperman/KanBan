@@ -5,15 +5,18 @@ import {
 } from "@/shared/tzzb-preview";
 import { bundledPluginPackages, bundledPluginRoot } from "./registry";
 import { PluginSession } from "./stdio-host";
+import type { StoredAssets } from "@/shared/tzzb-assets";
+import { TzzbRead } from "./tzzb-assets";
 import { localTzzbSite } from "./tzzb-access";
 
 type Save = (credentials: TzzbCredentials) => Promise<void>;
 
-function workerFor(writer?: { save: Save; beforeExchange: () => Promise<void> }) {
+function workerFor(writer?: { save: Save; beforeExchange: () => Promise<void>; read?: (input: unknown) => unknown }) {
   const pkg = bundledPluginPackages(bundledPluginRoot()).find(p => p.manifest.id === "plugin:tzzb");
   if (!pkg?.available() || pkg.manifest.capabilities.length !== 1 ||
     pkg.manifest.capabilities[0] !== "extension.call" || pkg.manifest.configuration?.length) throw new Error();
   return new PluginSession(pkg, undefined, undefined, async (method, input) => {
+    if (writer?.read && method === "tzzb.plan") return writer.read(input);
     if (writer && method === "tzzb.exchanging" && input === null) await writer.beforeExchange();
     else if (writer && method === "tzzb.save") await writer.save(credentialsFrom(input));
     else throw new Error("不允许此凭证操作");
@@ -71,11 +74,17 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
   }
 }
 
-export async function verifyTzzb(input: TzzbCredentials, beforeExchange: () => Promise<void>, save: Save): Promise<TzzbIssue | null> {
-  const worker = workerFor({ save, beforeExchange });
+export async function readTzzb(action: "verify" | "sync", input: TzzbCredentials, beforeExchange: () => Promise<void>, save: Save,
+  authorized: () => boolean, previous?: StoredAssets): Promise<StoredAssets | TzzbIssue | null> {
+  const query = action === "sync" ? new TzzbRead() : null;
+  const read = query ? (input: unknown) => {
+    if (!authorized()) throw new Error();
+    return input === null ? true : query.plan(input);
+  } : undefined;
+  const worker = workerFor({ save, beforeExchange, read });
   try {
-    const result = await worker.invoke("extension.call", { method: "verify", input }, context(180_000), 180_000);
-    if (isRecord(result) && result.phase === "verified") return null;
+    const result = await worker.invoke("extension.call", { method: action, input }, context(180_000), 180_000);
+    if (isRecord(result) && result.phase === "verified") return query ? query.finish(result.results, previous) : null;
     if (isRecord(result) && result.phase === "error" && typeof result.issue === "string" &&
         Object.hasOwn(previewIssues, result.issue)) return result.issue as TzzbIssue;
     throw new Error();

@@ -28,7 +28,7 @@ function AuthorizationProgress({ connection }: { connection: Connection }) {
   if (!progress) return null;
   return <>
     <p role="status">{progress.phase === "opening" ? "正在准备授权…" :
-      progress.phase === "finishing" ? "正在验证 MCP 连接并保存授权…" :
+      progress.phase === "finishing" ? "正在验证连接并同步账户…" :
       progress.link ? "浏览器拦截了新窗口，请点击下方链接继续。" :
       `请在同花顺核对 ${tzzbClientName} 和「仅限读取」，再点「同意并连接」。`}</p>
     <div className="slim-actions">
@@ -115,7 +115,7 @@ function TzzbSetup({ connection, back }: {
           <VibeNotice role="status" tone="success">已断开连接。</VibeNotice>}
         {confirming ? <>
           <p>请在 5 分钟内完成授权。在同花顺官网核对应用名 <strong>{tzzbClientName}</strong>，确认「仅限读取」后点「同意并连接」。</p>
-          <p>同花顺的只读授权覆盖电脑端全部已同步数据。KanBan 仅验证 MCP 连接，不读取资产。</p>
+          <p>同花顺的只读授权覆盖电脑端全部已同步数据。KanBan 将同步各账户余额、持仓和来源日期，加密保存在本机，单独展示在总览。</p>
           <p>{grantNotice(false)}</p>
         </> : <TzzbInstructions />}
         {state.phase === "error" && <VibeNotice
@@ -133,7 +133,7 @@ function TzzbSetup({ connection, back }: {
               onClick={() => { setConfirming(false); clear(); }}>上一步</VibeButton> : back}
             {recheck ? <VibeButton type="button" disabled={!!pending} onClick={() => void perform("status")}>重新检查连接</VibeButton> :
               confirming ? <VibeButton type="button" variant="primary" disabled={!!pending}
-                data-agent-confirm="验证连接并在本机加密保存短期只读授权"
+                data-agent-confirm="保存短期只读授权并同步账户资产"
                 onClick={start}>
                 授权并连接<VibeIcon name="arrow-up-right" />
               </VibeButton> : <VibeButton type="button" variant="primary" disabled={!!pending}
@@ -166,7 +166,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
       <section className="asset-source-flow__panel">
         <h2 role="status" aria-atomic="true">{heading}</h2>
         <ConnectionFeedback status={status} connection={connection} />
-        <p>仅验证 MCP 连接，不读取资产。{!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
+        <p><VibeLink href="/" variant="text" prefetch={false}>在总览查看和同步资产</VibeLink> {!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
         {status.lastVerifiedAt && <p>上次验证通过 {time(status.lastVerifiedAt)}</p>}
         {status.renewedAt && <p>访问令牌刷新于 {time(status.renewedAt)}</p>}
         {deadline && <p>授权到期时间 {time(deadline)}</p>}
@@ -185,7 +185,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
         </div>}
       </section>
       {renew && <VibeDialog title="重新授权 TZZB MCP？" titleId="tzzb-reauthorize" onClose={() => setRenew(false)}
-        description={`请在同花顺官网核对 ${tzzbClientName} 和「仅限读取」。连接验证通过后将替换原授权。${grantNotice(false)}`}
+        description={`请在同花顺官网核对 ${tzzbClientName} 和「仅限读取」。验证后将替换原授权和本机资产快照，重新同步全部账户。${grantNotice(false)}`}
         actions={<>
           <VibeButton type="button" variant="text" onClick={() => setRenew(false)}>取消</VibeButton>
           <VibeButton type="button" variant="primary" disabled={working}
@@ -195,7 +195,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
           </VibeButton>
         </>} />}
       {confirm && <VibeDialog alert title="断开同花顺连接？" titleId="tzzb-disconnect"
-        description="将申请撤销授权并删除本机凭证。"
+        description="将申请撤销授权并删除本机凭证和同花顺资产快照。"
         onClose={() => setConfirm(false)} pending={pending === "disconnect"}
         actions={<>
           <VibeButton type="button" variant="text" disabled={pending === "disconnect"} onClick={() => setConfirm(false)}>取消</VibeButton>

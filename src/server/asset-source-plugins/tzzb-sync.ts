@@ -6,9 +6,11 @@ import { needsTzzbAuthorization, type TzzbAuthorization, type TzzbEvent, type Tz
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
 import { allowsSavedTzzbGrant, localTzzbSite } from "./tzzb-access";
-import { connectTzzb, disconnectTzzb, verifyTzzb } from "./tzzb-client";
+import { connectTzzb, disconnectTzzb, readTzzb } from "./tzzb-client";
+import { storedAssets, tzzbAssets, type StoredAssets } from "@/shared/tzzb-assets";
 
 type Grant = {
+  assets?: StoredAssets;
   credentials: TzzbCredentials;
   phase: "active" | "renewing" | "reauthorize" | "disconnecting";
   renewedAt: number | null;
@@ -36,6 +38,7 @@ function decode(raw: string): Grant {
   const phase = value.phase === "mismatch" ? "reauthorize" : value.phase;
   if (phase !== "active" && phase !== "renewing" && phase !== "reauthorize" && phase !== "disconnecting") throw new Error();
   return {
+    assets: storedAssets.safeParse(value.assets).data,
     credentials: credentialsFrom(value.credentials), phase, renewedAt: value.renewedAt as number | null,
     ...(value.previousRevocationUnconfirmed === true && { previousRevocationUnconfirmed: true }),
   };
@@ -54,7 +57,7 @@ class LocalRuntime {
 }
 
 /** This service has no access to the source repository or investment ledger.
- * Its encrypted local slot holds either a grant or a revocation notice. */
+ * The encrypted snapshot belongs to one grant and is replaced atomically with it. */
 class LocalTzzbSync {
   readonly ready: Promise<void>;
   private get state() { return this.runtime.state; }
@@ -180,14 +183,21 @@ class LocalTzzbSync {
     } finally {
       this.state.running = null;
     }
+    if (authorized()) await this.check("sync", authorized);
     return { phase: "connected", status: this.status() };
   }
 
-  verify() {
-    if (this.runtime.pending) return this.runtime.pending;
+  async assets() {
+    const grant = await this.load();
+    if (!grant || grant === notice || grant.phase === "disconnecting" || !grant.assets) return;
+    return tzzbAssets.parse(grant.assets);
+  }
+
+  check(action: "verify" | "sync", authorized: () => boolean) {
+    if (this.runtime.pending && this.state.running === action) return this.runtime.pending;
     if (!this.state.connected || this.state.running || this.status().issue === "grantExpired") return Promise.resolve(false);
-    this.state.running = "verify";
-    this.runtime.pending = this.checkConnection().catch(() => {
+    this.state.running = action;
+    this.runtime.pending = this.checkConnection(action, authorized).catch(() => {
       this.state.issue = "storage";
       return false;
     }).finally(() => {
@@ -197,10 +207,10 @@ class LocalTzzbSync {
     return this.runtime.pending;
   }
 
-  private async checkConnection(): Promise<boolean> {
+  private async checkConnection(action: "verify" | "sync", authorized: () => boolean): Promise<boolean> {
     const saved = await this.load();
     if (!saved) { this.runtime.state = empty(); return false; }
-    if (saved === notice || saved.phase !== "active") return false;
+    if (saved === notice || saved.phase !== "active" || !authorized()) return false;
     if (!allowsSavedTzzbGrant(saved.credentials.refresh)) {
       this.state.issue = "reauthorize";
       return false;
@@ -212,8 +222,8 @@ class LocalTzzbSync {
       current = next;
     };
     try {
-      const result = await verifyTzzb(saved.credentials, async () => {
-        if (current.phase !== "active") throw new Error();
+      const result = await readTzzb(action, saved.credentials, async () => {
+        if (!authorized() || current.phase !== "active") throw new Error();
         // Persist the in-flight marker before the POST. A crash must not
         // cause a possibly consumed rotating refresh token to be replayed.
         await replace({ ...current, phase: "renewing" });
@@ -221,14 +231,17 @@ class LocalTzzbSync {
         if (current.phase !== "renewing" || !credentials.refresh ||
           credentials.clientId !== saved.credentials.clientId || credentials.auth !== saved.credentials.auth) throw new Error();
         await replace({ ...current, credentials, renewedAt: Date.now(), phase: "active" });
-      });
-      this.state.issue = result;
-      if (result === null && current.phase === "active") {
+      }, authorized, saved.assets);
+      if (typeof result !== "string") {
         const completed = Date.now();
-        if ((current.credentials.refreshUntil ?? current.credentials.validUntil) <= completed) return false;
+        if (current.phase !== "active" || !authorized() ||
+          (current.credentials.refreshUntil ?? current.credentials.validUntil) <= completed) return false;
+        if (result) await this.commit(current, { ...current, assets: result }, authorized);
+        this.state.issue = null;
         this.state.lastVerifiedAt = completed;
         return true;
       }
+      this.state.issue = result;
       if (current.phase !== "renewing" && needsTzzbAuthorization(result)) {
         await replace({ ...current, phase: "reauthorize" });
       }
@@ -250,7 +263,7 @@ class LocalTzzbSync {
       const saved = await this.load();
       if (!saved) { this.runtime.state = empty(); return null; }
       if (saved === notice) return "revokeLocal";
-      const disabled: Grant = { ...saved, phase: "disconnecting",
+      const disabled: Grant = { ...saved, assets: undefined, phase: "disconnecting",
         previousRevocationUnconfirmed: unresolvedRevocation(saved) || undefined };
       await this.commit(saved, disabled);
       this.state.lastVerifiedAt = null;

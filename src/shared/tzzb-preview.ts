@@ -15,7 +15,7 @@ export function needsTzzbAuthorization(issue: TzzbIssue | null) {
 
 export function tzzbEntry(status: TzzbStatus): TzzbEntry {
   const { issue, running, connected } = status;
-  const label = running === "disconnect" ? "正在断开" : running === "verify" ? "正在验证" :
+  const label = running === "disconnect" ? "正在断开" : running === "sync" ? "正在同步" : running === "verify" ? "正在验证" :
     running ? "正在授权" : issue === "storage" ? "连接存储异常" : issue === "revokeLocal" ? "撤销待核对" :
     !connected ? "未连接" : issue === "grantExpired" ? "授权已到期" : needsTzzbAuthorization(issue) ? "需重新授权" :
     issue === "verificationUnknown" ? "验证结果未确认" : issue ? "验证失败" : status.lastVerifiedAt ? "已连接" : "已保存授权，待验证";
@@ -67,9 +67,10 @@ export const previewIssues = {
 export type TzzbIssue = keyof typeof previewIssues;
 
 export type TzzbStatus = {
+  assets?: import("./tzzb-assets").TzzbAssets;
   connected: boolean;
   previousRevocationUnconfirmed?: boolean;
-  running: TzzbAuthorization | "verify" | "disconnect" | null;
+  running: TzzbAuthorization | "sync" | "verify" | "disconnect" | null;
   issue: TzzbIssue | null;
   lastVerifiedAt: number | null;
   lastAttemptAt: number | null;

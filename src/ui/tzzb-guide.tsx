@@ -13,7 +13,7 @@ export function TzzbInstructions({ full = false }: { full?: boolean }) {
     <ol className="tzzb-instructions">
       <li>
         <strong>在 KanBan 发起只读连接</strong>
-        <p>点「下一步」核对权限，再点「授权并连接」。仅申请短期只读授权，到期后需重新授权。仅验证 MCP 连接，不读取资产。</p>
+        <p>点「下一步」核对权限，再点「授权并连接」。仅申请短期只读授权，到期后需重新授权。连接后自动同步各账户资产。</p>
       </li>
       <li>
         <strong>核对应用名和权限</strong>
@@ -21,7 +21,7 @@ export function TzzbInstructions({ full = false }: { full?: boolean }) {
       </li>
       {full && <li>
         <strong>返回 KanBan 查看连接状态</strong>
-        <p>「已连接」表示授权和 MCP 连接验证通过。插件不读取资产。可在「管理连接」中验证连接、重新授权或断开连接。</p>
+        <p>「已连接」表示授权和 MCP 连接验证通过。在总览同步和查看余额、持仓。可在「管理连接」中验证连接、重新授权或断开连接。</p>
         <VibeLink href={tzzbManagement} target="_blank" rel="noopener noreferrer" variant="text" size="compact">
           查看已授权应用<VibeIcon name="arrow-up-right" />
         </VibeLink>

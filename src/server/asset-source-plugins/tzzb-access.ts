@@ -1,3 +1,4 @@
+import type { PluginManagementStatus } from "@/domain/plugin-management";
 import { readCookie } from "@/server/auth/cookies";
 import { lookupSession, SESSION_COOKIE } from "@/server/auth/session";
 import { tzzbSite } from "@/shared/tzzb-preview";
@@ -50,4 +51,8 @@ export function localTzzbRequest({ method, headers }: Request) {
   return (method === "GET" || method === "POST") && localTzzbHost(headers) &&
     headers.get("sec-fetch-site") === "same-origin" &&
     ((method === "GET" && origin === null) || origin === localTzzbSite()?.origin);
+}
+
+export function tzzbEnabled(plugins: PluginManagementStatus | undefined) {
+  return !!plugins?.installed.some(p => p.id === "plugin:tzzb" && p.channel === "bundled" && p.enabled && p.healthy);
 }
