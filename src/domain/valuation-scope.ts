@@ -11,7 +11,7 @@ export type ScopeChange = {
   /** 缺价时冻结边界持仓，补齐后只留调整金额。 */
   pendingPrices?: { valued: string; positions: { assetKey: string; quantity: string }[] };
 } & (
-  | { reason: "join"; sourceId: string; needsFundingReview?: true }
+  | { reason: "join"; sourceId: string; needsFundingReview?: true; localFunding?: "linked" | "independent" }
   /** 未留存估值日的旧退出经核对仍不能确定日期时为 null。 */
   | { reason: "exit"; sourceId: string; valuationDay?: string | null; requiresExactBalance?: true }
   | { reason: "follow" | "unfollow"; sourceId: string; assetKey: string }
@@ -28,7 +28,8 @@ export function matchesJoin(change: ScopeChange, bookId: InvestmentBookId, day: 
 // 同日同额只能提示核对。明确关联的入金仍全额计入本金，原始纳入市值保持不变。
 export function resolveJoinFunding(join: Join, records: readonly BookRecord[]): Join {
   const amount = join.amount;
-  if (amount === null) return join;
+  if (amount === null || join.localFunding === "independent") return join;
+  if (join.localFunding === "linked") return { ...join, amount: "0" };
   const deposits = records.filter(row => row.kind === "deposit" && !row.voidedAt &&
     row.bookId === join.bookId && row.day === join.day);
   const linked = deposits.find(row => row.joinSourceId === join.sourceId);
@@ -54,8 +55,7 @@ export function effectiveScopeChanges(changes: readonly ScopeChange[] = [], memb
     // 期初日已在账内的来源属于起始组合，本金和当日出入金已单独入账。
     if (change.reason === "join" && change.day === openingDay) return false;
     if (change.reason === "removed") return true;
-    const member = members.find(row => row.sourceId === change.sourceId && row.bookId === bookId);
-    return member && appliesToMember(change, member);
+    return members.some(row => row.sourceId === change.sourceId && row.bookId === bookId && appliesToMember(change, row));
   }).map(row => row.reason === "join" ? resolveJoinFunding(row, records) : row);
 }
 

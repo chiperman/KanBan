@@ -1,3 +1,4 @@
+import { categoryBook } from "@/domain/account-portfolio";
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeAssetSyncState } from "@/server/asset-sync-diagnostics";
 import { isPersistedAssetSourceKind } from "@/domain/asset-source-kinds";
@@ -55,7 +56,16 @@ export class SqliteAssetSourceDataStore {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(source.id, position, ...sourceValues(source));
+    if (source.portfolio) this.setPortfolio(source.id, source.portfolio);
     this.writeSnapshotAndSync(source);
+  }
+
+  setPortfolio(sourceId: string, value: import("@/domain/account-portfolio").AccountPortfolio): void {
+    this.database.prepare(`INSERT INTO account_inclusion (source_id, included) VALUES (?, ?)
+      ON CONFLICT(source_id) DO UPDATE SET included = excluded.included`)
+      .run(sourceId, Number(value.included));
+    this.database.prepare("UPDATE asset_sources SET investment_book_id = ? WHERE id = ?")
+      .run(categoryBook(value.category), sourceId);
   }
 
   update(source: AssetSourceSummary): void {

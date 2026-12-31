@@ -61,6 +61,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const heading = <>
     <div className="slim-actions">
       <h1><SourceSymbol source={source} />{name}</h1>
+      {source.portfolio?.included === false && <small>未计入总资产</small>}
       <Popover>
         <PopoverTrigger render={<VibeButtonSurface size="compact" variant="text">切换账户<VibeIcon name="chevron" /></VibeButtonSurface>} />
         <PopoverContent className="source-selector account-switcher" aria-label="切换账户" side="bottom" align="start" sideOffset={8} collisionPadding={12}>
@@ -100,7 +101,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
           </div> : undefined }} />
       {manual && editing !== null && <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
         currentDay={currentDay} defaultCurrency={defaultManualAssetRecordCurrency(records)} records={records} record={editing}
-        member={members.find(member => member.sourceId === source.id)} onClose={() => setEditing(null)} />}
+        member={members.findLast(member => member.sourceId === source.id)} onClose={() => setEditing(null)} />}
       {visible && deletion.dialog}
   </div>;
 }

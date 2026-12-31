@@ -406,8 +406,11 @@ export class TzzbRead {
       remaining.delete(identity);
       if (!issue && alias) remaining.delete(alias.identity);
       if (issue && last?.balance) return { ...last, issue };
+      const prior = last ?? (!issue && next?.confirmed && alias?.balance?.confirmed && name === alias.name ? alias : undefined);
       return {
-        identity, key: last?.key ?? randomUUID(), kind: group[2], name,
+        ...(prior?.portfolio && { portfolio: prior.portfolio }),
+        ...(prior?.ranges && { ranges: prior.ranges }),
+        identity, key: prior?.key ?? randomUUID(), kind: group[2], name,
         issue, balance: next,
       };
     });

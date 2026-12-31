@@ -23,14 +23,14 @@ export function prepareBookBalances(
       const record = manual.get(sourceId)?.(day);
       // 手工账本在有估值的日期可包含前一笔有效余额。没有估值时只列当天记录。
       const balance = record?.currency === book.currency && (total !== null || record.day === day) ? record : undefined;
-      const amount = book.automatic ? row?.amount ?? null : balance?.amount ?? null;
+      const amount = row?.amount ?? balance?.amount ?? null;
       // 平台原始名称可能包含 UID、钱包地址或账户尾号。隐藏时只用内置平台名称。
       const label = visible
         ? source ? assetSourceDisplayName({ ...source, label: row?.label || source.label }) : row?.label || "历史账户"
         : assetSourceKindMetadata(source?.kind ?? "")?.title ?? "账户";
       return {
         id: sourceId, source, currency: book.currency, label, amount,
-        incomplete: book.automatic ? row?.amount === null : !!record && record.currency !== book.currency,
+        incomplete: amount === null && (!!row || !!record),
         carried: amount !== null && record && record.day !== day ? record.day : undefined,
       };
     });

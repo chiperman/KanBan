@@ -5,6 +5,9 @@ import { type ComponentType, useMemo } from "react";
 import { hasPortfolioSnapshot } from "@/domain/asset-sources";
 import type { PortfolioData } from "@/server/portfolio";
 import { prepareBookBalances } from "@/domain/investment-book-balances";
+import { useTzzbConnection } from "./tzzb-connection";
+import { LocalFundingReview } from "./investment-books/local-funding-review";
+import { withLocalBooks } from "./investment-books/local-books";
 import { prepareBookIndexes } from "./investment-books/portfolio-indexes";
 import type { TrendWorkspaceProps } from "./portfolio-trends";
 import { PortfolioDetails } from "./portfolio-details";
@@ -65,7 +68,10 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
   pathname: string;
   retry?: () => void;
 }) {
-  const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview, performance } = data;
+  const { sources, currentDay, profitColorScheme, manualRecords, members, bookHistory, overview } = data;
+  const local = useTzzbConnection(undefined, pathname === "/performance");
+  const status = local.state.phase === "connected" ? local.state.status : null;
+  const performance = useMemo(() => withLocalBooks(data, status), [data, status]);
   const currentSources = useMemo(() => sources.filter(hasPortfolioSnapshot), [sources]);
   const realtime = useLongbridgeRealtime(currentSources);
   const common = { currentDay, profitColorScheme };
@@ -92,8 +98,11 @@ function PortfolioContent({ initial, data, pathname, retry, Trends = LazyTrends 
     }
     if (pathname === "/performance" && performance && readIndexes) {
       const { snapshots: _calendar, ...analysis } = performance;
-      return <Trends view="performance" {...common} {...analysis} sources={sources} currentSources={currentSources}
-        manualRecords={manualRecords} {...readIndexes(realtime.liveSources)} />;
+      return <>
+        {status && <LocalFundingReview status={status} state={performance.state} reload={() => void local.perform("status")} />}
+        <Trends view="performance" {...common} {...analysis} sources={sources} currentSources={currentSources}
+        manualRecords={manualRecords} {...readIndexes(realtime.liveSources)} />
+      </>;
     }
     if (pathname === "/" && overview) {
       // 同一版本继续使用首屏窗口。完整历史由选择了早期日期的视图单独订阅。

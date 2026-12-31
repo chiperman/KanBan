@@ -26,7 +26,7 @@ export function scopeAssetObservations(input: {
 }) {
   if (!input.observations.length) return [];
   const sourcesById = new Map(input.sources.map(source => [source.id, source]));
-  const membersById = new Map((input.members ?? []).map(member => [member.sourceId, member]));
+  const membersById = Map.groupBy(input.members ?? [], member => member.sourceId);
   // 无范围证据的旧记录保守要求已知来源；持久化会冻结该集合，后续接入不追溯扩张。
   const legacyScope = input.sources.filter(hasManualAssetRecord).map(source => source.id);
   const manualBySource = indexManualRecords(input.manualRecords);
@@ -34,14 +34,17 @@ export function scopeAssetObservations(input: {
     (member.fromDay !== null || member.toDay !== null) && sourcesById.has(member.sourceId))
     .map(member => member.sourceId);
   return input.observations.map(observation => {
+    const observed = new Set([...(observation.sourceScope ?? legacyScope), ...observation.sources.map(row => row.sourceId)]);
     const expected = new Set([
-      ...(observation.sourceScope ?? legacyScope),
+      ...observed,
       // 明确的日期更正也能指出旧观测漏了来源，不能把漏项当零。
       ...datedMembers,
-      ...observation.sources.map(row => row.sourceId),
     ].filter(sourceId => {
       const member = membersById.get(sourceId);
-      return !member?.confirmed || isBookMemberOnDay(member, observation.day);
+      if (!member || member.some(row => !row.confirmed || isBookMemberOnDay(row, observation.day))) return true;
+      if (!observed.has(sourceId)) return false;
+      const last = member.findLast(row => row.toDay && row.toDay <= observation.day);
+      return last ? !!last.categoryEnd : !!member[0].categoryStart;
     }));
     const byId = new Map(observation.sources
       .filter(row => expected.has(row.sourceId))
@@ -62,7 +65,7 @@ export function scopeAssetObservations(input: {
         if (!record) {
           byId.delete(sourceId);
           // 删除首笔后，旧观测仍可能列出该来源。已确认的账本范围和缺少依据的历史仍要求覆盖。
-          if (known && !membersById.get(sourceId)?.confirmed && (recordOn || known.hasManualRecord === false)) {
+          if (known && !membersById.get(sourceId)?.some(member => member.confirmed) && (recordOn || known.hasManualRecord === false)) {
             expected.delete(sourceId);
           }
           continue;

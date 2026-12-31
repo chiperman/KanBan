@@ -1,7 +1,7 @@
 import { compareObservationTimes } from "@/domain/asset-history";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
-import { createBookCarryLimit, isBookMemberOnDay, sourceInvestmentBookId } from "@/domain/source-investment-book";
+import { createBookCarryLimit, isBookMemberOnDay } from "@/domain/source-investment-book";
 import { signedFundingAmount } from "@/domain/investment-cashflows";
 import { decimalAdd } from "@/domain/decimal";
 import {
@@ -21,7 +21,7 @@ export function manualAccountsOn({ book, members }: Pick<BookLedger, "book" | "m
   sources: InvestmentBookSource[], day: string) {
   const eligible = new Set(members.filter(member => member.confirmed && isBookMemberOnDay(member, day))
     .map(member => member.sourceId));
-  return sources.flatMap(source => eligible.has(source.id) && source.kind === "manual" && sourceInvestmentBookId(source) === book.id
+  return sources.flatMap(source => eligible.has(source.id) && source.kind === "manual"
     ? [{ value: source.id, label: assetSourceDisplayName(source) }] : []);
 }
 

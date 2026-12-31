@@ -8,6 +8,7 @@ import type {
 import type { InvestmentBookId, manualSourceBookAssetHistory } from "@/domain/investment-books";
 
 export interface AssetSourceView {
+  portfolio?: import("@/domain/account-portfolio").AccountPortfolio;
   id: string;
   kind: AssetSourceKind;
   investmentBookId?: InvestmentBookId | null;

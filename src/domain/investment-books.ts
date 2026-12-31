@@ -191,11 +191,8 @@ export function isBookRecordInScope(row: BookRecord, members: readonly BookMembe
 }
 
 export function manualRecordsForBook(members: readonly BookMember[], records: readonly ManualAssetRecord[]) {
-  const bySource = new Map(members.map(member => [member.sourceId, member]));
-  return records.filter(record => {
-    const member = bySource.get(record.sourceId);
-    return member?.confirmed && isBookMemberOnDay(member, record.day);
-  });
+  return records.filter(record => members.some(member =>
+    member.sourceId === record.sourceId && member.confirmed && isBookMemberOnDay(member, record.day)));
 }
 
 /** 手工账本按当天来源范围汇总余额；缺少任一必要来源时不能拿部分金额对账。 */
@@ -374,21 +371,27 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
   validateCorrections(recordsById);
   const importedIds = new Set<string>();
   assertHistoryAccountBindings(imports);
-  const memberBooks = new Map<string, InvestmentBookId>();
+  const memberBooks = new Map<string, BookMember[]>();
   for (const member of state.members) {
     text(member.sourceId); investmentBook(member.bookId);
-    if (memberBooks.has(member.sourceId) || typeof member.confirmed !== "boolean") throw new InvalidInvestmentBookError("账本来源重复或状态无效");
+    if ((member.categoryStart !== undefined && (member.categoryStart !== true || !member.fromDay)) ||
+        (member.categoryEnd !== undefined && (member.categoryEnd !== true || !member.toDay))) {
+      throw new InvalidInvestmentBookError("投资分类生效范围无效");
+    }
+    const intervals = memberBooks.get(member.sourceId) ?? [];
+    if (intervals.some(other => (!other.toDay || !member.fromDay || other.toDay > member.fromDay) &&
+        (!member.toDay || !other.fromDay || member.toDay > other.fromDay)) || typeof member.confirmed !== "boolean") throw new InvalidInvestmentBookError("账本来源重复或状态无效");
     if (member.fromDay !== null) assertDay(member.fromDay);
     if (member.toDay !== null) {
       assertDay(member.toDay);
       if (member.fromDay !== null && member.toDay < member.fromDay) throw new InvalidInvestmentBookError("来源退出日期早于加入日期");
     }
-    memberBooks.set(member.sourceId, member.bookId);
+    memberBooks.set(member.sourceId, [...intervals, member]);
   }
   if (state.scopeChanges !== undefined) {
     if (!Array.isArray(state.scopeChanges)) throw new InvalidInvestmentBookError("估值范围记录无效");
     for (const change of state.scopeChanges) {
-      if (!isRecord(change)) throw new InvalidInvestmentBookError("估值范围记录无效");
+      if (!isRecord(change) || "localFunding" in change) throw new InvalidInvestmentBookError("估值范围记录无效");
       investmentBook(change.bookId);
       assertDay(change.day);
       if (change.reason === "exit" && change.requiresExactBalance !== undefined &&
@@ -402,7 +405,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
         }
       }
       const prices = change.pendingPrices;
-      if (prices !== undefined && (change.amount !== null || change.bookId !== "crypto" ||
+      if (prices !== undefined && (change.amount !== null ||
           change.reason === "removed" || change.reason === "follow" || !isRecord(prices) ||
           !isConflictAmount(prices.valued) || decimalCompare(prices.valued, "0") < 0 ||
           !Array.isArray(prices.positions) ||
@@ -432,12 +435,12 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
     if (row.joinSourceId === null) continue;
     text(row.joinSourceId);
     if (row.voidedAt) continue;
-    if (fundedJoins.has(row.joinSourceId) || !state.scopeChanges?.some(change =>
+    if (fundedJoins.has(row.day + ":" + row.joinSourceId) || !state.scopeChanges?.some(change =>
         change.reason === "join" && change.sourceId === row.joinSourceId &&
         change.day === row.day && change.bookId === row.bookId)) {
       throw new InvalidInvestmentBookError("纳入与入金关联重复或已变化，请先核对原入金");
     }
-    fundedJoins.add(row.joinSourceId);
+    fundedJoins.add(row.day + ":" + row.joinSourceId);
   }
   const cutoffs: InvestmentBookState["historyThroughDay"] = {};
   for (const history of imports) {
@@ -445,7 +448,7 @@ export function validateInvestmentBookState(value: unknown): InvestmentBookState
     const bookId = recordsById.get(`${prefix}:opening`)?.bookId;
     if (!bookId || history.currency !== investmentBook(bookId).currency) throw new InvalidInvestmentBookError("导入原件缺少账本记录或币种不一致");
     const memberBook = memberBooks.get(history.sourceId);
-    if (memberBook && memberBook !== bookId) throw new InvalidInvestmentBookError("导入原件与来源所属账本不一致");
+    if (memberBook && !memberBook.some(member => member.bookId === bookId)) throw new InvalidInvestmentBookError("导入原件与来源所属账本不一致");
     for (const expected of bookHistoryRecords(history, bookId)) {
       const original = recordsById.get(expected.id);
       if (original?.origin !== "import" || original.bookId !== bookId || original.originKey !== expected.originKey ||
@@ -654,7 +657,7 @@ function bookObservations(
   for (const row of relevant) {
     if (row.bookId !== bookId || row.kind !== "valuation" || row.voidedAt) continue;
     if (row.origin === "provider") {
-      const member = dailyAssetMember(row, roster);
+      const member = dailyAssetMember(row, roster.filter(m => isBookMemberOnDay(m, row.day)));
       if (!member?.confirmed || !isBookMemberOnDay(member, row.day)) continue;
       const sources = daily.get(row.day) ?? new Map<string, BookRecord>();
       sources.set(member.sourceId, row);
@@ -688,7 +691,6 @@ export function bookBalanceSnapshots(
 ) {
   const days: Record<string, { sourceId: string; label?: string; amount: string | null }[]> = {};
   for (const book of INVESTMENT_BOOKS) {
-    if (!book.automatic) continue;
     const { roster, daily, observed } = bookObservations(book.id, members, observations, records, historyDays, false);
     for (const day of new Set([...observed.keys(), ...daily.keys()])) {
       const rows = observed.get(day);
@@ -718,7 +720,6 @@ export function automaticBookValues(
   historyDays?: SourceHistoryByDay,
 ): AutomaticValue[] {
   const book = investmentBook(bookId);
-  if (!book.automatic) return [];
   const { roster, daily, firstValuation, observed } = bookObservations(bookId, members, observations, records, historyDays, !!throughDay);
   if (!firstValuation && !daily.size && (!roster.length || !observed.size)) return [];
   const values: AutomaticValue[] = [];
@@ -755,13 +756,13 @@ export function automaticBookValues(
       } else {
         missing++;
         if (throughDay) {
-          const estimate = member.confirmed && row?.historyBasis === "estimated" ? row.total.USD : null;
+          const estimate = member.confirmed && row?.historyBasis === "estimated" ? row.total[book.currency] : null;
           if (estimate != null) {
             hasEstimated = true;
             amounts.push(estimate);
           } else {
             const last = previous.get(member.sourceId);
-            if (last) {
+            if (last && isBookMemberOnDay(member, last.day)) {
               amounts.push(last.amount);
               if (!carriedFrom || last.day < carriedFrom) carriedFrom = last.day;
             }
@@ -834,7 +835,10 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
   const acceptsAutomatic = (day: string) => book.id === "crypto" || !historyThrough || day > historyThrough;
   let readySourceIds: string[] = [];
   let liveAt: string | undefined;
-  const needsToday = book.automatic && !input.automaticValues.some(row => row.day === currentDay && !row.unobserved);
+  const manualIds = new Set(input.sources.filter(source => source.kind === "manual").map(source => source.id));
+  const manualOnly = (day: string) => members.every(member =>
+    !isBookMemberOnDay(member, day) || manualIds.has(member.sourceId));
+  const needsToday = (book.automatic || !manualOnly(currentDay)) && !input.automaticValues.some(row => row.day === currentDay && !row.unobserved);
   if (needsToday) {
     const todayMembers = members.filter(member => isBookMemberOnDay(member, currentDay));
     const sources = todayMembers.map(member => input.sources.find(source => source.id === member.sourceId));
@@ -888,7 +892,7 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     }
     const closes = new Map<string, "official" | "pending">();
     for (const { day, amount, estimate, estimateFromDay, missingAll, syncedAt, historyBasis, marketClose } of input.automaticValues) {
-      if (day > currentDay) continue;
+      if (day > currentDay || (!book.automatic && manualOnly(day) && amount === null)) continue;
       if (marketClose) closes.set(day, marketClose);
       const historyGap = marketClose !== "official" && !acceptsAutomatic(day) && !explicit.has(day);
       if (historyGap && (mode === "summary" || !firstStoredValuation || day < firstStoredValuation)) continue;
@@ -913,11 +917,12 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     for (const row of providers.values()) {
       if (closes.get(row.day) !== "official") setAutomatic(row.day, row.amount, row.recordedAt, row);
     }
-    if (!book.automatic) {
+    if (manualIds.size) {
       const manual = manualBookValuations(members, book.currency, input.manualRecords);
       for (const day of new Set([...manual.days, ...scopeChanges.map(row => row.day)])) {
-        if (day > currentDay) continue;
+        if (day > currentDay || !manualOnly(day)) continue;
         const balance = manual.on(day)?.amount ?? null;
+        if (totals.get(day)?.amount != null && (balance === null || book.automatic)) continue;
         totals.set(day, { day, amount: balance, basis: balance === null ? "数据不完整" : "手动资产金额",
           assetAction: balance === null ? "补录" : "更新资产" });
       }
@@ -932,6 +937,13 @@ function bookLedger(input: BookInput, mode: "ledger" | "summary") {
     for (const record of explicit.values()) {
       const { day } = record;
       const synced = totals.get(day);
+      if (record.valuationSource === "automatic" && !synced?.automatic && members.some(member =>
+          (member.categoryStart && member.fromDay === day) || (member.categoryEnd && member.toDay === day))) {
+        // 切换后选用账户估值的记录不能回退到原范围的整账金额。
+        totals.set(day, { ...synced, day, amount: synced?.amount ?? null, record,
+          basis: synced?.basis ?? "分类变更后待估值", assetAction: "修改" });
+        continue;
+      }
       const basis = synced?.automatic?.historyBasis;
       const verified = book.id === "crypto" && verifiedCryptoBasis(basis);
       if ((verified || (record.origin === "import" && closes.get(day) === "official") || record.valuationSource === "automatic") && synced?.automatic) {

@@ -91,7 +91,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
       </thead><tbody>
         {page.visibleItems.map(group => {
           if ("local" in group) {
-            return <LocalRow key={group.key} row={group} visible={visible} onVisit={onLocal} />;
+            return <LocalRow key={group.key} row={group} visible={visible} total={total} onVisit={onLocal} />;
           }
           const { key, label, holding, parts, sources } = group;
           const children = sources.length > 1 ? holdingAccounts(group) : parts;
@@ -164,6 +164,7 @@ function PausedPrice({ row }: { row: Position | HoldingGroup }) {
 function MarketCells({ row, total, visible }: { row: Position | HoldingGroup; total: string | null; visible: boolean }) {
   const { holding, price, value } = row;
   const quantity = "quantity" in row ? row.quantity : holding?.quantity;
+  const excluded = ("parts" in row ? row.sources[0] : row.source).portfolio?.included === false;
   const ratio = visible && share(value, total);
   return <>
     <td className="slim-quantity">{!visible ? "••••••" : quantity == null ? "—" : formatAssetQuantity(quantity)}</td>
@@ -172,6 +173,6 @@ function MarketCells({ row, total, visible }: { row: Position | HoldingGroup; to
       {visible && <PausedPrice row={row} />}</td>
     <td>{visible && value == null ? holding?.valuation.status === "quote-unavailable" ? "暂无报价" : holding?.valuation.status === "unvalued" ? "未估值" : "无法折算" :
       <PositionAmount value={value} visible={visible} />}</td>
-    <td>{ratio ? <div className="slim-share"><i><span style={{ width: ratio.width + "%" }} /></i>{ratio.label}</div> : "—"}</td>
+    <td>{excluded ? <small>未计入</small> : ratio ? <div className="slim-share"><i><span style={{ width: ratio.width + "%" }} /></i>{ratio.label}</div> : "—"}</td>
   </>;
 }

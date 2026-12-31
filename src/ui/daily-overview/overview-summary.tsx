@@ -19,6 +19,7 @@ export function OverviewSummary({
   profitColorScheme,
   sourceSummaries,
   dailySummary,
+  emptyScope,
   current,
   currentDay,
   currentValuationComplete,
@@ -31,6 +32,7 @@ export function OverviewSummary({
   showSensitiveInfo: boolean;
   profitColorScheme: ProfitColorScheme;
   dailySummary: ReactNode;
+  emptyScope: boolean;
   sourceSummaries: ReturnType<typeof buildOverviewSources>["sourceSummaries"];
   current: PortfolioObservation | null;
   currentDay: string;
@@ -48,7 +50,7 @@ export function OverviewSummary({
     intervalFallback,
     todayChange,
   } = comparison;
-  const valuationNotice = !currentValuationComplete
+  const valuationNotice = emptyScope ? "暂无计入总资产的账户" : !currentValuationComplete
     ? valuation.missingConversion
       ? `暂无法折算为 ${currency}`
       : `总额数据不完整${valuation.unvaluedCount > 0 ? `，${valuation.unvaluedCount} 项未估值` : ""}`
@@ -73,6 +75,7 @@ export function OverviewSummary({
             currency={currency}
             transition={assetTotalTransition(currency)}
             hidden={!showSensitiveInfo}
+            unavailableLabel={emptyScope ? "—" : undefined}
             value={current?.amount ?? null}
           />
         </article>

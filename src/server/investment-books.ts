@@ -117,6 +117,45 @@ export class InvestmentBookLedger {
     } else if (bookId) this.prepareMembership(source, bookId, capturedAt);
   }
 
+  assignBook(source: BookSource, bookId: InvestmentBookId | null, today: string) {
+    if (sourceBookId(source) === bookId) return;
+    const sourceId = source.id;
+    if (!this.stored() && !sourceBookId(source) && bookId) {
+      const legacy = this.legacyFacts();
+      if (legacy.histories.some(row => row.sourceId === sourceId) || legacy.sourceRecords.some(row => row.sourceId === sourceId)) {
+        const sources = this.readModel.listBookMemberSourcesSync().map(row =>
+          row.id === sourceId ? { ...row, investmentBookId: bookId } : row);
+        this.writeCommand(migrateInvestmentBooks({ ...legacy, sources }));
+        return;
+      }
+    }
+    const state = this.read();
+    const current = state.members.findLast(row => row.sourceId === sourceId && row.toDay === null);
+    const affected = state.records.filter(row => !row.voidedAt && row.day === today &&
+      (row.bookId === current?.bookId || row.bookId === bookId));
+    if (affected.some(row => row.kind === "valuation" && row.origin !== "provider" && row.valuationSource !== "automatic")) {
+      throw new InvestmentBookCommandError("今天已有整账金额，请先到收益页核对并撤销或改用账户估值，再修改分类。");
+    }
+    if (current?.fromDay === today && affected.some(row => row.bookId === current.bookId && row.joinSourceId === sourceId)) {
+      throw new InvestmentBookCommandError("今天的入金已关联此账户。请先在收益页更正该笔入金的关联，再修改分类。");
+    }
+    if (current) {
+      const previous = { ...current };
+      // 切换日只保留最终归属。无依据的旧范围不倒推为已确认的余额。
+      if (!current.confirmed) current.fromDay = today;
+      current.toDay = today;
+      current.categoryEnd = true;
+      current.confirmed = true;
+      changeMemberScope(state, this.readModel, current, previous, source, today);
+    }
+    if (bookId) {
+      const member: BookMember = { bookId, sourceId, fromDay: today, toDay: null, confirmed: true, categoryStart: true };
+      state.members.push(member);
+      changeMemberScope(state, this.readModel, member, undefined, source, today);
+    }
+    this.writeCommand(state);
+  }
+
   classifyManualSource(source: BookMemberSource | undefined, assetClass: ManualAssetClass | null) {
     if (!source) throw new Error("资产来源不存在");
     if (source.kind !== "manual") throw new Error("只有手工资产来源可以设置资产类别");
@@ -365,7 +404,7 @@ export class InvestmentBookLedger {
     const input = parseInvestmentBookCommandInput(() => parseManualAssetRecordInput(value));
     const { state, sources } = this.readWithSources();
     const members = state.members.filter(row => row.bookId === "a-shares");
-    const member = members.find(row => row.sourceId === sourceId);
+    const member = members.find(row => row.sourceId === sourceId && isBookMemberOnDay(row, input.day));
     const source = sources.find(row => row.id === sourceId);
     if (source?.kind !== "manual") throw new InvestmentBookCommandError("请选择手工资产来源");
     const current = this.readModel.manualRecord(sourceId, input.day);
@@ -375,8 +414,12 @@ export class InvestmentBookLedger {
       requireValuationChoices([], choices);
       return change;
     }
-    if (!included || sourceBookId(source) !== "a-shares") {
+    if (!included) {
       throw new InvestmentBookCommandError("所选来源不在当天账本范围内");
+    }
+    if (entry === "source" && input.currency !== "CNY") {
+      requireValuationChoices([], choices);
+      return change;
     }
     if (input.currency !== "CNY") throw new InvestmentBookCommandError("A股账本使用 CNY 记账");
     const existing = activeBookRecords(state, "a-shares").find(row => row.kind === "valuation" && row.day === input.day);
@@ -469,7 +512,7 @@ export class InvestmentBookLedger {
   }
   confirmMember({ bookId, sourceId, fromDay, toDay, previous }: BookMemberChange, capturedAt: string): void {
     const { state, sources } = this.readWithSources();
-    const member = state.members.find(row => row.sourceId === sourceId);
+    const member = state.members.findLast(row => row.sourceId === sourceId);
     if (member?.bookId !== bookId) throw new InvestmentBookCommandError("账本来源不匹配");
     const keepOpenStart = fromDay === null && member.confirmed && member.fromDay === null;
     if ((!keepOpenStart && !isCalendarDay(fromDay)) || (toDay !== null && !isCalendarDay(toDay))) {
@@ -483,6 +526,8 @@ export class InvestmentBookLedger {
     const source = sources.find(row => row.id === sourceId);
     if (toDay === null && (!source || sourceBookId(source) !== member.bookId)) throw new InvestmentBookCommandError("来源已删除或类别已改变，请填写退出日期");
     const prior = { ...member };
+    if (fromDay !== member.fromDay) delete member.categoryStart;
+    if (toDay !== member.toDay) delete member.categoryEnd;
     member.fromDay = fromDay;
     member.toDay = toDay;
     member.confirmed = true;

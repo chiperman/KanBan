@@ -15,7 +15,7 @@ type CommandFailure = Exclude<AssetSourceCommandResult, { outcome: "confirmed" }
   command: AssetSourceCommand;
 };
 
-export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void; deleted(): void }) {
+export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void; deleted?(): void }) {
   const router = useRouter();
   const requestRef = useRef<AbortController | null>(null);
   const failureRef = useRef<CommandFailure | null>(null);
@@ -65,7 +65,7 @@ export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void;
       if (result.outcome === "confirmed") {
         onConfirmed();
         if (result.revocationUnconfirmed) {
-          tzzb?.deleted();
+          tzzb?.deleted?.();
           return;
         }
         if (command.action !== "delete-source-data") tzzb?.reload();
@@ -109,6 +109,8 @@ export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void;
 function commandCheck(sourceId: string, command: AssetSourceCommand) {
   const sourceHref = `/asset-sources/${encodeURIComponent(sourceId)}`;
   switch (command.action) {
+    case "portfolio":
+      return { href: command.key ? "/asset-sources/tzzb" : sourceHref + "?view=manage", label: "核对账户设置", continueLabel: "确认未保存" };
     case "delete-source-data":
       if (sourceId === "tzzb") return { href: sourceHref, label: "核对整份授权及撤销状态", continueLabel: "核对完毕" };
       return { href: "/assets?picker=open", label: "核对来源列表", continueLabel: "确认未删除" };

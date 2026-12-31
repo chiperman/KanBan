@@ -44,7 +44,7 @@ export function HoldingsHistoryProvider({ children }: { children: ReactNode }) {
 }
 
 function entryFrame(source?: string): Frame {
-  return { view: source ? { source } : undefined, scroll: 0, previousURL: "" };
+  return { view: source?.startsWith("tzzb:") ? { local: { key: source.slice(5) } } : source ? { source } : undefined, scroll: 0, previousURL: "" };
 }
 
 export function useHoldingsNavigation() {
@@ -60,7 +60,7 @@ export function useHoldingsNavigation() {
     return ancestor?.previousURL === "" ? ancestor : entryFrame(initialSource);
   });
   // 刷新后只剩 URL 中的账户，返回列表或直达其他账户时重建入口。
-  if (!target && root.view?.source !== initialSource) {
+  if (!target && (root.view?.local ? "tzzb:" + root.view.local.key : root.view?.source) !== initialSource) {
     setRoot(entryFrame(initialSource));
   }
   const frame = target ?? root;

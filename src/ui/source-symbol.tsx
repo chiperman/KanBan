@@ -1,9 +1,9 @@
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { BuiltinAssetSourceKind } from "@/domain/asset-source-kinds";
-import type { InvestmentBookId } from "@/domain/source-investment-book";
+import { sourceInvestmentBookId, type InvestmentBookId } from "@/domain/source-investment-book";
 import { VibeIcon, type VibeIconName } from "./vibe/vibe-icon";
 
-type Source = Pick<WorkbenchSource, "kind" | "manualAssetClass">;
+type Source = Pick<WorkbenchSource, "kind" | "manualAssetClass" | "investmentBookId">;
 type SymbolStyle = { tone: string } & ({ icon: VibeIconName } | { logo: string });
 
 const platforms = {
@@ -22,11 +22,12 @@ export const bookTones: Record<InvestmentBookId, string> = {
   crypto: platforms.binance.tone,
 };
 
-export function sourceSymbol({ kind, manualAssetClass }: Source): SymbolStyle {
+export function sourceSymbol({ kind, manualAssetClass, investmentBookId }: Source): SymbolStyle {
   if (kind === "plugin:tzzb") return { logo: "tonghuashun", tone: "plugin" };
   if (kind === "manual") {
-    if (manualAssetClass === "securities") return { icon: "performance", tone: bookTones["a-shares"] };
-    if (manualAssetClass === "crypto") return { icon: "holdings", tone: "wallet" };
+    const bookId = sourceInvestmentBookId({ kind, manualAssetClass, investmentBookId });
+    if (bookId === "us-stocks" || bookId === "a-shares") return { icon: "performance", tone: bookTones[bookId] };
+    if (bookId === "crypto") return { icon: "holdings", tone: "wallet" };
     return { icon: manualAssetClass === "cash" ? "card" : "holdings", tone: "manual" };
   }
   return Object.hasOwn(platforms, kind)

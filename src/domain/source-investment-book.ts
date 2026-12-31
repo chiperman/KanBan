@@ -16,6 +16,9 @@ export type BookMember = {
   fromDay: string | null;
   toDay: string | null;
   confirmed: boolean;
+  /** 分类切换只影响收益，原资产观测仍参与总资产走势。 */
+  categoryStart?: true;
+  categoryEnd?: true;
 };
 
 export function isBookMemberOnDay(member: BookMember, day: string): boolean {
@@ -47,11 +50,11 @@ export function isInvestmentBookId(value: unknown): value is InvestmentBookId {
 
 /** 仅兼容旧来源；未知插件绝不默认归入虚拟货币账本。 */
 export function sourceInvestmentBookId(source: SourceBookIdentity): InvestmentBookId | null {
+  if (source.investmentBookId !== undefined) return source.investmentBookId;
   if (source.kind === "manual") {
     return source.manualAssetClass === "securities" ? "a-shares" :
       source.manualAssetClass === "crypto" ? "crypto" : null;
   }
-  if (source.investmentBookId !== undefined) return source.investmentBookId;
   if (source.kind === "longbridge") return "us-stocks";
   return ["binance", "okx", "bitget", "bit", "evm-watch-ethereum", "evm-watch-bsc"].includes(source.kind)
     ? "crypto" : null;
@@ -65,8 +68,5 @@ export function previewBookId(provider: string, declared?: InvestmentBookId | nu
 export function normalizedSourceBookId(source: SourceBookIdentity): InvestmentBookId | null {
   if (source.investmentBookId !== undefined && source.investmentBookId !== null &&
       !isInvestmentBookId(source.investmentBookId)) throw new Error("来源账本归属无效");
-  const bookId = sourceInvestmentBookId(source);
-  if (source.kind === "manual" && source.investmentBookId !== undefined &&
-      source.investmentBookId !== bookId) throw new Error("手工来源账本与资产类别不一致");
-  return bookId;
+  return sourceInvestmentBookId(source);
 }

@@ -1,15 +1,10 @@
 import type { WorkbenchSource } from "@/domain/asset-sources";
-import { sourceTrendClass } from "@/domain/daily-asset-snapshots";
-import { categoryOf } from "./holdings/model";
+import { categories, categoryOf } from "@/domain/account-portfolio";
 
-export const accountGroups = ["证券账户", "虚拟货币", "现金账户", "其他账户"] as const;
+export const accountGroups = [...categories, "多类账户"] as const;
 
 export function sourceDescription(source: WorkbenchSource) {
-  const category = categoryOf(source);
-  const asset = sourceTrendClass(source);
-  const group = category === "证券" || asset === "securities" ? "证券账户"
-    : category === "交易所" || category === "钱包" || asset === "crypto" ? "虚拟货币"
-    : source.manualAssetClass === "cash" ? "现金账户" : "其他账户";
+  const group = categoryOf(source);
   switch (source.kind) {
     case "longbridge":
       return { group, type: "美股 · 港股 · 多币种现金", provider: "长桥 CLI", method: "账户净值" };
@@ -23,7 +18,7 @@ export function sourceDescription(source: WorkbenchSource) {
     case "bitget":
     case "bit":
       const platform = { binance: "Binance", okx: "OKX", bitget: "Bitget", bit: "BIT" }[source.kind];
-      return { group, type: category, provider: platform + " API", method: "只读授权" };
+      return { group, type: "交易所", provider: platform + " API", method: "只读授权" };
     default:
       return { group, type: "来源插件", provider: source.kind.slice("plugin:".length), method: "" };
   }
