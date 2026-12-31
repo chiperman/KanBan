@@ -15,33 +15,34 @@ function money(value: string | null, currency: string | null) {
   return value === null ? "缺失" : formatRecordedAmount(value) + " " + (currency ?? "币种缺失");
 }
 
-function dated(value: string | null, today: string) {
-  return value ? value + (value.slice(0, 10) < today ? " · 已过期" : "") : "日期缺失";
+function dated(value: string, today: string) {
+  return value + (value.slice(0, 10) < today ? " · 已过期" : "");
 }
 
 function Holdings({ data, today }: { data: TzzbBalance; today: string }) {
   const { currency, holdings } = data;
+  const showDates = holdings?.some(row => row.date);
   return <div className="slim-section">
     <div className="slim-actions">
-      <span>现金余额 {money(data.cash, currency)}</span>
+      {data.cash !== null && <span>现金余额 {money(data.cash, currency)}</span>}
       <span>可用资金 {money(data.available, currency)}</span>
       <span>持仓市值 {money(data.market, currency)}</span>
       {data.liability !== null && <span>负债 {money(data.liability, currency)}</span>}
     </div>
-    <small>来源同步 {dated(data.uploaded, today)} · 估值 {dated(data.date, today)} · KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}</small>
-    {data.partial && holdings && <small>持仓明细缺失、重复或与来源市值不符。</small>}
+    <small>KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}</small>
+    {data.partial && !!holdings?.length && <small>持仓明细未能完整核对。</small>}
     {!holdings ? <span>{data.partial ? "持仓明细格式异常或缺失" : "未提供持仓明细"}</span> : !holdings.length ?
       <span>{data.partial ? "没有可核对的持仓" : "来源返回空持仓"}</span> :
       <div className="slim-table-wrap">
         <table className="slim-table" aria-label="持仓明细">
-          <thead><tr><th>持仓</th><th>数量</th><th>单价</th><th>市值</th><th>币种</th><th>估值日期</th></tr></thead>
+          <thead><tr><th>持仓</th><th>数量</th><th>单价</th><th>市值</th><th>币种</th>{showDates && <th>估值日期</th>}</tr></thead>
           <tbody>{holdings.map(row => <tr key={row.code + "/" + row.currency}>
             <td>{row.name} {row.code}</td>
             <td>{row.quantity === null ? "缺失" : formatAssetQuantity(row.quantity)}</td>
             <td>{row.price === null ? "缺失" : formatAssetQuantity(row.price)}</td>
             <td>{row.value === null ? "缺失" : formatRecordedAmount(row.value)}</td>
             <td>{row.currency ?? "缺失"}</td>
-            <td>{dated(row.date, today)}</td>
+            {showDates && <td>{row.date ? dated(row.date, today) : "—"}</td>}
           </tr>)}</tbody>
         </table>
       </div>}
@@ -80,9 +81,11 @@ function Account({ account, today, visible, number, expanded }: {
   const summary = <>
     <strong>{visible && name || kind + " " + number}</strong>
     {visible && name && <small>{kind}</small>}
-    {balance && !balance.confirmed && <small>账户标识未回传</small>}
+    {visible && balance && !balance.confirmed && <small>按指定账户查询，来源未回传账号</small>}
+    {visible && (balance?.defaulted || balance?.holdings?.some(row => row.defaulted)) && <small>A 股默认人民币</small>}
     {issue && <small>{accountIssues[issue]}{old && " · 上次快照"}</small>}
-    {balance && <small>{balance.date ? "估值 " : "来源同步 "}{dated(balance.date ?? balance.uploaded, today)}</small>}
+    {balance?.date && <small>估值 {dated(balance.date, today)}</small>}
+    {balance && <small>{balance.uploaded ? "同花顺同步 " + dated(balance.uploaded, today) : "同花顺同步时间未知"}</small>}
     <span>{!visible ? "••••" : balance ? money(balance.total, balance.currency) : "—"}</span>
   </>;
   return visible && balance ?
@@ -164,7 +167,9 @@ export function TzzbAccounts({ connection, today, visible, mode, accounts }: {
     {!assets && !issue && <small role="status">{busy ? "正在读取账户…" : "尚未同步，点击「同步资产」读取全部账户。"}</small>}
     {assets?.issue && <small role="status">账户发现 · {listingIssues[assets.issue]}。
       {assets.issue !== "partial" && assets.accounts.length > 0 && " 以下为上次快照。"}</small>}
-    {assets && !assets.issue && !assets.accounts.length && <small>未发现账户，请先在同花顺同步电脑端数据。</small>}
+    {assets && !assets.issue && !assets.accounts.length && <small>未发现账户，请先打开同花顺投资账本 App 同步，再点「同步资产」。</small>}
+    {rows.some(a => a.balance?.uploaded && a.balance.uploaded.slice(0, 10) < today) &&
+      <small>请先打开同花顺投资账本 App 更新数据，再点「同步资产」。</small>}
     {assets && !full && <small>账户余额和市值均为整户数据，持仓按筛选条件展示。</small>}
     {full && rows.length > 1 && !totals && visible && !issue && !assets.issue &&
       <small>账户、原币总额或当日估值日期未全部确认，暂不汇总。</small>}

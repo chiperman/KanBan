@@ -299,3 +299,7 @@
   gap: var(--vibe-space-2);
 }
 .tzzb-assets .slim-table tbody tr { cursor: auto; }
+@media (max-width:639px) {
+  .tzzb-assets .slim-table :is(td,th) { padding-inline:var(--vibe-space-1); }
+  .tzzb-assets .slim-table td:first-child { white-space:normal; min-width:5em; }
+}
