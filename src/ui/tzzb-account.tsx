@@ -209,12 +209,15 @@ function TzzbSetup({ connection, matched, back, manualOnly }: {
 
   return (
     <section className="asset-source-flow tzzb-setup" aria-label="添加账户">
-      <WorkbenchPageHeader title="添加账户" actions={<TzzbGuideButton />} />
+      <WorkbenchPageHeader title="添加账户" />
       <SourceFlowSteps step={confirming ? "preview" : "configure"} />
       <section className="asset-source-flow__panel" aria-labelledby="tzzb-setup-title">
-        <h2 ref={title} tabIndex={-1} id="tzzb-setup-title">
-          <SourceSymbol source={{ kind: "plugin:tzzb" }} />{confirming ? "确认连接同花顺" : "连接同花顺"}
-        </h2>
+        <div className="slim-row tzzb-setup-heading">
+          <h2 ref={title} tabIndex={-1} id="tzzb-setup-title" aria-label={confirming ? "确认连接同花顺" : undefined}>
+            <SourceSymbol source={{ kind: "plugin:tzzb" }} />连接同花顺
+          </h2>
+          <TzzbGuideButton />
+        </div>
         {state.phase === "idle" && state.disconnected && !confirming &&
           <VibeNotice role="status" tone="success">已断开连接，手工账本保持不变。</VibeNotice>}
         {confirming ? <>
@@ -247,7 +250,8 @@ function TzzbSetup({ connection, matched, back, manualOnly }: {
                 data-agent-confirm={manualOnly ? "在本机加密保存同花顺只读授权并读取一次" : "在本机加密保存同花顺只读授权并开启自动同步"}
                 onClick={() => { start({ manualOnly, confirmedUnnamed }); setConfirmedUnnamed(false); }}>
                 {manualOnly ? "授权并读取一次" : "授权并开启同步"}<VibeIcon name="arrow-up-right" />
-              </VibeButton> : <VibeButton type="button" variant="primary" disabled={!!pending}
+              </VibeButton> : <VibeButton type="button" variant="primary"
+                disabled={state.phase === "loading" || !!pending} aria-busy={state.phase === "loading"}
                 onClick={() => setConfirming(true)}>下一步<VibeIcon name="arrow-right" /></VibeButton>}
           </div>}
       </section>
@@ -255,7 +259,12 @@ function TzzbSetup({ connection, matched, back, manualOnly }: {
   );
 }
 
-export function TzzbAccount({ scheme, targetId, manualOnly }: { scheme: ProfitColorScheme; targetId?: string; manualOnly: boolean }) {
+export function TzzbAccount({ scheme, targetId, manualOnly, showSetupWhileLoading }: {
+  scheme: ProfitColorScheme;
+  targetId?: string;
+  manualOnly: boolean;
+  showSetupWhileLoading: boolean;
+}) {
   const matched = !!targetId;
   const connection = useTzzbConnection();
   const { state, pending, perform } = connection;
@@ -273,7 +282,7 @@ export function TzzbAccount({ scheme, targetId, manualOnly }: { scheme: ProfitCo
     setRenew(false);
     setConfirmedUnnamed(false);
   }
-  if (state.phase === "loading") return <p className="slim-empty" role="status">正在检查本机连接…</p>;
+  if (state.phase === "loading" && !showSetupWhileLoading) return <p className="slim-empty" role="status">正在检查本机连接…</p>;
   if (state.phase !== "connected") return <TzzbSetup manualOnly={manualOnly} connection={connection} matched={matched} back={back} />;
 
   const { status } = state;
