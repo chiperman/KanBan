@@ -73,6 +73,9 @@ export function PositionView({ group, entry, groups, focus, onFocus, context, to
         aria-label={`进入${title}账户详情`} onClick={() => onSource(source.id)}><VibeIcon name="arrow-right" /></VibeButton>}
     </div>;
   }
+  const account = current.sources[0];
+  const estimate = isLocalTzzbSource(account) && account.quoteValuation?.holdings.find(item =>
+    item.symbol === holding.symbol && item.quoteEvidence?.provider.name === "longbridge");
   const evidence = current.parts.map(({ key, source, holding: item }) => item && <div key={key}>
     <strong>{assetSourceDisplayName(source)}</strong>
     <p>{holdingQuoteSessionText(item) ?? holdingValuationDetail(item)}</p>
@@ -93,12 +96,14 @@ export function PositionView({ group, entry, groups, focus, onFocus, context, to
       </div>
     </div>
     <div className="account-metrics holding-metrics" aria-live="polite">
-      <article><span>持仓市值</span><div><PositionAmount visible={visible} value={current.value} unit={currency} /></div></article>
+      <article><span>{isLocalTzzbSource(account) ? "同花顺持仓市值" : "持仓市值"}</span><div><PositionAmount visible={visible} value={current.value} unit={currency} /></div></article>
       <article><span>持仓数量</span><div><AssetFinancialValue unit={unit}>{qty(current)}</AssetFinancialValue></div></article>
       <article><span>单价</span><div><AssetFinancialValue unit={currency}>{price(current.price)}</AssetFinancialValue></div>
         {visible && !current.price && current.parts.some(row => row.price != null) && <small>各账户报价不一致</small>}</article>
       <article><span>占总资产</span><div><AssetFinancialValue>{visible ? share(current.value, total)?.label ?? "—" : mask}</AssetFinancialValue></div></article>
     </div>
+    {estimate && estimate.currentPrice && visible && <small>长桥独立估值 · CNY　现价 {formatAssetUnitPrice(estimate.currentPrice.amount, "securities", 4)}
+      {" · 市值 "}<PositionAmount value={estimate.marketValue} visible /></small>}
     <div className="holding-focus">
       <div className="slim-section">
         {chart && visible && market.holding && symbol ? <>

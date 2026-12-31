@@ -98,7 +98,7 @@ export function HoldingsTable({ groups, total, account, table, ascending, onSort
   return <section aria-label="持仓列表" {...page.listProps}>
     <div className="slim-table-wrap">
       <table className="slim-table" data-testid="asset-positions"><thead>
-        <tr><th>资产</th>{account ? <><th>数量</th>{showPrice && <th>现价 · {currency}</th>}<th>成本价</th><th>浮盈亏</th>{valueSort}</> :
+        <tr><th>资产</th>{account ? <><th>数量</th>{showPrice && <th>账本现价 · {currency}</th>}<th>成本价</th><th>浮盈亏</th>{valueSort}</> :
           <><th className="slim-sources">持有账户</th><th>数量</th><th>单价</th>{valueSort}<th>范围占比</th></>}</tr>
       </thead><tbody>
         {page.visibleItems.map(group => {
