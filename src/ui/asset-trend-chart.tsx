@@ -5,12 +5,12 @@ import { Surface } from "recharts";
 import { marketBenchmarkLabel } from "@/domain/market-benchmark";
 import { benchmarkPlot } from "./asset-trend/benchmark-plot";
 import { TrendDateAxis } from "./asset-trend/date-axis";
-import { FundingEventLegend } from "./asset-trend/funding-events";
+import { FundingAxisMarkers, FundingEventLegend } from "./asset-trend/funding-events";
 import { InitialTrend } from "./asset-trend/initial-trend";
 import { useTrendInteraction } from "./asset-trend/interaction";
 import { useTrendLayout, type TrendBounds } from "./asset-trend/layout";
 import { TrendEffects, TrendLines } from "./asset-trend/plot-parts";
-import { benchmarkAssetLabel, trendFrame, type AssetTrendChartProps } from "./asset-trend/shared";
+import { benchmarkAssetLabel, FUNDING_AXIS_HEIGHT, trendFrame, type AssetTrendChartProps } from "./asset-trend/shared";
 import { TrendTooltip } from "./asset-trend/tooltip";
 import { TrendValueAxis } from "./asset-trend/value-axis";
 import { valuePlot } from "./asset-trend/value-plot";
@@ -19,14 +19,14 @@ type Plot = NonNullable<ReturnType<typeof benchmarkPlot>> | Exclude<ReturnType<t
 
 export function AssetTrendChart(props: AssetTrendChartProps) {
   const { ariaLabel, benchmark, currency, currentDay, emptyMessage, formatAmount, historicalSeries,
-    isSensitiveHidden, lineType, points, showCurrency, variant = "total" } = props;
+    fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency, variant = "total" } = props;
   // 选点、悬停和拖动只改变标记，不重建整条曲线、比例尺和提示框。
   const plot = useMemo(() => {
     const input = { ariaLabel, benchmark, currency, currentDay, emptyMessage, formatAmount, historicalSeries,
-      isSensitiveHidden, lineType, points, showCurrency };
+      fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency };
     return benchmarkPlot(input) ?? valuePlot(input);
   }, [ariaLabel, benchmark, currency, currentDay, emptyMessage, formatAmount, historicalSeries,
-    isSensitiveHidden, lineType, points, showCurrency]);
+    fundingOnAxis, isSensitiveHidden, lineType, points, showCurrency]);
 
   return (
     <div className={`asset-trend-comparison asset-trend-comparison--${variant}`}>
@@ -60,7 +60,7 @@ function DayLine({ index, bounds, dashed, muted }: {
 function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendChartProps }) {
   const {
     lineType = "monotone", isSensitiveHidden = false, showDotFill = true, showLineGlow = true,
-    hoverDay, selectedDay, selectedFrom, valueAxisSide,
+    hoverDay, selectedDay, selectedFrom, valueAxisSide, breakOnMissing, fundingOnAxis, onSelectFunding,
   } = options;
   const days = useMemo(() => options.points.map(point => point.day), [options.points]);
   const currency = plot.dataKey === "value" && options.animateCurrencyChange ? options.currency : undefined;
@@ -75,22 +75,24 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
   const to = preview?.[1] ?? days.indexOf(selectedDay ?? "");
   const marker = useMemo(() => {
     const last = plot.values.findLastIndex(value => value !== null);
-    return last >= 0 && !plot.data[last].events?.length;
-  }, [plot]);
+    return last >= 0 && (fundingOnAxis || !plot.data[last].events?.length);
+  }, [plot, fundingOnAxis]);
   const active = hit && plot.values[hit.index];
+  const emptyReading = plot.dataKey === "value" && plot.emptyReading;
   return (
     <div className="total-trend-chart-wrap" ref={chart}
       style={options.tooltipDetail ? { minHeight: frame.height } : { height: frame.height }} {...handlers}>
       <span aria-hidden="true" className="asset-trend-ruler" ref={probe} />
       {!bounds && plot.dataKey === "value" && (
         <InitialTrend data={plot.data} domain={plot.domain} formatValue={plot.formatValue}
-          {...frame} type={lineType} side={valueAxisSide} masked={isSensitiveHidden} dots={showDotFill} marker={marker} />
+          {...frame} type={lineType} side={valueAxisSide} masked={isSensitiveHidden} dots={showDotFill}
+          marker={marker} breakOnMissing={breakOnMissing} />
       )}
       {bounds && <>
         <Surface width={width} height={frame.height} role="img" aria-label={plot.ariaLabel} tabIndex={0} style={{ width: "100%" }}>
           <TrendEffects dotsId={dots} glowId={glow} bounds={bounds} />
-          <TrendValueAxis bounds={bounds} right={right} currency={currency} masked={isSensitiveHidden} />
-          <TrendDateAxis bounds={bounds} days={days} />
+          {!emptyReading && <TrendValueAxis bounds={bounds} right={right} currency={currency} masked={isSensitiveHidden} />}
+          <TrendDateAxis bounds={bounds} days={days} offset={fundingOnAxis ? FUNDING_AXIS_HEIGHT : 0} />
           {plot.dataKey === "assets" ? (
             plot.domain[0] <= 0 && plot.domain[1] >= 0 &&
               <line className="recharts-reference-line-line" stroke="var(--line-2)" x1={bounds.left} x2={bounds.right}
@@ -110,12 +112,15 @@ function TrendChartSurface({ plot, options }: { plot: Plot; options: AssetTrendC
           <TrendLines values={plot.values} data={plot.data} bounds={bounds} type={lineType}
             showEndMarker={marker} glow={glow} dots={showDotFill ? dots : undefined}
             historical={plot.dataKey === "value" ? plot.historical : undefined}
-            comparisons={plot.dataKey === "assets" ? plot.lines : undefined} />
-          {hit && active != null && !plot.data[hit.index].events?.length && (
+            comparisons={plot.dataKey === "assets" ? plot.lines : undefined}
+            breakOnMissing={breakOnMissing} fundingOnAxis={fundingOnAxis} />
+          {hit && active != null && (fundingOnAxis || !plot.data[hit.index].events?.length) && (
             <circle cx={bounds.x(hit.index)} cy={bounds.y(active)} r={5}
               fill="var(--trend-ink, var(--display))" stroke="var(--surface)" strokeWidth={2} />
           )}
         </Surface>
+        {emptyReading && <p className="trend-empty asset-trend-no-reading">{emptyReading}</p>}
+        {fundingOnAxis && <FundingAxisMarkers points={plot.data} bounds={bounds} onSelect={onSelectFunding} />}
         {hit && <TrendTooltip x={bounds.x(hit.index)} y={hit.y} bounds={bounds}
           detailKey={options.tooltipDetail && options.ariaLabel + days[hit.index]}>
           {plot.tooltip(hit.index, options.tooltipDetail?.(days[hit.index], !!hit.touch))}

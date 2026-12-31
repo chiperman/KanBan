@@ -2495,3 +2495,17 @@ body:has(.page-locked)::before {
     gap:var(--vibe-space-1);
   }
 }
+
+.asset-trend-funding-point {
+  display:grid;
+  place-items:center;
+  inline-size:var(--vibe-space-6);
+  block-size:var(--vibe-space-5);
+  padding:0;
+  border:0;
+  border-radius:var(--r-sm);
+  background:none;
+}
+
+button.asset-trend-funding-point {cursor:pointer;}
+button.asset-trend-funding-point:focus-visible {outline:1px solid var(--display);}

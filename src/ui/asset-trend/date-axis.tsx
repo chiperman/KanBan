@@ -77,8 +77,11 @@ export function calendarAssetTrendTicks(
   }));
 }
 
-export const TrendDateAxis = memo(function TrendDateAxis({ days, bounds }: { days: string[]; bounds: TrendBounds }) {
-  const { left, right, bottom, x } = bounds;
+export const TrendDateAxis = memo(function TrendDateAxis({ days, bounds, offset = 0 }: {
+  days: string[]; bounds: TrendBounds; offset?: number;
+}) {
+  const { left, right, x } = bounds;
+  const bottom = bounds.bottom + offset;
   const ticks = calendarAssetTrendTicks(days, right - left);
   return (
     <g className="recharts-xAxis" fontFamily="var(--f-mono)" fontSize={12} fill="var(--secondary)">

@@ -105,6 +105,9 @@ export function percentage(value: number, signed = false): string {
 
 export type AssetTrendChartProps = {
   tooltipDetail?(day: string, touch: boolean): ReactNode;
+  breakOnMissing?: boolean;
+  fundingOnAxis?: boolean;
+  onSelectFunding?(day: string): void;
   hoverDay?: string;
   selectedDay?: string;
   selectedFrom?: string;
@@ -136,6 +139,7 @@ export type AssetTrendChartProps = {
 };
 
 export const CALENDAR_AXIS_HEIGHT = 44;
+export const FUNDING_AXIS_HEIGHT = 18;
 export const MASKED_TICK = "••••••";
 
 export function trendValues({ historicalSeries, points, currency }: AssetTrendChartProps) {
@@ -161,8 +165,9 @@ export function trendValues({ historicalSeries, points, currency }: AssetTrendCh
   return { data, scale };
 }
 
-export function trendFrame({ chartHeight, variant }: AssetTrendChartProps, animated: boolean) {
+export function trendFrame({ chartHeight, variant, fundingOnAxis }: AssetTrendChartProps, animated: boolean) {
   return {
+    axisHeight: CALENDAR_AXIS_HEIGHT + (fundingOnAxis ? FUNDING_AXIS_HEIGHT : 0),
     height: chartHeight ?? (variant === "source" ? 168 : 300),
     margin: {
       top: 12,

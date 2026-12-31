@@ -16,7 +16,7 @@ export function bookReporting(currency: ReportingCurrency, history: BookRates, t
     return converted === null ? { amount, currency: native } : { amount: converted, currency };
   }
 
-  function series<T extends AssetTrendChartPoint>(points: T[], native: string, rate: boolean) {
+  function series<T extends AssetTrendChartPoint>(points: T[], native: string, preserveDays = false) {
     let missing = false;
     let first = -1;
     const converted = points.map((point, index) => {
@@ -27,7 +27,7 @@ export function bookReporting(currency: ReportingCurrency, history: BookRates, t
         return { ...event, amount: value, currency,
           originalAmount: event.originalAmount ?? { amount: event.amount, currency: event.currency } };
       });
-      if (rate || point.amount === null) return { ...point, events };
+      if (point.amount === null) return { ...point, events };
       const amount = convert(point.amount, native, point.manualRecordDay ?? point.day)
         ?? (point.manualRecordDay ? convert(point.amount, native, point.day) : null);
       if (amount === null) {
@@ -39,10 +39,10 @@ export function bookReporting(currency: ReportingCurrency, history: BookRates, t
     });
     if (missing && first === -1) return { points, currency: native, note: `缺少区间汇率，走势以 ${native} 显示` };
     // 仅裁掉无折算依据的开头，保留用户选择的分析区间及区间内的缺失日。
-    const trim = missing && first > 0 && converted.slice(0, first).some(row => row.unavailableLabel);
+    const trim = !preserveDays && missing && first > 0 && converted.slice(0, first).some(row => row.unavailableLabel);
     return {
       points: trim ? converted.slice(first) : converted,
-      currency: rate ? "%" : currency,
+      currency,
       note: trim ? `${currency} 走势始于 ${converted[first].day}，此前缺少汇率`
         : missing ? "缺少当日汇率的日期不显示折算金额" : null,
     };

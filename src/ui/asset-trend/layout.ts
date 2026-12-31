@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getNiceTickValues } from "recharts";
-import { CALENDAR_AXIS_HEIGHT, MASKED_TICK, type trendFrame } from "./shared";
+import { MASKED_TICK, type trendFrame } from "./shared";
 
 // 纵轴保留上下界，最后两个标签之间至少空出一行文字及其间距。
 const MIN_TICK_DISTANCE = 24;
@@ -8,7 +8,7 @@ const MIN_TICK_DISTANCE = 24;
 type Frame = ReturnType<typeof trendFrame>;
 type Scale = { domain: [number, number]; formatValue(value: number): string };
 
-export function useTrendLayout({ height, margin }: Frame, scale: Scale, count: number, rightAxis: boolean) {
+export function useTrendLayout({ height, margin, axisHeight }: Frame, scale: Scale, count: number, rightAxis: boolean) {
   const chart = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState({ width: 0, digit: 0 });
@@ -31,7 +31,7 @@ export function useTrendLayout({ height, margin }: Frame, scale: Scale, count: n
 
   const { width, digit } = size;
   const { top, bottom: inset, left: start, right: end } = margin;
-  const bottom = height - inset - CALENDAR_AXIS_HEIGHT;
+  const bottom = height - inset - axisHeight;
   const [low, high] = scale.domain;
   const span = high - low;
   const { formatValue } = scale;

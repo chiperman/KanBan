@@ -304,3 +304,14 @@
 .return-balance > :first-child {
   color: var(--secondary);
 }
+
+.earnings-trend-context {
+  margin-inline-start:auto;
+  color:var(--secondary);
+  font:var(--vibe-type-caption) var(--f-ui);
+}
+
+.earnings-trend-note {
+  color:var(--secondary);
+  font:var(--vibe-type-caption) var(--f-ui);
+}

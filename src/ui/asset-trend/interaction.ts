@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { TrendBounds } from "./layout";
-import type { AssetTrendChartProps } from "./shared";
+import { FUNDING_AXIS_HEIGHT, type AssetTrendChartProps } from "./shared";
 
 type Hit = { index: number; x: number; y: number; touch?: boolean };
 
 export function useTrendInteraction(
   days: string[],
   bounds: TrendBounds | null,
-  { onStepDay, onToggleExpand, onHoverDay, onSelectDay, onSelectRange, selectedDay }: AssetTrendChartProps,
+  { fundingOnAxis, onStepDay, onToggleExpand, onHoverDay, onSelectDay, onSelectRange, selectedDay }: AssetTrendChartProps,
 ) {
   // 方向键按业务可选日移动，可能跳过缺失记录。由实际选中日决定提示位置。
   const [cursor, setCursor] = useState<Hit | "selected" | null>(null);
@@ -24,7 +24,8 @@ export function useTrendInteraction(
     if (!rect.width || !rect.height) return null;
     const x = (event.clientX - rect.left) * host.clientWidth / rect.width;
     const y = (event.clientY - rect.top) * host.clientHeight / rect.height;
-    if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+    const end = bounds.bottom + (fundingOnAxis ? FUNDING_AXIS_HEIGHT : 0);
+    if (x < bounds.left || x > bounds.right || y < bounds.top || y > end) return null;
     const index = Math.round((x - bounds.left) / (bounds.right - bounds.left) * (days.length - 1));
     return { index, x, y, touch: event.pointerType === "touch" };
   }

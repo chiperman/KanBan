@@ -3,14 +3,14 @@ import test from "node:test";
 
 import {
   calendarTrendRange,
-  investmentTrendValues,
+  investmentReturnTrend,
   rangeDays,
   type InvestmentPerformanceIntervalPreset,
 } from "@/domain/investment-performance-trend";
 import { analyzeInvestmentBook, INVESTMENT_BOOKS, type BookViewState } from "./investment-books";
 import { calendarPeriod, indexInvestmentBook, readInvestmentPeriod } from "./investment-periods";
 
-test("全部账本中只有一本开始时，缺汇率的累计收益和摘要使用同一原币", () => {
+test("全部账本中只有一本开始时，缺汇率仍可按原币计算收益率", () => {
   const days = ["2026-12-24", "2026-12-25", "2026-12-26"];
   const state: BookViewState = {
     members: [], historyThroughDay: {}, unassignedLegacyIds: [],
@@ -29,24 +29,19 @@ test("全部账本中只有一本开始时，缺汇率的累计收益和摘要�
     }, "USD", () => null));
     assert.equal(series[2].currency, "CNY");
     assert.equal(series[2].profit, "20");
-    assert.deepEqual(investmentTrendValues(series, "profit", "USD"), { currency: "CNY", amounts: ["0", "10", "20"] });
-    assert.deepEqual(investmentTrendValues(series, "return", "USD"), { currency: "%", amounts: ["0", "10", "20"] });
+    assert.deepEqual(investmentReturnTrend(series), ["0", "10", "20"]);
   }
 });
 
-test("累计收益不混画币种，不为缺汇率或缺估值的起点补零，年度首日保留实际盈亏", () => {
+test("收益率只为完整的区间起点显示零，保留中间缺口与年度首日收益率", () => {
   const start = "2026-01-01";
-  const first = { period: { start, end: start, includeStart: false }, currency: "USD" as const,
-    total: "100", profit: null, returnRatio: null };
-  const later = { ...first, period: { ...first.period, end: "2026-01-02" }, profit: "10", returnRatio: "0.1" };
-  const converted = { ...later, period: { ...first.period, end: "2026-01-03" }, currency: "HKD" as const, profit: "150" };
-  assert.deepEqual(investmentTrendValues([first, later, converted], "profit", "HKD"),
-    { currency: "HKD", amounts: [null, null, "150"] });
-  assert.deepEqual(investmentTrendValues([first, later], "profit", "HKD").amounts, ["0", "10"]);
-  assert.deepEqual(investmentTrendValues([{ ...first, total: null }, later], "profit", "HKD").amounts, [null, "10"]);
-  assert.deepEqual(investmentTrendValues([first], "profit", "HKD").amounts, [null]);
-  assert.deepEqual(investmentTrendValues([{ ...later, period: calendarPeriod(start, start) }], "profit", "HKD"),
-    { currency: "USD", amounts: ["10"] });
+  const first = { period: { start, end: start, includeStart: false }, total: "100", returnRatio: null };
+  const missing = { ...first, period: { ...first.period, end: "2026-01-02" }, total: null };
+  const later = { ...first, period: { ...first.period, end: "2026-01-03" }, returnRatio: "0.1" };
+  assert.deepEqual(investmentReturnTrend([first, missing, later]), ["0", null, "10"]);
+  assert.deepEqual(investmentReturnTrend([{ ...first, total: null }, later]), [null, "10"]);
+  assert.deepEqual(investmentReturnTrend([first]), [null]);
+  assert.deepEqual(investmentReturnTrend([{ ...later, period: calendarPeriod(start, start) }]), ["10"]);
 });
 
 test("收益分析预设区间按连续上海自然日跨月末和闰年计算", () => {
