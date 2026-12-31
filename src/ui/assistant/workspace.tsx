@@ -14,7 +14,7 @@ import { VibeCheckbox } from "../vibe/vibe-choice-control";
 import { formatShanghaiDateTime } from "../shanghai-date-time";
 import { AccessChanged, request, type Request } from "./client";
 import { describe, issue, type Query } from "./selection";
-import { Analysis, asQuery, Evidence, type View } from "./reading";
+import { Analysis, asQuery, Evidence, Summary, type View } from "./reading";
 import { Conditions } from "./conditions";
 import { Models, Journal, Briefs, type Entry } from "./tools";
 
@@ -119,7 +119,7 @@ function Session({ open, close, denied }: { open: boolean; close(): void; denied
   useLayoutEffect(() => {
     const el = messages.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [open, id, turns.length, thread?.reading]);
+  }, [open, id, turns.length, thread?.reading, thread?.error]);
   useEffect(() => {
     if (!open) { setPane(null); filter(""); edit(undefined); }
   }, [open]);
@@ -230,6 +230,11 @@ function Session({ open, close, denied }: { open: boolean; close(): void; denied
               <Evidence reading={turn} accounts={state.accounts} />
               {reading !== turn && <VibeButton size="compact" variant="text" onClick={() => patch({ reading: turn, view: { chart: "chart" } })}>查看此轮数据</VibeButton>}
             </article>)}
+            {expanded && thread.reading && <section className="ap-live">
+              <small>{"id" in thread.reading ? "历史数据" : "本机查询"} · {describe(asQuery(thread.reading), state.accounts)}</small>
+              <Summary reading={thread.reading} />
+              <Evidence reading={thread.reading} accounts={state.accounts} />
+            </section>}
             {reading && !expanded && <section className="ap-live">
               <small>{describe(asQuery(reading), state.accounts)}</small>
               {analysis}

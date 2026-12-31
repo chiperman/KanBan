@@ -32,14 +32,18 @@ function rows({ selection, result: r }: Reading) {
   return values;
 }
 
+export function Summary({ reading }: { reading: Reading }) {
+  return <dl className="aa-data">{rows(reading).map(([label, value]) =>
+    <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+}
+
 export function Evidence({ reading, accounts }: { reading: Reading; accounts: Accounts }) {
   const r = reading.result;
   return <>
     {r.kind !== "scenario" && r.issue && <p role="status">{reasons[r.issue]}，请核对数据后重新查询。</p>}
     <VibeDisclosure className="ap-evidence" summary="数据依据">
       <p>{describe(asQuery(reading), accounts)}（上海）</p>
-      <dl className="aa-data">{rows(reading).map(([label, value]) =>
-        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <Summary reading={reading} />
       <p>{r.kind === "trend" ? "历史快照，缺失数据不补零。" :
         r.kind === "performance" ? "账本收益扣除资金进出及范围调整。" :
           "工作台账户快照，按来源总额折算。"}</p>
@@ -110,8 +114,7 @@ export function Analysis({ reading, view, change, follow }: Props) {
   }
   const values: [string, string | null][] = r.kind === "trend" ? r.points.map(v => [v.day, v.amount ?? null]) :
     r.kind === "holdings" ? r.positions.map(v => [v.symbol ?? "未标明代码", v.value]) : [];
-  if (!values.length) return <dl className="aa-data">{rows(reading).map(([k,v]) =>
-    <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+  if (!values.length) return <Summary reading={reading} />;
   return <>
     <ChartSwitch view={view} change={change} />
     {!table ? <Bars values={values} reading={reading} /> :
