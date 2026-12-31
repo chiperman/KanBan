@@ -29,8 +29,8 @@ function Holdings({ data, today }: { data: TzzbBalance; today: string }) {
       {data.liability !== null && <span>负债 {money(data.liability, currency)}</span>}
     </div>
     <small>来源同步 {dated(data.uploaded, today)} · 估值 {dated(data.date, today)} · KanBan 读取 {formatShanghaiDateTime(new Date(data.readAt))}</small>
-    {data.partial && <small>持仓明细缺失、重复或与来源市值不符。</small>}
-    {!holdings ? <span>未提供持仓明细</span> : !holdings.length ?
+    {data.partial && holdings && <small>持仓明细缺失、重复或与来源市值不符。</small>}
+    {!holdings ? <span>{data.partial ? "持仓明细格式异常或缺失" : "未提供持仓明细"}</span> : !holdings.length ?
       <span>{data.partial ? "没有可核对的持仓" : "来源返回空持仓"}</span> :
       <div className="slim-table-wrap">
         <table className="slim-table" aria-label="持仓明细">

@@ -15,7 +15,7 @@ const groups = [
   ["manual_id", "manualId", "手工股票", stocks],
 ] as const;
 type Group = typeof groups[number];
-type Target = { group: Group; id: string; row: RecordValue; identity: string; index?: number; blocked?: TzzbAccount["issue"] };
+type Target = { group: Group; id: string; row: RecordValue; identity: string; index?: number; alias?: string; blocked?: TzzbAccount["issue"] };
 type StoredAccount = StoredAssets["accounts"][number];
 
 function identifier(value: unknown) {
@@ -71,12 +71,14 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
   const units = new Set([currency(target.row), currency(summary)].filter(Boolean));
   if (units.size > 1) return "conflict";
   const unit = currency(summary) ?? currency(target.row);
-  const source = rows(fund ? data.funds : data.holdings);
+  const raw = fund ? data.funds : data.holdings;
+  const source = rows(raw);
   const holdings = new Map<string, TzzbHolding>();
   const duplicates = new Set<string>();
   const unknownUnits = new Set<string>();
   const market = amount(summary.totalMarketValue);
-  let partial = source?.length === 0 && market !== null && decimalCompare(market, "0") !== 0;
+  let partial = (raw !== undefined && !source) ||
+    (!source?.length && market !== null && decimalCompare(market, "0") !== 0);
   for (const row of source ?? []) {
     if (!isRecord(row)) { partial = true; continue; }
     if (match(target, row) === "mismatch") return "mismatch";
@@ -139,13 +141,32 @@ function match(target: Target, data: RecordValue) {
   return confirmed ? "confirmed" : "scoped";
 }
 
+// Compare every replacement against the snapshot it would displace,
+// including a fund_id superseded by a confirmed alias in this directory.
+function regression(prior: TzzbBalance, next: TzzbBalance): "older" | "incomplete" | null {
+  if ((next.date && prior.date && next.date < prior.date) ||
+      (next.uploaded && prior.uploaded && next.uploaded < prior.uploaded)) return "older";
+  if ((prior.date && !next.date) || (prior.uploaded && !next.uploaded) ||
+      (prior.currency && !next.currency) || (prior.confirmed && !next.confirmed) ||
+      (prior.holdings && (!next.holdings || (next.partial && !prior.partial)))) return "incomplete";
+  const previousRows = new Map(prior.holdings?.map(row => [row.code + "/" + row.currency, row]));
+  const knownCodes = new Set(prior.holdings?.filter(row => row.currency).map(row => row.code));
+  for (const row of next.holdings ?? []) {
+    if (!row.currency && knownCodes.has(row.code)) return "incomplete";
+    const old = previousRows.get(row.code + "/" + row.currency) ?? previousRows.get(row.code + "/null");
+    if (old?.date && !row.date) return "incomplete";
+    if (old?.date && row.date && row.date < old.date) return "older";
+    previousRows.delete(row.code + "/" + row.currency);
+  }
+  return next.partial && previousRows.size ? "incomplete" : null;
+}
+
 export class TzzbRead {
   private targets: Target[] = [];
   private issue: TzzbAssets["issue"] = null;
   private round = 0;
   private scopes: string[] = [];
   private ids = new Set<string>();
-  private aliases = new Map<string, string>();
 
   plan(input: unknown) {
     if (!isRecord(input) || !Array.isArray(input.names) || !Array.isArray(input.results)) throw new Error();
@@ -204,7 +225,7 @@ export class TzzbRead {
         const existing = ids.get(id);
         const alias = param === "fundId" && existing?.group[1] === "custId" &&
           typeof row.name === "string" && row.name.trim() && existing.row.name === row.name;
-        if (alias) this.aliases.set(identity, existing.identity);
+        if (alias) existing.alias = identity;
         const duplicate = seen.get(identity) ?? (alias ? existing : undefined);
         if (duplicate) {
           if (duplicate.row.name !== row.name || currency(duplicate.row) !== currency(row) ||
@@ -242,10 +263,13 @@ export class TzzbRead {
     if (this.issue && this.issue !== "partial") {
       return { issue: this.issue, readAt: now, accounts: previous?.accounts ?? [] };
     }
+    const remaining = new Map(previous?.accounts.map(account => [account.identity, account]));
     const accounts = this.targets.map((target): StoredAccount => {
       const { group, row, id, index, identity } = target;
       const name = label(row.name, id);
-      const last = previous?.accounts.find(account => account.identity === identity);
+      const last = remaining.get(identity);
+      const alternate = target.alias ? remaining.get(target.alias) : undefined;
+      const alias = alternate && name && name === alternate.name ? alternate : undefined;
       const data = index === undefined ? null : results[index];
       const association = isRecord(data) && match(target, data);
       let issue: TzzbAccount["issue"] = index === undefined ? target.blocked ?? "unsupported" :
@@ -253,35 +277,29 @@ export class TzzbRead {
       const result = !issue && isRecord(data) ? readBalance(target, data, now, association === "confirmed", this.ids) : null;
       if (typeof result === "string") issue = result;
       const next = typeof result === "string" ? null : result;
-      const prior = last?.balance;
       if (!issue && next?.total == null) issue = "missing";
-      if (next && prior) {
-        if ((prior.date && !next.date) || (prior.uploaded && !next.uploaded) ||
-          (prior.currency && !next.currency) || (prior.confirmed && !next.confirmed) ||
-          (prior.holdings && !prior.partial && (!next.holdings || next.partial))) issue = "incomplete";
-        const previousRows = new Map(prior.holdings?.map(row => [row.code + "/" + row.currency, row]));
-        const knownCodes = new Set(prior.holdings?.filter(row => row.currency).map(row => row.code));
-        for (const row of next.holdings ?? []) {
-          if (!row.currency && knownCodes.has(row.code)) issue = "incomplete";
-          const old = previousRows.get(row.code + "/" + row.currency) ?? previousRows.get(row.code + "/null");
-          if (old?.date && !row.date) issue = "incomplete";
-          if (old?.date && row.date && row.date < old.date) { issue = "older"; break; }
-        }
-        if ((next.date && prior.date && next.date < prior.date) ||
-            (next.uploaded && prior.uploaded && next.uploaded < prior.uploaded)) issue = "older";
+      if (next && last?.balance) issue = regression(last.balance, next) ?? issue;
+      if (next && alias?.balance) {
+        issue = regression(alias.balance, next) ?? issue;
+        if (!next.confirmed || next.partial) issue ??= "incomplete";
       }
+      // An unsuccessful switch retains the previous account under its own
+      // selector. Never attach its balance to the newly preferred selector.
+      if (issue && alias?.balance && !last?.balance) {
+        remaining.delete(alias.identity);
+        remaining.delete(identity);
+        return { ...alias, issue };
+      }
+      remaining.delete(identity);
+      if (!issue && alias) remaining.delete(alias.identity);
       return {
         identity, key: last?.key ?? randomUUID(), kind: group[2], name,
-        issue, balance: issue && prior ? prior : next,
+        issue, balance: issue && last?.balance ? last.balance : next,
       };
     });
     // Omission and an empty category are both ambiguous. Keep old rows
     // explicitly unconfirmed until rediscovery or a new authorization.
-    const present = new Map(accounts.map(a => [a.identity, a]));
-    for (const old of previous?.accounts ?? []) {
-      if (present.has(old.identity)) continue;
-      const alias = present.get(this.aliases.get(old.identity) ?? "");
-      if (alias && !alias.issue && alias.name && alias.name === old.name) continue;
+    for (const old of remaining.values()) {
       this.issue = "partial";
       accounts.push({ ...old, issue: "unlisted" });
     }
