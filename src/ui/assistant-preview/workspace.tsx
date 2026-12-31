@@ -93,7 +93,7 @@ function Workspace({ sample, lock }: { sample: boolean; lock(): void }) {
       <div className="ap-tools">
         <Action icon={visible ? "eye" : "eye-off"} label={visible ? "隐藏关键信息" : "显示关键信息"}
           onClick={() => { setHistory(false); toggleSensitiveInfo(); }} />
-        <ThemeSwitcher persist={false} />
+        <ThemeSwitcher />
         <Action icon="lock" label="锁定并清空预览" onClick={lock} />
       </div>
     </header>
