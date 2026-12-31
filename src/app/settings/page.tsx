@@ -7,7 +7,6 @@ import { localTzzbEntry } from "../asset-sources/tzzb/access";
 import "../product-layout/plugin-marketplace.css";
 import "./settings.css";
 import { BackgroundCollectionSettings, CollectionSources } from "@/ui/background-collection-settings";
-import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { AutomaticDailySettlementSettings } from "@/ui/automatic-daily-settlement-settings";
 import { redirect } from "next/navigation";
 
@@ -55,7 +54,7 @@ export default async function SettingsPage({
             actions={<>
               <VibeLink href="/?mode=demo" variant="outline">返回总览</VibeLink>
               <VibeLink href="/" variant="outline">退出演示</VibeLink>
-              <ThemeSwitcher persist={false} />
+              <ThemeSwitcher />
             </>}
           />
           <PluginMarketplace initialStatus={demo.status} demoMode />
@@ -100,10 +99,6 @@ export default async function SettingsPage({
       refreshEnabled={view === "data"}
       refreshRegistration={assetRefreshRegistration(fullRefreshState, storedSources)}
     >
-      <header className="settings-heading">
-        <h1>设置</h1>
-        <VibeLink variant="text" shape="square" aria-label="关闭设置" href={from}><VibeIcon name="close" /></VibeLink>
-      </header>
       <SettingsNavigation view={view} from={from} />
       {view === "preferences" && <DisplayPreferences initialScheme={initialProfitColorScheme} />}
       {view === "security" && (

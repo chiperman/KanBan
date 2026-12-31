@@ -74,7 +74,7 @@ export function DisplayPreferences({
   return <section aria-label="显示偏好" className="display-preferences" data-ready={ready}>
     <div className="display-preferences__options">
       <h2>显示</h2>
-      <div className="preference-row"><span>外观</span><ThemeSwitcher options /></div>
+      <div className="preference-row preference-row--theme"><span>外观</span><ThemeSwitcher options /></div>
       <div className="preference-row"><span>涨跌颜色</span>
         <VibeSegmentedControl label="涨跌颜色" options={OPTIONS} value={scheme} onValueChange={selectScheme} />
       </div>

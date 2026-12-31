@@ -13,8 +13,10 @@ import {
 
 import { usePortfolioNavigation } from "./portfolio-navigation-context";
 import { WorkbenchActionSlot } from "./workbench-page-header";
-import { PRIMARY_DESTINATIONS, SETTINGS_DESTINATION } from "@/ui/workbench-navigation";
+import { PRIMARY_DESTINATIONS, SETTINGS_DESTINATION, settingsHrefFromLocation } from "@/ui/workbench-navigation";
 import { nextShanghaiMidnight } from "@/ui/shanghai-date-time";
+import { followSettingsLink } from "@/ui/settings-navigation";
+import { PortfolioActions } from "@/ui/assets-header";
 import { CommandMenu } from "@/ui/command-menu";
 import { LogoutButton } from "@/ui/logout-button";
 import { ThemeSwitcher } from "@/ui/theme-switcher";
@@ -136,25 +138,27 @@ function SettingsMenu({ onNavigate }: { onNavigate: (href: string) => void }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const settings = SETTINGS_DESTINATION;
-  const settingsHref = open
-    ? settings.href + "?from=" + encodeURIComponent(pathname + window.location.search)
-    : settings.href;
+  const current = isCurrentDestination(pathname, settings.href);
+  const href = open ? settingsHrefFromLocation(settings.href) : settings.href;
   useEffect(() => setOpen(false), [pathname]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={
-        <VibeButtonSurface className="workbench-tools-trigger" aria-label="设置菜单" variant="text" shape="square">
-          <VibeIcon name="settings" />
-        </VibeButtonSurface>
-      } />
+      <VibeTooltip label={settings.label} align="end">
+        <PopoverTrigger render={
+          <VibeButtonSurface className="workbench-tools-trigger" aria-label="设置菜单"
+            aria-current={current ? "page" : undefined} variant="text" shape="square">
+            <VibeIcon name="settings" />
+          </VibeButtonSurface>
+        } />
+      </VibeTooltip>
       <PopoverContent aria-label="设置与登录" className="workbench-tools-panel"
         align="end" side="bottom" sideOffset={8} collisionPadding={12} keepMounted>
-        <VibeLink href={settingsHref} variant="text"
-          aria-current={isCurrentDestination(pathname, settings.href) ? "page" : undefined}
-          onClick={event => {
-            setOpen(false);
-            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) onNavigate(settings.href);
+        <VibeLink href={href} variant="text" aria-current={current ? "page" : undefined}
+          onClick={() => setOpen(false)}
+          onNavigate={event => {
+            followSettingsLink(href, event);
+            onNavigate(settings.href);
           }}>
           <VibeIcon name={settings.icon} />{settings.label}
         </VibeLink>
@@ -251,14 +255,9 @@ export function WorkbenchShell({
     if (refreshRegistration !== undefined) register(refreshRegistration);
   }, [refreshRegistration, register]);
 
-  if (pathname === "/settings") {
-    return <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
-      {children}
-    </AssetRefreshAvailabilityProvider>;
-  }
-
   return (
     <div className="workbench-shell" data-portfolio={portfolioPage || undefined} data-testid="workbench-shell">
+      <a className="skip-link" href="#main-content">跳到主要内容</a>
       <aside
         aria-label="工作台导航与工具"
         className="workbench-sidebar"
@@ -279,7 +278,9 @@ export function WorkbenchShell({
             />
           </div>
         </nav>
-        <div ref={setActionSlot} className="portfolio-actions" />
+        <div ref={setActionSlot} className="portfolio-actions">
+          {desktop && pathname === SETTINGS_DESTINATION.href && <PortfolioActions />}
+        </div>
         <WorkbenchUtilities sources={refreshRegistration?.sources} refreshEnabled={refreshEnabled} onNavigate={setPendingHref} />
       </aside>
       <div className="workbench-shell-content">

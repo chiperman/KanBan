@@ -3,6 +3,14 @@
   gap: var(--vibe-space-3);
 }
 
+/* 在分段控件接管前沿用首屏脚本读到的选择。 */
+html[data-theme-choice="light"] .preference-row--theme .vibe-segmented:not(:has([data-checked])) [data-value="light"],
+html[data-theme-choice="dark"] .preference-row--theme .vibe-segmented:not(:has([data-checked])) [data-value="dark"],
+html[data-theme-choice="system"] .preference-row--theme .vibe-segmented:not(:has([data-checked])) [data-value="system"] {
+  background: var(--display);
+  color: var(--bg);
+}
+
 .settings-main .settings-sections {
   margin-block: 0 var(--vibe-space-4);
   gap: var(--vibe-space-8);

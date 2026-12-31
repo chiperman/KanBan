@@ -28,7 +28,7 @@ export function VibeSegmentedControl<const Value extends string>({
     >
       <SegmentedControlIndicator className="vibe-segmented__indicator" />
       {options.map(option => (
-        <SegmentedControlItem key={option.value} className="vibe-segmented__item" value={option.value}
+        <SegmentedControlItem key={option.value} className="vibe-segmented__item" data-value={option.value} value={option.value}
           aria-label={option.icon ? option.label : undefined} title={option.icon ? option.label : undefined}>
           {option.icon ? <VibeIcon name={option.icon} /> : option.label}{option.count !== undefined && <small> {option.count}</small>}
         </SegmentedControlItem>

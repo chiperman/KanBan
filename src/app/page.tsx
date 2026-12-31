@@ -75,7 +75,7 @@ export default async function AssetDashboardPage({
               >
                 退出演示
               </VibeLink>
-              <ThemeSwitcher persist={false} showLabel />
+              <ThemeSwitcher showLabel />
             </div>
           </div>
         </header>
