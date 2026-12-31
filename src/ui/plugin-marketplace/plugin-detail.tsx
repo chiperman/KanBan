@@ -97,7 +97,7 @@ export function PluginDetail({
             {version && <span>{version}</span>}
             <PluginStatus installed={installed} />
             {tzzb && !demoMode && installed?.healthy && installed.enabled &&
-              <span>{tzzbEntry?.label ?? "请在本机 localhost 入口管理账户"}</span>}
+              <span>{tzzbEntry?.label ?? "请在本机 localhost 登录并允许回环访问后重试"}</span>}
           </div>
         </div>
         <div className="plugin-marketplace__actions">
