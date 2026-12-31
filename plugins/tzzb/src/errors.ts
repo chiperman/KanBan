@@ -32,7 +32,10 @@ export function requirePreview(condition: unknown, message: string): asserts con
   if (!condition) throw new PreviewError(message);
 }
 
-export function issueForError(error: unknown): TzzbIssue | null {
+export function issueForError(error: unknown, stage: TzzbDiagnostic["stage"]): TzzbIssue | null {
+  if (stage === "refresh" && error instanceof AuthorizationError && error.category === "scopeMissing") {
+    return "refreshScope";
+  }
   if (error instanceof AuthorizationError || error instanceof QueryError) return error.issue;
   return null;
 }

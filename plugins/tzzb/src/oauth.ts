@@ -480,10 +480,7 @@ export class ReadSession implements Observation {
         }
         return { issue: this.issuanceUnknown ? "revokeLocal" : "reauthorize" };
       }
-      if (this.stage === "refresh" && error instanceof AuthorizationError && error.category === "scopeMissing") {
-        return { issue: "refreshScope" };
-      }
-      return { issue: issueForError(error) ?? (this.refreshSpent ? "reauthorize" : "connection") };
+      return { issue: issueForError(error, this.stage) ?? (this.refreshSpent ? "reauthorize" : "connection") };
     }
   }
 
@@ -497,7 +494,7 @@ export class ReadSession implements Observation {
       return { ok: true, lines: [...lines, "TZZB MCP 连接验证通过。"] };
     } catch (error) {
       lines.push(failure(error));
-      return { ok: false, lines, issue: issueForError(error) ?? (this.refreshSpent ? "reauthorize" : "connection") };
+      return { ok: false, lines, issue: issueForError(error, this.stage) ?? (this.refreshSpent ? "reauthorize" : "connection") };
     }
   }
 
@@ -590,7 +587,7 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
   } catch (error) {
     lines.push(failure(error));
     diagnostic = { stage: session.stage, category: failureCategory(error) };
-    if (issue !== "storage") issue = issueForError(error) ?? "connection";
+    if (issue !== "storage") issue = issueForError(error, session.stage) ?? "connection";
   }
   const cleanup = await session.close();
   if (typeof mode === "object") return { ok: false, lines: [], issue: cleanup.ok ? issue : "revokeLocal", diagnostic };
