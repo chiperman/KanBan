@@ -2509,3 +2509,38 @@ body:has(.page-locked)::before {
 
 button.asset-trend-funding-point {cursor:pointer;}
 button.asset-trend-funding-point:focus-visible {outline:1px solid var(--display);}
+
+/* 资产助手悬浮窗与全屏共用控件 */
+.aa-owner :is(.aa-head, .aa-compose, .aa-shortcuts) .vibe-button { border-radius: var(--r-pill); }
+.aa-owner .aa-head > .vibe-button:first-child { background: var(--surface); }
+.aa-owner .aa-shortcuts .vibe-button { min-height: 42px; border-color: var(--line); }
+.aa-owner .aa-actions .vibe-button:first-child { background: var(--bg); border-color: var(--line); }
+.aa-actions .vibe-select .vibe-select__trigger { background: transparent; border-color: transparent; padding-inline: var(--vibe-space-1); }
+.aa-owner :is(.aa-side, .aa-drawer) .vibe-button { border-radius: var(--vibe-space-3); }
+.aa-owner .aa-item {
+  padding: var(--vibe-space-3);
+  flex-direction: column;
+  align-items: start;
+  text-align: start;
+  gap: var(--vibe-space-1);
+}
+.aa-owner .aa-item[aria-current], .aa-owner .aa-item:hover { background: var(--raised); }
+.aa-owner .aa-item[aria-current] { font-weight: 600; }
+.aa-owner .vibe-button { font-family: var(--f-ui); font-size: var(--vibe-type-body-sm); line-height: 1.4; letter-spacing: normal; }
+.aa-owner .vibe-button.aa-condition { font-size: var(--vibe-type-caption); color: var(--secondary); }
+.aa-owner .vibe-button.aa-item { min-height: 66px; }
+.aa-owner .vibe-button--primary { font-weight: 600; }
+.aa-owner .vibe-button:focus-visible, .aa-owner .vibe-select__trigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.aa-owner .aa-actions .vibe-select__trigger {
+  min-height: var(--vibe-control-height-compact);
+  font-size: var(--vibe-type-body-sm);
+  gap: var(--vibe-space-1);
+}
+.aa-owner .vibe-field { margin: 0; }
+.aa-owner .vibe-search .vibe-field__input {
+  background: var(--bg);
+  border-radius: var(--vibe-space-3);
+}

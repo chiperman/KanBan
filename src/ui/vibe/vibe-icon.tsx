@@ -5,6 +5,12 @@ import LogOut from "kubai-icons-react/line/icons/log-out";
 import ChevronDown from "kubai-icons-react/line/icons/chevron-down";
 import Check from "kubai-icons-react/line/icons/check";
 import ArrowUpRight from "kubai-icons-react/line/icons/arrow-up-right";
+import PanelRight from "kubai-icons-react/line/icons/panel-right";
+import MoreHorizontal from "kubai-icons-react/line/icons/more-horizontal";
+import ArrowUp from "kubai-icons-react/line/icons/arrow-up";
+import Shrink from "kubai-icons-react/line/icons/shrink";
+import BookOpen from "kubai-icons-react/line/icons/book-open";
+import FileText from "kubai-icons-react/line/icons/file-text";
 import Fullscreen from "kubai-icons-react/line/icons/fullscreen";
 import Sliders from "kubai-icons-react/line/icons/sliders";
 import ArrowLeft from "kubai-icons-react/line/icons/arrow-left";
@@ -43,6 +49,12 @@ const icons = {
   check: Check,
   "arrow-up-right": ArrowUpRight,
   fullscreen: Fullscreen,
+  shrink: Shrink,
+  "panel-right": PanelRight,
+  "more-horizontal": MoreHorizontal,
+  "arrow-up": ArrowUp,
+  "book-open": BookOpen,
+  "file-text": FileText,
   sliders: Sliders,
   card: Card,
   image: ImageIcon,
