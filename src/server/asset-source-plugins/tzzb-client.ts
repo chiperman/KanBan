@@ -5,7 +5,7 @@ import {
 } from "@/shared/tzzb-preview";
 import { bundledPluginPackages, bundledPluginRoot } from "./registry";
 import { PluginSession } from "./stdio-host";
-import { localTzzbManualOnly, localTzzbSite } from "./tzzb-access";
+import { allowsTzzbGrant, localTzzbSite } from "./tzzb-access";
 
 type Save = (credentials: TzzbCredentials) => Promise<void>;
 
@@ -32,7 +32,7 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
   consent: TzzbConsent, beforeExchange: () => Promise<void>, accept: Save): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
   const { manualOnly } = consent;
   const site = localTzzbSite();
-  if (!site || manualOnly !== localTzzbManualOnly()) return { phase: "error", issue: "consent" };
+  if (!site || !allowsTzzbGrant(manualOnly)) return { phase: "error", issue: "consent" };
   let finishing = false;
   let worker: PluginSession | undefined;
   const ctx = context(8 * 60_000);
@@ -43,12 +43,12 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
   try {
     worker = workerFor({ beforeExchange, save: async credentials => {
       signal.throwIfAborted();
-      if (!finishing || manualOnly !== localTzzbManualOnly() || manualOnly !== (credentials.refresh === null)) throw new Error();
+      if (!finishing || !allowsTzzbGrant(manualOnly) || manualOnly !== (credentials.refresh === null)) throw new Error();
       await accept(credentials);
     } });
     await worker.invoke("initialize", {}, ctx);
     signal.throwIfAborted();
-    if (manualOnly !== localTzzbManualOnly()) return { phase: "error", issue: "consent" };
+    if (!allowsTzzbGrant(manualOnly)) return { phase: "error", issue: "consent" };
     signal.addEventListener("abort", cancel, { once: true });
     const result = await worker.invoke("extension.call", {
       method: manualOnly ? "connectManual" : "connect", input: { production: site.production },

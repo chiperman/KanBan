@@ -13,7 +13,7 @@ export function TzzbInstructions({ full = false }: { full?: boolean }) {
     <ol className="tzzb-instructions">
       <li>
         <strong>在 KanBan 发起只读连接</strong>
-        <p>点「下一步」核对权限，再点「授权并连接」。仅验证 MCP 连接，不读取资产。</p>
+        <p>点「下一步」核对权限，再点「授权并连接」。默认不申请续期，到期后需重新授权。仅验证 MCP 连接，不读取资产。</p>
       </li>
       <li>
         <strong>核对应用名和权限</strong>

@@ -11,11 +11,15 @@ export function tzzbSite(environment: string) {
 
 export type TzzbEntry = { manage: boolean; label: string };
 
+export function needsTzzbAuthorization(issue: TzzbIssue | null) {
+  return issue === "reauthorize" || issue === "refreshScope";
+}
+
 export function tzzbEntry(status: TzzbStatus): TzzbEntry {
   const { issue, running, connected } = status;
   const label = running === "disconnect" ? "正在断开" : running === "verify" ? "正在验证" :
     running ? "正在授权" : issue === "storage" ? "连接存储异常" : issue === "revokeLocal" ? "撤销待核对" :
-    !connected ? "未连接" : issue === "reauthorize" ? "需重新授权" :
+    !connected ? "未连接" : needsTzzbAuthorization(issue) ? "需重新授权" :
     issue ? "验证失败" : status.lastVerifiedAt ? "已连接" : "已保存授权，待验证";
   return { manage: connected || !!running || !!issue, label };
 }
@@ -53,6 +57,7 @@ export const previewIssues = {
   expired: "授权入口已过期，请重新开始。",
   revokeLocal: "未能确认同花顺端的撤销结果。请在同花顺「已授权应用」核对本次授权。",
   storage: "本机加密凭证不可用。请检查本机数据目录权限和加密密钥，重启服务后再试。",
+  refreshScope: "未能核实续期权限，已停止续期。可重新授权并保持「允许续期」关闭。",
   reauthorize: "未能确认只读授权或有效期，请重新授权并确认「仅限读取」。",
   network: "无法连接同花顺，请检查网络后重试。",
   timeout: "同花顺响应超时，请稍后重试。",
