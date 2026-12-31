@@ -26,6 +26,7 @@ import { BalanceReview } from "./balance-review";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { PortfolioDistribution } from "./portfolio-distribution";
+import { DailySummary } from "./daily-overview/daily-summary";
 import { OverviewSummary } from "./daily-overview/overview-summary";
 import { dateSpan, useTrendSelection } from "./asset-trend/selection";
 import { amount, ChangePercent, MetricValue } from "./daily-overview/presentation";
@@ -36,6 +37,7 @@ import {
 
 export function DailyOverviewWorkspace({
   snapshots: recent,
+  opening,
   review,
   currentDay,
   currentObservedAt,
@@ -45,6 +47,7 @@ export function DailyOverviewWorkspace({
   history,
 }: {
   snapshots: SnapshotHistory;
+  opening?: Pick<import("@/domain/asset-history").DailyAssetBaseline, "capturedAt" | "total">;
   review?: ManualAssetRecord;
   currentDay: string;
   currentObservedAt: string;
@@ -166,6 +169,11 @@ export function DailyOverviewWorkspace({
                 <h2>{from ? "期末资产" : "历史资产快照"} · {selected?.day ?? custom?.endDay}</h2>
                 <MetricValue useSymbol currency={currency} hidden={!showSensitiveInfo} value={selected?.amount ?? null} unavailableLabel="当日没有完整快照" />
               </div> : <OverviewSummary
+              dailySummary={<DailySummary
+                currentDay={currentDay} currency={currency} snapshots={available} history={snapshots}
+                opening={opening} sources={recordedSources} demo={demoMode}
+                visible={showSensitiveInfo} scheme={profitColorScheme}
+              />}
               currentDay={currentDay}
               currency={currency}
               showSensitiveInfo={showSensitiveInfo}

@@ -31,10 +31,14 @@ export function snapshotWindowStart(observations: DailyAssetTrendObservation[], 
   return observations.some(row => row.day < since) ? since : undefined;
 }
 
+export const pendingSettlementSuffix = " · 待结算";
+
 export function snapshotHistory(observations: DailyAssetTrendObservation[], ledgers: AttributionLedger[] = [], since?: string) {
   const rows = observations.filter(row => !since || row.day >= since).map(row => ({
     day: row.day,
     capturedAt: row.capturedAt,
+    // 正式日结或历史校准后的金额不能再当作原采集时刻的盘中读数。
+    ...(row.sources.some(source => source.marketClose === "official" || source.historyBasis) && { calibrated: true }),
     total: {
       USD: usable(row, "USD") ? row.total.USD : null,
       CNY: usable(row, "CNY") ? row.total.CNY : null,
@@ -44,7 +48,7 @@ export function snapshotHistory(observations: DailyAssetTrendObservation[], ledg
     rates: (row.exchangeRates ?? []).map(({ baseCurrency, quoteCurrency, rate, source, observedAt }) =>
       [baseCurrency, quoteCurrency, rate, source, observedAt] as const),
     sources: row.sources.map(({ sourceId, label, total, marketClose }) => ({
-      key: sourceId, label: marketClose === "pending" ? label + " · 待结算" : label, total,
+      key: sourceId, label: marketClose === "pending" ? label + pendingSettlementSuffix : label, total,
     })),
   })).filter(row => row.total.USD != null || row.total.CNY != null || row.total.HKD != null)
     .sort((a, b) => a.day.localeCompare(b.day) || compareObservationTimes(a.capturedAt, b.capturedAt));

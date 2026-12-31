@@ -29,6 +29,8 @@ import Upload from "kubai-icons-react/line/icons/upload";
 import Wallet from "kubai-icons-react/line/icons/wallet";
 import X from "kubai-icons-react/line/icons/x";
 
+import ImageIcon from "kubai-icons-react/line/icons/image";
+import Download from "kubai-icons-react/line/icons/download";
 import Card from "kubai-icons-react/line/icons/credit-card";
 import Plugin from "kubai-icons-react/line/icons/puzzle";
 
@@ -43,6 +45,8 @@ const icons = {
   fullscreen: Fullscreen,
   sliders: Sliders,
   card: Card,
+  image: ImageIcon,
+  download: Download,
   plugin: Plugin,
 
   overview: LayoutGrid,

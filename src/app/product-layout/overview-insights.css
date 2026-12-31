@@ -149,3 +149,24 @@
   padding-block: var(--vibe-space-1);
 }
 .insight-row > :first-child {margin-inline-end: auto;}
+
+.vibe-dialog.daily-summary-dialog {
+  width: min(calc(100% - var(--vibe-space-6)), 26rem);
+  overflow: hidden;
+}
+
+.daily-summary-dialog > .vibe-dialog__view {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - var(--vibe-space-12));
+}
+
+.daily-summary-dialog .vibe-dialog__header { align-items: center; }
+.daily-summary-dialog .vibe-dialog__body { overflow: auto; }
+.daily-summary-dialog .vibe-dialog__body p { margin: 0 0 var(--vibe-space-3); }
+.daily-summary-dialog .vibe-dialog__footer > * { flex: 1; }
+.daily-summary-image { display: block; width: 100%; height: auto; }
+
+@media (max-width: 639px) {
+  .daily-overview__total-heading .daily-summary-trigger { margin-inline-start: auto; }
+}
