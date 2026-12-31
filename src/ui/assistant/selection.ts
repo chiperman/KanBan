@@ -54,8 +54,11 @@ export function suggest(question: string, current: Query, state: AssistantState)
   else if (/美元|USD/i.test(question)) s.currency = "USD";
   const matching = state.accounts.filter(a => question.includes(a.name));
   const book = books.find(b => question.includes(b.label));
-  if (kind === "performance" && book) s.scope = { kind: "book", id: book.value };
-  else if (matching.length === 1) s.scope = { kind: "accounts", ids: [matching[0].id] };
+  // 有账户指向时，不用账本或原先的全部范围代替。重名及未匹配的账户需手动核对。
+  if (matching.length || /账户|帐户/.test(question.replace(/(?:全部|所有)(?:账户|帐户)/g, ""))) {
+    const ambiguous = new Set(matching.map(a => a.name)).size !== matching.length;
+    s.scope = { kind: "accounts", ids: ambiguous ? [] : matching.map(a => a.id) };
+  } else if (kind === "performance" && book) s.scope = { kind: "book", id: book.value };
   if (kind === "performance" || kind === "trend") {
     const days = question.match(/近\s*(\d{1,4})\s*天/);
     const dates = question.match(/\d{4}-\d{2}-\d{2}/g);
