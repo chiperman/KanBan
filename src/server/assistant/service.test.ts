@@ -6,6 +6,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { buildSnapshotFromPositions } from "@/domain/valuation";
 import { GET, POST } from "@/app/api/assistant/route";
 import { createSession, destroySession, lookupSession, SESSION_COOKIE } from "../auth/session";
 import { SqliteDashboardDatabase } from "../persistence/sqlite-database";
@@ -146,6 +147,25 @@ test("模型切换须逐次授权历史，只传同范围摘要，密钥和原�
   await assert.rejects(service.execute({ ...send, selection: explicit, view }, restricted, signal), /未授权/);
   await assert.rejects(service.execute({ action: "propose", funding, view }, restricted, signal), /未授权/);
   assert.equal(calls.length, 6);
+  const snapshot = buildSnapshotFromPositions({
+    sourceCurrency: "USD", syncedAt: at, adjustment: "700", exchangeRates: [],
+    positions: [{ symbol: "GAP", name: "private-name", quantity: "2", currency: "USD", assetClass: "securities",
+      currentPrice: null, costPrice: null, platformProfit: null, changePercent: null }],
+  });
+  snapshot.holdings[0].valuation = { status: "quote-unavailable", reason: "private-reason" };
+  await db.connectLongbridge({
+    credentials: "private-credentials", account: { id: "private-account", label: "private-label" },
+    permissions: ["account", "positions"], snapshot,
+  }, "private-reference", at);
+  const partial = await post({ ...send, kind: "holdings" });
+  assert.equal(partial.result.total, "1200");
+  assert.equal(partial.result.issue, "missing-price");
+  assert.match(partial.answer, /报价/);
+  await post({ ...send, kind: "scenario", selection: { ...selection, trial: { symbol: "GAP", changePercent: -20 } } }, 400);
+  assert.equal(calls.length, 6);
+  await post({ ...send, includeHistory: true });
+  assert.equal(calls.length, 7);
+  assert.doesNotMatch(calls[6], /missing-price|missing-rate|GAP|private/);
   const ref = db.assistant.models()[0].keyReference!;
   assert.equal(await services.secrets.get(ref), "private-key");
   await post({ action: "configure", model: { ...model, id: first, baseURL: model.baseURL + "/other", apiKey: undefined } }, 400);

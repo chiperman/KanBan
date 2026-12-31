@@ -8,6 +8,7 @@ import { VibeSegmentedControl } from "../vibe/vibe-segmented-control";
 import { describe, type Accounts, type Query } from "./selection";
 
 const reasons = {
+  "missing-price": "部分持仓暂无可靠报价，未按零估值",
   empty: "此范围暂无数据", "missing-rate": "缺少折算汇率", stale: "快照尚未更新至今天",
   incomplete: "缺少完整快照或估值", unassigned: "有未归属的记录", "funding-rate": "资金进出缺少汇率",
   opening: "尚未设置期初", "before-opening": "区间早于期初", scope: "计入范围待核对",

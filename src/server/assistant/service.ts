@@ -25,6 +25,7 @@ function localAnswer({ result, selection }: Reading) {
   if (result.kind === "scenario") return "试算后总资产 " + money(result.after) + "，变化 " + money(result.impact) + "。";
   const issue = result.issue;
   if (issue === "missing-rate" || issue === "funding-rate") return "缺少所选日期的汇率，请补齐汇率或改用账本原币。";
+  if (issue === "missing-price") return "部分持仓暂无可靠报价，请补齐价格后重试。本轮未请求模型。";
   if (issue === "empty") return "所选范围暂无记录，请核对账户和日期。";
   if (issue === "stale") return "部分账户尚未更新，请先刷新资产再查询。";
   if (issue) return result.kind === "performance" ? "账本依据不完整，请到收益页核对期初、纳入范围和估值。" :
@@ -130,6 +131,7 @@ export class AssistantService {
     if (service && !incomplete) {
       // 授权仅用于这次请求。只传同一范围的聚合摘要，永不回传历史问答原文。
       const history = command.includeHistory ? store.history(thread)
+        .filter(row => row.turn.result.kind === "scenario" || !row.turn.result.issue)
         .filter(row => JSON.stringify(row.turn.selection.scope) === JSON.stringify(selection.scope))
         .map(row => row.summary) : [];
       try {

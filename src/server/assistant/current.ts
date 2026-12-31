@@ -35,7 +35,11 @@ export function currentAssets(
     const positions = groups.map(({ holding, value, quantity, price }) => ({
       symbol: holding?.symbol ?? null, value, quantity, price,
     }));
-    return { kind, issue, total, positions } as const;
+    // 来源权威总额仍有效时，单项也可能没有报价。不可据此给模型一份“完整持仓”。
+    const missingPrice = groups.some(group => group.parts.some(row => row.holding &&
+      row.holding.assetClass !== "cash" && (row.holding.currentPrice === null || row.holding.valuation.status === "quote-unavailable")));
+    const gap = missingPrice ? "missing-price" : groups.some(group => group.value === null) ? "missing-rate" : null;
+    return { kind, issue: issue ?? gap, total, positions } as const;
   }
   if (!trial) throw new AssistantQueryError("请先指定试算标的和涨跌幅");
   const matches = groups.filter(group => group.holding?.symbol.toUpperCase() === trial.symbol);
