@@ -110,16 +110,26 @@ const accountIssues = {
   mismatch: "响应账户不符，已丢弃", older: "来源日期倒退",
 };
 
-export function snapshotNotice(status: TzzbStatus) {
+function snapshotNotice(status: TzzbStatus) {
   const issue = status.assets?.issue;
   if (status.issue) return previewIssues[status.issue] + " 当前显示本机快照，请在来源管理核对连接。";
   if (issue === "partial") return "同花顺账户目录不完整，可能有账户未列出，本次未汇总。请在来源管理重新同步。";
   if (issue) return listingIssues[issue] + "，显示上次快照。";
 }
 
-export function accountDetails({ issue, balance }: TzzbAccount, today: string, notice?: string, includeHoldings = true) {
+export function snapshotContext(status: TzzbStatus | null) {
+  return { notice: status && snapshotNotice(status), readAt: status?.assets?.readAt };
+}
+
+function retained({ issue, balance }: TzzbAccount, snapshot: ReturnType<typeof snapshotContext>) {
+  return !!balance && (!!issue && issue !== "missing" || balance.readAt !== snapshot.readAt);
+}
+
+export function accountDetails(account: TzzbAccount, today: string, snapshot: ReturnType<typeof snapshotContext>, includeHoldings = true) {
+  const { issue, balance } = account;
+  const { notice } = snapshot;
   const messages = notice ? [notice] : [];
-  if (issue) messages.push(accountIssues[issue] + (balance && (issue !== "missing" || balance.total !== null) ? "，显示上次快照。" : "。"));
+  if (issue) messages.push(accountIssues[issue] + (retained(account, snapshot) ? "，显示上次快照。" : "。"));
   if (issue === "failed") messages.push("请检查网络和授权后重新同步。");
   if (!balance) return messages;
   if (stale(balance.uploaded, today)) {
@@ -150,18 +160,18 @@ export function accountDetails({ issue, balance }: TzzbAccount, today: string, n
   return messages;
 }
 
-function Account({ account, today, visible, number, notice }: {
-  account: TzzbAccount; today: string; visible: boolean; number: number; notice?: string;
+function Account({ account, today, visible, number, snapshot }: {
+  account: TzzbAccount; today: string; visible: boolean; number: number; snapshot: ReturnType<typeof snapshotContext>;
 }) {
-  const { name, issue, kind, balance } = account;
-  const old = issue && balance && (issue !== "missing" || balance.total !== null);
+  const { name, kind, balance } = account;
+  const old = retained(account, snapshot);
   const title = visible && name || kind + " " + number;
   const summary = <div className="tzzb-assets__summary">
     <span className="tzzb-assets__label">
       {visible && balance ? <CollapsibleTrigger className="vibe-disclosure__trigger">
         <span className="vibe-disclosure__arrow" aria-hidden="true" /> <strong>{title}</strong>
       </CollapsibleTrigger> : <strong>{title}</strong>}
-      {visible && <Details title={title} messages={accountDetails(account, today, notice)} />}
+      {visible && <Details title={title} messages={accountDetails(account, today, snapshot)} />}
     </span>
     {visible && name && <small>{kind}</small>}
     {visible && old && <small>上次快照</small>}
@@ -197,7 +207,7 @@ function Controls({ connection }: { connection: Connection }) {
 }
 
 export const tzzbName = "同花顺 TZZB";
-export const tzzbHref = "/assets?query=TZZB";
+export const tzzbHref = "/assets?provider=tzzb";
 
 export function TzzbEmpty({ connection }: { connection: Connection }) {
   const { state } = connection;
@@ -239,6 +249,10 @@ export function TzzbSourceRow({ connection }: { connection: Connection }) {
 export function TzzbOverview({ today, visible }: { today: string; visible: boolean }) {
   const connection = useTzzbConnection();
   const { state } = connection;
+  if (state.phase === "error") return <div className="tzzb-assets__label">
+    <VibeLink href="/asset-sources" variant="text" size="compact">{tzzbName}</VibeLink>
+    <Details title={tzzbName} messages={["本机快照读取失败，请在来源管理检查连接。"]} />
+  </div>;
   if (state.phase !== "connected") return null;
   const { assets, issue } = state.status;
   if (!assets?.accounts.length) return null;
@@ -251,6 +265,6 @@ export function TzzbOverview({ today, visible }: { today: string; visible: boole
     {totals && <div className="slim-actions">账户总资产{Array.from(totals, ([unit, value]) =>
       <strong key={unit}>{money(value, unit)}</strong>)}</div>}
     {assets.accounts.map((account, index) =>
-      <Account key={account.key} account={account} number={index + 1} today={today} visible={visible} notice={snapshotNotice(state.status)} />)}
+      <Account key={account.key} account={account} number={index + 1} today={today} visible={visible} snapshot={snapshotContext(state.status)} />)}
   </section>;
 }

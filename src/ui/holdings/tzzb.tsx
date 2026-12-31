@@ -3,11 +3,11 @@ import { AssetFinancialValue } from "../asset-financial-value";
 import { formatAssetQuantity, formatRecordedAmount } from "../asset-price-display";
 import { formatShanghaiDateTime } from "../shanghai-date-time";
 import { SourceSymbol } from "../source-symbol";
-import { accountDetails, Details, holdingDetails, tzzbName } from "../tzzb-overview";
+import { accountDetails, Details, holdingDetails, type snapshotContext, tzzbName } from "../tzzb-overview";
 import { VibeButton, VibeLink } from "../vibe/vibe-button";
 import { VibeIcon } from "../vibe/vibe-icon";
 
-export type LocalAccount = { account: TzzbAccount; title: string; notice?: string; messages: string[] };
+export type LocalAccount = { account: TzzbAccount; title: string; snapshot: ReturnType<typeof snapshotContext>; messages: string[] };
 export type LocalPosition = {
   local: LocalAccount;
   holding?: TzzbHolding;
@@ -108,7 +108,7 @@ export function LocalDetail({ row, selected, today, visible, onVisit }: {
     <div className="slim-row">
       <div className="slim-actions">
         <h1>{logo}{name}</h1>
-        {visible && <Details title={name} messages={holding ? [...accountDetails(account, today, row.notice, false), ...holdingDetails(holding, today)] : messages} />}
+        {visible && <Details title={name} messages={holding ? [...accountDetails(account, today, row.snapshot, false), ...holdingDetails(holding, today)] : messages} />}
         {holding && <VibeButton type="button" variant="text" onClick={() => onVisit(account.key)}>{title}<VibeIcon name="arrow-right" /></VibeButton>}
       </div>
       <VibeLink variant="outline" href="/asset-sources"><VibeIcon name="database" still />来源管理</VibeLink>

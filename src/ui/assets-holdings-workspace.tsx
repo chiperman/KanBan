@@ -17,7 +17,7 @@ import { formatAssetAmount } from "./asset-price-display";
 import { AssetGlobalRefreshControl } from "./asset-refresh-controls";
 import { useTzzbConnection } from "./tzzb-connection";
 import { LocalDetail, localPositions } from "./holdings/tzzb";
-import { accountDetails, snapshotNotice, TzzbEmpty, tzzbName } from "./tzzb-overview";
+import { accountDetails, snapshotContext, TzzbEmpty, tzzbName } from "./tzzb-overview";
 import { AddSourceLink } from "./assets-header";
 import { AccountDirectory } from "./holdings/account-directory";
 import { VibeSegmentedControl } from "./vibe/vibe-segmented-control";
@@ -119,7 +119,8 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
   const { showSensitiveInfo: visible, currency } = useWorkbenchDisplayPreferences();
   const [selected, setSelected] = useState<string[]>(saved?.selected ?? []);
   const [category, setCategory] = useState<SourceCategory | null>(saved?.category ?? null);
-  const initialQuery = saved?.query ?? params.get("query") ?? "";
+  const fromTzzb = params.get("provider") === "tzzb";
+  const initialQuery = saved?.query ?? (fromTzzb ? "TZZB" : params.get("query") ?? "");
   const [directoryQuery, setDirectoryQuery] = useState(visible ? saved?.directoryQuery ?? "" : "");
   const [query, setQuery] = useState(visible || initialQuery === "TZZB" ? initialQuery : "");
   const [accountQuery, setAccountQuery] = useState(visible ? saved?.accountQuery ?? "" : "");
@@ -144,10 +145,10 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
   // Keep local read-only accounts out of the valuation, FX and history inputs.
   const status = connection.state.phase === "connected" ? connection.state.status : null;
   const local = status?.assets?.accounts ?? [];
-  const notice = status ? snapshotNotice(status) : undefined;
+  const snapshot = snapshotContext(status);
   const localAccounts = local.map((account, index) => ({
     account, title: visible && account.name || account.kind + " " + (index + 1),
-    notice, messages: visible ? accountDetails(account, currentDay, notice) : [],
+    snapshot, messages: visible ? accountDetails(account, currentDay, snapshot) : [],
   }));
   const options = localAccounts.map(({ account, title }) => ({
     id: "tzzb:" + account.key, name: tzzbName + " · " + title,
@@ -175,11 +176,14 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
     return positions.filter(row => ids.has(row.source.id));
   }, [positions, source, eligible, liveSources]);
   const search = source ? accountQuery : query;
+  // 来源链接只匹配同花顺。用户改动搜索后恢复普通持仓搜索。
+  const tzzbOnly = fromTzzb && !source && query === "TZZB";
   const matched = useMemo(() => {
+    if (tzzbOnly) return [];
     const match = search.trim() ? createHoldingSearch(search) : null;
     const subset = match ? scoped.filter(row => match(row.holding, row.source)) : scoped;
     return subset.length === positions.length ? allGroups : groupPositions(subset);
-  }, [scoped, search, positions, allGroups]);
+  }, [scoped, search, positions, allGroups, tzzbOnly]);
   const byValue = useMemo(() => (a: Valued, b: Valued) => ascending && a.value !== null && b.value !== null
     ? decimalCompare(a.value, b.value)
     : compareNullableDecimalDescending(a.value, b.value), [ascending]);
@@ -235,7 +239,7 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
   const paused = usePausedQuotes();
   const includesPaused = visible && (matching ? groups.flatMap(group => group.parts) : scoped).some(row =>
     row.holding && row.value !== null && paused.get(row.source.id)?.has(row.holding.symbol));
-  const showTotal = eligible.length > 0 && (!matching || groups.length > 0 || !extra.length);
+  const showTotal = (directory || !tzzbOnly) && eligible.length > 0 && (!matching || groups.length > 0 || !extra.length);
   const totalLabel = matching ? (extra.length ? "组合匹配市值" : "匹配市值")
     : !directory && (selected.length || category) ? (extra.length ? "组合筛选合计" : "筛选合计")
     : local.length ? "组合总额" : "资产总额";
@@ -252,7 +256,7 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
         </VibeButton>}
       </div>
     </header>
-    {!combined.length && query.trim().toUpperCase() === "TZZB" && !view && !local.length && connection.state.phase !== "idle" ?
+    {!combined.length && tzzbOnly && !view && !local.length && connection.state.phase !== "idle" ?
       <TzzbEmpty connection={connection} /> :
     <HoldingsTable {...common} groups={combined} onLocal={onLocal} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
       table={holdingsTable} />}
