@@ -156,7 +156,7 @@ function regression(prior: TzzbBalance, next: TzzbBalance): "older" | "incomplet
     const old = previousRows.get(row.code + "/" + row.currency) ?? previousRows.get(row.code + "/null");
     if (old?.date && !row.date) return "incomplete";
     if (old?.date && row.date && row.date < old.date) return "older";
-    previousRows.delete(row.code + "/" + row.currency);
+    if (old) previousRows.delete(old.code + "/" + old.currency);
   }
   return next.partial && previousRows.size ? "incomplete" : null;
 }
@@ -206,7 +206,8 @@ export class TzzbRead {
     }
     const calls = [];
     const seen = new Map<string, Target>();
-    const ids = new Map<string, Target>();
+    const agrees = (a: RecordValue, b: RecordValue) => a.name === b.name &&
+      currency(a) === currency(b) && a.lastSyncTime === b.lastSyncTime;
     for (const group of groups) {
       const [key, param] = group;
       const list = lists.flatMap(accounts => {
@@ -222,28 +223,36 @@ export class TzzbRead {
         }
         const identity = createHash("sha256").update(JSON.stringify([param, id])).digest("hex");
         this.ids.add(id);
-        const existing = ids.get(id);
-        const alias = param === "fundId" && existing?.group[1] === "custId" &&
-          typeof row.name === "string" && row.name.trim() && existing.row.name === row.name;
-        if (alias) existing.alias = identity;
-        const duplicate = seen.get(identity) ?? (alias ? existing : undefined);
-        if (duplicate) {
-          if (duplicate.row.name !== row.name || currency(duplicate.row) !== currency(row) ||
-              duplicate.row.lastSyncTime !== row.lastSyncTime) {
-            duplicate.blocked = "conflict";
-            this.issue = "partial";
-          }
-          continue;
+        const duplicate = seen.get(identity);
+        if (!duplicate) seen.set(identity, { group, id, row, identity });
+        else if (!agrees(duplicate.row, row)) {
+          duplicate.blocked = "conflict";
+          this.issue = "partial";
         }
-        if (existing) this.issue = "partial";
-        const target: Target = { group, id, row, identity };
-        ids.set(id, target);
-        seen.set(identity, target);
-        this.targets.push(target);
       }
     }
-    // Resolve all duplicates before requesting details. Never let row order
-    // select the currency or upload date of a conflicting account.
+    // Only resolve aliases after each selector has a single, unambiguous
+    // declaration. An identity may be a target or its alias, never both.
+    const ids = new Map<string, Target>();
+    for (const target of seen.values()) {
+      const { id, group, row } = target;
+      const existing = ids.get(id);
+      if (existing) {
+        if (group[1] === "fundId" && existing.group[1] === "custId") {
+          if (!existing.blocked && !target.blocked && typeof row.name === "string" &&
+              row.name.trim() && agrees(existing.row, row)) {
+            existing.alias = target.identity;
+            continue;
+          }
+          if (existing.blocked || target.blocked || existing.row.name === row.name) {
+            existing.blocked = target.blocked = "conflict";
+          }
+        }
+        this.issue = "partial";
+      }
+      ids.set(id, target);
+      this.targets.push(target);
+    }
     for (const target of this.targets) {
       if (target.blocked) continue;
       const [, param, , tool] = target.group;
@@ -266,10 +275,10 @@ export class TzzbRead {
     const remaining = new Map(previous?.accounts.map(account => [account.identity, account]));
     const accounts = this.targets.map((target): StoredAccount => {
       const { group, row, id, index, identity } = target;
-      const name = label(row.name, id);
+      const name = target.blocked === "conflict" ? null : label(row.name, id);
       const last = remaining.get(identity);
       const alternate = target.alias ? remaining.get(target.alias) : undefined;
-      const alias = alternate && name && name === alternate.name ? alternate : undefined;
+      const alias = alternate && (!alternate.balance || (name && name === alternate.name)) ? alternate : undefined;
       const data = index === undefined ? null : results[index];
       const association = isRecord(data) && match(target, data);
       let issue: TzzbAccount["issue"] = index === undefined ? target.blocked ?? "unsupported" :
@@ -292,9 +301,10 @@ export class TzzbRead {
       }
       remaining.delete(identity);
       if (!issue && alias) remaining.delete(alias.identity);
+      if (issue && last?.balance) return { ...last, issue };
       return {
         identity, key: last?.key ?? randomUUID(), kind: group[2], name,
-        issue, balance: issue && last?.balance ? last.balance : next,
+        issue, balance: next,
       };
     });
     // Omission and an empty category are both ambiguous. Keep old rows
