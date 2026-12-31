@@ -4,12 +4,12 @@ import { hasManualAssetRecord } from "@/domain/manual-asset-records";
 import { buildTotalValuation } from "@/domain/valuation";
 import { groupPositions, positionsFor } from "@/ui/holdings/model";
 import type { SqliteDashboardReadModel } from "../persistence/sqlite-read-model";
-import { sourceForDay } from "./sources";
+import { portfolioSourceAt } from "../portfolio-inputs";
 import { AssistantQueryError, type Selection } from "./context";
 
 export function currentAssets(
   read: SqliteDashboardReadModel, kind: "overview" | "holdings" | "scenario",
-  { scope, start, end, currency, trial }: Selection, today: string,
+  { scope, start, end, currency, trial }: Selection, { currentDay: today, now }: { currentDay: string; now: Date },
 ) {
   if (scope.kind === "book") throw new AssistantQueryError("账本范围只支持查询收益，请明确选择账户");
   if (start !== today || end !== today) throw new AssistantQueryError("当前持仓和试算仅支持今天的快照");
@@ -18,7 +18,7 @@ export function currentAssets(
     if (!source || !hasManualAssetRecord(source)) throw new AssistantQueryError("所选账户不可用");
     return source;
   }) : read.listSourcesSync().filter(hasManualAssetRecord);
-  const sources = selected.map(source => sourceForDay(source, today));
+  const sources = selected.map(source => portfolioSourceAt(source, now));
   const valuation = buildTotalValuation(sources, currency, "source");
   const issue = !sources.length ? "empty" : valuation.missingConversion ? "missing-rate" :
     valuation.incomplete || valuation.groups.length !== sources.length ? "incomplete" :

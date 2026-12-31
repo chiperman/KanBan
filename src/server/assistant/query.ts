@@ -49,7 +49,8 @@ export function createAssistantConversation({ databasePath, now, authorize }: De
       if (kind !== "overview" && kind !== "holdings" && kind !== "scenario" && kind !== "performance" && kind !== "trend") {
         throw new AssistantQueryError("不支持此查询操作");
       }
-      const today = shanghaiDay(now());
+      const asOf = now();
+      const today = shanghaiDay(asOf);
       const selection = selectionFor(prior, userSelection, today, access);
       const db = new DatabaseSync(databasePath, { readOnly: true });
       try {
@@ -59,8 +60,8 @@ export function createAssistantConversation({ databasePath, now, authorize }: De
           }
           const read = new SqliteDashboardReadModel(db);
           return kind === "performance" || kind === "trend"
-            ? historicalAssets(db, read, kind, selection, today)
-            : currentAssets(read, kind, selection, today);
+            ? historicalAssets(db, read, kind, selection, { currentDay: today, now: asOf })
+            : currentAssets(read, kind, selection, { currentDay: today, now: asOf });
         });
         const summary = modelSummary(selection, result);
         previous = selection;

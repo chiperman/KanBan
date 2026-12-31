@@ -6,24 +6,22 @@ import { projectTotalAssetTrendObservations, totalAssetTrendStatus } from "@/dom
 import { longbridgeReferenceRates } from "@/domain/valuation";
 import { SqliteInvestmentBookStore } from "../persistence/sqlite-investment-book-store";
 import type { SqliteDashboardReadModel } from "../persistence/sqlite-read-model";
-import { bookRatesByDay, projectPortfolioHistory } from "../portfolio-inputs";
+import { bookRatesByDay, projectPortfolioHistory, portfolioSourceAt } from "../portfolio-inputs";
 import { AssistantQueryError, type Selection } from "./context";
-import { ratesThrough, sourceForDay } from "./sources";
 
 export function historicalAssets(
   db: DatabaseSync, read: SqliteDashboardReadModel, kind: "performance" | "trend",
-  { scope, start, end, currency }: Selection, currentDay: string,
+  { scope, start, end, currency }: Selection, { currentDay, now }: { currentDay: string; now: Date },
 ) {
   // 本金属于整本账，历史总览也依赖各日保存的全量来源范围。
   if (scope.kind === "accounts") throw new AssistantQueryError("指定账户不支持历史总览或账本收益查询");
   if (kind === "trend" && scope.kind !== "all") throw new AssistantQueryError("历史总览仅支持全部账户");
 
   const state = new SqliteInvestmentBookStore(db, read).preview();
-  const sources = read.listSourcesSync().map(source => sourceForDay(source, currentDay));
+  const sources = read.listSourcesSync().map(source => portfolioSourceAt(source, now));
   const manualRecords = read.listManualAssetRecordsSync();
-  const common = { sources, currentDay, state, manualRecords };
-  const observations = read.listDailyAssetTrendObservationsSync().filter(row => row.day <= end)
-    .map(row => ({ ...row, exchangeRates: ratesThrough(row.exchangeRates ?? [], row.day) }));
+  const common = { sources, currentDay, state, manualRecords, now };
+  const observations = read.listDailyAssetTrendObservationsSync().filter(row => row.day <= end);
   const history = projectPortfolioHistory(common, observations,
     read.listImportedSourceHistoryObservationsSync().filter(row => row.day <= end));
   const { scoped, imported, valuationMembers, historyDays } = history;

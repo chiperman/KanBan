@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { buildSnapshotFromPositions } from "@/domain/valuation";
+import { bookConversion } from "@/domain/investment-performance";
+import { bookRatesByDay, projectPortfolioHistory, portfolioSourceAt } from "../portfolio-inputs";
+import { buildSnapshotFromPositions, longbridgeReferenceRates } from "@/domain/valuation";
 import { SqliteDashboardDatabase } from "../persistence/sqlite-database";
 import { createAssistantConversation } from "./query";
 import type { Access } from "./context";
@@ -197,12 +199,40 @@ test("收益按上海期末日正反报价择新，过滤未来汇率，未观�
       { ...rate, rate: "7", observedAt: end + "T01:00:00Z" },
       { ...rate, baseCurrency: "CNY", quoteCurrency: "USD", rate: "0.125", observedAt: end + "T02:00:00Z" },
       { ...rate, rate: "99", observedAt: end + "T16:00:00Z" },
+      { ...rate, quoteCurrency: "HKD", rate: "8", observedAt: end + "T16:00:00Z" },
     ],
   }, false);
   const input = { ...all, start, end, currency: "CNY", scope: { kind: "book", id: "us-stocks" } };
+  const raw = await db.listDailyAssetTrendObservations();
+  const { scoped } = projectPortfolioHistory({
+    now: new Date(at), sources: [portfolioSourceAt(cash, new Date(at))], currentDay: day, state: { members: [] },
+    manualRecords: await db.listManualAssetRecords(),
+  }, raw, []);
+  const rates = bookRatesByDay(scoped);
+  assert.equal(bookConversion("CNY", rates, day, [])("120", "USD", end), "960");
+  assert.equal(bookConversion("HKD", rates, day, [])("120", "USD", end), null);
+  assert.equal(raw.find(row => row.day === end)?.exchangeRates?.length, 4, "不得覆写原始报价");
   const selected = query("performance", input);
   assert.equal(selected.result.total, "960");
   assert.equal(JSON.parse(selected.summary).profit, "160");
+  assert.equal(query("performance", { currency: "HKD" }).result.total, null);
+  assert.equal(query("performance", { currency: "CNY" }).result.total, "960");
   assert.equal(query("performance", { end: "2026-12-26" }).result.total, null);
   assert.equal(query("performance", { currency: "USD" }).result.total, "130");
+});
+
+test("当日工作台和助手在择新前排除晚一秒及上海次日报价，保留同日有效汇率", async t => {
+  const { db, query } = await fixture(t);
+  const { broker, scope } = await accounts(db);
+  const [rate] = broker.snapshot.exchangeRates;
+  broker.snapshot.exchangeRates.push({ ...rate, rate: "99", observedAt: day + "T16:00:00Z" });
+  broker.snapshot.exchangeRates.push({ ...rate, rate: "9", observedAt: "2026-12-27T16:05:01Z" });
+  await db.updateSource(broker);
+  const current = portfolioSourceAt(broker, new Date(at));
+  const convert = bookConversion("CNY", {}, day, longbridgeReferenceRates([current]));
+  assert.equal(convert("60000", "USD", day), "420000");
+  assert.equal(query("overview", { ...all, currency: "CNY", scope }).result.total, "420000");
+  broker.snapshot.exchangeRates = broker.snapshot.exchangeRates.slice(1);
+  await db.updateSource(broker);
+  assert.equal(query("overview").result.total, null, "仅有未来报价时不折算");
 });
