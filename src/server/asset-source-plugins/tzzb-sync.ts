@@ -226,6 +226,7 @@ class LocalTzzbSync {
     const grant = await this.load();
     if (!current() || !grant || grant === notice || grant.phase !== "active" ||
         !allowsSavedTzzbGrant(grant.credentials.refresh)) return null;
+    if ((grant.credentials.refreshUntil ?? grant.credentials.validUntil) <= Date.now()) return null;
     const tools = await tzzbCatalog({ ...grant.credentials, refresh: null, refreshUntil: null }, current);
     return current() ? tools : null;
   }
