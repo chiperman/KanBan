@@ -50,28 +50,28 @@ export function InitialTrend({ data, domain, formatValue, height, margin, axisHe
               dominantBaseline="central" fill="var(--secondary)">{masked ? MASKED_TICK : formatValue(value)}</text>
           </g>
         ))}
-        {dots && <>
-          <defs>
-            <TrendDotPattern id={id} height={plotHeight} />
-            <clipPath id={id + "-area"} clipPathUnits="objectBoundingBox">
-              {segments.filter(segment => segment.length > 1).map(segment =>
-                <Curve key={segment[0].index} points={segment} type={type} layout="horizontal" baseLine={plotHeight}
-                  transform={`scale(0.001 ${1 / plotHeight})`} />)}
-            </clipPath>
-          </defs>
-          <rect width="100%" height="100%" clipPath={`url(#${id}-area)`} fill={`url(#${id})`} />
-        </>}
-        <svg viewBox={`0 0 1000 ${plotHeight}`} preserveAspectRatio="none" overflow="visible">
-          {segments.filter(segment => segment.length > 1).map(segment =>
-            <Curve key={segment[0].index} points={segment} layout="horizontal" type={type}
-              stroke="var(--trend-ink, var(--display))" strokeWidth={2} strokeLinecap="round"
-              strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />)}
-        </svg>
-        {breakOnMissing && segments.filter(segment => segment.length === 1 && (segment[0] !== last || !marker))
-          .map(([point]) => <circle key={point.index} cx={`${point.x / 10}%`} cy={point.y} r={3}
-            fill="var(--surface)" stroke="var(--trend-ink, var(--display))" />)}
-        {marker && <circle cx={`${last.x / 10}%`} cy={last.y} r={5}
-          fill="var(--surface)" stroke="var(--trend-ink, var(--display))" strokeWidth={2.4} />}
+        {dots && <defs>
+          <TrendDotPattern id={id} height={plotHeight} />
+          <clipPath id={id + "-area"} clipPathUnits="objectBoundingBox">
+            {segments.filter(segment => segment.length > 1).map(segment =>
+              <Curve key={segment[0].index} points={segment} type={type} layout="horizontal" baseLine={plotHeight}
+                transform={`scale(0.001 ${1 / plotHeight})`} />)}
+          </clipPath>
+        </defs>}
+        <g className="asset-trend-series">
+          {dots && <rect width="100%" height="100%" clipPath={`url(#${id}-area)`} fill={`url(#${id})`} />}
+          <svg viewBox={`0 0 1000 ${plotHeight}`} preserveAspectRatio="none" overflow="visible">
+            {segments.filter(segment => segment.length > 1).map(segment =>
+              <Curve key={segment[0].index} points={segment} layout="horizontal" type={type}
+                stroke="var(--trend-ink, var(--display))" strokeWidth={2} strokeLinecap="round"
+                strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />)}
+          </svg>
+          {breakOnMissing && segments.filter(segment => segment.length === 1 && (segment[0] !== last || !marker))
+            .map(([point]) => <circle key={point.index} cx={`${point.x / 10}%`} cy={point.y} r={3}
+              fill="var(--surface)" stroke="var(--trend-ink, var(--display))" />)}
+          {marker && <circle cx={`${last.x / 10}%`} cy={last.y} r={5}
+            fill="var(--surface)" stroke="var(--trend-ink, var(--display))" strokeWidth={2.4} />}
+        </g>
       </svg>
     </div>
   );
