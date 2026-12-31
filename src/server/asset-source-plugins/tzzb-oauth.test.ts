@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  finishGrant, ReadSession, validateIntrospection, type Grant, type SessionDeps,
+  finishGrant, ReadSession, startGrant, validateIntrospection, type Grant, type SessionDeps,
 } from "../../../plugins/tzzb/src/oauth";
 import { AuthorizationError, QueryError } from "../../../plugins/tzzb/src/errors";
 import { issuer } from "../../../plugins/tzzb/src/mcp";
@@ -143,7 +143,7 @@ test("首次授权在 MCP 验证通过后才保存，连接失败则撤销且不
       return original(url, init);
     };
     const outcome = await finishGrant(grant(), "code", new AbortController().signal, {
-      beforeExchange: async () => { events.push("marker"); },
+      renewable: false, checkOwner: async () => {}, beforeExchange: async () => { events.push("marker"); },
       save: async value => {
         events.push("save");
         assert.deepEqual(value, { ...credentials(), refresh: null, refreshUntil: null });
@@ -217,7 +217,7 @@ test("有效刷新授权续期后先持久化新凭证，再验证 MCP 连接", 
   assert.equal(saved?.refresh, "refresh-new");
 });
 
-test("刷新请求结果未确认时撤销新令牌且不再验证连接", async () => {
+test("轮换保存失败时撤销新令牌，旧续期凭据仍有效则要求核对撤销", async () => {
   let probeCalls = 0;
   let revoked = false;
   const fetcher = baseFetch({
@@ -233,7 +233,7 @@ test("刷新请求结果未确认时撤销新令牌且不再验证连接", async
     throw new Error("storage failed");
   });
   assert.ok("issue" in result);
-  assert.equal(result.issue, "reauthorize");
+  assert.equal(result.issue, "revokeLocal");
   assert.equal(probeCalls, 0);
 });
 
@@ -301,4 +301,172 @@ test("刷新令牌轮换失败后不重放可能已消耗的刷新令牌", async
   const callsAfterFailure = tokenCalls;
   await session.check(new AbortController().signal);
   assert.equal(tokenCalls, callsAfterFailure);
+});
+
+test("网页注册仅按用户选择申请续期，限定只读、资源与 PKCE，拒绝授权类型或范围不符", async t => {
+  const redirect = grant().redirectUri;
+  let override: Record<string, unknown> = {};
+  let requested: unknown;
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (String(url).endsWith(".well-known/oauth-authorization-server")) return json(metadata);
+    assert.equal(String(url), metadata.registration_endpoint);
+    const registration = JSON.parse(String(init.body));
+    requested = registration.grant_types;
+    assert.equal(registration.scope, "tools.read");
+    return json({ ...registration, client_id: "mock-client", client_secret: "mock-secret", ...override }, 201);
+  });
+  for (const renewable of [false, true]) {
+    const mode = { renewable, checkOwner: async () => {}, beforeExchange: async () => {}, save: async () => {} };
+    const start = () => startGrant(redirect, new AbortController().signal, mode);
+    override = {};
+    const { authorizationUrl } = await start();
+    assert.deepEqual(requested, renewable ? ["authorization_code", "refresh_token"] : ["authorization_code"]);
+    assert.equal(authorizationUrl.searchParams.get("scope"), "tools.read");
+    assert.equal(authorizationUrl.searchParams.get("resource"), issuer + "mcp");
+    assert.equal(authorizationUrl.searchParams.get("code_challenge_method"), "S256");
+    override = { scope: "tools.read tools.write" };
+    await assert.rejects(start);
+    override = { grant_types: renewable ? ["authorization_code"] : ["authorization_code", "refresh_token"] };
+    await assert.rejects(start);
+  }
+});
+
+test("持续只读必须独立确认续期权限和截止时间，失败撤销且不向网页泄露凭据", async () => {
+  for (const scenario of ["valid", "missing", "invalid", "broader", "expired", "no-expiry", "absent", "same"]) {
+    const revoked = new Set<string>();
+    const original = baseFetch({ active: token => !revoked.has(token) });
+    const fetcher: typeof fetch = async (url, init) => {
+      const token = (init?.body as URLSearchParams)?.get("token");
+      if (String(url).endsWith("/token") && (scenario === "absent" || scenario === "same")) {
+        return json({ access_token: "access-old", token_type: "Bearer", scope: "tools.read",
+          refresh_token: scenario === "same" ? "access-old" : undefined });
+      }
+      if (String(url).endsWith("/revoke")) revoked.add(token!);
+      if (String(url).endsWith("/introspect") && token === "refresh-old" && !revoked.has(token)) {
+        const scope = scenario === "missing" ? undefined : scenario === "invalid" ? null :
+          scenario === "broader" ? "tools.read tools.write" : "tools.read";
+        const exp = scenario === "no-expiry" ? undefined : now / 1000 + (scenario === "expired" ? 0 : 12345);
+        return json({ active: true, scope, exp });
+      }
+      return original(url, init);
+    };
+    const events: string[] = [];
+    const outcome = await finishGrant(grant(), "code", new AbortController().signal, {
+      renewable: true, checkOwner: async () => {}, beforeExchange: async () => { events.push("marker"); },
+      save: async value => {
+        assert.equal(value.refreshUntil, now + 12345000);
+        events.push("save");
+      },
+    }, deps(fetcher, async () => { events.push("probe"); }));
+    assert.doesNotMatch(JSON.stringify(outcome), /access-old|refresh-old|Basic client/);
+    assert.equal(outcome.ok, scenario === "valid", scenario);
+    assert.deepEqual(events, outcome.ok ? ["marker", "probe", "save"] : ["marker"]);
+    if (!outcome.ok) {
+      assert.ok(revoked.has("access-old"));
+      if (scenario !== "absent" && scenario !== "same") assert.ok(revoked.has("refresh-old"));
+    }
+    if (scenario === "missing") assert.deepEqual(outcome.diagnostic, { stage: "refresh", category: "scopeMissing" });
+  }
+});
+
+test("续期前、换发后都要求独立只读证明，已过期授权不触发兑换", async () => {
+  for (const scenario of ["expired", "alias", "missing-before", "broad-before", "missing-after", "broad-access", "empty-scope", "retained"]) {
+    const saved = credentials();
+    if (scenario === "expired") saved.refreshUntil = now;
+    if (scenario === "alias") saved.refresh = saved.access;
+    const revoked = new Set<string>();
+    let exchanges = 0;
+    const original = baseFetch({ active: token => token !== saved.access && !revoked.has(token),
+      tokenResponse: body => {
+        exchanges++;
+        assert.equal(body.get("scope"), "tools.read");
+        assert.equal(body.get("resource"), issuer + "mcp");
+        return json({ access_token: "access-new", token_type: "Bearer",
+          scope: scenario === "empty-scope" ? "" : undefined,
+          refresh_token: scenario === "retained" ? undefined : "refresh-new" });
+      } });
+    const fetcher: typeof fetch = async (url, init) => {
+      const token = (init?.body as URLSearchParams)?.get("token");
+      if (String(url).endsWith("/revoke")) revoked.add(token!);
+      if (String(url).endsWith("/introspect") && token && !revoked.has(token)) {
+        if ((token === "refresh-old" && scenario.endsWith("-before")) ||
+            (token === "refresh-new" && scenario === "missing-after") ||
+            (token === "access-new" && scenario === "broad-access")) {
+          return json({ active: true, exp: now / 1000 + 100,
+            scope: scenario.startsWith("missing") ? undefined : "tools.read tools.write" });
+        }
+      }
+      return original(url, init);
+    };
+    const events: string[] = [];
+    const session = ReadSession.restore(saved, deps(fetcher, async () => { events.push("probe"); }));
+    const result = await session.verifyConnection(saved, new AbortController().signal,
+      async () => { events.push("marker"); }, async value => {
+        assert.equal(value.refresh, "refresh-old");
+        events.push("save");
+      });
+    const blocked = scenario === "expired" || scenario === "alias" || scenario.endsWith("-before");
+    assert.equal(exchanges, blocked ? 0 : 1, scenario);
+    assert.deepEqual(events, blocked ? [] : scenario === "retained" ? ["marker", "save", "probe"] : ["marker"]);
+    if (scenario === "missing-before") assert.deepEqual(result, { issue: "refreshScope" });
+    if (!blocked && scenario !== "retained") assert.deepEqual([...revoked], ["refresh-new", "access-new"]);
+    assert.equal("verified" in result, scenario === "retained");
+  }
+});
+
+test("轮换后旧值仍有效或无法确认时，保存新凭据并保留撤销待核对标记", async () => {
+  for (const prior of ["active", "unavailable", "inactive"]) {
+    let rotated = false;
+    const original = baseFetch({ active: token => token !== "access-old" });
+    const fetcher: typeof fetch = async (url, init) => {
+      if (String(url).endsWith("/token")) rotated = true;
+      if (rotated && String(url).endsWith("/introspect") && (init?.body as URLSearchParams).get("token") === "refresh-old") {
+        return prior === "unavailable" ? json({}, 503) : json({ active: prior === "active" });
+      }
+      return original(url, init);
+    };
+    const saved = credentials();
+    const session = ReadSession.restore(saved, deps(fetcher, async () => {}));
+    let warning: boolean | undefined;
+    const result = await session.verifyConnection(saved, new AbortController().signal, async () => {},
+      async (_value, unconfirmed) => { warning = unconfirmed; });
+    assert.deepEqual(result, { verified: true });
+    assert.equal(warning, prior !== "inactive");
+  }
+});
+
+test("首次兑换后会话失效时撤销授权，不初始化 MCP 或保存", async () => {
+  const revoked = new Set<string>();
+  const original = baseFetch({ active: token => !revoked.has(token) });
+  const events: string[] = [];
+  const outcome = await finishGrant(grant(), "code", new AbortController().signal, {
+    renewable: true, beforeExchange: async () => {},
+    checkOwner: async () => { events.push("check"); throw new Error("expired"); },
+    save: async () => { events.push("save"); },
+  }, deps(async (url, init) => {
+    if (String(url).endsWith("/revoke")) revoked.add((init?.body as URLSearchParams).get("token")!);
+    return original(url, init);
+  }, async () => { events.push("probe"); }));
+  assert.equal(outcome.ok, false);
+  assert.deepEqual(events, ["check"]);
+  assert.deepEqual([...revoked], ["refresh-old", "access-old"]);
+});
+
+test("观察模式轮换后权限异常，不能仅凭新凭据已撤销就报告完成", async () => {
+  const revoked = new Set<string>();
+  let expired = false;
+  const original = baseFetch({
+    active: token => !revoked.has(token) && (!expired || token !== "access-old"),
+    tokenResponse: () => json({ access_token: "access-new", refresh_token: "refresh-new", token_type: "Bearer", scope: "" }),
+  });
+  const session = new ReadSession(grant(), deps(async (url, init) => {
+    if (String(url).endsWith("/revoke")) revoked.add((init?.body as URLSearchParams).get("token")!);
+    return original(url, init);
+  }, async () => {}));
+  const signal = new AbortController().signal;
+  await session.open(grant(), "code", signal, []);
+  expired = true;
+  assert.equal((await session.check(signal)).ok, false);
+  assert.equal((await session.close()).ok, false);
+  assert.deepEqual([...revoked], ["refresh-new", "access-new"]);
 });

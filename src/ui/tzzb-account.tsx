@@ -7,6 +7,7 @@ import { portfolioReturn } from "./portfolio-navigation";
 import { SourceLifecycleActions } from "./source-lifecycle-actions";
 import { useAssetSourceCommand } from "./asset-source-command";
 import { VibeStatusTag } from "./vibe/vibe-data-instrument";
+import { VibeCheckbox } from "./vibe/vibe-choice-control";
 import { VibeDialog } from "./vibe/vibe-dialog";
 import { tzzbHref } from "./tzzb-overview";
 import { useTzzbConnection } from "./tzzb-connection";
@@ -51,7 +52,7 @@ function authorizationMessage(error: Extract<Connection["state"], { phase: "erro
   const { issue, diagnostic } = error;
   if (issue === "revokeLocal" || diagnostic?.stage !== "refresh") return previewIssues[issue];
   if (diagnostic.category === "scopeMissing") {
-    return "同花顺未返回续期权限范围，未保存本次授权。请重新申请短期只读授权。";
+    return "同花顺未返回续期权限范围，未保存本次授权。请取消勾选「允许自动续期」后重新授权。";
   }
   if (diagnostic.category === "unexpected") {
     return "本次未申请续期，但同花顺返回了续期凭据。已停止连接，请核对已授权应用。";
@@ -65,7 +66,7 @@ function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connec
   if (progress) return <section className="slim-section tzzb-details"><AuthorizationProgress connection={connection} /></section>;
   return <>
     {status.previousRevocationUnconfirmed &&
-      <VibeNotice role="alert" tone="warning">此前授权的撤销结果未确认。请核对多余授权，保留当前连接。<CheckAuthorizedApps /></VibeNotice>}
+      <VibeNotice role="alert" tone="warning">未确认旧凭据是否失效。请核对同花顺的已授权应用，如有疑虑请撤回对应授权并重新连接。<CheckAuthorizedApps /></VibeNotice>}
     {issue && connection.pending !== "verify" && (authorization?.phase !== "error" || authorization.issue !== issue) &&
       <VibeNotice role="alert" tone="warning">{previewIssues[issue]}
       {issue === "revokeLocal" && <CheckAuthorizedApps />}
@@ -84,19 +85,30 @@ function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connec
   </>;
 }
 
-function grantNotice(renewable: boolean) {
-  return "授权在本机加密保存。" + (renewable
-    ? "仅在验证连接时按需刷新访问令牌，授权到期后需重新确认。"
-    : "本次仅申请短期只读授权，到期后需重新授权。");
+function GrantChoice({ allowed, renewable, onChange, disabled }: {
+  allowed: boolean; renewable: boolean; onChange: (value: boolean) => void; disabled: boolean;
+}) {
+  return <>
+    {allowed && <label className="slim-row">
+      <VibeCheckbox checked={renewable} disabled={disabled} onCheckedChange={value => onChange(value === true)} />
+      允许自动续期
+    </label>}
+    <p>{renewable
+      ? "在本机加密保存续期凭据，仅在验证或同步时按需换取只读访问权限。同花顺说明授权有效期为 30 天，实际以返回的到期时间为准。"
+      : "仅在本机加密保存短期只读授权，通常约 5 分钟后需重新授权。"}</p>
+  </>;
 }
 
 type Props = TzzbSetupData & { from?: string };
 
-function TzzbSetup({ connection, back }: {
+function TzzbSetup({ connection, back, allowRenewal }: {
+  allowRenewal: boolean;
   connection: Connection;
   back: React.ReactNode;
 }) {
   const { state, start, clear, perform, pending, progress } = connection;
+  const [optIn, setOptIn] = useState(false);
+  const renewable = allowRenewal && optIn;
   const [confirming, setConfirming] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const diagnostic = state.phase === "error" ? state.diagnostic : undefined;
@@ -120,7 +132,7 @@ function TzzbSetup({ connection, back }: {
         {confirming ? <>
           <p>请在 5 分钟内完成授权。在同花顺官网核对应用名 <strong>{tzzbClientName}</strong>，确认「仅限读取」后点「同意并连接」。</p>
           <p>同花顺的只读授权覆盖电脑端全部已同步数据。KanBan 将同步各账户余额、持仓和来源日期，加密保存在本机，在来源管理、资产页和总览独立展示，不计入组合。</p>
-          <p>{grantNotice(false)}</p>
+          <GrantChoice allowed={allowRenewal} renewable={renewable} onChange={setOptIn} disabled={!!pending || !!progress} />
         </> : <TzzbInstructions />}
         {state.phase === "error" && <VibeNotice
           role="alert"
@@ -134,11 +146,11 @@ function TzzbSetup({ connection, back }: {
         {progress ? <AuthorizationProgress connection={connection} /> :
           <div className="asset-source-flow__actions">
             {confirming ? <VibeButton type="button" variant="text" disabled={!!pending}
-              onClick={() => { setConfirming(false); clear(); }}>上一步</VibeButton> : back}
+              onClick={() => { setConfirming(false); setOptIn(false); clear(); }}>上一步</VibeButton> : back}
             {recheck ? <VibeButton type="button" disabled={!!pending} onClick={() => void perform("status")}>重新检查连接</VibeButton> :
               confirming ? <VibeButton type="button" variant="primary" disabled={!!pending}
-                data-agent-confirm="保存短期只读授权并同步账户资产"
-                onClick={start}>
+                data-agent-confirm={renewable ? "保存可续期只读授权并同步账户资产" : "保存短期只读授权并同步账户资产"}
+                onClick={() => start(renewable)}>
                 授权并连接<VibeIcon name="arrow-up-right" />
               </VibeButton> : <VibeButton type="button" variant="primary" disabled={!!pending}
                 onClick={() => setConfirming(true)}>下一步<VibeIcon name="arrow-right" /></VibeButton>}
@@ -148,10 +160,12 @@ function TzzbSetup({ connection, back }: {
   );
 }
 
-export function TzzbConnection({ status: initial, from }: Props) {
+export function TzzbConnection({ status: initial, allowRenewal, from }: Props) {
   const connection = useTzzbConnection(initial);
   const { state, pending, perform } = connection;
   const [renew, setRenew] = useState<string>();
+  const [optIn, setOptIn] = useState(false);
+  const renewable = allowRenewal && optIn;
   const params = useSearchParams();
   const operation = useAssetSourceCommand({
     revision: state.phase === "connected" ? state.status.revision ?? "" : "",
@@ -163,7 +177,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
     : from === "sources" ? { href: "/asset-sources", label: "返回来源管理" }
     : from === "assets" ? { href: portfolioReturn(params.get("returnTo"), tzzbHref), label: "返回账户详情" }
     : { href: "/settings?view=plugins", label: "返回插件市场" };
-  if (state.phase !== "connected") return <TzzbSetup connection={connection}
+  if (state.phase !== "connected") return <TzzbSetup connection={connection} allowRenewal={allowRenewal}
     back={<VibeLink href={backLink.href} variant="text">{backLink.label}</VibeLink>} />;
 
   const { status } = state;
@@ -206,13 +220,14 @@ export function TzzbConnection({ status: initial, from }: Props) {
               <ConnectionFeedback status={status} connection={connection} />
               <dl>
                 <div><dt>只读权限</dt><dd>账户读取，持仓读取</dd></div>
+                <div><dt>授权方式</dt><dd>{status.refreshUntil ? "可续期只读" : "短期只读"}</dd></div>
                 {status.lastVerifiedAt && <div><dt>上次验证通过</dt><dd>{time(status.lastVerifiedAt)}</dd></div>}
                 {status.renewedAt && <div><dt>访问令牌刷新</dt><dd>{time(status.renewedAt)}</dd></div>}
                 {deadline && <div><dt>授权到期时间</dt><dd>{time(deadline)}</dd></div>}
               </dl>
               {!connection.progress && <div className="asset-source-detail__metadata-actions">
                 <VibeButton type="button" variant="outline" disabled={working || status.issue === "revokeLocal" || status.issue === "storage"}
-                  onClick={() => setRenew(status.revision)}>重新授权<VibeIcon name="arrow-up-right" /></VibeButton>
+                  onClick={() => { setOptIn(false); setRenew(status.revision); }}>重新授权<VibeIcon name="arrow-up-right" /></VibeButton>
                 {!status.paused && !status.snapshotInvalid && !needsAuthorization && status.issue !== "revokeLocal" && status.issue !== "storage" &&
                   <VibeButton type="button" variant="outline" aria-busy={verifying} disabled={working} onClick={() => void perform("verify")}>
                     {verifying ? "验证中…" : "验证连接"}
@@ -228,15 +243,17 @@ export function TzzbConnection({ status: initial, from }: Props) {
           deleteImpact={status.cleanupPending ? "继续移除整份授权的本机凭证并申请撤销。已移除的快照不会恢复。" : "永久删除" + scope + "的本机余额和持仓快照、连接凭证，并申请撤销授权。同花顺平台数据保留。"} />
       </div>
       {renew && renew === status.revision && <VibeDialog title="重新授权 TZZB MCP？" titleId="tzzb-reauthorize" onClose={() => setRenew(undefined)}
-        description={`请在同花顺官网核对 ${tzzbClientName} 和「仅限读取」。验证后将替换原授权和本机资产快照，重新同步全部账户。${grantNotice(false)}`}
+        description={`请在同花顺官网核对 ${tzzbClientName} 和「仅限读取」。验证后将替换原授权和本机资产快照，重新同步全部账户。`}
         actions={<>
           <VibeButton type="button" variant="text" onClick={() => setRenew(undefined)}>取消</VibeButton>
           <VibeButton type="button" variant="primary" disabled={working}
-            data-agent-confirm="以短期只读授权替换原授权"
-            onClick={() => { connection.start(); setRenew(undefined); }}>
+            data-agent-confirm={renewable ? "以可续期只读授权替换原授权" : "以短期只读授权替换原授权"}
+            onClick={() => { connection.start(renewable); setRenew(undefined); }}>
             前往授权<VibeIcon name="arrow-up-right" />
           </VibeButton>
-        </>} />}
+        </>}>
+        <GrantChoice allowed={allowRenewal} renewable={renewable} onChange={setOptIn} disabled={working} />
+      </VibeDialog>}
     </>
   );
 }

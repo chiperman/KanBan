@@ -94,8 +94,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     if (route === begin && !started && (web ? request.method === "GET" :
       request.method === "POST" && request.headers.origin === origin)) {
       started = true;
-      const grantMode = web ? "web" : retain ? "observe" : "preview";
-      void startGrant(origin + "/callback", signal, grantMode).then(value => {
+      void startGrant(origin + "/callback", signal, mode).then(value => {
         grant = value;
         redirect(response, value.authorizationUrl.href);
       }).catch(error => {

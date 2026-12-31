@@ -6,7 +6,7 @@ import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials
 import { hasTzzbSource, needsTzzbAuthorization, type TzzbLifecycleAction, type TzzbAuthorization, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
-import { allowsSavedTzzbGrant, localTzzbSite } from "./tzzb-access";
+import { allowsSavedTzzbGrant, allowsTzzbRenewal, localTzzbSite } from "./tzzb-access";
 import { connectTzzb, disconnectTzzb, readTzzb } from "./tzzb-client";
 import { storedAssets, tzzbAssets } from "@/shared/tzzb-assets";
 
@@ -139,7 +139,7 @@ class LocalTzzbSync {
     return status;
   }
 
-  async connect(signal: AbortSignal, send: (event: TzzbEvent) => void, action: TzzbAuthorization,
+  async connect(signal: AbortSignal, send: (event: TzzbEvent) => void, action: TzzbAuthorization, renewable: boolean,
     authorized: () => boolean, revision: string | null): Promise<TzzbEvent> {
     await this.ready;
     const replacing = action === "reauthorize";
@@ -154,7 +154,7 @@ class LocalTzzbSync {
       const previous = stored === notice ? null : stored;
       if (previous && this.digest(previous) !== this.runtime.digest) return { phase: "error", issue: "consent" };
       if (!!previous !== replacing || previous?.phase === "disconnecting") return { phase: "error", issue: "busy" };
-      const canCommit = () => !signal.aborted && authorized();
+      const canCommit = () => !signal.aborted && authorized() && (!renewable || allowsTzzbRenewal());
       // A crash after issuance must leave a warning without displacing the old connection.
       const marker: Stored = previous ? { ...previous, previousRevocationUnconfirmed: true } : notice;
       let exchanging = false;
@@ -163,7 +163,7 @@ class LocalTzzbSync {
         await this.persist(stored, marker, canCommit);
         exchanging = true;
       };
-      const failure = await connectTzzb(signal, send, beforeExchange, async credentials => {
+      const failure = await connectTzzb(signal, send, renewable, canCommit, beforeExchange, async credentials => {
         if (!exchanging || saved || !canCommit()) throw new Error();
         // Persist the warning before revocation so interruption cannot hide it.
         const grant: Grant = { credentials, phase: "active", renewedAt: null,
@@ -230,32 +230,35 @@ class LocalTzzbSync {
     const saved = await this.load();
     if (!saved) { this.runtime.state = empty(); return false; }
     if (saved === notice || saved.phase !== "active" || !authorized()) return false;
-    if (!allowsSavedTzzbGrant(saved.credentials.refresh)) {
+    if (saved.credentials.access === saved.credentials.refresh || !allowsSavedTzzbGrant(saved.credentials.refresh)) {
       this.state.issue = "reauthorize";
       return false;
     }
     this.state.lastAttemptAt = Date.now();
     let current = saved;
-    const replace = async (next: Grant) => {
-      await this.commit(current, next);
+    const canRead = () => authorized() && allowsSavedTzzbGrant(current.credentials.refresh);
+    const replace = async (next: Grant, canCommit?: () => boolean) => {
+      await this.commit(current, next, canCommit);
       current = next;
     };
     try {
       const result = await readTzzb(action, saved.credentials, async () => {
-        if (!authorized() || current.phase !== "active") throw new Error();
+        if (!canRead() || current.phase !== "active") throw new Error();
         // Persist the in-flight marker before the POST. A crash must not
         // cause a possibly consumed rotating refresh token to be replayed.
-        await replace({ ...current, phase: "renewing" });
-      }, async credentials => {
-        if (current.phase !== "renewing" || !credentials.refresh ||
+        await replace({ ...current, phase: "renewing" }, canRead);
+      }, async (credentials, priorUnconfirmed) => {
+        if (current.phase !== "renewing" || !credentials.refresh || credentials.access === credentials.refresh ||
           credentials.clientId !== saved.credentials.clientId || credentials.auth !== saved.credentials.auth) throw new Error();
-        await replace({ ...current, credentials, renewedAt: Date.now(), phase: "active" });
-      }, authorized, storedAssets.optional().parse(saved.assets));
+        // Once sent, persist the rotation even if the owner left. MCP requires a fresh check.
+        await replace({ ...current, credentials, renewedAt: Date.now(), phase: "active",
+          previousRevocationUnconfirmed: priorUnconfirmed || current.previousRevocationUnconfirmed });
+      }, canRead, storedAssets.optional().parse(saved.assets));
       if (typeof result !== "string") {
         const completed = Date.now();
-        if (current.phase !== "active" || !authorized() ||
+        if (current.phase !== "active" || !canRead() ||
           (current.credentials.refreshUntil ?? current.credentials.validUntil) <= completed) return false;
-        if (result) await this.commit(current, { ...current, assets: result }, authorized);
+        if (result) await this.commit(current, { ...current, assets: result }, canRead);
         this.state.issue = null;
         this.state.lastVerifiedAt = completed;
         return true;

@@ -90,7 +90,7 @@ export type TzzbStatus = {
   refreshUntil: number | null;
   accessUntil?: number;
 };
-export type TzzbSetupData = { status: TzzbStatus };
+export type TzzbSetupData = { status: TzzbStatus; allowRenewal: boolean };
 export type TzzbEvent =
   | { phase: "authorize"; url: string }
   | { phase: "finishing" }
