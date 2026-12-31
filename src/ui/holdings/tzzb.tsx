@@ -7,7 +7,6 @@ import { accountDetails, Details, holdingDetails, tzzbName } from "../tzzb-overv
 import { VibeButton, VibeLink } from "../vibe/vibe-button";
 import { VibeIcon } from "../vibe/vibe-icon";
 
-
 export type LocalAccount = { account: TzzbAccount; title: string; notice?: string; messages: string[] };
 export type LocalPosition = {
   local: LocalAccount;
@@ -98,6 +97,7 @@ export function LocalDetail({ row, selected, today, visible, onVisit }: {
   const unit = (holding ? holding.currency : data?.currency) ?? "币种未知";
   const date = holding ? holding.date : data?.date;
   const rows = data?.holdings;
+  const showDates = rows?.some(h => h.date);
   const metrics = !visible ? [["账户总额", null]] : holding ? [
     ["持仓市值", holding.value], ["数量", holding.quantity], ["单价", holding.price],
   ] : [
@@ -133,13 +133,14 @@ export function LocalDetail({ row, selected, today, visible, onVisit }: {
       <h2>账户持仓{rows && <small>{rows.length} 项</small>}</h2>
       {!rows?.length ? <p className="slim-empty">{emptyHoldings(account)}</p> :
         <div className="slim-table-wrap"><table className="slim-table">
-          <thead><tr><th>资产</th><th>数量</th><th>单价</th><th>市值</th></tr></thead>
+          <thead><tr><th>资产</th><th>数量</th><th>单价</th><th>市值</th>{showDates && <th>估值日期</th>}</tr></thead>
           <tbody>{rows.map(h => <tr key={holdingId(h)} onClick={() => onVisit(account.key, holdingId(h))}>
             <td><div className="slim-asset-name"><i /><VibeButton type="button" variant="text" size="compact">
               <strong>{h.code}</strong><small>{h.name}</small></VibeButton></div></td>
             <td className="slim-quantity">{h.quantity === null ? "—" : formatAssetQuantity(h.quantity)}</td>
             <td>{h.price === null ? "—" : <AssetFinancialValue unit={h.currency ?? "币种未知"}>{formatAssetQuantity(h.price)}</AssetFinancialValue>}</td>
             <td><LocalAmount visible value={h.value} unit={h.currency ?? "币种未知"} /></td>
+            {showDates && <td>{h.date ?? "—"}{h.date && h.date.slice(0, 10) < today && <small> · 已过期</small>}</td>}
           </tr>)}</tbody>
         </table></div>}
     </section>}

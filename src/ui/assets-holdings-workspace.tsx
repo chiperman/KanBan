@@ -114,14 +114,24 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
   const params = useSearchParams();
   const { frame, view, saved, back } = nav;
   const [mode, setMode] = useState(saved?.mode ?? "assets");
-  const [directoryQuery, setDirectoryQuery] = useState(saved?.directoryQuery ?? "");
   const directory = !view && mode === "accounts";
   const from = portfolioReturn(params.get("from"), "/assets");
   const { showSensitiveInfo: visible, currency } = useWorkbenchDisplayPreferences();
   const [selected, setSelected] = useState<string[]>(saved?.selected ?? []);
   const [category, setCategory] = useState<SourceCategory | null>(saved?.category ?? null);
-  const [query, setQuery] = useState(saved?.query ?? params.get("query") ?? "");
-  const [accountQuery, setAccountQuery] = useState(saved?.accountQuery ?? "");
+  const initialQuery = saved?.query ?? params.get("query") ?? "";
+  const [directoryQuery, setDirectoryQuery] = useState(visible ? saved?.directoryQuery ?? "" : "");
+  const [query, setQuery] = useState(visible || initialQuery === "TZZB" ? initialQuery : "");
+  const [accountQuery, setAccountQuery] = useState(visible ? saved?.accountQuery ?? "" : "");
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (wasVisible !== visible) {
+    setWasVisible(visible);
+    if (!visible) {
+      setDirectoryQuery("");
+      setAccountQuery("");
+      if (query !== "TZZB") setQuery("");
+    }
+  }
   const [small, setSmall] = useState(saved?.small ?? false);
   const [ascending, setAscending] = useState(saved?.ascending ?? false);
   const [picker, setPicker] = useState(!view && !saved && params.get("picker") === "open");
@@ -242,8 +252,10 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
         </VibeButton>}
       </div>
     </header>
+    {!combined.length && query === "TZZB" && !view && !local.length && status ?
+      <p className="slim-empty">暂无同花顺账户快照，请在<VibeLink href="/asset-sources" variant="text">来源管理</VibeLink>检查连接或同步资产。</p> :
     <HoldingsTable {...common} groups={combined} onLocal={onLocal} total={basis} account={!!source} ascending={ascending} onSort={() => setAscending(!ascending)}
-      table={holdingsTable} />
+      table={holdingsTable} />}
   </div>;
   const heading = <div className="slim-row">
     {nav.direct ? <ReturnLink href={from}/> :
@@ -278,7 +290,7 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, bookH
         </div>
         <div className="slim-actions">
           <VibeLink variant="outline" href="/asset-sources"><VibeIcon name="database" still />来源管理</VibeLink>
-          {!directory && (accounts.length > 0 || options.length > 0) && <SourceSelector sources={accounts} local={options} selected={selected} totals={totals} visible={visible}
+          {!directory && (accounts.length > 0 || options.length > 0) && <SourceSelector key={String(visible)} sources={accounts} local={options} selected={selected} totals={totals} visible={visible}
             initialOpen={picker} onVisit={onSource} onChange={ids => { setSelected(ids); setCategory(null); }} />}
           <AddSourceLink />
         </div>

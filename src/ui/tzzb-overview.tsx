@@ -113,7 +113,8 @@ const accountIssues = {
 export function snapshotNotice(status: TzzbStatus) {
   const issue = status.assets?.issue;
   if (status.issue) return previewIssues[status.issue] + " 当前显示本机快照，请在来源管理核对连接。";
-  if (issue && issue !== "partial") return listingIssues[issue] + "，显示上次快照。";
+  if (issue === "partial") return "同花顺账户目录不完整，可能有账户未列出，本次未汇总。请在来源管理重新同步。";
+  if (issue) return listingIssues[issue] + "，显示上次快照。";
 }
 
 export function accountDetails({ issue, balance }: TzzbAccount, today: string, notice?: string, includeHoldings = true) {
@@ -130,10 +131,17 @@ export function accountDetails({ issue, balance }: TzzbAccount, today: string, n
   if (!balance.confirmed) gaps.push("逐户查询未回传账号");
   if (!balance.currency) gaps.push("币种未知");
   if (balance.partial) gaps.push("持仓未能完整核对");
-  if (includeHoldings && !balance.holdings) messages.push("同花顺未提供可用的持仓明细。");
-  const missingPrices = includeHoldings && balance.holdings?.filter(row => row.price == null);
-  if (missingPrices && missingPrices.length) messages.push(missingPrices.length === 1 ?
-    (missingPrices[0].name || missingPrices[0].code) + " 缺少单价。" : missingPrices.length + " 项持仓缺少单价。");
+  if (includeHoldings) {
+    if (!balance.holdings) messages.push("同花顺未提供可用的持仓明细。");
+    const expired = balance.holdings?.filter(row => stale(row.date, today));
+    if (expired?.length) {
+      const names = expired.slice(0, 3).map(h => [h.name, h.code].filter(Boolean).join(" ")).join("、");
+      messages.push(names + (expired.length > 3 ? " 等 " + expired.length + " 项" : "") + " 持仓估值已过期。");
+    }
+    const missingPrices = balance.holdings?.filter(row => row.price === null);
+    if (missingPrices?.length) messages.push(missingPrices.length === 1 ?
+      (missingPrices[0].name || missingPrices[0].code) + " 缺少单价。" : missingPrices.length + " 项持仓缺少单价。");
+  }
   if (gaps.length) messages.push(gaps.join("，") + "，未参与账户汇总。");
   const missing = [];
   if (balance.available === null) missing.push("可用资金");
@@ -199,6 +207,9 @@ export function TzzbSourceRow({ connection }: { connection: Connection }) {
   const problem = state.phase === "error" ? state.issue : status?.issue;
   const issue = problem ? previewIssues[problem] : assets?.issue ? listingIssues[assets.issue] : null;
   const hasAccounts = !!assets?.accounts.length;
+  const incomplete = assets?.accounts.some(row => row.issue || row.balance?.partial);
+  const feedback = issue ?? (!assets ? "尚未同步" : !hasAccounts ? "未发现账户，请先在投资账本 App 同步" :
+    incomplete ? "部分账户未完整更新，请查看账户说明" : null);
   return <tr>
     <td data-label="账户"><VibeLink variant="text" className="source-directory__name" href={hasAccounts ? tzzbHref : "/asset-sources/tzzb?from=sources"} prefetch={false}>
       <SourceSymbol source={{ kind: "plugin:tzzb" }} /><span>{tzzbName}<small>{assets ? assets.accounts.length + " 个账户" : "投资账本"}</small></span>
@@ -206,7 +217,7 @@ export function TzzbSourceRow({ connection }: { connection: Connection }) {
     <td data-label="数据来源">MCP<small>按需同步 · 只读</small></td>
     <td data-label="连接状态"><VibeStatusTag tone={issue ? "warning" : "muted"}>
       {status ? tzzbEntry(status).label : "连接异常"}</VibeStatusTag>
-      <small role="status">{issue ?? (!assets ? "尚未同步" : !hasAccounts && "未发现账户，请先在投资账本 App 同步")}</small></td>
+      <small role="status">{feedback}</small></td>
     <td data-label="账户总额">{hasAccounts ? <VibeLink variant="text" href={tzzbHref} prefetch={false}>按原币查看</VibeLink> : "—"}
       <small>未计入组合</small></td>
     <td data-label="变动金额">—</td>

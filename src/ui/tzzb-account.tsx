@@ -167,9 +167,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
       <section className="asset-source-flow__panel">
         <h2 role="status" aria-atomic="true">{heading}</h2>
         <ConnectionFeedback status={status} connection={connection} />
-        <p>{status.assets?.accounts.length ?
-          <VibeLink href="/assets?query=TZZB" variant="text" prefetch={false}>查看持仓</VibeLink> :
-          <VibeLink href="/asset-sources" variant="text">前往来源管理同步</VibeLink>} {!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
+        <p><VibeLink href="/assets?query=TZZB" variant="text" prefetch={false}>查看持仓</VibeLink> {!needsAuthorization && grantNotice(status.refreshUntil !== null)}</p>
         {status.lastVerifiedAt && <p>上次验证通过 {time(status.lastVerifiedAt)}</p>}
         {status.renewedAt && <p>访问令牌刷新于 {time(status.renewedAt)}</p>}
         {deadline && <p>授权到期时间 {time(deadline)}</p>}
