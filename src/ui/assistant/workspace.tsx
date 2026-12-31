@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog, DialogContent } from "@ui-sdk/react/dialog";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -38,7 +39,9 @@ function Icon({ label, name, act }: { label: string; name: VibeIconName; act(): 
   </VibeButton>;
 }
 
-export function Assistant() {
+type ModalProps = { onModalChange(active: boolean): void };
+
+export function Assistant({ onModalChange }: ModalProps) {
   const { showSensitiveInfo: visible } = useWorkbenchDisplayPreferences();
   const [started, start] = useState(false);
   const [open, show] = useState(false);
@@ -65,11 +68,11 @@ export function Assistant() {
       <VibeButton onClick={() => { fail(""); start(true); }}>重新读取</VibeButton>
       <VibeButton variant="text" onClick={close}>关闭</VibeButton>
     </div>}
-    {started && <Session open={open && visible} close={close} denied={message => { start(false); fail(message); }} />}
+    {started && <Session onModalChange={onModalChange} open={open && visible} close={close} denied={message => { start(false); fail(message); }} />}
   </>;
 }
 
-function Session({ open, close, denied }: { open: boolean; close(): void; denied(message: string): void }) {
+function Session({ open, close, denied, onModalChange }: ModalProps & { open: boolean; close(): void; denied(message: string): void }) {
   const [state, update] = useState<AssistantState>();
   const { currency, toggleSensitiveInfo } = useWorkbenchDisplayPreferences();
   const { dataChanged } = useAssetRefresh();
@@ -90,6 +93,12 @@ function Session({ open, close, denied }: { open: boolean; close(): void; denied
   const turns = state?.turns.filter(t => t.thread === id).sort((a,b) => a.at.localeCompare(b.at)) ?? [];
   const reading = thread?.reading ?? turns.at(-1);
   const busy = !!pending;
+  const modal = open && (expanded || !!pane);
+  useLayoutEffect(() => {
+    if (!modal) return;
+    onModalChange(true);
+    return () => onModalChange(false);
+  }, [modal, onModalChange]);
 
   useEffect(() => {
     const c = new AbortController();
@@ -194,8 +203,7 @@ function Session({ open, close, denied }: { open: boolean; close(): void; denied
     {pane === "briefs" && <Briefs {...tools} />}
     {pane === "journal" && <Journal {...tools} entry={entry} change={entry => patch({ entry })} recorded={dataChanged} />}
   </aside>;
-  return <div className="ap-preview aa-owner" data-mode={expanded ? "expanded" : "float"}>
-    <section ref={panel} className="ap-panel" tabIndex={-1} aria-label="资产助手" data-split={expanded} data-chart={chart}
+  const content = <section ref={panel} className="ap-panel" tabIndex={-1} aria-label="资产助手" data-split={expanded} data-chart={chart}
       onKeyDown={e => {
         if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing ||
           e.currentTarget.querySelector('[aria-expanded="true"][aria-haspopup]')) return;
@@ -203,7 +211,7 @@ function Session({ open, close, denied }: { open: boolean; close(): void; denied
         else if (expanded) { expand(false); mobileChart(false); }
         else close();
       }}>
-      <section className="ap-chat" inert={!!pane}>
+      <section className="ap-chat" inert={!!pane} aria-hidden={!!pane || undefined}>
         <header className="ap-chat-head">
           <h2>资产助手</h2>
           <div className="ap-tools">
@@ -271,7 +279,7 @@ function Session({ open, close, denied }: { open: boolean; close(): void; denied
               name={model.name} disabled={busy || !!valid || !thread.text.trim()} send={sendQuestion} />}
           </div>
         </div>
-        {expanded && <section className="ap-analysis" aria-label="分析">
+        {expanded && <section className="ap-analysis" inert={!!pane} aria-hidden={!!pane || undefined} aria-label="分析">
           <div className="ap-row ap-section"><h2>数据分析</h2>
             <VibeButton className="aa-mobile" size="compact" onClick={() => mobileChart(false)}>返回对话</VibeButton>
           </div>
@@ -283,8 +291,15 @@ function Session({ open, close, denied }: { open: boolean; close(): void; denied
         </section>}
       </section>
       {drawer && <><div aria-hidden="true" className="ap-scrim" onClick={() => setPane(null)} />{drawer}</>}
-    </section>
-  </div>;
+    </section>;
+  if (!expanded && !pane) return <div className="ap-preview aa-owner" data-mode="float">{content}</div>;
+  return <Dialog defaultOpen modal dismissible={false}>
+    <DialogContent className="ap-preview aa-owner" data-mode={expanded ? "expanded" : "float"}
+      aria-label={pane ? "助手工具" : "资产助手"} finalFocus={() => panel.current}
+      initialFocus={() => panel.current?.querySelector<HTMLElement>(".ap-drawer button") ?? panel.current}>
+      {content}
+    </DialogContent>
+  </Dialog>;
 }
 
 function Consent({ name, disabled, send }: {

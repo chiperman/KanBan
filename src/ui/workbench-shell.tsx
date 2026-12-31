@@ -207,7 +207,9 @@ export function WorkbenchShell({
 }) {
   const { register, reload } = useAssetRefreshLifecycle();
   const pathname = usePathname();
-  const portfolioPage = portfolioToolbar || ["/", "/assets", "/performance", "/asset-sources"].includes(pathname);
+  const assistantPage = ["/", "/assets", "/performance", "/asset-sources"].includes(pathname);
+  const portfolioPage = portfolioToolbar || assistantPage;
+  const [assistantModal, setAssistantModal] = useState(false);
   const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const [desktop, setDesktop] = useState(false);
   useLayoutEffect(() => {
@@ -260,9 +262,10 @@ export function WorkbenchShell({
 
   return (
     <div className="workbench-shell" data-portfolio={portfolioPage || undefined} data-testid="workbench-shell">
-      <a className="skip-link" href="#main-content">跳到主要内容</a>
-      {portfolioPage && <Assistant />}
+      <a className="skip-link" href="#main-content" inert={assistantModal} aria-hidden={assistantModal || undefined}>跳到主要内容</a>
+      {assistantPage && <Assistant onModalChange={setAssistantModal} />}
       <aside
+        inert={assistantModal} aria-hidden={assistantModal || undefined}
         aria-label="工作台导航与工具"
         className="workbench-sidebar"
         data-testid="workbench-sidebar"
@@ -287,7 +290,7 @@ export function WorkbenchShell({
         </div>
         <WorkbenchUtilities sources={refreshRegistration?.sources} refreshEnabled={refreshEnabled} onNavigate={setPendingHref} />
       </aside>
-      <div className="workbench-shell-content">
+      <div className="workbench-shell-content" inert={assistantModal} aria-hidden={assistantModal || undefined}>
         <AssetRefreshAvailabilityProvider sources={refreshRegistration?.sources}>
           <WorkbenchActionSlot.Provider value={portfolioPage && desktop ? actionSlot : null}>
             {children}
@@ -296,6 +299,7 @@ export function WorkbenchShell({
       </div>
       <nav
         aria-label="工作台主导航"
+        inert={assistantModal} aria-hidden={assistantModal || undefined}
         className="workbench-navigation workbench-mobile-navigation"
         data-testid="workbench-mobile-navigation"
       >
