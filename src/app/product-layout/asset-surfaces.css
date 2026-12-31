@@ -294,6 +294,18 @@ body {
   gap: var(--vibe-space-1);
 }
 
+.asset-trend-funding-point {
+  position:absolute;
+  transform:translate(-50%, -50%);
+}
+
+.asset-trend-no-reading {
+  position:absolute;
+  inset:25% 0 auto;
+  text-align:center;
+  pointer-events:none;
+}
+
 .asset-trend-axis-tick {
   font-family: var(--f-mono);
   font-variant-numeric: tabular-nums;

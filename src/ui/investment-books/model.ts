@@ -94,9 +94,10 @@ function buildBookInferredTotals(analysis: BookAnalysis, days: readonly string[]
 
 export function buildBookValuePoints(
   analysis: BookAnalysis, days: string[], funding: ReturnType<typeof buildBookChartFunding>,
+  { includeFundingProjection = false }: { includeFundingProjection?: boolean } = {},
 ) {
   const pointMap = new Map(analysis.points.map((row) => [row.day, row]));
-  const inferredTotals = buildBookInferredTotals(analysis, days, funding.rows);
+  const inferredTotals = includeFundingProjection ? buildBookInferredTotals(analysis, days, funding.rows) : null;
   const manualOn = !analysis.book.automatic ? createManualRecordLookup(analysis.points) : null;
   const carryLimit = manualOn && createBookCarryLimit(analysis.members, analysis.scopeChanges);
   return days.map((day) => {
@@ -105,8 +106,8 @@ export function buildBookValuePoints(
     const until = previous && carryLimit?.(previous.day);
     const manual = previous && previous.total !== null && (!until || day < until) ? previous : null;
     const estimate = row?.estimate;
-    const inferred = row?.total == null && estimate === undefined && inferredTotals.has(day);
-    const amount = row?.total ?? estimate ?? manual?.total ?? inferredTotals.get(day) ?? null;
+    const inferred = row?.total == null && estimate === undefined && inferredTotals?.has(day) === true;
+    const amount = row?.total ?? estimate ?? manual?.total ?? inferredTotals?.get(day) ?? null;
     return {
       day,
       amount,

@@ -23,8 +23,8 @@ export function BookValuationChart({ analysis, history, visible, currentDay, ini
   const chart = useMemo(() => {
     const days = rangeDays(preset, currentDay, firstDay, customRange);
     const funding = buildBookChartFunding(analysis.records, history);
-    const points = buildBookValuePoints(analysis, days, funding);
-    return reporting.series(points, book.currency, false);
+    const points = buildBookValuePoints(analysis, days, funding, { includeFundingProjection: true });
+    return reporting.series(points, book.currency);
   }, [analysis, history, currentDay, preset, firstDay, customRange, book.currency, reporting]);
   const observed = useMemo(() => chart.points
     .filter(point => point.observed && point.amount != null)

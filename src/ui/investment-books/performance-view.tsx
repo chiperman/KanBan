@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { decimalCompare, decimalDivide } from "@/domain/decimal";
-import { investmentTrendValues, rangeDays } from "@/domain/investment-performance-trend";
+import { investmentReturnTrend, rangeDays } from "@/domain/investment-performance-trend";
 import type { BookRecord, InvestmentBookId } from "@/domain/investment-books";
 import { calendarPeriod, offsetDay, readInvestmentPeriod, type InvestmentIndex, type InvestmentPeriod, type Period } from "@/domain/investment-periods";
 import { DEFAULT_MARKET_BENCHMARK_SYMBOLS, type MarketBenchmarkSymbol } from "@/domain/market-benchmark";
@@ -17,6 +17,7 @@ import { VibeIcon } from "../vibe/vibe-icon";
 import { VibeSegmentedControl } from "../vibe/vibe-segmented-control";
 import { BookComposition, type FlowKind } from "./composition";
 import { buildBookChartFunding } from "./model";
+import { buildPerformanceAssetTrend } from "./performance-asset-trend";
 import { PeriodNotice, type PeriodActions } from "./period-notice";
 import { PeriodValue } from "./period-values";
 import { ReturnBalances } from "./return-balances";
@@ -117,7 +118,7 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
   const single = indexes.length === 1 ? indexes[0].ledger : undefined;
   const label = single?.book.name ?? "全部账本";
   const reporting = useBookReporting();
-  const [curve, setCurve] = useState<"return" | "profit">("return");
+  const [curve, setCurve] = useState<"return" | "assets">("return");
   const firstDay = indexes.flatMap(entry => entry.ledger.firstTrendDay ?? []).sort()[0];
   const { preset, customRange } = trendRange;
   const days = useMemo(() => rangeDays(preset, currentDay, firstDay, customRange), [preset,currentDay,firstDay,customRange]);
@@ -150,16 +151,17 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
   const today = useMemo(() => read({ start: offsetDay(currentDay, -1), end: currentDay, includeStart:false, calendar:true }),
     [read,currentDay]);
   const rate = curve === "return";
-  const chart = useMemo(() => {
-    const { currency, amounts } = investmentTrendValues(series, curve, reporting.currency);
-    const points = series.map((row, index) => {
-      const day = row.period.end;
-      const amount = amounts[index];
-      return { day, amount, events: funding.byDay.get(day), observed: row.total != null,
-        status: amount === null ? "incomplete" as const : "complete" as const };
-    });
-    return { points, currency };
-  }, [curve, series, reporting.currency, funding]);
+  const returnPoints = useMemo(() => {
+    const amounts = investmentReturnTrend(series);
+    return series.map((row, index) => ({
+      day: row.period.end, amount: amounts[index], events: funding.byDay.get(row.period.end),
+      observed: row.total != null,
+      status: amounts[index] === null ? "incomplete" as const : "complete" as const,
+    }));
+  }, [series, funding]);
+  const assets = useMemo(() => rate ? null : buildPerformanceAssetTrend(series, indexes, funding, reporting),
+    [rate, series, indexes, funding, reporting]);
+  const assetScope = single ? `${label}账本估值` : "仅投资账本合计";
   const benchmarkRows = useMemo(() => {
     const rows = past.map(({ period, total, netInvestment }) => ({ day:period.end, total, netInvestment }));
     // 年度比较也以上年末为基准，图表本身仍从元旦开始。
@@ -253,24 +255,34 @@ export function BookPerformanceView({ year, years, onYear, indexes, historical, 
         startDay={basis.start} latestDay={lastPoint?.period.end}
         comparisonInput={{ points: benchmarkRows, records, sources, visible: benchmarkVisible, combinedRatio: compare,
           latest: latestPoint, latestRatio }}
-        ariaLabel={label + (rate ? "收益率走势" : "累计收益走势")} points={chart.points} currency={chart.currency}
+        ariaLabel={label + (rate ? "收益率走势" : "总资产走势")}
+        points={assets?.points ?? returnPoints} currency={assets?.currency ?? "%"}
+        historicalSeries={assets?.historicalSeries} breakOnMissing fundingOnAxis
         tooltipDetail={rate && single ? (day, touch) => <ReturnBalances
           index={day === currentDay ? indexes[0] : historical[0]} day={day} visible={visible}
           onFunds={touch && canViewFunds(day) ? () => onFunds(basis, "all", day) : undefined} /> : undefined}
         showLineGlow={false} animateCurrencyChange={!rate} variant="source"
         lineType={single && !single.book.automatic ? "stepAfter" : "monotone"}
         formatAmount={bookMoney} isSensitiveHidden={!visible}
-        emptyMessage={rate ? "区间内暂无可计算的收益率" : "区间内暂无可计算的收益"}
-        metricControls={<VibeSegmentedControl<typeof curve> label="趋势指标" value={curve} onValueChange={setCurve}
-          options={[{value:"return",label:"收益率"},{value:"profit",label:"累计收益"}]} />}
+        emptyMessage={rate ? "区间内暂无可计算的收益率" : "区间内暂无可用账本估值"}
+        metricControls={<>
+          <VibeSegmentedControl<typeof curve> label="趋势指标" value={curve} onValueChange={setCurve}
+            options={[{value:"return",label:"收益率走势"},{value:"assets",label:"总资产走势"}]} />
+          {assets && <small className="earnings-trend-context">{assetScope} · {assets.currency}</small>}
+        </>}
         {...selection.chart}
-        onSelectDay={(day, touch) => {
-          if (canViewFunds(day) && !(touch && rate && single)) onFunds(basis, "all", day);
+        onSelectFunding={visible ? day => {
+          if (canViewFunds(day)) onFunds(basis, "all", day);
           else selection.select(day);
-        }}
+        } : undefined}
         expandedDetails={<div className="slim-actions">{selection.controls}
           <PeriodValue scheme={scheme} value={result.profit} visible={visible} currency={result.currency} /></div>}
-      />
+      >
+        {assets && (assets.note || assets.historicalSeries) &&
+          <small className="earnings-trend-note">
+            {[assets.note, assets.historicalSeries && "虚线为参考估值，仅供查看"].filter(Boolean).join(" · ")}
+          </small>}
+      </PerformanceChart>
     </section>
     {single && <BookComposition yearControl={compositionYearControl()} result={result} onFunds={kind => onFunds(result.period,kind)} visible={visible} scheme={scheme} />}
     {visible && single && historyComparison && <details className="slim-evidence">

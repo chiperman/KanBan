@@ -4,7 +4,8 @@ import { renderTrendTooltip, TrendTooltipSurface, trendTooltipRows } from "./too
 export function valuePlot(props: AssetTrendChartProps) {
   const { data, scale } = trendValues(props);
   const tooltipRows = (point: ChartDatum) => trendTooltipRows(point, props);
-  if (!scale) {
+  const fundingOnly = !scale && props.fundingOnAxis && data.some(point => point.events?.length);
+  if (!scale && !fundingOnly) {
     const reference = data.find(point => point.tooltipReference !== undefined);
     return {
       empty: reference ? (
@@ -19,7 +20,8 @@ export function valuePlot(props: AssetTrendChartProps) {
     dataKey: "value" as const,
     data,
     ariaLabel: props.ariaLabel,
-    ...scale,
+    ...(scale ?? { domain: [0, 0] as [number, number], formatValue: () => "" }),
+    emptyReading: fundingOnly ? props.emptyMessage ?? "无可用趋势" : null,
     tooltip: renderTrendTooltip(data, tooltipRows),
     values: data.map(point => point.value),
     historical: data.some(point => point.historicalValue !== null) ? {

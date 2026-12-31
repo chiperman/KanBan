@@ -105,3 +105,25 @@ export function FundingEventLegend({ points }: { points: AssetTrendChartPoint[] 
     </div>
   );
 }
+
+export function FundingAxisMarkers({ points, bounds, onSelect }: {
+  points: AssetTrendChartPoint[];
+  bounds: TrendBounds;
+  onSelect?: (day: string) => void;
+}) {
+  return points.map(({ day, events }, index) => {
+    if (!events?.length) return null;
+    const kinds = events.map(event => event.kind);
+    const label = day + " " + [...new Set(kinds)].map(kind =>
+      kind === "deposit" ? "入金" : kind === "withdrawal" ? "出金" : "期初本金").join("、");
+    const shape = <svg aria-hidden="true" width={20} height={20} viewBox="0 0 20 20">
+      <FundingEventMarker cx={10} cy={10} kinds={kinds} />
+    </svg>;
+    const style = { left: bounds.x(index), top: bounds.bottom + 8 };
+    return onSelect ?
+      <button key={day} className="asset-trend-funding-point" type="button"
+        aria-label={label} style={style} onFocus={event => event.stopPropagation()}
+        onPointerDown={event => event.stopPropagation()} onClick={() => onSelect(day)}>{shape}</button> :
+      <span key={day} aria-hidden className="asset-trend-funding-point" style={style}>{shape}</span>;
+  });
+}

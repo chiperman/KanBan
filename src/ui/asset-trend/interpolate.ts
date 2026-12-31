@@ -4,6 +4,17 @@ import { TREND_CHART_ANIMATION_DURATION } from "./shared";
 
 export type Vertex = { index: number; x: number; y: number };
 
+export function trendSegments<T extends Pick<Vertex, "index">>(points: T[], breakOnMissing: boolean) {
+  if (!breakOnMissing) return points.length ? [points] : [];
+  const segments: T[][] = [];
+  for (const point of points) {
+    const previous = segments.at(-1);
+    if (previous && previous.at(-1)!.index + 1 === point.index) previous.push(point);
+    else segments.push([point]);
+  }
+  return segments;
+}
+
 type Day = { day: string };
 
 // 日期轴立即更新。相同区间按原日期继承屏幕高度，指数覆盖范围变化也不能按顶点序号错配。
@@ -23,7 +34,7 @@ function interpolateTrend(from: Vertex[], to: Vertex[], t: number) {
   });
 }
 
-export function useTrendVertices(target: Vertex[], days?: Day[]) {
+export function useTrendVertices(target: Vertex[], days?: Day[], breakOnMissing = false) {
   const motionDuration = useMotionDuration(TREND_CHART_ANIMATION_DURATION);
   const [frame, setFrame] = useState({ points: target, days });
   // 中途切换区间时，从当前屏幕上的顶点继续。首次绘制直接显示真实曲线。
@@ -31,6 +42,15 @@ export function useTrendVertices(target: Vertex[], days?: Day[]) {
   useLayoutEffect(() => {
     const previous = current.current;
     if (previous.points === target && previous.days === days) return;
+    // 分段曲线不能在过渡帧借用旧区间的顶点，否则会跨过新缺口。
+    if (breakOnMissing && (previous.points.length !== target.length ||
+      !days || !previous.days || days.length !== previous.days.length ||
+      days.some((day, i) => day.day !== previous.days![i].day) ||
+      previous.points.some((point, i) => point.index !== target[i].index))) {
+      current.current = { points: target, days };
+      setFrame(current.current);
+      return;
+    }
     const previousDays = previous.days;
     const aligned = days && previousDays && days.length === previousDays.length &&
       days.every((point, i) => point.day === previousDays[i].day);
@@ -58,6 +78,6 @@ export function useTrendVertices(target: Vertex[], days?: Day[]) {
     }
     request = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(request);
-  }, [target, days, motionDuration]);
+  }, [target, days, motionDuration, breakOnMissing]);
   return { points: frame.points, aligned: !!frame.days };
 }
