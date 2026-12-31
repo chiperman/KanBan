@@ -6,6 +6,10 @@ import { useMotionDuration } from "../live-update-motion";
 const COUNTER_DURATION_MS = 1_200;
 const EASING_PRECISION = 1_000_000;
 
+function easeInOutCubic(progress: number): number {
+  return progress < 0.5 ? 4 * progress ** 3 : 1 - 4 * (1 - progress) ** 3;
+}
+
 interface ParsedCounterValue {
   symbol: string;
   forcePlus: boolean;
@@ -69,14 +73,15 @@ function zeroValue(style: ParsedCounterValue): ParsedCounterValue {
   return { ...style, scaledValue: 0n };
 }
 
+export type LiveCounterTransition = { key: string; durationMs: number; onValueChange?: boolean };
+
 interface LiveCounterProps {
   animate?: boolean;
   /** 同一快照内的行情等待当前动画结束，再过渡到最新值。 */
   animationKey?: string;
   paused?: boolean;
   resetKey?: string;
-  /** 键变化时立即从当前显示值过渡。 */
-  transition?: { key: string; durationMs: number };
+  transition?: LiveCounterTransition;
   value: string;
 }
 
@@ -89,6 +94,7 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
   value,
 }: LiveCounterProps) {
   const transitionKey = transition?.key;
+  const onValueChange = transition?.onValueChange ?? false;
   const durationMs = transition?.durationMs ?? COUNTER_DURATION_MS;
   const motionDuration = useMotionDuration(durationMs);
   const counterRef = useRef<ElementType>(null);
@@ -97,6 +103,7 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
   const previousTransitionKeyRef = useRef(transitionKey);
   const previousAnimationRef = useRef<{ key?: string; animate: boolean } | null>(null);
   const cancelAnimationRef = useRef<(() => void) | null>(null);
+  const animationWindowRef = useRef<{ start: number; end: number } | null>(null);
   const latestValueRef = useRef(value);
   // 文本由计数器管理，避免 React 在行情到达时覆盖正在播放的帧。
   const initialValueRef = useRef(value);
@@ -108,9 +115,13 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
     const duration = motionDuration.current;
     const target = parseCounterValue(value);
     latestValueRef.current = value;
+    const keyChanged = transitionKey !== previousTransitionKeyRef.current;
+    const inFlight = cancelAnimationRef.current !== null;
+    // 同币种连续更新只替换目标，沿用本轮结束时间。
+    const previousWindow = onValueChange && !keyChanged && inFlight ? animationWindowRef.current : null;
     const shouldAnimate = animate && (
-      transitionKey === undefined || transitionKey !== previousTransitionKeyRef.current ||
-      cancelAnimationRef.current !== null
+      transitionKey === undefined || keyChanged || inFlight ||
+      (onValueChange && renderedValueRef.current !== null)
     );
     previousTransitionKeyRef.current = transitionKey;
     const sameBatch = animationKey !== undefined &&
@@ -198,21 +209,27 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
         cancelAnimationRef.current = null;
         motionPreference.removeEventListener("change", finishIfReduced);
       };
-      if (delta === 0n) {
+      const startedAt = performance.now();
+      const frameDuration = Math.min(duration, (previousWindow?.end ?? Infinity) - startedAt);
+      if (delta === 0n || frameDuration <= 0) {
         finish();
         return;
       }
+      const start = previousWindow?.start ?? startedAt;
+      const end = startedAt + frameDuration;
+      const initialProgress = (startedAt - start) / (end - start);
+      const initialEase = easeInOutCubic(initialProgress);
+      animationWindowRef.current = { start, end };
       renderFrame(startScaledValue);
       counter.dataset.counterState = "running";
-      const startedAt = performance.now();
 
       const step = (now: number) => {
         if (cancelled) return;
-        const progress = Math.min((now - startedAt) / duration, 1);
-        const eased =
-          progress < 0.5
-            ? 4 * (progress ** 3)
-            : 1 - (((-2 * progress + 2) ** 3) / 2);
+        const progress = Math.min((now - startedAt) / frameDuration, 1);
+        // 重新瞄准时使用原缓动曲线的剩余部分，避免每次从缓入开始。
+        const eased = initialProgress >= 0.5
+          ? 1 - (1 - progress) ** 3
+          : (easeInOutCubic(initialProgress + (1 - initialProgress) * progress) - initialEase) / (1 - initialEase);
         const easingStep = BigInt(
           Math.round(eased * EASING_PRECISION),
         );
@@ -263,7 +280,7 @@ export function useVibeLiveCounter<ElementType extends HTMLElement | SVGElement>
     } else {
       startAnimation();
     }
-  }, [animate, animationKey, durationMs, motionDuration, paused, resetKey, transitionKey, value]);
+  }, [animate, animationKey, durationMs, motionDuration, onValueChange, paused, resetKey, transitionKey, value]);
 
   useLayoutEffect(() => () => {
     cancelAnimationRef.current?.();

@@ -11,7 +11,7 @@ import { decimalCompare } from "@/domain/decimal";
 import { indexManualRecords, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { PortfolioData } from "@/server/portfolio";
 import { buildTotalValuation, compareNullableDecimalDescending } from "@/domain/valuation";
-import { AssetFinancialValue } from "./asset-financial-value";
+import { AssetFinancialValue, assetTotalTransition } from "./asset-financial-value";
 import { createHoldingSearch } from "./asset-holding-display";
 import { formatAssetAmount } from "./asset-price-display";
 import { AssetGlobalRefreshControl } from "./asset-refresh-controls";
@@ -243,7 +243,7 @@ function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, live
             <AssetGlobalRefreshControl sources={eligible} currentDay={currentDay} onSource={onSource} hideSourceNames={!visible} />
           </div>
           <div><AssetFinancialValue>{!visible ? "••••••" : total == null ? "—" :
-            <VibeLiveCounter value={formatAssetAmount(total)} animate transition={{key:currency + total,durationMs:600}} />}</AssetFinancialValue></div>
+            <VibeLiveCounter value={formatAssetAmount(total)} animate transition={assetTotalTransition(currency)} />}</AssetFinancialValue></div>
         </div>
         {directory ? <VibeSearchField label="搜索账户" fieldId="account-directory-query" hideLabel placeholder="搜索账户"
           value={directoryQuery} onValueChange={setDirectoryQuery} /> : <CategoryStrip sources={base} selected={category} onChange={setCategory} valuation={distribution} visible={visible} />}

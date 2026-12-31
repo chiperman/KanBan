@@ -1,6 +1,6 @@
 import type { HTMLAttributes, ReactNode } from "react";
 
-import { VibeLiveCounter } from "@/ui/vibe/vibe-live-counter";
+import { VibeLiveCounter, type LiveCounterTransition } from "@/ui/vibe/vibe-live-counter";
 
 export interface VibeBarSegment {
   key: string;
@@ -94,7 +94,7 @@ interface VibeMetricProps extends HTMLAttributes<HTMLDivElement> {
   animationKey?: string;
   masked?: boolean;
   unit: string;
-  unitTransitionDurationMs?: number;
+  transition?: LiveCounterTransition;
   currencySymbol?: string;
   value: string;
 }
@@ -108,7 +108,7 @@ export function VibeMetric({
   masked = false,
   unit,
   currencySymbol,
-  unitTransitionDurationMs,
+  transition,
   value,
   ...props
 }: VibeMetricProps) {
@@ -116,15 +116,12 @@ export function VibeMetric({
   const displayed = currencySymbol ? value.replace(/^([+-]?)/, (_, sign) => sign + currencySymbol) : value;
   const sizingValue = displayed.replace(/[0-9]/g, "0");
   const suffix = unit === "%" ? unit : "";
-  const unitTransition = unitTransitionDurationMs === undefined
-    ? undefined
-    : { key: unit, durationMs: unitTransitionDurationMs };
   const digits = (
     <VibeLiveCounter
-      animate={!masked && (animate || unitTransition !== undefined)}
+      animate={!masked && (animate || transition !== undefined)}
       animationKey={animationKey}
-      resetKey={unitTransition ? undefined : unit}
-      transition={unitTransition}
+      resetKey={transition ? undefined : unit}
+      transition={transition}
       value={masked ? METRIC_MASK : displayed}
     />
   );

@@ -5,6 +5,7 @@ import { type ReportingCurrency } from "@/domain/valuation";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { signedAmount } from "@/ui/signed-amount";
 import { VibeMetric } from "@/ui/vibe/vibe-data-instrument";
+import type { LiveCounterTransition } from "@/ui/vibe/vibe-live-counter";
 
 export function amount(value: string): string {
   return formatAssetAmount(value);
@@ -12,7 +13,7 @@ export function amount(value: string): string {
 
 export function MetricValue({
   currency,
-  currencyTransitionDurationMs,
+  transition,
   useSymbol = false,
   hidden,
   profitColorScheme,
@@ -21,7 +22,7 @@ export function MetricValue({
   value,
 }: {
   currency: ReportingCurrency;
-  currencyTransitionDurationMs?: number;
+  transition?: LiveCounterTransition;
   useSymbol?: boolean;
   hidden: boolean;
   profitColorScheme?: ProfitColorScheme;
@@ -40,7 +41,7 @@ export function MetricValue({
       masked={hidden}
       currencySymbol={useSymbol ? currencySymbols[currency] : undefined}
       unit={currency}
-      unitTransitionDurationMs={currencyTransitionDurationMs}
+      transition={transition}
       value={signed ? signedAmount(value, amount, { signZero: true }) : amount(value)}
     />
   );
