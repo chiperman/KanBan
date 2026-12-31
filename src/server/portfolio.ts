@@ -23,7 +23,7 @@ type Entry = "overview" | "assets" | "performance";
 
 type Inputs = Common & { history: History };
 
-function overviewData({ now, currentDay, sources, state, manualRecords, history }: Inputs, recent = false) {
+async function overviewData(services: AppServices, { now, currentDay, sources, state, manualRecords, history }: Inputs, recent = false) {
   const { members, records } = state;
   const { scoped, imported, historyDays, valuationMembers } = history;
   const projected = projectTotalAssetTrendObservations(scoped, imported);
@@ -43,10 +43,19 @@ function overviewData({ now, currentDay, sources, state, manualRecords, history 
       points: points.filter(point => days.has(point.day)).map(({ day, total, netInvestment }) => ({ day, total, netInvestment })),
     };
   });
+  const snapshots = snapshotHistory(projected, ledgers, since);
+  const today = snapshots.rows.findLast(row => row.day === currentDay);
+  const baseline = today && await services.dailyAssetSnapshots.readBaseline(currentDay);
+  const ids = new Set(today?.sources.map(row => row.key));
+  const first = baseline?.complete && snapshotHistory([baseline]).rows[0];
+  const opening = first && first.day === currentDay && first.sources.length === ids.size &&
+    first.sources.every(row => ids.has(row.key))
+    ? { capturedAt: first.capturedAt, total: first.total } : undefined;
   return {
+    opening,
     currentObservedAt: now.toISOString(),
     history: prepareOverviewTrend(projected, currentDay, members),
-    snapshots: snapshotHistory(projected, ledgers, since),
+    snapshots,
     review: latestBalanceReview(sources, manualRecords),
   };
 }
@@ -108,7 +117,7 @@ export async function readPortfolio(
     members: state.members,
     bookHistory: Object.fromEntries(sources.filter(source => source.kind === "manual").map(source =>
       [source.id, manualSourceBookAssetHistory({ state, source, currentDay })])),
-    overview: inputs && entry !== "performance" ? overviewData(inputs, recent) : undefined,
+    overview: inputs && entry !== "performance" ? await overviewData(services, inputs, recent) : undefined,
     performance: inputs && entry !== "overview" ? await performanceData(services, inputs, query, calendar) : undefined,
   };
 }
@@ -129,7 +138,7 @@ export async function readRelatedViews(
       ),
     ).rows : undefined,
     calendar: view === "details" || (calendar && view === "overview") ? calendarBalances(inputs) : undefined,
-    overview: view === "overview" || view === "both" ? overviewData(inputs) : undefined,
+    overview: view === "overview" || view === "both" ? await overviewData(services, inputs) : undefined,
     performance: view === "performance" || view === "both"
       ? await performanceData(services, inputs, {}, view === "both") : undefined,
   };

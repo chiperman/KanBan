@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AssetGlobalRefreshControl } from "../asset-refresh-controls";
 
 import { TREND_CHART_ANIMATION_DURATION } from "@/ui/asset-trend/shared";
@@ -18,6 +18,7 @@ export function OverviewSummary({
   showSensitiveInfo,
   profitColorScheme,
   sourceSummaries,
+  dailySummary,
   current,
   currentDay,
   currentValuationComplete,
@@ -29,6 +30,7 @@ export function OverviewSummary({
   currency: ReportingCurrency;
   showSensitiveInfo: boolean;
   profitColorScheme: ProfitColorScheme;
+  dailySummary: ReactNode;
   sourceSummaries: ReturnType<typeof buildOverviewSources>["sourceSummaries"];
   current: PortfolioObservation | null;
   currentDay: string;
@@ -65,6 +67,7 @@ export function OverviewSummary({
             {demoMode ? <span className="portfolio-sync-time">演示数据</span> :
               <AssetGlobalRefreshControl sources={sources} currentDay={currentDay}
                 hideSourceNames={!showSensitiveInfo} overview={{ currency, awaitingUpdate, balances }} />}
+            {dailySummary}
           </header>
           <MetricValue useSymbol
             currency={currency}
