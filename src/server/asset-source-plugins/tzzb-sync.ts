@@ -221,12 +221,14 @@ class LocalTzzbSync {
 
   async catalog(authorized: () => boolean) {
     const revision = this.state.revision;
-    const current = () => authorized() && this.state.connected && !this.state.running && this.state.revision === revision;
+    let expires = Infinity;
+    const current = () => authorized() && this.state.connected && !this.state.running && this.state.revision === revision && Date.now() < expires;
     if (!current()) return null;
     const grant = await this.load();
     if (!current() || !grant || grant === notice || grant.phase !== "active" ||
         !allowsSavedTzzbGrant(grant.credentials.refresh)) return null;
-    if ((grant.credentials.refreshUntil ?? grant.credentials.validUntil) <= Date.now()) return null;
+    expires = grant.credentials.refreshUntil ?? grant.credentials.validUntil;
+    if (!current()) return null;
     const tools = await tzzbCatalog({ ...grant.credentials, refresh: null, refreshUntil: null }, current);
     return current() ? tools : null;
   }
