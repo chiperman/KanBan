@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   applyLongbridgeRealtimeQuotes,
@@ -8,20 +8,19 @@ import {
   mergeLongbridgeQuote,
   parseLongbridgeRealtimeQuote,
 } from "@/domain/longbridge-realtime";
-import { longbridgeQuoteSymbols, quoteSelector } from "@/domain/longbridge-symbols";
 import type { WorkbenchSource } from "@/domain/asset-sources";
 import type { AssetSourceSummary } from "@/server/ports";
 
 export type LongbridgeRealtimeState =
   | "idle"
+  | "disabled"
+  | "forbidden"
   | "connecting"
   | "ready"
   | "reconnecting"
   | "authentication-required"
   | "cli-unavailable"
   | "unavailable";
-
-export const WorkbenchQuoteStatus = createContext<((state: LongbridgeRealtimeState | null) => void) | null>(null);
 
 export type PortfolioRealtime = ReturnType<typeof useLongbridgeRealtime<WorkbenchSource>>;
 
@@ -31,41 +30,39 @@ type QuoteBatch = { key: string; quotes: SourceQuotes };
 const EMPTY_QUOTES: SourceQuotes = new Map();
 const QUOTE_BATCH_MS = 1_000;
 
-export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
+export type QuoteScope = {
+  state: "available" | "disabled" | "idle" | "forbidden";
+  entries: [sourceId: string, symbol: string, selector: string][];
+  revision: string;
+};
+
+export const QuoteState = createContext<LongbridgeRealtimeState | null>(null);
+export const QuoteFeed = createContext<{ quotes: SourceQuotes; retry(): void } | null>(null);
+
+export function useQuoteStream(
+  subscriptionKey: string,
+  paused: boolean,
+  onDisconnect: () => void,
+  onInvalidated: () => void,
+) {
   const [connection, setConnection] = useState<LongbridgeRealtimeState>("idle");
-  const [retryKey, setRetryKey] = useState(0);
   const [batch, setBatch] = useState<QuoteBatch>(() => ({ key: "", quotes: new Map() }));
   const latest = useRef({ key: "", quotes: new Map<string, Map<string, ReceivedQuote>>(), dirty: false, publishedAt: -Infinity });
-  const subscriptionKey = useMemo(() => {
-    const entries = sources.flatMap(source =>
-      source.kind === "longbridge" && source.lifecycle !== "disconnected"
-        ? longbridgeQuoteSymbols(source.snapshot.holdings).map(symbol => [source.id, source.accountId, symbol])
-        : []);
-    return entries.length ? JSON.stringify(entries.sort()) : "";
-  }, [sources]);
-
   const state = !subscriptionKey ? "idle"
     : batch.key !== subscriptionKey || connection === "idle" ? "connecting" : connection;
-  const stateRef = useRef<LongbridgeRealtimeState>(state);
-  stateRef.current = state;
-  const report = useContext(WorkbenchQuoteStatus);
-  useLayoutEffect(() => {
-    report?.(state);
-    return () => report?.(null);
-  }, [report, state]);
 
   useEffect(() => {
     if (latest.current.key !== subscriptionKey) {
       latest.current = { key: subscriptionKey, quotes: new Map(), dirty: false, publishedAt: -Infinity };
       setBatch({ key: subscriptionKey, quotes: new Map() });
     }
-    if (!subscriptionKey) {
+    if (!subscriptionKey || paused) {
       setConnection("idle");
       return;
     }
-    const entries: [string, string, string][] = JSON.parse(subscriptionKey);
+    const { entries, revision }: QuoteScope = JSON.parse(subscriptionKey);
     const symbols = new Map<string, Set<string>>();
-    for (const [sourceId, , symbol] of entries) {
+    for (const [sourceId, symbol] of entries) {
       const held = symbols.get(sourceId) ?? new Set<string>();
       held.add(symbol);
       symbols.set(sourceId, held);
@@ -109,8 +106,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
     schedule();
     let lastMessageAt = Date.now();
     setConnection("connecting");
-    let stream: EventSource | undefined;
-    let disposed = false;
+
     const handleQuote = (event: Event) => {
       try {
         const { sourceId, quote: raw } = JSON.parse((event as MessageEvent<string>).data);
@@ -141,6 +137,7 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
     };
     // 每个行情来源单独报告就绪。后到的成功不能掩盖另一条订阅的失败。
     const statuses = new Map<string, LongbridgeRealtimeState>();
+    let recovery: number | undefined;
     const handleStatus = (event: Event) => {
       try {
         const { sourceId, state, code } = JSON.parse((event as MessageEvent<string>).data) as {
@@ -157,6 +154,13 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
           statuses.set(sourceId, code === "authentication-required" || code === "cli-unavailable" ? code : "unavailable");
         }
         const states = [...statuses.values()];
+        // 插件会自行恢复短暂故障。若进程已退出，SSE 心跳仍在，需要重建订阅。
+        if (!states.includes("unavailable")) {
+          window.clearTimeout(recovery);
+          recovery = undefined;
+        } else {
+          recovery ??= window.setTimeout(disconnect, 8000);
+        }
         const failure = states.find(value => value !== "ready" && value !== "connecting");
         const ready = states.length === symbols.size && states.every(value => value === "ready");
         setConnection(failure ?? (ready ? "ready" : "connecting"));
@@ -165,79 +169,65 @@ export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
         setConnection("unavailable");
       }
     };
-    const handleError = () => {
-      statuses.clear();
-      setConnection(current =>
-        current === "authentication-required" || current === "cli-unavailable"
-          ? current : stream?.readyState === EventSource.CLOSED ? "unavailable" : "reconnecting");
-    };
-    void Promise.all(entries.map(entry => quoteSelector(...entry))).then(keys => {
-      if (disposed) return;
-      stream = new EventSource("/api/asset-sources/stream?scope=" + keys.join("."));
-      stream.addEventListener("quote", handleQuote);
-      stream.addEventListener("heartbeat", handleHeartbeat);
-      stream.addEventListener("stream-status", handleStatus);
-      stream.addEventListener("error", handleError);
-    }).catch(() => { if (!disposed) setConnection("unavailable"); });
-    const watchdog = window.setInterval(() => {
-      if (stateRef.current !== "ready" && stateRef.current !== "connecting") return;
-      if (Date.now() - lastMessageAt < 45_000) return;
-      setConnection("reconnecting");
-      setRetryKey((current) => current + 1);
-    }, 15_000);
-    return () => {
+    const params = new URLSearchParams({ scope: entries.map(entry => entry[2]).join("."), revision });
+    const stream = new EventSource("/api/asset-sources/stream?" + params);
+    let closed = false;
+    function close() {
+      closed = true;
+      stream.removeEventListener("quote", handleQuote);
+      stream.removeEventListener("heartbeat", handleHeartbeat);
+      stream.removeEventListener("stream-status", handleStatus);
+      stream.removeEventListener("scope-invalidated", invalidate);
+      stream.removeEventListener("error", disconnect);
+      stream.close();
+      window.clearTimeout(recovery);
       document.removeEventListener("visibilitychange", visibilityChanged);
+      window.removeEventListener("offline", disconnect);
       cancel();
       window.clearInterval(watchdog);
-      stream?.removeEventListener("quote", handleQuote);
-      stream?.removeEventListener("heartbeat", handleHeartbeat);
-      stream?.removeEventListener("stream-status", handleStatus);
-      stream?.removeEventListener("error", handleError);
-      disposed = true;
-      stream?.close();
-    };
-  }, [subscriptionKey, retryKey]);
+    }
+    function disconnect() {
+      if (closed) return;
+      close();
+      setConnection("reconnecting");
+      onDisconnect();
+    }
+    function invalidate() {
+      if (closed) return;
+      close();
+      onInvalidated();
+    }
+    const watchdog = window.setInterval(() => {
+      if (Date.now() - lastMessageAt >= 45_000) disconnect();
+    }, 15_000);
+    window.addEventListener("offline", disconnect);
+    stream.addEventListener("quote", handleQuote);
+    stream.addEventListener("heartbeat", handleHeartbeat);
+    stream.addEventListener("stream-status", handleStatus);
+    stream.addEventListener("scope-invalidated", invalidate);
+    stream.addEventListener("error", disconnect);
+    return close;
+  }, [subscriptionKey, paused, onDisconnect, onInvalidated]);
 
-  useEffect(() => {
-    if (!subscriptionKey) return;
-    let lastAttempt = 0;
-    const reconnect = () => {
-      if (document.visibilityState === "hidden") return;
-      if (stateRef.current !== "reconnecting" && stateRef.current !== "unavailable") return;
-      if (Date.now() - lastAttempt < 5_000) return;
-      lastAttempt = Date.now();
-      setConnection("connecting");
-      setRetryKey((current) => current + 1);
-    };
-    document.addEventListener("visibilitychange", reconnect);
-    window.addEventListener("focus", reconnect);
-    window.addEventListener("online", reconnect);
-    return () => {
-      document.removeEventListener("visibilitychange", reconnect);
-      window.removeEventListener("focus", reconnect);
-      window.removeEventListener("online", reconnect);
-    };
-  }, [subscriptionKey]);
+  return { state, quotes: batch.key === subscriptionKey ? batch.quotes : EMPTY_QUOTES } as const;
+}
 
+export function useLongbridgeRealtime<T extends RealtimeSource>(sources: T[]) {
+  const feed = useContext(QuoteFeed);
+  const status = useContext(QuoteState);
+  if (!feed) throw new Error("行情只能在工作台中使用");
+  const { quotes, retry } = feed;
+  const active = sources.some(source => source.kind === "longbridge" && source.lifecycle !== "disconnected");
+  const state = active ? status ?? "connecting" : "idle";
   const liveSources = useMemo(() => {
-    if (batch.key !== subscriptionKey || batch.quotes.size === 0) return sources;
+    if (!active || !quotes.size) return sources;
     const live = sources.map(source => {
-      const quotes = batch.quotes.get(source.id);
-      return source.lifecycle === "disconnected" || !quotes ? source : applyLongbridgeRealtimeQuotes(source, quotes);
+      const prices = quotes.get(source.id);
+      return source.lifecycle === "disconnected" || !prices ? source : applyLongbridgeRealtimeQuotes(source, prices);
     });
     return live.some((source, index) => source !== sources[index]) ? live : sources;
-  }, [batch, sources, subscriptionKey]);
+  }, [active, sources, quotes]);
 
-  const retry = useCallback(() => {
-    setConnection("connecting");
-    setRetryKey((current) => current + 1);
-  }, []);
-
-  return useMemo(() => ({
-    active: subscriptionKey !== "",
-    liveSources,
-    quotes: batch.key === subscriptionKey ? batch.quotes : EMPTY_QUOTES,
-    state,
-    retry,
-  } as const), [subscriptionKey, liveSources, batch, state, retry]);
+  return useMemo(() => ({ active, liveSources, quotes, state, retry } as const),
+    [active, liveSources, quotes, state, retry]);
 }

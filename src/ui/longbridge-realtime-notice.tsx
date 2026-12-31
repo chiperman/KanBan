@@ -19,6 +19,8 @@ export function PortfolioRealtimeNotice() {
 const quoteStatus = {
   unknown: ["未知", "muted"],
   idle: ["未连接", "muted"],
+  disabled: ["未启用", "muted"],
+  forbidden: ["无权限", "warning"],
   connecting: ["连接中", "muted"],
   ready: ["已连接", "success"],
   reconnecting: ["重连中", "warning"],
@@ -46,8 +48,10 @@ export function LongbridgeRealtimeNotice({ state, retry, sourceId }: {
   retry: () => void;
   sourceId?: string;
 }) {
-  if (state === "idle" || state === "connecting" || state === "ready") return null;
-  const message = state === "authentication-required"
+  if (state === "idle" || state === "disabled" || state === "connecting" || state === "ready") return null;
+  const message = state === "forbidden"
+    ? "长桥账户缺少实时行情权限，请核对行情授权。未获授权的持仓保留已有数据。"
+    : state === "authentication-required"
     ? <>长桥实时行情需要 CLI 登录。在此电脑运行 <code>longbridge auth login</code> 后重试。当前保留已有数据。</>
     : state === "cli-unavailable"
       ? "未找到 Longbridge CLI。安装并完成连接配置后重试，当前保留已有数据。"
@@ -64,7 +68,7 @@ export function LongbridgeRealtimeNotice({ state, retry, sourceId }: {
       </>}
       className="assets-holdings__realtime-notice"
       role={state === "reconnecting" ? "status" : "alert"}
-      tone={state === "reconnecting" ? "warning" : "error"}
+      tone={state === "reconnecting" || state === "forbidden" ? "warning" : "error"}
     >
       {message}
     </VibeNotice>

@@ -198,6 +198,8 @@ export interface ManualAssetRecords {
 
 /** 外部资产来源仅保存服务端凭证引用；凭证正文只能进入 SecretStore。 */
 export interface AssetSourceDirectory extends AssetSources {
+  /** 未提供跨进程数据版本时，推送前逐次复核行情范围。 */
+  version?(): string | undefined;
   listConnections(): Promise<SourceConnection[]>;
   get(sourceId: string): Promise<AssetSourceSummary | undefined>;
 }
