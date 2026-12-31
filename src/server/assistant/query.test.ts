@@ -7,6 +7,8 @@ import test from "node:test";
 import { bookConversion } from "@/domain/investment-performance";
 import { bookRatesByDay, projectPortfolioHistory, portfolioSourceAt } from "../portfolio-inputs";
 import { buildSnapshotFromPositions, longbridgeReferenceRates } from "@/domain/valuation";
+import { SESSION_IDLE_TIMEOUT_MS } from "@/shared/session-policy";
+import { createSession, destroySession, lookupSession, touchSession } from "../auth/session";
 import { SqliteDashboardDatabase } from "../persistence/sqlite-database";
 import { createAssistantConversation } from "./query";
 import type { Access } from "./context";
@@ -235,4 +237,86 @@ test("当日工作台和助手在择新前排除晚一秒及上海次日报价�
   broker.snapshot.exchangeRates = broker.snapshot.exchangeRates.slice(1);
   await db.updateSource(broker);
   assert.equal(query("overview").result.total, null, "仅有未来报价时不折算");
+});
+
+async function sessionFixture(t: test.TestContext) {
+  const { db, databasePath, observer } = await fixture(t);
+  const { scope } = await accounts(db);
+  let now = new Date(at);
+  let allowed: readonly string[] = scope.ids;
+  function login() {
+    const token = createSession("owner-private", now);
+    t.after(() => destroySession(token));
+    return token;
+  }
+  let token = login();
+  const conversation = () => createAssistantConversation({
+    databasePath, now: () => now,
+    authorize() {
+      const session = lookupSession(token, now);
+      return session && { session, accounts: allowed };
+    },
+  });
+  return {
+    conversation, input: { ...all, scope, trial }, observer,
+    token: () => token, logout: () => destroySession(token),
+    login: () => { token = login(); },
+    advance(ms: number) { now = new Date(now.getTime() + ms); },
+    revoke() { allowed = []; },
+  };
+}
+
+for (const lockedQuery of [false, true]) {
+  test("助手同毫秒销毁重登不能继承试算，锁屏期间" + (lockedQuery ? "有查询" : "无查询"), async t => {
+    const auth = await sessionFixture(t);
+    const first = auth.token();
+    const query = auth.conversation();
+    const version = () => auth.observer.prepare("PRAGMA data_version").get();
+    const before = version();
+    assert.equal(JSON.parse(query("scenario", auth.input).summary).after, "52000.00");
+    auth.logout();
+    assert.equal(lookupSession(first, new Date(at)), null);
+    if (lockedQuery) assert.throws(() => query("scenario"), /登录/);
+    auth.login();
+    assert.ok(first !== auth.token());
+    assert.equal(lookupSession(auth.token(), new Date(at))?.authenticatedAt.toISOString(), new Date(at).toISOString());
+    assert.throws(() => query("scenario"), /登录/);
+    assert.throws(() => query("scenario", auth.input), /登录/);
+    const fresh = auth.conversation();
+    assert.throws(() => fresh("scenario"), /选择/);
+    assert.equal(JSON.parse(fresh("scenario", auth.input).summary).after, "52000.00");
+    assert.deepEqual(version(), before);
+  });
+}
+
+test("助手同毫秒并存的真实会话即使权限完全相同也不能互用查询", async t => {
+  const auth = await sessionFixture(t);
+  const first = auth.token();
+  const query = auth.conversation();
+  query("scenario", auth.input);
+  auth.login();
+  assert.ok(lookupSession(first, new Date(at)));
+  assert.ok(lookupSession(auth.token(), new Date(at)));
+  assert.throws(() => query("scenario"), /登录/);
+  assert.throws(() => query("overview", auth.input), /登录/);
+});
+
+test("助手真实会话续期保留试算，撤权及超时拒绝，返回值、摘要、错误和日志不含会话凭据", async t => {
+  const auth = await sessionFixture(t);
+  const query = auth.conversation();
+  const token = auth.token();
+  const methods = ["log", "info", "warn", "error", "debug"] as const;
+  const logs = methods.map(method => t.mock.method(console, method, () => undefined));
+  const result = query("scenario", auth.input);
+  auth.advance(1);
+  assert.ok(touchSession(token, new Date(Date.parse(at) + 1)));
+  assert.deepEqual(query("scenario"), result);
+  const visible = JSON.stringify(result);
+  assert.ok(!visible.includes(token) && !/owner-private|session|authenticatedAt|lastActivityAt|cookie/i.test(visible));
+  auth.revoke();
+  assert.throws(() => query("scenario"), /未授权/);
+  auth.advance(SESSION_IDLE_TIMEOUT_MS);
+  assert.throws(() => query("scenario", auth.input), (error: Error) =>
+    error.message.includes("登录") && !String(error.stack).includes(token));
+  assert.ok(logs.every(log => log.mock.callCount() === 0));
 });
