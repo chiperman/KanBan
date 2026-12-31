@@ -11,7 +11,7 @@ import { hasTzzbSource, needsTzzbAuthorization, type TzzbLifecycleAction, type T
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
 import { allowsSavedTzzbGrant, allowsTzzbRenewal, localTzzbSite } from "./tzzb-access";
-import { connectTzzb, disconnectTzzb, readTzzb } from "./tzzb-client";
+import { connectTzzb, disconnectTzzb, readTzzb, tzzbCatalog } from "./tzzb-client";
 import { storedAssets, tzzbAssets } from "@/shared/tzzb-assets";
 
 // 仅保留归类期间的日末原币余额及切换时的金额。持仓和身份不进入普通账本。
@@ -217,6 +217,17 @@ class LocalTzzbSync {
     }
     if (authorized()) await this.check("sync", authorized);
     return { phase: "connected", status: this.status() };
+  }
+
+  async catalog(authorized: () => boolean) {
+    const revision = this.state.revision;
+    const current = () => authorized() && this.state.connected && !this.state.running && this.state.revision === revision;
+    if (!current()) return null;
+    const grant = await this.load();
+    if (!current() || !grant || grant === notice || grant.phase !== "active" ||
+        !allowsSavedTzzbGrant(grant.credentials.refresh)) return null;
+    const tools = await tzzbCatalog({ ...grant.credentials, refresh: null, refreshUntil: null }, current);
+    return current() ? tools : null;
   }
 
   async assets() {

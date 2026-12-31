@@ -102,3 +102,14 @@ export async function disconnectTzzb(input: TzzbCredentials) {
     return isRecord(result) && result.revoked === true;
   } finally { worker.close(); }
 }
+
+export async function tzzbCatalog(input: TzzbCredentials, authorized: () => boolean) {
+  const stop = async () => { throw new Error("工具目录查询不更新凭据"); };
+  const worker = workerFor({ authorized, beforeExchange: stop, save: stop });
+  try {
+    const result = await worker.invoke("extension.call", { method: "catalog", input }, context(45_000), 45_000);
+    if (!isRecord(result) || result.phase !== "verified" || !Array.isArray(result.results)) return null;
+    return result.results.filter(isRecord).map(({ name, title, description, inputSchema, outputSchema, annotations }) =>
+      ({ name, title, description, inputSchema, outputSchema, annotations }));
+  } finally { worker.close(); }
+}

@@ -25,7 +25,7 @@ serveAssetSourcePlugin((_prices, host) => {
     manifest: manifest as AssetSourcePluginManifest,
     read: async () => { throw new Error("TZZB MCP 仅提供只读连接"); },
     async call(method, input, context) {
-      if (!used && (method === "verify" || method === "sync" || method === "disconnect")) {
+      if (!used && (method === "catalog" || method === "verify" || method === "sync" || method === "disconnect")) {
         used = true;
         const saved = credentialsFrom(input);
         if (method === "disconnect") return { revoked: await revokeGrant(saved) };
@@ -33,7 +33,9 @@ serveAssetSourcePlugin((_prices, host) => {
         const result = await verifyGrant(saved, context.signal, beforeExchange, save, {
           probe: async (token, signal) => {
             await checkOwner();
-            results = await connectMcp(token, signal, method === "sync" ? input => host.host("tzzb.plan", input) : undefined);
+            results = await connectMcp(token, signal,
+              method === "sync" ? input => host.host("tzzb.plan", input) : undefined,
+              method === "catalog" ? async () => { await checkOwner(); return true; } : undefined);
           },
         });
         return "verified" in result
