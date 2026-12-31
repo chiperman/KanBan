@@ -219,7 +219,6 @@
   gap: var(--vibe-space-2);
 }
 
-.workbench-utility-primary .workbench-privacy-toggle.vibe-button,
 .workbench-utility-primary .workbench-command,
 .workbench-utility-primary .workbench-command .command-menu-trigger.vibe-button {
   width: auto;
@@ -577,7 +576,6 @@
   background: transparent;
 }
 
-.workbench-sidebar .workbench-privacy-toggle.vibe-button,
 .workbench-sidebar .workbench-command .command-menu-trigger.vibe-button {
 
   width: 100%;
@@ -736,6 +734,15 @@
   margin-inline-start: auto;
   gap: var(--vibe-space-4);
 }
+.workbench-shell .portfolio-actions__display {
+  display: flex;
+  align-items: center;
+  gap: var(--vibe-space-1);
+}
+.workbench-shell .portfolio-actions__display > .vibe-tooltip {
+  flex: none;
+  width: auto;
+}
 .workbench-shell .portfolio-actions .vibe-select {
   width: 6rem;
 }
@@ -749,22 +756,44 @@
 }
 @media (max-width: 639px) {
   .workbench-shell .portfolio-actions {
+    display: grid;
     order: 1;
-    width: 100%;
-    justify-content: space-between;
+    flex-basis: 100%;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: "quote display";
+    margin-inline-start: 0;
+  }
+
+  .workbench-shell .portfolio-actions > .longbridge-realtime-status {
+    grid-area: quote;
+  }
+
+  .workbench-shell .portfolio-actions__display {
+    grid-area: display;
+    justify-self: end;
+  }
+
+  .workbench-shell .portfolio-actions__display > .vibe-select {
+    flex: none;
+    min-width: 6rem;
+  }
+
+  @container (max-width: 13rem) {
+    .workbench-shell .portfolio-actions {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "quote" "display";
+    }
   }
 }
 
-.workbench-shell .workbench-sidebar > .workbench-utilities > .vibe-tooltip,
-.workbench-shell .workbench-sidebar .workbench-utility-primary > .vibe-tooltip,
-.workbench-shell .workbench-sidebar .workbench-privacy-toggle.vibe-button {
+.workbench-shell .workbench-sidebar > .workbench-utilities > .vibe-tooltip {
   flex: 0 0 var(--vibe-control-height);
   width: var(--vibe-control-height);
   justify-content: center;
 }
 .workbench-shell .workbench-sidebar .workbench-utility-group,
 .workbench-shell .workbench-sidebar .workbench-utility-group__controls {display:contents;}
-.workbench-shell .workbench-sidebar .workbench-utility-primary :is(.vibe-tooltip,.workbench-command,.workbench-privacy-toggle,.command-menu-trigger) {
+.workbench-shell .workbench-sidebar .workbench-utility-primary :is(.workbench-command,.command-menu-trigger) {
   width:var(--vibe-control-height);
   min-height:var(--vibe-control-height);
   padding:0;

@@ -1759,6 +1759,7 @@ body:has(.page-locked)::before {
 
 @media (min-width: 640px) {
   .workbench-shell .workbench-sidebar .workbench-utility-primary .vibe-button,
+  .workbench-shell .portfolio-actions .workbench-privacy-toggle,
   .workbench-shell .portfolio-actions .vibe-select__trigger {
     border-color:transparent;
     box-shadow:none;
@@ -2093,6 +2094,12 @@ body:has(.page-locked)::before {
   white-space: nowrap;
   font: 400 var(--vibe-type-caption)/1.5 var(--f-ui);
   letter-spacing: normal;
+}
+@media (max-width: 639px) {
+  .portfolio-actions .longbridge-realtime-status {
+    min-width: 0;
+    white-space: normal;
+  }
 }
 .portfolio-choices-heading > .vibe-button--primary {
   flex: none;
