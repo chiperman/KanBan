@@ -113,9 +113,9 @@ section.tzzb-details:has(.tzzb-stale) {padding-block-start:var(--vibe-space-4);}
 .tzzb-instructions li::marker {color:var(--secondary);font-family:var(--f-mono);}
 .tzzb-instructions p {margin:var(--vibe-space-1) 0 0;color:var(--secondary);}
 .tzzb-instructions strong {font-weight:600;}
-.tzzb-setup .asset-source-flow__panel h2 {display:flex;align-items:center;gap:var(--vibe-space-2);}
+.tzzb-setup-heading {margin-block-end:var(--vibe-space-5);}
+.tzzb-setup-heading h2 {display:flex;align-items:center;gap:var(--vibe-space-2);margin:0;}
 .tzzb-setup .asset-source-flow__panel > p {line-height:1.65;overflow-wrap:anywhere;}
-.tzzb-setup .asset-source-flow__panel > .tzzb-instructions {margin-block-start:var(--vibe-space-5);}
 .tzzb-setup .asset-source-flow__panel > .vibe-notice {margin-block-start:var(--vibe-space-4);}
 .tzzb-setup-failure.vibe-notice {
   /* Resolve ch with the same font as the surrounding paragraphs. */
