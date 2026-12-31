@@ -199,7 +199,7 @@ function Controls({ connection }: { connection: Connection }) {
   const renew = needsTzzbAuthorization(issue ?? null);
   const busy = pending === "sync" || status?.running === "sync";
   return <>
-    {status && !status.snapshotInvalid && !status.paused && !renew && issue !== "storage" && issue !== "revokeLocal" &&
+    {status && !status.cleanupPending && !status.snapshotInvalid && !status.paused && !renew && issue !== "storage" && issue !== "revokeLocal" &&
       <VibeButton type="button" size="compact" variant="outline" disabled={busy || !!status.running} onClick={() => void perform("sync")}>
         {busy ? "同步中…" : "同步资产"}
       </VibeButton>}

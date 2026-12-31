@@ -15,7 +15,7 @@ type CommandFailure = Exclude<AssetSourceCommandResult, { outcome: "confirmed" }
   command: AssetSourceCommand;
 };
 
-export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void }) {
+export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void; deleted(): void }) {
   const router = useRouter();
   const requestRef = useRef<AbortController | null>(null);
   const failureRef = useRef<CommandFailure | null>(null);
@@ -64,9 +64,13 @@ export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void 
       if (requestRef.current !== controller) return;
       if (result.outcome === "confirmed") {
         onConfirmed();
-        if (tzzb && (command.action !== "delete-source-data" || result.revocationUnconfirmed)) tzzb.reload();
+        if (result.revocationUnconfirmed) {
+          tzzb?.deleted();
+          return;
+        }
+        if (command.action !== "delete-source-data") tzzb?.reload();
         startRefresh(() => {
-          if (command.action === "delete-source-data" && !result.revocationUnconfirmed) {
+          if (command.action === "delete-source-data") {
             router.push(
               result.outcome === "confirmed" && result.cleanupPending
                 ? "/asset-sources?notice=source-cleanup-pending"
@@ -77,6 +81,7 @@ export function useAssetSourceCommand(tzzb?: { revision: string; reload(): void 
         });
       } else {
         updateFailure({ ...result, sourceId, command });
+        if (result.outcome === "unconfirmed") tzzb?.reload();
       }
     } finally {
       if (requestRef.current === controller) {
@@ -105,7 +110,7 @@ function commandCheck(sourceId: string, command: AssetSourceCommand) {
   const sourceHref = `/asset-sources/${encodeURIComponent(sourceId)}`;
   switch (command.action) {
     case "delete-source-data":
-      if (sourceId === "tzzb") return { href: sourceHref, label: "核对整份授权及撤销状态", continueLabel: "确认未删除" };
+      if (sourceId === "tzzb") return { href: sourceHref, label: "核对整份授权及撤销状态", continueLabel: "核对完毕" };
       return { href: "/assets?picker=open", label: "核对来源列表", continueLabel: "确认未删除" };
     case "delete-manual-record": {
       const { day } = command.previous;

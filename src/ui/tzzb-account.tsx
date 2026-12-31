@@ -127,7 +127,7 @@ function TzzbSetup({ connection, back }: {
           tone={state.issue === "cancelled" ? "info" : "error"}
           className={diagnostic ? "tzzb-setup-failure" : undefined}
         >
-          {authorizationMessage(state)}
+          {state.deleted && "本机连接凭证及全部账户快照已删除。"}{authorizationMessage(state)}
           {diagnostic && <VibeDisclosure summary="详情">{tzzbDiagnosticText(diagnostic)}</VibeDisclosure>}
           {state.issue === "revokeLocal" && <CheckAuthorizedApps />}
         </VibeNotice>}
@@ -156,6 +156,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
   const operation = useAssetSourceCommand({
     revision: state.phase === "connected" ? state.status.revision ?? "" : "",
     reload: () => void perform("status"),
+    deleted: connection.deleted,
   });
   const backLink = from === "new" || from === "new-source"
     ? { href: from === "new-source" ? "/asset-sources/new?from=sources" : "/asset-sources/new", label: "返回选择来源" }
@@ -171,7 +172,7 @@ export function TzzbConnection({ status: initial, from }: Props) {
   const needsAuthorization = needsTzzbAuthorization(status.issue);
   const verifying = pending === "verify" || status.running === "verify";
   const heading = verifying ? "正在验证连接…" : state.verified ? "连接验证通过" : tzzbEntry(status).label;
-  const scope = "整份授权下的全部账户" + (status.snapshotInvalid ? "（本机数量未知）" : "（本机 " + status.accountCount + " 个）");
+  const scope = status.cleanupPending ? "整份授权（已移除本机快照）" : "整份授权下的全部账户" + (status.snapshotInvalid ? "（本机数量未知）" : "（本机 " + status.accountCount + " 个）");
   return (
     <>
       <section className="asset-source-detail__header">
@@ -185,39 +186,46 @@ export function TzzbConnection({ status: initial, from }: Props) {
               <div><dt>来源类型</dt><dd>同花顺投资账本 · MCP</dd></div>
               <div><dt>管理范围</dt><dd>{scope}</dd></div>
             </dl>
-            <p>断开、恢复、重新授权和删除均对全部账户生效。同花顺快照不计入组合和收益账本。</p>
-            <div className="asset-source-detail__metadata-actions">
-              <VibeLink href={tzzbHref} variant="outline" prefetch={false}>查看持仓</VibeLink>
-            </div>
+            {!status.cleanupPending && <>
+              <p>断开、恢复、重新授权和删除均对全部账户生效。同花顺快照不计入组合和收益账本。</p>
+              <div className="asset-source-detail__metadata-actions">
+                <VibeLink href={tzzbHref} variant="outline" prefetch={false}>查看持仓</VibeLink>
+              </div>
+            </>}
           </div>
         </section>
         <section className="asset-source-detail__setting-section">
           <h2>连接与授权</h2>
           <div className="asset-source-detail__setting-content">
-            <VibeStatusTag tone={status.paused ? "muted" : status.issue || status.snapshotInvalid ? "warning" : status.lastVerifiedAt ? "success" : "muted"}>{heading}</VibeStatusTag>
-            {status.snapshotInvalid && <VibeNotice role="alert" tone="warning">本机快照无法读取，已暂停同步。请先检查备份。重新授权将替换全部快照。</VibeNotice>}
-            <ConnectionFeedback status={status} connection={connection} />
-            <dl>
-              <div><dt>只读权限</dt><dd>账户读取，持仓读取</dd></div>
-              {status.lastVerifiedAt && <div><dt>上次验证通过</dt><dd>{time(status.lastVerifiedAt)}</dd></div>}
-              {status.renewedAt && <div><dt>访问令牌刷新</dt><dd>{time(status.renewedAt)}</dd></div>}
-              {deadline && <div><dt>授权到期时间</dt><dd>{time(deadline)}</dd></div>}
-            </dl>
-            {!connection.progress && <div className="asset-source-detail__metadata-actions">
-              <VibeButton type="button" variant="outline" disabled={working || status.issue === "revokeLocal" || status.issue === "storage"}
-                onClick={() => setRenew(status.revision)}>重新授权<VibeIcon name="arrow-up-right" /></VibeButton>
-              {!status.paused && !status.snapshotInvalid && !needsAuthorization && status.issue !== "revokeLocal" && status.issue !== "storage" &&
-                <VibeButton type="button" variant="outline" aria-busy={verifying} disabled={working} onClick={() => void perform("verify")}>
-                  {verifying ? "验证中…" : "验证连接"}
-                </VibeButton>}
-            </div>}
+            <VibeStatusTag tone={status.paused ? "muted" : status.issue || status.snapshotInvalid || status.cleanupPending ? "warning" : status.lastVerifiedAt ? "success" : "muted"}>{heading}</VibeStatusTag>
+            {status.cleanupPending ? <VibeNotice role="alert" tone="warning">
+              已移除全部本机快照，凭证清理与授权撤销尚未确认。请检查本机存储后再次确认永久删除，并核对同花顺授权。
+              <CheckAuthorizedApps />
+            </VibeNotice> : <>
+              {status.snapshotInvalid && <VibeNotice role="alert" tone="warning">本机快照无法读取，已暂停同步。请先检查备份。重新授权将替换全部快照。</VibeNotice>}
+              <ConnectionFeedback status={status} connection={connection} />
+              <dl>
+                <div><dt>只读权限</dt><dd>账户读取，持仓读取</dd></div>
+                {status.lastVerifiedAt && <div><dt>上次验证通过</dt><dd>{time(status.lastVerifiedAt)}</dd></div>}
+                {status.renewedAt && <div><dt>访问令牌刷新</dt><dd>{time(status.renewedAt)}</dd></div>}
+                {deadline && <div><dt>授权到期时间</dt><dd>{time(deadline)}</dd></div>}
+              </dl>
+              {!connection.progress && <div className="asset-source-detail__metadata-actions">
+                <VibeButton type="button" variant="outline" disabled={working || status.issue === "revokeLocal" || status.issue === "storage"}
+                  onClick={() => setRenew(status.revision)}>重新授权<VibeIcon name="arrow-up-right" /></VibeButton>
+                {!status.paused && !status.snapshotInvalid && !needsAuthorization && status.issue !== "revokeLocal" && status.issue !== "storage" &&
+                  <VibeButton type="button" variant="outline" aria-busy={verifying} disabled={working} onClick={() => void perform("verify")}>
+                    {verifying ? "验证中…" : "验证连接"}
+                  </VibeButton>}
+              </div>}
+            </>}
           </div>
         </section>
         <SourceLifecycleActions key={status.revision} sourceId="tzzb" name="同花顺 TZZB" operation={operation}
           disabled={!!pending || !!status.running || !!connection.progress || !status.revision}
-          disconnected={!!status.paused} restoreDisabled={needsAuthorization}
+          hideConnectionAction={status.cleanupPending} disconnected={!!status.paused} restoreDisabled={needsAuthorization}
           disconnectImpact={"暂停" + scope + "的同步。保留授权、余额与持仓快照，授权到期后需重新授权。"}
-          deleteImpact={"永久删除" + scope + "的本机余额和持仓快照、连接凭证，并申请撤销授权。同花顺平台数据保留。"} />
+          deleteImpact={status.cleanupPending ? "继续移除整份授权的本机凭证并申请撤销。已移除的快照不会恢复。" : "永久删除" + scope + "的本机余额和持仓快照、连接凭证，并申请撤销授权。同花顺平台数据保留。"} />
       </div>
       {renew && renew === status.revision && <VibeDialog title="重新授权 TZZB MCP？" titleId="tzzb-reauthorize" onClose={() => setRenew(undefined)}
         description={`请在同花顺官网核对 ${tzzbClientName} 和「仅限读取」。验证后将替换原授权和本机资产快照，重新同步全部账户。${grantNotice(false)}`}

@@ -67,7 +67,9 @@ export async function requestAssetSourceCommand(
   const feedback = COMMAND_FEEDBACK[command.action];
   const unconfirmed = {
     outcome: "unconfirmed",
-    message: feedback.unconfirmed,
+    message: tzzbRevision !== undefined && command.action === "delete-source-data"
+      ? "尚未确认删除是否完成。请在新标签页核对整份授权的状态，仅在仍需清理时重新发起删除。"
+      : feedback.unconfirmed,
   } as const;
   const deleting = command.action === "delete-source-data" || command.action === "delete-manual-record";
   const body = command.action === "delete-source-data"

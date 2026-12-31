@@ -341,7 +341,7 @@ export function AssetSourceDetail({
           </section>
         ) : null}
 
-        <SourceLifecycleActions key={source.id} sourceId={source.id} name={name} manual={manual}
+        <SourceLifecycleActions key={source.id} sourceId={source.id} name={name} hideConnectionAction={manual}
           disconnected={source.lifecycle === "disconnected"} operation={destructiveOperation}
           disconnectImpact="暂停后续同步，保留连接信息、最近快照和历史。已计入的余额仍计入总资产。"
           deleteImpact={deleteImpact} />

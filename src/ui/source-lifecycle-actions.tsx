@@ -8,12 +8,12 @@ import { VibeDialog } from "./vibe/vibe-dialog";
 type SourceLifecycleAction = "disconnect" | "restore" | "delete";
 
 export function SourceLifecycleActions({
-  operation, sourceId, name, manual, disconnected, disconnectImpact, deleteImpact, disabled, restoreDisabled,
+  operation, sourceId, name, hideConnectionAction, disconnected, disconnectImpact, deleteImpact, disabled, restoreDisabled,
 }: {
   operation: ReturnType<typeof useAssetSourceCommand>;
   sourceId: string;
   name: string;
-  manual?: boolean;
+  hideConnectionAction?: boolean;
   disconnected: boolean;
   disconnectImpact: string;
   deleteImpact: string;
@@ -55,7 +55,7 @@ export function SourceLifecycleActions({
       <section aria-busy={busy} aria-labelledby="source-danger-heading" className="asset-source-detail__setting-section">
         <h2 id="source-danger-heading">危险操作</h2>
         <div className="asset-source-detail__setting-content">
-          {!manual ? (
+          {!hideConnectionAction ? (
             <div className="asset-source-detail__management-row">
               <div>
                 <h3>{disconnected ? "恢复来源连接" : "断开来源"}</h3>

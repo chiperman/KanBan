@@ -7,7 +7,7 @@ import { hasTzzbSource, isPreviewLaunchUrl, tzzbSite, type TzzbAuthorization, ty
 import { lockOnUnauthorizedResponse } from "./owner-request-lock";
 
 type State = { phase: "connected"; status: TzzbStatus; verified?: boolean } |
-  Extract<TzzbEvent, { phase: "error" }> | { phase: "idle"; checked?: boolean };
+  (Extract<TzzbEvent, { phase: "error" }> & { deleted?: true }) | { phase: "idle"; checked?: boolean };
 type Progress = { phase: "opening" } | { phase: "waiting"; link?: string } | { phase: "finishing" };
 type Authorization = Progress | Extract<TzzbEvent, { phase: "error" }> |
   { phase: "updated" };
@@ -81,6 +81,13 @@ export function useTzzbConnection(initial?: TzzbStatus) {
     setState({ phase: "idle" });
     setPending(null);
   }, [cancel]);
+
+  function deleted() {
+    cancel();
+    setAuthorization(null);
+    setPending(null);
+    setState({ phase: "error", issue: "revokeLocal", deleted: true });
+  }
 
   const perform = useCallback(async (action: Action) => {
     if (active.current) {
@@ -217,5 +224,5 @@ export function useTzzbConnection(initial?: TzzbStatus) {
   }
 
   const current: State = demo && home ? { phase: "idle", checked: true } : state;
-  return { state: current, pending, start, clear, perform, authorization, progress, cancelAuthorization };
+  return { state: current, pending, start, clear, deleted, perform, authorization, progress, cancelAuthorization };
 }

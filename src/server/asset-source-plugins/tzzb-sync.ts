@@ -121,6 +121,7 @@ class LocalTzzbSync {
     const assets = storedAssets.optional().safeParse(grant.assets);
     this.state.accountCount = assets.success ? assets.data?.accounts.length ?? 0 : undefined;
     this.state.snapshotInvalid = !assets.success;
+    this.state.cleanupPending = grant.phase === "disconnecting";
     this.state.paused = grant.phase === "paused" || grant.phase === "paused-blocked";
     this.state.connected = !this.state.paused;
     this.state.accessUntil = grant.credentials.validUntil;
