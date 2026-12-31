@@ -14,7 +14,7 @@ import { pluginCapabilityDetail, pluginCategoryLabel, pluginChannelLabel, plugin
 import type { Confirmation } from "./requests";
 
 function PluginSymbol({ plugin }: { plugin: AvailablePluginStatus }) {
-  if (plugin.channel === "bundled" && isPersistedAssetSourceKind(plugin.id)) {
+  if (plugin.channel === "bundled" && (isPersistedAssetSourceKind(plugin.id) || plugin.id === "plugin:tzzb")) {
     return <SourceSymbol source={{ kind: plugin.id }} />;
   }
   return <span className="portfolio-symbol" aria-hidden="true"><VibeIcon name="plugin" still /></span>;
@@ -96,6 +96,8 @@ export function PluginDetail({
             <span>{pluginChannelLabel(p.channel)}</span>
             {version && <span>{version}</span>}
             <PluginStatus installed={installed} />
+            {tzzb && !demoMode && installed?.healthy && installed.enabled &&
+              <span>{tzzbEntry?.label ?? "请在本机 localhost 登录并允许回环访问后重试"}</span>}
           </div>
         </div>
         <div className="plugin-marketplace__actions">
@@ -133,7 +135,7 @@ export function PluginDetail({
           {tzzb && !demoMode && tzzbEntry && installed?.healthy && installed.enabled && <>
             <TzzbGuideButton />
             <VibeLink href="/asset-sources/tzzb" prefetch={false} variant="primary">
-              {tzzbEntry === "manage" ? "管理连接" : "添加账户"}
+              {tzzbEntry.manage ? "管理连接" : "添加账户"}
             </VibeLink>
           </>}
           {canAdd && (demoMode
@@ -182,7 +184,7 @@ export function PluginDetail({
             {p.capabilities?.length ? (
               <div><dt>声明能力</dt><dd>{p.capabilities.map(pluginCapabilityDetail).join("、")}</dd></div>
             ) : bundled ? (
-              <div><dt>账户接入</dt><dd>{p.assetSource ? "支持添加账户" : "不提供账户接入"}</dd></div>
+              <div><dt>账户接入</dt><dd>{tzzb ? "本机只读授权（tools.read）" : p.assetSource ? "支持添加账户" : "不提供账户接入"}</dd></div>
             ) : (
               <div><dt>声明能力</dt><dd>当前目录未提供能力清单</dd></div>
             )}

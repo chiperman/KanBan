@@ -36,7 +36,7 @@ KanBan 由 Next.js 工作台、本机服务和独立的来源插件组成。网�
 来源接入先预览、再重验。新建来源与收益归属登记在同一事务中完成，已有账户沿用已保存的计入范围。凭证由核心管理，供应商能力经[插件协议](operations/plugin-development.md#进程协议与动态授权)调用。
 
 [虚拟货币历史接口](../src/app/api/crypto-history/route.ts)先只读预览，再在同一写事务内重算[导入计划](../src/server/crypto-history.ts)并校验预览版本。按来源、类型和外部账户标识核对身份，以来源和日期去重。依据升级保留前一版，同级冲突整批拒绝。金额与证据写入来源历史表，由[来源、账本与总览](../src/domain/crypto-history.ts)按[核对规则](../CONTEXT.md#导入更正与核对)选值。业务备份保留依据与旧版记录。
-[同花顺只读连接](operations/plugin-development.md#同花顺只读连接)仅在开发版 3000 使用。「新增来源」和插件市场共用[连接入口判断](../src/app/asset-sources/tzzb/access.ts)，仅获取是否可添加或管理。[启动入口](../src/instrumentation.ts)恢复独立加密的授权，[本机同步服务](../src/server/asset-source-plugins/tzzb-sync.ts)按需刷新访问令牌。已登录的工作台从[页面入口](../src/app/asset-sources/tzzb/current.tsx)获取内存快照，后续由[连接状态](../src/ui/tzzb-connection.ts)更新。当前总览、资产、来源对账与快捷搜索共用[展示数据](../src/ui/tzzb-display.tsx)，仅替换指定的手工 A 股来源，不新增来源，不修改刷新注册、持久化快照、历史或收益账本。
+[同花顺只读连接](operations/plugin-development.md#同花顺只读连接)仅在本机开发版 3000 和正式版 3001 使用，授权分开保存。「添加账户」和插件市场共用[连接入口判断](../src/app/asset-sources/tzzb/access.ts)，仅获取账户状态摘要和添加或管理动作。连接、持仓和行情要求会话的登录来源与本机入口一致。[启动入口](../src/instrumentation.ts)恢复独立加密的授权，[本机同步服务](../src/server/asset-source-plugins/tzzb-sync.ts)按需刷新访问令牌。已登录的工作台从[页面入口](../src/app/asset-sources/tzzb/current.tsx)获取内存快照，后续由[连接状态](../src/ui/tzzb-connection.ts)更新。当前总览、资产、来源对账与快捷搜索共用[展示数据](../src/ui/tzzb-display.tsx)，仅替换指定的手工 A 股来源，不新增来源，不修改刷新注册、持久化快照、历史或收益账本。
 
 账本和手工余额共用[保存弹窗](../src/ui/financial-record-dialog.tsx)与[结果判定](../src/ui/financial-record-requests.ts)。[写入错误边界](../src/server/investment-book-errors.ts)只转换写入前可识别的校验与业务冲突。读取、迁移、实际落库或响应中断导致结果未知时，保留输入并先核对已存记录，不能提示用户直接重复提交。
 

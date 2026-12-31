@@ -1,5 +1,6 @@
 "use client";
 
+import { tzzbSite } from "@/shared/tzzb-preview";
 import { startAuthentication } from "@simplewebauthn/browser";
 import {
   useEffect,
@@ -13,6 +14,18 @@ import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeIcon } from "@/ui/vibe/vibe-icon";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
 import { VibeVerificationCode, type VibeVerificationCodeHandle } from "@/ui/vibe/vibe-verification-code";
+
+type LoopbackChallenge = { port: number; challenge: string };
+
+async function confirmLocalSession(proof: LoopbackChallenge) {
+  if (window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin ||
+      !Number.isInteger(proof.port) || proof.port < 1024 || proof.port > 65535 ||
+      typeof proof.challenge !== "string" || !/^[A-Za-z0-9_-]{32}$/.test(proof.challenge)) return;
+  await fetch("http://127.0.0.1:" + proof.port + "/", {
+    method: "POST", body: proof.challenge, credentials: "omit", cache: "no-store",
+    redirect: "error", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(3000),
+  }).catch(() => undefined);
+}
 
 type LoginState = "idle" | "pending";
 type LoginMode = "choice" | "recovery-totp";
@@ -194,7 +207,7 @@ export function OwnerLogin({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: data.get("code") }),
       });
-      const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+      const result = await response.json().catch(() => null) as { ok?: boolean; error?: string; loopback?: LoopbackChallenge } | null;
       if (!response.ok) {
         const rateLimited = response.status === 429;
         if (rateLimited) setRecoveryRetryDeadline(recoveryRetryAt(response));
@@ -209,6 +222,7 @@ export function OwnerLogin({
         return;
       }
       authenticated = true;
+      if (result.loopback) await confirmLocalSession(result.loopback);
       window.location.reload();
     } catch {
       setRecoveryError("TOTP 验证失败，请检查连接后重试");

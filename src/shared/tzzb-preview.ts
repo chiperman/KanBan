@@ -1,5 +1,25 @@
-/** One local view. Never a source snapshot, credential, or ledger entry. */
-export type TzzbEntry = "add" | "manage";
+export function tzzbClientName(production: boolean) {
+  return production ? "KanBan TZZB 3001" : "KanBan TZZB Local";
+}
+
+export function tzzbSite(environment: string) {
+  if (environment !== "development" && environment !== "production") return null;
+  const production = environment === "production";
+  const port = production ? "3001" : "3000";
+  return { production, port, origin: "http://localhost:" + port };
+}
+
+export type TzzbEntry = { manage: boolean; label: string };
+
+export function tzzbEntry(status: TzzbStatus): TzzbEntry {
+  const { issue, running, connected } = status;
+  const label = running === "disconnect" ? "正在断开" : running === "sync" ? "正在读取" :
+    running ? "正在授权" : issue === "storage" ? "连接存储异常" : issue === "revokeLocal" ? "撤销待核对" :
+    !connected ? "账户未连接" : issue === "reauthorize" || issue === "mismatch" ? "需重新授权" :
+    issue === "stale" ? "账本待更新" : issue === "holdingMismatch" ? "持仓待核对" :
+    issue ? "读取失败" : !status.lastSuccessfulAt ? "已授权，待读取" : "账户已连接";
+  return { manage: connected || !!running || !!issue, label };
+}
 export type TzzbConsent = { manualOnly: boolean; confirmedUnnamed: boolean };
 export type TzzbAuthorization = "connect" | "reauthorize";
 
@@ -32,6 +52,7 @@ export const tzzbHoldingsIssueLabels: Record<TzzbHoldingsIssue, string> = {
   "market-missing": "同花顺未返回有效总市值",
 };
 
+/** One local view. Never a source snapshot, credential, or ledger entry. */
 export type TzzbSnapshot = {
   brokerNamed: boolean;
   syncedAt: number | null;
@@ -76,7 +97,7 @@ export const previewIssues = {
   incomplete: "同花顺未返回可确认的账本总额、同步时间或持仓列表。请稍后重试；若仍失败，请在手机投资账本重新同步并上传。",
   revoke: "未能确认授权已撤销。请到同花顺「已授权应用」检查并撤回 KanBan TZZB Preview。",
   revokeLocal: "未能确认同花顺端的撤销结果。请在同花顺「已授权应用」核对本次授权。",
-  storage: "本机加密凭证不可用。请检查开发数据目录和加密密钥，未启动自动同步。",
+  storage: "本机加密凭证不可用。请检查本机数据目录权限和加密密钥，重启服务后再试。",
   reauthorize: "同花顺只读授权已失效、权限不符或续期未获确认，自动同步已暂停。请点击「重新授权」，用原账户确认仅限读取。",
   mismatch: "同花顺返回的账户与首次授权不符，已停止同步。请用原账户重新授权。",
   otherAccount: "未能匹配原来的华林证券账户。请在同花顺切回原账户后再试。",
@@ -115,6 +136,7 @@ export type TzzbStatus = {
   nextReadAt: number | null;
   renewedAt: number | null;
   refreshUntil: number | null;
+  accessUntil?: number;
   snapshot: TzzbSnapshot | null;
 };
 export type TzzbEvent =

@@ -11,6 +11,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  renameSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -108,6 +109,7 @@ export async function readPrivateFile(filePath: string): Promise<string> {
 export async function atomicWritePrivateFile(
   filePath: string,
   contents: string,
+  canCommit?: () => boolean,
 ): Promise<void> {
   await ensurePrivateDirectory(path.dirname(filePath));
   const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
@@ -118,6 +120,12 @@ export async function atomicWritePrivateFile(
       flag: "wx",
     });
     await chmod(temporaryPath, PRIVATE_FILE_MODE);
+    // The guarded commit must not yield between the final check and publication.
+    if (canCommit) {
+      if (!canCommit()) throw new Error("写入授权已取消");
+      renameSync(temporaryPath, filePath);
+      return;
+    }
     await rename(temporaryPath, filePath);
     await chmod(filePath, PRIVATE_FILE_MODE);
   } catch (error) {

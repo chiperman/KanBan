@@ -10,6 +10,7 @@ serveAssetSourcePlugin((_prices, host) => {
   let used = false;
   let observation: Observation | undefined;
   let web: AbortController | undefined;
+  const beforeExchange = async () => { await host.host("tzzb.exchanging", null); };
   const save: SaveGrant = async input => { await host.host("tzzb.save", input); };
   const done = Promise.withResolvers<void>();
   return {
@@ -20,8 +21,7 @@ serveAssetSourcePlugin((_prices, host) => {
         used = true;
         const saved = credentialsFrom(input);
         if (method === "disconnect") return { revoked: await revokeGrant(saved) };
-        const result = await syncGrant(saved, context.signal,
-          async () => { await host.host("tzzb.renewing", null); }, save);
+        const result = await syncGrant(saved, context.signal, beforeExchange, save);
         return "snapshot" in result
           ? { phase: "result", snapshot: result.snapshot }
           : { phase: "error", issue: result.issue };
@@ -37,13 +37,13 @@ serveAssetSourcePlugin((_prices, host) => {
       used = true;
       if (method === "preview") return preview(context.signal, context.notify);
       if (connecting) {
-        if (!isRecord(input) || typeof input.confirmedUnnamed !== "boolean" ||
+        if (!isRecord(input) || typeof input.production !== "boolean" || typeof input.confirmedUnnamed !== "boolean" ||
             !(input.expectedAccount === null || (typeof input.expectedAccount === "string" &&
               input.expectedAccount.length > 0 && input.expectedAccount.length <= 512))) throw new Error("连接确认无效");
         web = new AbortController();
         try {
           const result = await preview(AbortSignal.any([web.signal, context.signal]), context.notify, {
-            manualOnly: method === "connectManual",
+            beforeExchange, production: input.production, manualOnly: method === "connectManual",
             expectedAccount: input.expectedAccount ?? undefined,
             confirmedUnnamed: input.confirmedUnnamed,
             save: async (credentials, snapshot) => { await host.host("tzzb.save", { credentials, snapshot }); },

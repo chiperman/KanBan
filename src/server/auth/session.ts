@@ -23,8 +23,10 @@ interface FailureWindow {
   expiresAt: Date;
 }
 
+type StoredSession = OwnerSession & { loginOrigin?: string };
+
 type SessionSlot = {
-  sessions: Map<string, OwnerSession>;
+  sessions: Map<string, StoredSession>;
   invalidationListeners?: Map<string, Set<() => void>>;
   recoveryTotpFailures: FailureWindow | null;
 };
@@ -41,17 +43,18 @@ function slot(): SessionSlot {
   return globalScope[GLOBAL_KEY];
 }
 
-export function createSession(ownerId: string, now: Date): string {
+export function createSession(ownerId: string, now: Date, loginOrigin?: string): string {
   const token = randomUUID();
   slot().sessions.set(token, {
     ownerId,
+    loginOrigin,
     authenticatedAt: now,
     lastActivityAt: now,
   });
   return token;
 }
 
-export function lookupSession(token: string, now: Date): OwnerSession | null {
+export function lookupSession(token: string, now: Date): StoredSession | null {
   const session = slot().sessions.get(token);
   if (!session) return null;
   if (

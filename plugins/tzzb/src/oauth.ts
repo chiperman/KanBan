@@ -5,14 +5,13 @@ import {
 import { isRecord } from "@/shared/guards";
 import type { TzzbCredentials } from "@/shared/tzzb-credentials";
 import { issuer, readPreview, resource } from "./mcp";
-import type { TzzbDiagnostic, TzzbIssue, TzzbSnapshot } from "@/shared/tzzb-preview";
+import { tzzbClientName, type TzzbDiagnostic, type TzzbIssue, type TzzbSnapshot } from "@/shared/tzzb-preview";
 import {
   AccountError, AuthorizationError, beijingTime, compareSamples, failureCategory, issueForError, PreviewError, requirePreview, transportCategory, type Sample,
 } from "./positions";
 
 export const clientName = "KanBan TZZB Preview";
 export const observationName = "KanBan TZZB Sync Check";
-export const localName = "KanBan TZZB Local";
 const scope = "tools.read";
 const endpoint = (path: string) => issuer + "oauth2/" + path;
 const metadataUrl = issuer + ".well-known/oauth-authorization-server";
@@ -42,10 +41,10 @@ async function authorizationMetadata(signal: AbortSignal, fetcher: typeof fetch 
   return metadata;
 }
 
-export async function startGrant(redirectUri: string, signal: AbortSignal, mode: boolean | "persistent" | "manual" = false) {
+export async function startGrant(redirectUri: string, signal: AbortSignal, mode: boolean | { production: boolean; manualOnly: boolean }) {
   const metadata = await authorizationMetadata(signal);
-  const observe = mode === true || mode === "persistent";
-  const name = typeof mode === "string" ? localName : observe ? observationName : clientName;
+  const observe = typeof mode === "object" ? !mode.manualOnly : mode;
+  const name = typeof mode === "object" ? tzzbClientName(mode.production) : observe ? observationName : clientName;
   requirePreview(!observe || metadata.grant_types_supported?.includes("refresh_token"),
     "官方未声明刷新令牌支持，未开始持续授权。");
   const client = await registerClient(issuer, {
@@ -152,6 +151,8 @@ async function introspect(auth: string, token: string, kind: TokenKind,
 export type Outcome = { ok: boolean; lines: string[]; snapshot?: TzzbSnapshot; issue?: TzzbIssue; diagnostic?: TzzbDiagnostic };
 export type SaveGrant = (credentials: TzzbCredentials) => Promise<void>;
 export type PreviewMode = {
+  beforeExchange: () => Promise<void>;
+  production: boolean;
   expectedAccount?: string;
   manualOnly: boolean;
   confirmedUnnamed: boolean;
@@ -211,7 +212,7 @@ export class ReadSession implements Observation {
   }
 
   static restore(saved: TzzbCredentials, deps: Partial<SessionDeps> = {}) {
-    const session = new ReadSession({ auth: saved.auth, clientId: saved.clientId, name: localName }, deps);
+    const session = new ReadSession({ auth: saved.auth, clientId: saved.clientId, name: "KanBan TZZB" }, deps);
     session.access = saved.access;
     session.refresh = saved.refresh ?? "";
     session.validUntil = saved.validUntil;
@@ -538,6 +539,11 @@ export async function finishGrant(grant: Grant, code: string, signal: AbortSigna
     const binding = typeof mode === "object" ? mode : {
       manualOnly: typeof mode !== "function", confirmedUnnamed: false,
     };
+    if (typeof mode === "object") {
+      signal.throwIfAborted();
+      try { await mode.beforeExchange(); }
+      catch { return { ok: false, lines: [], issue: "storage", diagnostic: { stage: "storage", category: "failed" } }; }
+    }
     snapshot = await session.open(grant, code, signal, lines, binding);
     if (typeof mode === "object" && snapshot) {
       signal.throwIfAborted();

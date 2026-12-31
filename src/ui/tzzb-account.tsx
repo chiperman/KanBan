@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { tzzbDiagnosticText } from "@/shared/tzzb-preview";
+import { tzzbClientName, tzzbDiagnosticText } from "@/shared/tzzb-preview";
 import { TzzbBalances } from "./tzzb-balances";
 import { VibeCheckbox } from "./vibe/vibe-choice-control";
 import { VibeDialog } from "./vibe/vibe-dialog";
@@ -25,6 +25,8 @@ import { SourceFlowSteps } from "./asset-source/flow-steps";
 import { SourceSymbol } from "./source-symbol";
 import { TzzbGuideButton, TzzbInstructions, tzzbManagement } from "./tzzb-guide";
 import { tzzbPrivateMask, tzzbPrivateText } from "./tzzb-privacy";
+
+const clientName = tzzbClientName(process.env.NODE_ENV === "production");
 
 function Holdings({ snapshot, scheme, connection }: {
   snapshot: TzzbSnapshot;
@@ -86,7 +88,7 @@ function AuthorizationProgress({ connection }: { connection: Connection }) {
     <p role="status">{progress.phase === "opening" ? "正在准备授权…" :
       progress.phase === "finishing" ? "正在核对账户和持仓并保存授权…" :
       progress.link ? "浏览器拦截了新窗口，请点击下方链接继续。" :
-      "请在同花顺核对 KanBan TZZB Local 和「仅限读取」，再点「同意并连接」。完成后将自动更新持仓。"}</p>
+      `请在同花顺核对 ${clientName} 和「仅限读取」，再点「同意并连接」。完成后将自动更新持仓。`}</p>
     <div className="slim-actions">
       <VibeButton type="button" variant="text" disabled={progress.phase === "finishing"} onClick={cancelAuthorization}>取消授权</VibeButton>
       {progress.phase === "waiting" && progress.link &&
@@ -127,6 +129,7 @@ function ConnectionFeedback({ status, connection }: { status: TzzbStatus; connec
 }
 
 function ConnectionInfo({ status, reauthorize, manualOnly }: { status: TzzbStatus; reauthorize: React.ReactNode; manualOnly: boolean }) {
+  const deadline = status.refreshUntil ?? status.accessUntil;
   return <footer className="slim-section tzzb-details">
     <div className="slim-row">
       <div className="slim-actions">
@@ -142,8 +145,8 @@ function ConnectionInfo({ status, reauthorize, manualOnly }: { status: TzzbStatu
       </div>
     </div>
     <div className="slim-actions">
-      <small>{status.renewedAt ? "访问令牌刷新于 " + time(status.renewedAt) : "尚未刷新访问令牌"}</small>
-      {(manualOnly || status.nextReadAt) && status.refreshUntil && <small>授权预计到期时间 {time(status.refreshUntil)}</small>}
+      <small>{status.renewedAt ? "访问令牌刷新于 " + time(status.renewedAt) : manualOnly ? "不自动续期" : "尚未刷新访问令牌"}</small>
+      {deadline && <small>授权到期时间 {time(deadline)}</small>}
       <small>仅用于本地当前资产展示，未写入账本。</small>
     </div>
   </footer>;
@@ -204,18 +207,20 @@ function TzzbSetup({ connection, matched, back, manualOnly }: {
   }, [confirming]);
 
   return (
-    <section className="asset-source-flow tzzb-setup" aria-label="新增资产来源">
-      <WorkbenchPageHeader title="新增资产来源" actions={<TzzbGuideButton />} />
+    <section className="asset-source-flow tzzb-setup" aria-label="添加账户">
+      <WorkbenchPageHeader title="添加账户" actions={<TzzbGuideButton />} />
       <SourceFlowSteps step={confirming ? "preview" : "configure"} />
       <section className="asset-source-flow__panel" aria-labelledby="tzzb-setup-title">
         <h2 ref={title} tabIndex={-1} id="tzzb-setup-title">
           <SourceSymbol source={{ kind: "plugin:tzzb" }} />{confirming ? "确认连接同花顺" : "连接同花顺"}
         </h2>
+        {state.phase === "idle" && state.disconnected && !confirming &&
+          <VibeNotice role="status" tone="success">已断开连接，手工账本保持不变。</VibeNotice>}
         {confirming ? <>
-          <p>请在 5 分钟内完成授权。在同花顺官网核对应用名 <strong>KanBan TZZB Local</strong>，确认「仅限读取」后点「同意并连接」。</p>
+          <p>请在 5 分钟内完成授权。在同花顺官网核对应用名 <strong>{clientName}</strong>，确认「仅限读取」后点「同意并连接」。</p>
           <p>授权覆盖电脑端全部已同步账户。KanBan 会读取账户列表，只查询华林证券普通账户的持仓和可用资金。默认只查询明确标注华林的账户。</p>
           {!progress && <BrokerConfirmation checked={confirmedUnnamed} change={setConfirmedUnnamed} />}
-          <p>授权在本机加密保存。{manualOnly ? "仅在连接和手动重新读取时查询，到期后需重新授权。" : "服务运行时，关闭网页也会定期读取。"}KanBan 不会下单或写入收益账本。</p>
+          <p>授权在本机加密保存。{manualOnly ? "仅在连接和手动重新读取时查询，到期后需重新授权。" : "服务运行时，关闭网页也会定期读取并按需刷新访问令牌。授权到期后需本人重新确认。"}KanBan 不会下单或写入收益账本。</p>
           {matched ? <p>总资产、同步时间、账户和必要字段核对通过后，总览和资产页将用同花顺总资产替代手工 A 股金额，只计入一次，历史记录保留。</p>
             : <UnmatchedSourceNotice />}
         </> : <TzzbInstructions />}
@@ -303,7 +308,7 @@ export function TzzbAccount({ scheme, matched, manualOnly }: { scheme: ProfitCol
         <BrokerConfirmation checked={confirmedUnnamed} change={setConfirmedUnnamed} />
       </VibeDialog>}
       {confirm && <VibeDialog alert title="断开同花顺连接？" titleId="tzzb-disconnect"
-        description="撤销同花顺授权，删除本机加密凭证并清除当前持仓。已有账本不受影响。"
+        description="停止读取并申请撤销授权，删除本机凭证与当前持仓。恢复显示手工金额，已有账本不受影响。"
         onClose={() => setConfirm(false)} pending={pending === "disconnect"}
         actions={<>
           <VibeButton type="button" variant="text" disabled={pending === "disconnect"} onClick={() => setConfirm(false)}>取消</VibeButton>

@@ -28,7 +28,9 @@ export function useTzzbSource() {
 export function useTzzbSources(sources: WorkbenchSource[], enabled = true) {
   const replacement = useTzzbSource();
   return useMemo(() => {
-    if (!enabled || !replacement || tzzbTarget(sources)?.id !== replacement.id) return sources;
+    if (!enabled || !replacement) return sources;
+    const target = tzzbTarget(sources);
+    if (target?.id !== replacement.id || target.accountId !== replacement.accountId) return sources;
     return sources.map(source => source.id === replacement.id ? replacement : source);
   }, [sources, replacement, enabled]);
 }

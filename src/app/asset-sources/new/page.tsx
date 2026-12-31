@@ -20,12 +20,12 @@ export default async function NewAssetSourcePage({
   await redirectLoopbackIpToLocalhost("/asset-sources/new", searchParams);
   const services = getServices();
   if ((await services.auth.currentSession()) === null) redirect("/");
-  const tzzb = process.env.NODE_ENV === "development" && (await searchParams).mode === undefined &&
-    await localTzzbEntry(services.pluginManagement?.status());
+  const tzzb = (await searchParams).mode === undefined
+    ? await localTzzbEntry(services.pluginManagement?.status()) : undefined;
 
   return (
     <WorkbenchPage className="page-workbench-destination page-asset-source-flow">
-      <AssetSourceFlow currentDay={shanghaiDay(services.clock.now())} includeTzzb={!!tzzb} />
+      <AssetSourceFlow currentDay={shanghaiDay(services.clock.now())} tzzbEntry={tzzb} />
     </WorkbenchPage>
   );
 }

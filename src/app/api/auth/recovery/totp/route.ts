@@ -1,3 +1,5 @@
+import { challengeLoopbackSession } from "@/server/auth/loopback-session";
+import { localTzzbRequest, localTzzbSite } from "@/server/asset-source-plugins/tzzb-access";
 import { rejectCrossOrigin } from "@/server/auth/request-origin";
 import {
   sessionCookieHeader,
@@ -59,8 +61,11 @@ export async function POST(request: Request) {
     }
 
     const sessionToken = createSession("owner", now);
-    const headers = new Headers();
+    const site = localTzzbSite();
+    const loopback = site && localTzzbRequest(request)
+      ? await challengeLoopbackSession(sessionToken, site.origin) : undefined;
+    const headers = new Headers({ "Cache-Control": "private, no-store" });
     headers.append("Set-Cookie", sessionCookieHeader(sessionToken, request));
-    return Response.json({ ok: true }, { headers });
+    return Response.json({ ok: true, loopback }, { headers });
   });
 }

@@ -49,6 +49,10 @@ export class FileEncryptedSecretStore implements SecretStore {
     return key;
   }
 
+  assertKeyConfigured(): void {
+    this.key();
+  }
+
   private seal(value: string): string {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", this.key(), iv);
@@ -87,8 +91,8 @@ export class FileEncryptedSecretStore implements SecretStore {
     }
   }
 
-  private async write(values: Record<string, StoredSecret>): Promise<void> {
-    await atomicWritePrivateFile(this.filePath, JSON.stringify(values));
+  private async write(values: Record<string, StoredSecret>, canCommit?: () => boolean): Promise<void> {
+    await atomicWritePrivateFile(this.filePath, JSON.stringify(values), canCommit);
   }
 
   /** SQLite only supplies an OS-backed mutex; it never contains credentials.
@@ -121,12 +125,12 @@ export class FileEncryptedSecretStore implements SecretStore {
     } finally { database.close(); }
   }
 
-  private mutate<T>(operation: (values: Record<string, StoredSecret>) => T | Promise<T>): Promise<T> {
+  private mutate<T>(operation: (values: Record<string, StoredSecret>) => T | Promise<T>, canCommit?: () => boolean): Promise<T> {
     const run = this.queue.then(() => this.withFileLock(async () => {
       const values = await this.load();
       const previous = JSON.stringify(values);
       const result = await operation(values);
-      if (JSON.stringify(values) !== previous) await this.write(values);
+      if (JSON.stringify(values) !== previous) await this.write(values, canCommit);
       return result;
     }));
     this.queue = run.then(() => undefined, () => undefined);
@@ -164,7 +168,7 @@ export class FileEncryptedSecretStore implements SecretStore {
 
   /** Atomically claim or rotate a named grant. A second worker must not
    * exchange the same refresh token after another worker has claimed it. */
-  compareAndSet(reference: string, expected: string | null, next: string | null): Promise<boolean> {
+  compareAndSet(reference: string, expected: string | null, next: string | null, canCommit?: () => boolean): Promise<boolean> {
     return this.mutate(values => {
       if (!reference || reference in Object.prototype) throw new Error("凭证引用无效");
       const current = values[reference];
@@ -172,7 +176,7 @@ export class FileEncryptedSecretStore implements SecretStore {
       if (next === null) delete values[reference];
       else values[reference] = { sealed: this.seal(next), state: "committed" };
       return true;
-    });
+    }, canCommit);
   }
 
   replace(reference: string, value: string): Promise<void> {
