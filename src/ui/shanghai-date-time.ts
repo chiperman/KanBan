@@ -5,6 +5,7 @@ const shanghaiDateTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
   day: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
+  second: "2-digit",
   hourCycle: "h23",
 });
 
@@ -21,10 +22,11 @@ function dateTimeParts(
   );
 }
 
-export function formatShanghaiDateTime(value: string | Date): string {
+export function formatShanghaiDateTime(value: string | Date, precision: "minute" | "second" = "minute"): string {
   const parts = dateTimeParts(shanghaiDateTimeFormatter, value);
 
-  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+  const time = `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+  return precision === "second" ? `${time}:${parts.second}` : time;
 }
 
 export function formatShanghaiShortDateTime(value: string | Date): string {

@@ -32,10 +32,11 @@ export async function POST(request: Request) {
   const valid = () => !request.signal.aborted && !!lookupSession(token, clock.now());
   if (!valid()) return new Response(null, { status: 401 });
   if (action === "status" || action === "verify" || action === "disconnect") {
-    if (action === "verify") await connection.verify();
+    // A saved connection can still carry an earlier success after a skipped check.
+    const verified = action === "verify" ? await connection.verify() : undefined;
     const issue = action === "disconnect" ? await connection.disconnect() : null;
     if (!valid()) return new Response(null, { status: 401 });
-    return Response.json({ status: connection.status(), issue }, {
+    return Response.json({ status: connection.status(), issue, verified }, {
       headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
     });
   }
