@@ -66,7 +66,8 @@
 
 [本机连接服务](../../src/server/asset-source-plugins/tzzb-sync.ts)使用各实例的 `PAD_SECRET_ENCRYPTION_KEY` 加密保存 OAuth 凭证。正式版使用 `KANBAN_DATA_DIR/tzzb-3001/authorization.json`，开发版使用 `KANBAN_DATA_DIR/tzzb-local/authorization.json`。服务启动、查看状态、关闭页面和常规刷新均不连接远端。重启后只恢复本机授权状态，需手动验证连接。此前已被阻止使用的授权仍需重新授权或断开，不能用于验证或续期。
 
-- [插件](../../plugins/tzzb/src/preview.ts)在 `127.0.0.1` 随机端口接收回调。授权码不经过 KanBan 路由，令牌不返回浏览器。每次建立连接前通过 introspection 核验令牌有效、仅有 `tools.read` 且未过期。新连接和重新授权默认只注册 `authorization_code`，意外收到续期凭据则停止并尝试撤销。勾选「允许续期」才额外注册 `refresh_token`，验证连接时按需换取访问令牌。`KANBAN_TZZB_MANUAL_ONLY=1` 禁止请求续期及使用已保存的可续期授权，仍可断开连接。
+- [插件](../../plugins/tzzb/src/preview.ts)在 `127.0.0.1` 随机端口接收回调。授权码不经过 KanBan 路由，令牌不返回浏览器。每次建立连接前通过 introspection 核验令牌有效、仅有 `tools.read` 且未过期。开发版和正式版网页均以 `KanBan TZZB` 注册。新连接和重新授权只注册 `authorization_code`。旧页面请求续期会被拒绝。意外收到续期凭据时不保存、不连接，尝试撤销两种令牌并核验失效。
+- 已保存的可续期授权仍按原规则独立核验，设置 `KANBAN_TZZB_MANUAL_ONLY=1` 后只能断开或重新授权。独立命令行核对使用不同的名称，便于撤销时区分。
 - [官方授权元数据](https://tzzb.10jqka.com.cn/.well-known/oauth-authorization-server)声明支持续期。[RFC 7662 §2.2](https://datatracker.ietf.org/doc/html/rfc7662#section-2.2)允许核验响应省略 `scope`，但[访问令牌的权限](https://datatracker.ietf.org/doc/html/rfc6749#section-6)不足以证明刷新令牌的权限。两种令牌分别核验，缺少权限范围时不接受该授权。已有连接在续期前遇到此情况会停用原授权，保留撤销能力。
 - 兑换和续期前通过私有回调 `tzzb.exchanging` 保存中断标记。仅此插件可通过 `tzzb.save` 保存凭证。首次连接和重新授权均在验证通过且本机会话仍有效时原子保存。重新授权成功后尝试撤销旧授权。续期时先保存轮换后的凭证再验证 MCP，避免重复使用已消耗的令牌。
 - 断开时分别申请撤销刷新令牌和访问令牌，核验失效后删除本机凭证。结果未确认时保留待核对标记。中断后仍需在同花顺「已授权应用」核对。

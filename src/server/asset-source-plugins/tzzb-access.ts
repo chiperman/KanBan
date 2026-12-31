@@ -12,13 +12,9 @@ export function localTzzbSite() {
   return site;
 }
 
-export function localTzzbManualOnly() {
-  return process.env.KANBAN_TZZB_MANUAL_ONLY === "1";
-}
-
-// The deployment policy caps what the owner can request. Consent can be narrower.
-export function allowsTzzbGrant(manualOnly: boolean) {
-  return manualOnly || !localTzzbManualOnly();
+// Existing verified grants remain subject to the deployment's renewal policy.
+export function allowsSavedTzzbGrant(refresh: string | null) {
+  return refresh === null || process.env.KANBAN_TZZB_MANUAL_ONLY !== "1";
 }
 
 export function localTzzbHost(headers: Pick<Headers, "get">) {

@@ -1,11 +1,11 @@
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
 import { isRecord } from "@/shared/guards";
 import {
-  isPreviewLaunchUrl, parseTzzbDiagnostic, previewIssues, type TzzbConsent, type TzzbEvent, type TzzbIssue,
+  isPreviewLaunchUrl, parseTzzbDiagnostic, previewIssues, type TzzbEvent, type TzzbIssue,
 } from "@/shared/tzzb-preview";
 import { bundledPluginPackages, bundledPluginRoot } from "./registry";
 import { PluginSession } from "./stdio-host";
-import { allowsTzzbGrant, localTzzbSite } from "./tzzb-access";
+import { localTzzbSite } from "./tzzb-access";
 
 type Save = (credentials: TzzbCredentials) => Promise<void>;
 
@@ -29,10 +29,8 @@ function context(timeoutMs: number) {
 }
 
 export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) => void,
-  consent: TzzbConsent, beforeExchange: () => Promise<void>, accept: Save): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
-  const { manualOnly } = consent;
-  const site = localTzzbSite();
-  if (!site || !allowsTzzbGrant(manualOnly)) return { phase: "error", issue: "consent" };
+  beforeExchange: () => Promise<void>, accept: Save): Promise<Extract<TzzbEvent, { phase: "error" }> | null> {
+  if (!localTzzbSite()) return { phase: "error", issue: "consent" };
   let finishing = false;
   let worker: PluginSession | undefined;
   const ctx = context(8 * 60_000);
@@ -43,15 +41,14 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
   try {
     worker = workerFor({ beforeExchange, save: async credentials => {
       signal.throwIfAborted();
-      if (!finishing || !allowsTzzbGrant(manualOnly) || manualOnly !== (credentials.refresh === null)) throw new Error();
+      if (!finishing || credentials.refresh !== null || credentials.refreshUntil !== null) throw new Error();
       await accept(credentials);
     } });
     await worker.invoke("initialize", {}, ctx);
     signal.throwIfAborted();
-    if (!allowsTzzbGrant(manualOnly)) return { phase: "error", issue: "consent" };
     signal.addEventListener("abort", cancel, { once: true });
     const result = await worker.invoke("extension.call", {
-      method: manualOnly ? "connectManual" : "connect", input: { production: site.production },
+      method: "connectManual", input: null,
     }, ctx, 60_000, event => {
       if (!isRecord(event) || signal.aborted) return;
       if (isPreviewLaunchUrl(event.url)) send({ phase: "authorize", url: event.url });
