@@ -42,7 +42,7 @@ export function LocalFundingReview({ status, state, reload }: {
       row.origin !== "provider" && row.valuationSource !== "automatic" && !row.voidedAt));
   if (!rows.length && !conflict) return null;
   return <section className="slim-section">
-    {conflict && <p role="status">{conflict.day} 的{investmentBook(conflict.bookId).name}整账金额与 TZZB 分类变更在同一天，相关收益待核对。请在管理记录中核对该日整账金额并改用账户估值。</p>}
+    {conflict && <p role="status">{conflict.day} 的{investmentBook(conflict.bookId).name}整账金额与 TZZB 分类变更在同一天，相关收益待核对。请在「管理记录」中核对当天的「资产金额」。确认不再使用该整账金额后，可{investmentBook(conflict.bookId).automatic ? "点击「修改」后" : "直接"}作废该记录。</p>}
     {!!rows.length && <VibeDisclosure summary={rows.some(row => row.pending) ? "TZZB 有同日同额入金，请核对" : "TZZB 入金关联"}>
       {rows.map(row => row.field)}
     </VibeDisclosure>}

@@ -73,7 +73,13 @@ export function withLocalBooks(data: PortfolioData, status: TzzbStatus | null) {
     const regular = base.state.members.filter(row => row.bookId === bookId);
     const totals = new Map(ledger.automaticValues.map(row => [row.day, row]));
     for (const [day, amounts] of added) {
-      if (regular.some(row => isBookMemberOnDay(row, day))) amounts.push(totals.get(day)?.amount ?? null);
+      if (regular.some(row => isBookMemberOnDay(row, day))) {
+        amounts.push(totals.get(day)?.amount ?? null);
+      } else if (book.automatic && overrides.has(day)) {
+        // 只有本机估值时，服务端无法验证切回自动金额。作废整账记录后再采用本机合计。
+        totals.set(day, { day, amount: null });
+        continue;
+      }
       totals.set(day, { day, amount: amounts.every(value => value !== null) ? decimalAdd(...amounts) : null });
     }
     return { bookId, automaticValues: [...totals.values()].sort((a, b) => a.day.localeCompare(b.day)) };
