@@ -18,7 +18,7 @@ type Dependencies = {
 type Result = ReturnType<typeof currentAssets> | ReturnType<typeof historicalAssets>;
 
 // 外发边界只接收已校验的日期、枚举和聚合数值。历史点、输入原文和账户信息留在本机。
-function modelSummary({ start, end, currency, scope }: Selection, result: Result) {
+export function modelSummary({ start, end, currency, scope }: Selection, result: Result) {
   const base = { kind: result.kind, start, end, currency, scope: scope.kind, total: result.total };
   switch (result.kind) {
     case "scenario":

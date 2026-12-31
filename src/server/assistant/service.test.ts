@@ -166,6 +166,16 @@ test("模型切换须逐次授权历史，只传同范围摘要，密钥和原�
   await post({ ...send, includeHistory: true });
   assert.equal(calls.length, 7);
   assert.doesNotMatch(calls[6], /missing-price|missing-rate|GAP|private/);
+
+  // 早期实验版本曾把有账户总额、无持仓报价的结果落为 issue=null。
+  const legacy = { ...partial, id: randomUUID(), result: { ...partial.result, issue: null } };
+  const legacySummary = JSON.stringify({ kind: "holdings", start: today, end: today, currency: "USD",
+    scope: "all", total: "1200", issue: null });
+  db.assistant.append(legacy, legacySummary);
+  await post({ ...send, includeHistory: true });
+  assert.match(calls[7], /授权历史/);
+  assert.doesNotMatch(calls[7], /holdings|GAP|private/);
+  assert.deepEqual(db.assistant.turns().find(row => row.id === legacy.id), legacy);
   const ref = db.assistant.models()[0].keyReference!;
   assert.equal(await services.secrets.get(ref), "private-key");
   await post({ action: "configure", model: { ...model, id: first, baseURL: model.baseURL + "/other", apiKey: undefined } }, 400);

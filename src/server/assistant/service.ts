@@ -9,7 +9,7 @@ import { parseCommand, type Command } from "./commands";
 import { AssistantError, conflict } from "./errors";
 import { FundingProposals } from "./funding";
 import { askModel, configureModel, publicModels } from "./models";
-import { createAssistantConversation } from "./query";
+import { createAssistantConversation, modelSummary } from "./query";
 import { updateReports } from "./reports";
 
 type Context = { view: string; funding: FundingProposals; busy: Set<string> };
@@ -18,6 +18,14 @@ type Authorize = () => Access | null;
 function permitted(selection: Selection, accounts: Access["accounts"]) {
   return accounts === "all" || (selection.scope.kind === "accounts" && selection.scope.ids.length > 0 &&
     selection.scope.ids.every(id => accounts.includes(id)));
+}
+
+function shareableHistory({ result }: Turn) {
+  if (result.kind === "scenario") return true;
+  if (result.issue || result.total === null) return false;
+  // 旧问答可能误标完整。没有市值或无法核对单价时，保留本机原件，跳过该轮。
+  return result.kind !== "holdings" || result.positions.every(position =>
+    position.value !== null && (position.symbol === null || position.price !== null));
 }
 
 function localAnswer({ result, selection }: Reading) {
@@ -131,9 +139,9 @@ export class AssistantService {
     if (service && !incomplete) {
       // 授权仅用于这次请求。只传同一范围的聚合摘要，永不回传历史问答原文。
       const history = command.includeHistory ? store.history(thread)
-        .filter(row => row.turn.result.kind === "scenario" || !row.turn.result.issue)
-        .filter(row => JSON.stringify(row.turn.selection.scope) === JSON.stringify(selection.scope))
-        .map(row => row.summary) : [];
+        .filter(turn => shareableHistory(turn) &&
+          JSON.stringify(turn.selection.scope) === JSON.stringify(selection.scope))
+        .map(turn => modelSummary(turn.selection, turn.result)) : [];
       try {
         answer = await askModel({ store, secrets: this.secrets, check }, service, summary, history,
           command.includeQuestion ? question : null, signal);

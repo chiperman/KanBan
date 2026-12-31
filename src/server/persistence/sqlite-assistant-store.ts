@@ -50,8 +50,8 @@ export class SqliteAssistantStore {
   }
 
   history(thread: string) {
-    return this.db.prepare("SELECT turn_json,summary FROM assistant_messages WHERE thread=? ORDER BY rowid DESC LIMIT 8")
-      .all(thread).reverse().map(row => ({ turn: JSON.parse(String(row.turn_json)) as Turn, summary: String(row.summary) }));
+    return this.db.prepare("SELECT turn_json FROM assistant_messages WHERE thread=? ORDER BY rowid DESC LIMIT 8")
+      .all(thread).reverse().map(row => JSON.parse(String(row.turn_json)) as Turn);
   }
 
   reports(): Reports {
