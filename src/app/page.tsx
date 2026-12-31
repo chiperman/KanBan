@@ -10,7 +10,6 @@ import {
 } from "@/server/auth/canonical-origin"
 import { getServices } from "@/server/composition"
 import { readPortfolio } from "@/server/portfolio"
-import { withLocalTzzb } from "./asset-sources/tzzb/current"
 import { AssetRefreshReset } from "@/ui/asset-refresh-provider"
 import { DailyOverviewWorkspace, PortfolioWorkspace } from "@/ui/dashboard-entry"
 import { LocalClock } from "@/ui/local-clock"
@@ -110,5 +109,5 @@ export default async function AssetDashboardPage({
   }
 
   const data = await readPortfolio(services, session, "overview", await searchParams)
-  return withLocalTzzb(data.sources, <PortfolioWorkspace data={data} />)
+  return <PortfolioWorkspace data={data} />
 }

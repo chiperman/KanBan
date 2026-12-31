@@ -17,8 +17,6 @@ import { useManualRecordDeletion } from "../manual-record-delete-dialog";
 import type { ProfitColorScheme } from "../profit-color-scheme";
 import { formatShanghaiShortDateTime } from "../shanghai-date-time";
 import { SourceSymbol } from "../source-symbol";
-import { TzzbBalances } from "../tzzb-balances";
-import { isLocalTzzbSource } from "../tzzb-sources";
 import { VibeButton, VibeButtonSurface } from "../vibe/vibe-button";
 import { VibeSearchField } from "../vibe/vibe-field";
 import { VibeIcon } from "../vibe/vibe-icon";
@@ -53,13 +51,15 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const latest = records[0];
   const firstDay = [records.at(-1)?.day, trendHistory?.firstDay].filter(Boolean).sort()[0];
   const manual = source.kind === "manual";
-  const tzzb = isLocalTzzbSource(source) ? source : null;
-  const { data, retry } = useAccountHistory(manual || tzzb ? null : source.id, snapshot);
+  const { data, retry } = useAccountHistory(manual ? null : source.id, snapshot);
   const history = data && "history" in data ? data.history : [];
   const name = assetSourceDisplayName(source);
   const review = visible && balanceReview(records);
   const range = useAssetTrendRange(trend ?? { preset: manual ? "all" : "1m", customRange: null });
-  const switcher = <Popover>
+  const heading = <>
+    <div className="slim-actions">
+      <h1><SourceSymbol source={source} />{name}</h1>
+      <Popover>
         <PopoverTrigger render={<VibeButtonSurface size="compact" variant="text">切换账户<VibeIcon name="chevron" /></VibeButtonSurface>} />
         <PopoverContent className="source-selector account-switcher" aria-label="切换账户" side="bottom" align="start" sideOffset={8} collisionPadding={12}>
           <VibeSearchField fieldId="account-source-query" label="搜索账户" hideLabel placeholder="搜索账户" value={search} onValueChange={setSearch} />
@@ -70,21 +70,13 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
           </VibeButton>)}
           {!filtered.length && <p className="slim-empty">没有匹配的账户</p>}</div>
         </PopoverContent>
-      </Popover>;
-  const heading = <>
-    <div className="slim-actions">
-      <h1><SourceSymbol source={source} />{name}</h1>
-      {switcher}
+      </Popover>
     </div>
     {manual && <VibeButton type="button" variant="outline" onClick={() => setEditing(undefined)}>
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
   return <div className="slim-account slim-section slim-enter">
-      {tzzb ? <>
-        <TzzbBalances account={tzzb} switcher={switcher} attemptAt={Date.parse(source.sync.lastAttemptAt)} />
-        {children}
-        <small>本地展示已替代手工 A 股余额，未改动历史记录或收益账本。</small>
-      </> : <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}
+      <AssetSourceTrend source={manual ? { ...source, manualRecords: records, trendHistory } : source} history={history}
         range={{ ...range, currentDay, firstDay: manual ? firstDay : history[0]?.day }}
         reportingCurrency={manual && latest ? latest.currency : currency} showSensitiveInfo={visible} formatAmount={formatAssetAmount}
         historyStatus={!data ? <p className="trend-note" role="status">正在读取余额走势…</p> :
@@ -103,7 +95,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
               source={{ ...source, manualRecords: records }} reviewDay={review ? review.day : undefined}
               detailed showSensitiveInfo={visible} formatAmount={formatAssetAmount}
               onDeleteRecord={deletion.open} deleteDisabled={deletion.blocked} onEditRecord={setEditing} />
-          </div> : undefined }} />}
+          </div> : undefined }} />
       {manual && editing !== null && <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
         currentDay={currentDay} defaultCurrency={defaultManualAssetRecordCurrency(records)} records={records} record={editing}
         member={members.find(member => member.sourceId === source.id)} onClose={() => setEditing(null)} />}

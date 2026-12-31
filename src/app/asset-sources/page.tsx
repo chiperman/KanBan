@@ -1,4 +1,3 @@
-import { withLocalTzzb } from "./tzzb/current";
 import { redirect } from "next/navigation";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
 import { readSourceDirectoryHistory } from "@/server/source-directory";
@@ -24,7 +23,7 @@ export default async function AssetSourcesPage({ searchParams }: { searchParams:
   ]);
   const sources = stored.map(workbenchSource);
   const { prior, coverage } = await readSourceDirectoryHistory(services, sources, currentDay, books.members);
-  return withLocalTzzb(sources,
+  return (
     <WorkbenchPage currentDay={currentDay} refreshEnabled refreshRegistration={assetRefreshRegistration(refresh, stored)}>
       <AssetSourcesWorkspace
         currentDay={currentDay}

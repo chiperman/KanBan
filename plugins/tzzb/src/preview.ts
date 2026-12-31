@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import { tzzbClientName } from "@/shared/tzzb-preview";
 import { callbackCode, clientName, observationName, finishGrant, startGrant, type Grant, type PreviewMode, type Outcome } from "./oauth";
-import { failureCategory, PreviewError } from "./positions";
+import { failureCategory, PreviewError } from "./errors";
 
 const waitMs = 30 * 60_000;
 const management = "https://tzzb.10jqka.com.cn/pc/index.html#/mcpConnect";
@@ -28,7 +28,7 @@ li{border-bottom:.5px solid color-mix(in srgb,currentColor 18%,transparent);padd
 button{background:CanvasText;color:Canvas;font:inherit;border:0;border-radius:10px;cursor:pointer;padding:10px 20px}
 a{color:inherit}footer{margin-top:20px}
 </style><main><small>KanBan　/　同花顺投资账本</small><h1>${escape(title)}</h1>
-<ul>${items}</ul>${footer}<footer>令牌与持仓明细不写入磁盘，不写入 KanBan 正式账本。</footer></main></html>`);
+<ul>${items}</ul>${footer}<footer>令牌仅保存在本次进程内存中。</footer></main></html>`);
 }
 
 function redirect(response: ServerResponse, location: string) {
@@ -85,15 +85,10 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     const reject = (status: number) => { response.writeHead(status); response.end(); };
     if (request.headers.host !== host) return reject(403);
     if (!web && request.method === "GET" && route === "/" && !started) {
-      return page(response, retain ? "华林证券跨日只读核对" : "华林证券持仓核对", [
-        "先查询账户列表。仅核对明确标注华林证券的普通账户，未标注券商时停止，不查询持仓。",
-        "只同意 tools.read。若出现交易或转账权限，请取消。",
+      return page(response, "验证 TZZB MCP 连接", [
+        "只同意 tools.read。仅验证连接，不调用业务工具。",
         "官方连接名称　" + name,
-        ...(retain ? [
-          "授权后按需自动续取访问令牌，核对持仓、行情、可用资金与券商同步时间。",
-          "仅在进程内存中保留对比基准和令牌，最长 24 小时。结束后申请撤销两类令牌。",
-          "验证期间请保持手机投资账本关闭，不要手动同步或上传。无需交易。",
-        ] : ["核对后立即申请撤销本次访问令牌。"]),
+        retain ? "手动复查时按需续期，最长 24 小时。结束后申请撤销授权。" : "验证后立即申请撤销本次访问令牌。",
       ], begin);
     }
     if (route === begin && !started && (web ? request.method === "GET" :
@@ -118,7 +113,7 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
         return returnToKanBan(response);
       }
       void pending.then(outcome => {
-        page(response, outcome.ok ? "持仓核对完成" : "持仓核对未完成", outcome.lines);
+        page(response, outcome.ok ? "连接验证完成" : "连接验证未完成", outcome.lines);
         completed.resolve(outcome);
       });
       return;
@@ -131,11 +126,11 @@ export async function preview(signal: AbortSignal, notify: (event: { url: string
     if (code) notify({ phase: "finishing" });
     const declined = query.get("error") === "access_denied";
     pending = code ? finishGrant(grant, code, signal, mode).catch((): Outcome => ({
-      ok: false, issue: web ? "revokeLocal" : "revoke", lines: ["连接未完成，请在同花顺「已授权应用」检查并撤回 " + name + "。"],
+      ok: false, issue: "revokeLocal", lines: ["连接未完成，请在同花顺「已授权应用」检查并撤回 " + name + "。"],
     })) : Promise.resolve<Outcome>({
       ok: false, issue: declined ? "cancelled" : "connection",
       diagnostic: { stage: "callback", category: declined ? "cancelled" : "denied" },
-      lines: [declined ? "已取消授权，未查询账户。" : "授权回调未完成。"],
+      lines: [declined ? "已取消授权。" : "授权回调未完成。"],
     });
     grant = undefined;
     redirect(response, done);

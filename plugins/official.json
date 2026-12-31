@@ -59,8 +59,8 @@
     },
     {
       "id": "plugin:tzzb",
-      "label": "同花顺",
-      "summary": "通过同花顺投资账本只读同步华林证券普通账户的 A 股持仓和可用资金。",
+      "label": "同花顺 TZZB MCP",
+      "summary": "只读连接同花顺投资账本 MCP 服务，仅验证连接，不读取资产。",
       "publisher": "KanBan",
       "homepage": "https://github.com/chiperman/KanBan",
       "assetSource": false

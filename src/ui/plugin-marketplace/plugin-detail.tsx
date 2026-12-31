@@ -135,7 +135,7 @@ export function PluginDetail({
           {tzzb && !demoMode && tzzbEntry && installed?.healthy && installed.enabled && <>
             <TzzbGuideButton />
             <VibeLink href="/asset-sources/tzzb" prefetch={false} variant="primary">
-              {tzzbEntry.manage ? "管理连接" : "添加账户"}
+              {tzzbEntry.manage ? "管理连接" : "连接 MCP"}
             </VibeLink>
           </>}
           {canAdd && (demoMode
@@ -184,7 +184,7 @@ export function PluginDetail({
             {p.capabilities?.length ? (
               <div><dt>声明能力</dt><dd>{p.capabilities.map(pluginCapabilityDetail).join("、")}</dd></div>
             ) : bundled ? (
-              <div><dt>账户接入</dt><dd>{tzzb ? "本机只读授权（tools.read）" : p.assetSource ? "支持添加账户" : "不提供账户接入"}</dd></div>
+              <div><dt>{tzzb ? "连接方式" : "账户接入"}</dt><dd>{tzzb ? "本机只读授权（tools.read）" : p.assetSource ? "支持添加账户" : "不提供账户接入"}</dd></div>
             ) : (
               <div><dt>声明能力</dt><dd>当前目录未提供能力清单</dd></div>
             )}

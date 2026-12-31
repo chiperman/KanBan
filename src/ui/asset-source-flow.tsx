@@ -65,12 +65,12 @@ export function AssetSourceFlow({ reauthorization, currentDay, tzzbEntry, fromDi
   const providerOptions: { id: ProviderSelectionId; label: string }[] = [
     ...providers.filter((p) => p.id !== "ethereum" && p.id !== "bsc"),
     ...(providers.some((p) => p.id === "ethereum" || p.id === "bsc") ? [EVM_WATCH_WALLET] : []),
+    ...(tzzbEntry && !reauthorization ? [{
+      id: "plugin:tzzb" as const,
+      label: tzzbEntry.manage ? "同花顺 TZZB MCP · 管理连接" : "同花顺 TZZB MCP",
+    }] : []),
     MANUAL_ASSET_SOURCE,
   ];
-  if (tzzbEntry && !reauthorization) {
-    const afterBroker = providerOptions.findIndex(p => p.id === "longbridge") + 1;
-    providerOptions.splice(afterBroker, 0, { id: "plugin:tzzb", label: tzzbEntry.manage ? "同花顺 · 管理连接" : "同花顺" });
-  }
   const descriptionFor = (id: AssetSourceProviderId) =>
     providers.find((p) => p.id === id) ?? assetSourceProvider(id);
 

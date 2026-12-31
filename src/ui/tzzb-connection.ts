@@ -1,23 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { tzzbExpiresAt } from "@/domain/tzzb-holdings";
 import { OWNER_LOCK_EVENT } from "@/shared/session-policy";
 import { isPreviewLaunchUrl, tzzbSite, type TzzbAuthorization, type TzzbConsent, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
 import { lockOnUnauthorizedResponse } from "./owner-request-lock";
 
-type State = Extract<TzzbEvent, { phase: "connected" | "error" }> | { phase: "loading" } | { phase: "idle"; disconnected?: boolean };
+type State = Extract<TzzbEvent, { phase: "connected" | "error" }> | { phase: "idle"; disconnected?: boolean };
 type Progress = { phase: "opening" } | { phase: "waiting"; link?: string } | { phase: "finishing" };
 type Authorization = Progress | Extract<TzzbEvent, { phase: "error" }> |
   { phase: "updated" };
 type Attempt = { controller: AbortController; popup: Window | null };
-type Action = "status" | "sync" | "disconnect";
+type Action = "status" | "verify" | "disconnect";
 
 function request(action: Action | TzzbAuthorization, signal: AbortSignal, consent?: TzzbConsent) {
   const headers = new Headers({ "x-kanban-tzzb": action });
   if (consent) {
-    headers.set("x-kanban-mode", consent.manualOnly ? "manual" : "automatic");
-    headers.set("x-kanban-broker", consent.confirmedUnnamed ? "confirmed" : "named");
+    headers.set("x-kanban-mode", consent.manualOnly ? "manual" : "renewable");
   }
   return fetch("/api/asset-sources/tzzb", {
     method: "POST", headers,
@@ -57,11 +55,12 @@ async function authorize(action: TzzbAuthorization, attempt: Attempt, consent: T
   }
 }
 
-export function useTzzbConnection(initial?: TzzbStatus) {
-  const [state, setState] = useState<State>(() => initial?.connected
-    ? { phase: "connected", status: initial } : { phase: "loading" });
+export function useTzzbConnection(initial: TzzbStatus) {
+  const [state, setState] = useState<State>(() => initial.connected
+    ? { phase: "connected", status: initial }
+    : initial.issue ? { phase: "error", issue: initial.issue } : { phase: "idle" });
   const [pending, setPending] = useState<Action | null>(null);
-  // Authorization is separate from the active account. A cancelled consent
+  // Authorization is separate from the active connection. A cancelled consent
   // window must never send a connected user back through the setup wizard.
   const [authorization, setAuthorization] = useState<Authorization | null>(null);
   const progress = authorization?.phase === "error" || authorization?.phase === "updated" ? null : authorization;
@@ -124,24 +123,14 @@ export function useTzzbConnection(initial?: TzzbStatus) {
     };
   }, [cancel, clear, perform]);
 
-  const snapshot = state.phase === "connected" && !state.status.issue ? state.status.snapshot : null;
-  useEffect(() => {
-    if (!snapshot?.syncedAt) return;
-    const timer = window.setTimeout(() => {
-      setState(previous => previous.phase === "connected" && !previous.status.issue && previous.status.snapshot === snapshot
-        ? { ...previous, status: { ...previous.status, issue: "stale" } } : previous);
-    }, Math.max(0, tzzbExpiresAt(snapshot) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [snapshot]);
-
-  // The backend schedules reads. This tab only picks up the in-memory result.
+  // The status endpoint only reads local state.
   useEffect(() => {
     if (window.location.origin !== tzzbSite(process.env.NODE_ENV)?.origin || pending || progress ||
         (state.phase !== "connected" && state.phase !== "idle")) return;
     const update = () => { if (document.visibilityState === "visible") void perform("status"); };
     const status = state.phase === "connected" ? state.status : null;
     const deadline = status?.refreshUntil ?? status?.accessUntil;
-    const next = status?.nextReadAt ?? (deadline && deadline > Date.now() ? deadline : null);
+    const next = deadline && deadline > Date.now() ? deadline : null;
     const delay = status?.running ? 2000 : next ? Math.min(60_000, Math.max(2000, next + 1000 - Date.now())) : 60_000;
     const timer = status ? window.setTimeout(update, delay) : undefined;
     document.addEventListener("visibilitychange", update);
