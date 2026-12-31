@@ -19,7 +19,6 @@ import type { AssetSourceView } from "./types";
 
 export type AccountTrendState = Pick<AssetTrendRange, "preset" | "customRange"> & {
   selection?: { day: string; from?: string };
-  expanded: boolean;
 };
 
 export type RecordInteraction = {
@@ -78,15 +77,13 @@ export function AssetSourceTrend({
   const initial = records.find(point => point.day === first)?.amount;
   const { hoverDay, setHoverDay } = selection;
   const [view, setView] = useState<"holdings" | "records">("holdings");
-  const [expanded, setExpanded] = useState(account?.trend?.expanded ?? isManual);
-  const showChart = !account || expanded || view === "records";
   useLayoutEffect(() => {
     if (!account) return;
-    account.onTrendChange({ preset, customRange, expanded,
+    account.onTrendChange({ preset, customRange,
       selection: historyStatus ? account.trend?.selection :
         selection.selectedDay ? { day: selection.selectedDay, from: selection.from } : undefined });
   });
-  const historical = showChart && !!(selection.selectedDay || customRange);
+  const historical = !!(selection.selectedDay || customRange);
   const primary = historical || !account ? balance : account.latest;
   const delta = balance != null && initial != null && first !== end ? decimalSubtract(balance, initial) : null;
   const interaction = {
@@ -136,11 +133,8 @@ export function AssetSourceTrend({
     </section>;
   return <>
     {account && <>
-      <div className="ledger-heading">{account.heading}
-        {!isManual && view === "holdings" && <VibeButton type="button" variant="outline" aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}>{expanded ? "收起" : "查看"}余额走势</VibeButton>}
-      </div>
-      {showChart && !historyStatus && selection.controls}
+      <div className="ledger-heading">{account.heading}</div>
+      {!historyStatus && selection.controls}
       <div className="account-metrics holding-metrics">
         <article><span>{historical ? "历史余额" : "账户余额"}</span><div>{display(primary)}</div>
           {!historical && account.conversion}
@@ -148,15 +142,15 @@ export function AssetSourceTrend({
         </article>
         {!historical && <article><span>占总资产</span><div><AssetFinancialValue>{showSensitiveInfo ? account.share ?? "—" : "••••••"}</AssetFinancialValue></div></article>}
         <article><span>{isManual ? "记录数量" : "持仓数量"}</span><div><AssetFinancialValue unit={isManual ? "笔" : "项"}>{showSensitiveInfo ? account.count : "••••••"}</AssetFinancialValue></div></article>
-        {(!showChart || historyStatus || (isManual && !historical)) ?
+        {(historyStatus || (isManual && !historical)) ?
           <article><span>{account.updateLabel}</span><div className="slim-quantity">{account.updated ?? "—"}</div></article> :
           <article><span>{single ? "较上次变化" : "区间变动"}</span><div>{display(delta, true)}</div>
           <small>{first && end ? dateSpan(first, end) : "需两条完整记录"}</small>
         </article>}
       </div>
     </>}
-    {showChart && (account?.records ?
-      <div className="manual-detail">{chart}{account.records(interaction)}</div> : chart)}
+    {account?.records ?
+      <div className="manual-detail">{chart}{account.records(interaction)}</div> : chart}
     {account?.holdings && <>
       <VibeSegmentedControl<typeof view>
         label="账户明细"

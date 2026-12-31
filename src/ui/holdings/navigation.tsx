@@ -43,20 +43,26 @@ export function HoldingsHistoryProvider({ children }: { children: ReactNode }) {
   return <HistoryContext.Provider value={frames}>{children}</HistoryContext.Provider>;
 }
 
+function entryFrame(source?: string): Frame {
+  return { view: source ? { source } : undefined, scroll: 0, previousURL: "" };
+}
+
 export function useHoldingsNavigation() {
   const params = useSearchParams();
   const frames = useContext(HistoryContext)!;
   const key = params.get("detail");
-  const initialSource = params.get("source");
+  const initialSource = params.get("source") || undefined;
   const target = key ? frames.get(key) : undefined;
-  const [root] = useState<Frame>(() => {
+  const [root, setRoot] = useState<Frame>(() => {
     // 从来源设置重挂工作台时，沿原路径找回列表状态。
     let ancestor = target;
     while (ancestor?.parent) ancestor = ancestor.parent;
-    return ancestor?.previousURL === "" ? ancestor : {
-      view: initialSource ? { source: initialSource } : undefined, scroll: 0, previousURL: "",
-    };
+    return ancestor?.previousURL === "" ? ancestor : entryFrame(initialSource);
   });
+  // 刷新后只剩 URL 中的账户，返回列表或直达其他账户时重建入口。
+  if (!target && root.view?.source !== initialSource) {
+    setRoot(entryFrame(initialSource));
+  }
   const frame = target ?? root;
   useLayoutEffect(() => {
     const top = frame.scroll;
@@ -86,6 +92,7 @@ export function useHoldingsNavigation() {
     frame.scroll = window.scrollY;
     const filters = frame.filters;
     url.searchParams.set("detail", id);
+    if (view.source && !view.position) url.searchParams.set("source", view.source);
     frames.set(id, {
       view, filters: view.position || !filters ? filters : { ...filters, table: undefined, accountQuery: "", ascending: false },
       parent: replace ? frame.parent : frame,

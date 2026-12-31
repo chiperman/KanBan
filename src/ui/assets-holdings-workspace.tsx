@@ -93,13 +93,14 @@ export function AssetsHoldingsWorkspace(props: AssetsProps) {
   const params = useSearchParams();
   const scope = new URLSearchParams(params);
   scope.delete("detail");
+  scope.delete("source");
   return <AssetsSession key={scope.toString()} {...props} />;
 }
 
 function AssetsSession(props: AssetsProps) {
   const nav = useHoldingsNavigation();
   const params = useSearchParams();
-  return <CurrentAssets key={params.get("detail")} nav={nav} {...props} />;
+  return <CurrentAssets key={params.get("detail") ?? params.get("source")} nav={nav} {...props} />;
 }
 
 function CurrentAssets({ nav, sources, manualRecords, members, bookHistory, liveSources, profitColorScheme: scheme, currentDay }: AssetsProps & { nav: ReturnType<typeof useHoldingsNavigation> }) {
