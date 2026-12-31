@@ -16,6 +16,11 @@ export function localTzzbManualOnly() {
   return process.env.KANBAN_TZZB_MANUAL_ONLY === "1";
 }
 
+// The deployment policy caps what the owner can request. Consent can be narrower.
+export function allowsTzzbGrant(manualOnly: boolean) {
+  return manualOnly || !localTzzbManualOnly();
+}
+
 export function localTzzbHost(headers: Pick<Headers, "get">) {
   const site = localTzzbSite();
   if (!site) return false;

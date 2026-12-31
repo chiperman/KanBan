@@ -263,7 +263,8 @@ export class ReadSession implements Observation {
     this.validUntil = 0;
   }
 
-  private async accept(tokens: Record<string, unknown>, lines: string[], renewed: boolean) {
+  private async accept(tokens: Record<string, unknown>, lines: string[], mode: "manual" | "renewable" | "refresh") {
+    const renewed = mode === "refresh";
     const previous = this.refresh;
     const priorExpiry = this.refreshInfo?.expiry;
     const oldAccess = this.access;
@@ -295,7 +296,12 @@ export class ReadSession implements Observation {
     lines.push(renewed ? "已自动换取新的访问令牌，权限仍仅为 tools.read" : "授权范围　tools.read");
     if (hasTtl) lines.push("访问令牌有效期　" + ttl + " 秒，不代表应用授权期限");
     this.stage = "refresh";
-    if (!this.refresh) { lines.push("本次未收到刷新令牌"); return; }
+    if (mode === "manual") {
+      // Never inspect an unsolicited grant for use. close() still revokes both tokens.
+      if (this.refresh) throw new AuthorizationError("reauthorize", "意外收到续期凭据，未连接 MCP。", "unexpected");
+      return;
+    }
+    if (!this.refresh) throw new AuthorizationError("reauthorize", "未确认续期权限，未连接 MCP。", "invalid");
     lines.push(!renewed ? "收到刷新令牌" : previous === this.refresh ? "沿用原刷新令牌" : "服务端已轮换刷新令牌");
     const refreshCheck = await this.verify(this.refresh, "refresh_token");
     if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message, refreshCheck.category);
@@ -329,14 +335,8 @@ export class ReadSession implements Observation {
     try { data = await response.json(); }
     catch { throw new AuthorizationError("connection", "同花顺未返回可确认的授权结果。"); }
     requirePreview(isRecord(data), "同花顺未返回可确认的授权结果。");
-    await this.accept(data, lines, false);
+    await this.accept(data, lines, manualOnly ? "manual" : "renewable");
     signal.throwIfAborted();
-    if (manualOnly && this.refresh) {
-      throw new AuthorizationError("reauthorize", "意外收到续期凭据，未连接 MCP。", "unexpected");
-    }
-    if (!manualOnly && !this.refresh) {
-      throw new AuthorizationError("reauthorize", "未确认续期权限，未连接 MCP。", "invalid");
-    }
     this.stage = "mcp";
     await this.probe(this.access, signal);
     signal.throwIfAborted();
@@ -353,6 +353,7 @@ export class ReadSession implements Observation {
     if (!metadata.grant_types_supported?.includes("refresh_token")) {
       throw new AuthorizationError("reauthorize", "同花顺未声明续期支持。");
     }
+    this.stage = "refresh";
     const refreshCheck = await this.verify(this.refresh, "refresh_token");
     if (!refreshCheck.ok) throw new AuthorizationError(refreshCheck.issue, refreshCheck.message, refreshCheck.category);
     let status: number | undefined;
@@ -388,7 +389,7 @@ export class ReadSession implements Observation {
       throw new AuthorizationError(issue, reason + (status ? "（HTTP " + status + "）" : ""));
     }
     void cleanupResponse?.body?.cancel().catch(() => {});
-    await this.accept(tokens, lines, true);
+    await this.accept(tokens, lines, "refresh");
     requirePreview(this.validUntil > this.now(), "未确认新访问令牌到期时间。");
     this.refreshSpent = false;
   }
@@ -434,6 +435,9 @@ export class ReadSession implements Observation {
           if (!cleanup.ok) return { issue: "revokeLocal" };
         }
         return { issue: this.issuanceUnknown ? "revokeLocal" : "reauthorize" };
+      }
+      if (this.stage === "refresh" && error instanceof AuthorizationError && error.category === "scopeMissing") {
+        return { issue: "refreshScope" };
       }
       return { issue: issueForError(error) ?? (this.refreshSpent ? "reauthorize" : "connection") };
     }

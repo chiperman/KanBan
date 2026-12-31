@@ -2,10 +2,10 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { isRecord } from "@/shared/guards";
 import { credentialsFrom, type TzzbCredentials } from "@/shared/tzzb-credentials";
-import type { TzzbAuthorization, TzzbConsent, TzzbEvent, TzzbIssue, TzzbStatus } from "@/shared/tzzb-preview";
+import { needsTzzbAuthorization, type TzzbAuthorization, type TzzbConsent, type TzzbEvent, type TzzbIssue, type TzzbStatus } from "@/shared/tzzb-preview";
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
-import { localTzzbSite, localTzzbManualOnly } from "./tzzb-access";
+import { allowsTzzbGrant, localTzzbSite } from "./tzzb-access";
 import { connectTzzb, disconnectTzzb, verifyTzzb } from "./tzzb-client";
 
 type Grant = {
@@ -70,7 +70,7 @@ class LocalTzzbSync {
       this.track(saved);
       this.state.previousRevocationUnconfirmed = unresolvedRevocation(saved);
       if (saved.phase === "active") {
-        if (localTzzbManualOnly() !== (saved.credentials.refresh === null) ||
+        if (!allowsTzzbGrant(saved.credentials.refresh === null) ||
             (saved.credentials.refreshUntil ?? saved.credentials.validUntil) <= Date.now()) this.state.issue = "reauthorize";
       } else this.state.issue = saved.phase === "disconnecting" ? "revokeLocal" : "reauthorize";
     }).catch(() => { this.state.issue = "storage"; });
@@ -200,7 +200,7 @@ class LocalTzzbSync {
     const saved = await this.load();
     if (!saved) { this.runtime.state = empty(); return; }
     if (saved === notice || saved.phase !== "active") return;
-    if (localTzzbManualOnly() !== (saved.credentials.refresh === null)) {
+    if (!allowsTzzbGrant(saved.credentials.refresh === null)) {
       this.state.issue = "reauthorize";
       return;
     }
@@ -223,7 +223,7 @@ class LocalTzzbSync {
       });
       this.state.issue = result;
       if (!result) this.state.lastVerifiedAt = Date.now();
-      else if (current.phase !== "renewing" && result === "reauthorize") {
+      else if (current.phase !== "renewing" && needsTzzbAuthorization(result)) {
         await replace({ ...current, phase: "reauthorize" });
       }
     } catch {
