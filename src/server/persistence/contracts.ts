@@ -28,7 +28,7 @@ export interface DashboardState {
 }
 
 export const DASHBOARD_SCHEMA_VERSION = 9 as const;
-export const SQLITE_SCHEMA_VERSION = 28;
+export const SQLITE_SCHEMA_VERSION = 29;
 
 /** 卡片布局持久化所需的最小接口。 */
 export interface AssetCardDatabase {
@@ -61,7 +61,7 @@ export interface AssetSourceDatabase {
     status: "included" | "ignored",
   ): Promise<void>;
   disconnectAssetSource(sourceId: string): Promise<string | null>;
-  restoreAssetSource(sourceId: string, credentialReference: string): Promise<void>;
+  restoreAssetSource(sourceId: string, credentialReference: string | null): Promise<void>;
   deleteAssetSourceData(sourceId: string): Promise<string | null>;
 }
 

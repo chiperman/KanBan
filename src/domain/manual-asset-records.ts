@@ -1,3 +1,4 @@
+import { isManualAssetSourcePaused } from "@/domain/asset-sources";
 import type { AssetSourceSummary } from "@/domain/asset-sources";
 import type { ManualAssetClass } from "@/domain/assets";
 import { decimalCompare, decimalMultiply } from "@/domain/decimal";
@@ -91,6 +92,12 @@ export interface CreateManualAssetSourceInput {
 }
 
 export class InvalidManualAssetRecordError extends Error {}
+
+export function assertManualAssetRecordsWritable(source: Parameters<typeof isManualAssetSourcePaused>[0]): void {
+  if (isManualAssetSourcePaused(source)) {
+    throw new InvalidManualAssetRecordError("手工账户已停用，请在账户设置中恢复后再操作。");
+  }
+}
 
 export function assertManualRecordCurrent(current: ManualAssetRecord | undefined, previous: unknown) {
   if (!current && previous == null) return;

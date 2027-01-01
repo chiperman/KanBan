@@ -114,7 +114,7 @@ export class SqliteSourceReadStore {
   listBookMemberSourcesSync(): BookMemberSource[] {
     const rows = this.database.prepare(`
       SELECT source.id, source.kind, source.label, source.has_manual_record, source.investment_book_id, source.manual_asset_class,
-             snapshot.synced_at, sync.source_id AS sync_id
+             source.lifecycle, snapshot.synced_at, sync.source_id AS sync_id
       FROM asset_sources AS source
       LEFT JOIN asset_source_snapshots AS snapshot ON snapshot.source_id = source.id
       LEFT JOIN asset_source_sync_states AS sync ON sync.source_id = source.id
@@ -123,11 +123,13 @@ export class SqliteSourceReadStore {
     return rows.map(row => {
       if (typeof row.synced_at !== "string" || row.sync_id === null) throw new Error("资产来源缺少快照或同步状态");
       const kind = decodeSourceKind(row.kind);
+      const { lifecycle } = row;
       const source = {
         id: row.id as string,
         kind,
         label: row.label as string,
         hasManualRecord: row.has_manual_record !== 0,
+        ...((lifecycle === "connected" || lifecycle === "disconnected") && { lifecycle } as const),
         investmentBookId: row.investment_book_id as BookMemberSource["investmentBookId"],
         ...(row.kind === "manual" && typeof row.manual_asset_class === "string"
           ? { manualAssetClass: row.manual_asset_class as ManualAssetClass } : {}),

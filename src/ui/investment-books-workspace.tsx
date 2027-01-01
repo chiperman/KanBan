@@ -292,6 +292,7 @@ export function InvestmentBooksWorkspace({
             onImport={() => periodActions.importHistory(bookId)}
             onEdit={record => setDialog({ kind: "record", target: record.bookId, record })}
             onUpdateAsset={periodActions.valuation}
+            canUpdateAsset={periodActions.canRecord}
             setVoiding={setVoiding}
           />
         </Suspense>

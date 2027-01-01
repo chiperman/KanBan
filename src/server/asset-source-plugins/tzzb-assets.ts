@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { decimalAdd, decimalCompare } from "@/domain/decimal";
-import { isCalendarDay, isIsoInstant, isRecord, type RecordValue } from "@/shared/guards";
+import { amount, date, label, rows } from "./tzzb-values";
+import { stockQueries, contributions, type StockCall } from "./tzzb-history";
+import { isRecord, type RecordValue } from "@/shared/guards";
 import { rejection, type StoredAssets, type TzzbAccount, type TzzbAssets, type TzzbBalance, type TzzbHolding } from "@/shared/tzzb-assets";
 
 const listing = "promptAccountSelection";
@@ -23,18 +25,6 @@ function identifier(value: unknown) {
   if (typeof value !== "string" && !Number.isSafeInteger(value)) return null;
   const id = String(value).trim();
   return id && id !== "0" && id.length <= 512 && !/[\p{C}\s,;|]/u.test(id) ? id : null;
-}
-
-function label(value: unknown, id: string) {
-  if (typeof value !== "string" || value.length > 80 || /[\p{C}<>]|https?:|bearer |basic /iu.test(value)) return null;
-  return value.trim().replaceAll(id, "••").replace(/\d{5,}/g, "••") || null;
-}
-
-function amount(value: unknown) {
-  if (typeof value !== "string" && typeof value !== "number") return null;
-  if (typeof value === "number" && Math.abs(value) > Number.MAX_SAFE_INTEGER) return null;
-  const raw = String(value).trim();
-  return /^[+-]?(?:\d{1,20}|\d{1,3}(?:,\d{3}){1,6})(?:\.\d{1,12})?$/.test(raw) ? raw.replaceAll(",", "") : null;
 }
 
 // The same account can be described in the directory, the response and
@@ -116,29 +106,6 @@ function defaultCurrency(account: ReturnType<typeof pricing>, source: unknown[] 
   return "CNY";
 }
 
-// Preserve day-only precision. A missing valuation date is never today's date.
-function date(value: unknown, now: number) {
-  if (typeof value !== "string" && typeof value !== "number") return null;
-  const raw = String(value).trim().replaceAll("/", "-").replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
-  const local = (ms: number) => new Date(ms + 28_800_000).toISOString().slice(0, 19).replace("T", " ");
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    return isCalendarDay(raw) && raw <= local(now).slice(0, 10) ? raw : null;
-  }
-  const iso = raw.replace(" ", "T").replace(/(T\d\d:\d\d)$/, "$1:00") + (/T| /.test(raw) && !/(?:Z|[+-]\d\d:\d\d)$/.test(raw) ? "+08:00" : "");
-  const ms = /^\d{10}(?:\d{3})?$/.test(raw) ? Number(raw) * (raw.length === 10 ? 1000 : 1)
-    : isIsoInstant(iso) ? Date.parse(iso) : NaN;
-  return ms > 0 && ms <= now ? local(ms) : null;
-}
-
-function rows(table: unknown): unknown[] | null {
-  if (Array.isArray(table)) return table;
-  if (!isRecord(table) || !Array.isArray(table.rows) || !Array.isArray(table.columns)) return null;
-  const columns = table.columns;
-  if (!columns.length || !columns.every(c => typeof c === "string") || new Set(columns).size !== columns.length) return null;
-  return table.rows.map(row => Array.isArray(row) && row.length === columns.length
-    ? Object.fromEntries(columns.map((key, i) => [key, row[i]])) : null);
-}
-
 function readBalance(target: Target, data: RecordValue, now: number, confirmed: boolean, ids: Set<string>): TzzbBalance | "mismatch" | "conflict" | null {
   const fund = target.group[3] === funds;
   const summary = fund ? data.account : data;
@@ -179,7 +146,11 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
     const value = amount(fund ? row.fundvalue ?? row.marketValue ?? row.value : row.marketValue);
     if (quantity === null || value === null) partial = true;
     holdings.set(key, {
-      code, name: label(fund ? row.fundname ?? row.fundName ?? row.name : row.stockName, target.id),
+      code, name: label(fund ? row.fundname ?? row.fundName ?? row.name : row.stockName, ids),
+      ...(!fund && {
+        cost: amount(row.costPrice), profit: amount(row.holdProfit), days: amount(row.holdDays),
+        weekProfit: amount(row.weekProfit), monthProfit: amount(row.monthProfit), yearProfit: amount(row.yearProfit),
+      }),
       quantity, value, price: amount(row.currentPrice), currency: unit, defaulted: !explicit && !!defaultUnit,
       date: date(row.date ?? row.transDate, now),
     });
@@ -206,6 +177,9 @@ function readBalance(target: Target, data: RecordValue, now: number, confirmed: 
 }
 
 function match(target: Target, data: RecordValue) {
+  const nested = data.account;
+  if (isRecord(nested) && ((nested.id != null && identifier(nested.id) !== target.id) ||
+      (nested.param != null && nested.param !== target.group[1]))) return "mismatch";
   let confirmed = false;
   for (const row of accountRows(data)) {
     for (const [field, param] of groups) {
@@ -261,7 +235,56 @@ export class TzzbRead {
   private scopes: string[] = [];
   private ids = new Set<string>();
 
-  plan(input: unknown) {
+  private history?: Generator<StockCall, void, unknown>;
+  private selected?: Target;
+  private complete = false;
+  private snapshot?: StoredAssets;
+  get assets() { return this.complete ? this.snapshot : undefined; }
+  detail?: ReturnType<typeof contributions>;
+
+  constructor(private previous?: StoredAssets, private daily?: { identity: string; day: string; currency: string | null }) {}
+
+  private accepts(target: Target, currency: string | null) {
+    return (row: RecordValue) => match(target, row) !== "mismatch" &&
+      pricing(accountRows(row)).units.every(unit => unit === currency);
+  }
+
+  private *histories(names: string[], assets: StoredAssets, now: number) {
+    for (const target of this.targets) {
+      if (target.group[3] !== stocks || target.blocked) continue;
+      const account = assets.accounts.find(row => row.identity === target.identity);
+      if (!account || account.issue || !account.balance) continue;
+      const args = { fundKey: "", rzrqFundKey: "", manualId: "", [target.group[1]]: target.id };
+      account.history = yield* stockQueries(names, args, this.ids, account.history, now,
+        this.accepts(target, account.balance.currency), account.balance);
+    }
+  }
+
+  next(input: unknown): StockCall[] | null {
+    if (this.complete || !isRecord(input) || !Array.isArray(input.names) || !Array.isArray(input.results)) throw new Error();
+    if (this.round < 2) {
+      const calls = this.plan(input);
+      // Empty batches require neither a worker round trip nor an owner check.
+      if (calls.length) return calls;
+      return this.next({ ...input, results: [] });
+    }
+    if (this.daily) {
+      const target = this.selected;
+      this.detail = target ? contributions(input.results[0], this.ids, this.accepts(target, this.daily.currency), this.daily.day) : null;
+    } else {
+      if (!this.history) {
+        const now = Date.now();
+        this.snapshot = this.finish(input.results, this.previous, now);
+        this.history = this.histories(input.names, this.snapshot, now);
+      }
+      const step = this.history.next(input.results[0]);
+      if (!step.done) return [step.value];
+    }
+    this.complete = true;
+    return null;
+  }
+
+  private plan(input: unknown) {
     if (!isRecord(input) || !Array.isArray(input.names) || !Array.isArray(input.results)) throw new Error();
     const { names, results } = input;
     const rejected = isRecord(input.rejected) ? input.rejected : {};
@@ -323,9 +346,7 @@ export class TzzbRead {
         const target: Target = { group, id, row, identity, directory: accountRows(row) };
         const duplicate = seen.get(identity);
         if (!duplicate) seen.set(identity, target);
-        const nested = row.account;
-        if (match(target, row) === "mismatch" || (isRecord(nested) &&
-          ((nested.id != null && identifier(nested.id) !== id) || (nested.param != null && nested.param !== param))) ||
+        if (match(target, row) === "mismatch" ||
           (duplicate && !agrees(duplicate, target))) {
           (duplicate ?? target).blocked = "conflict";
           this.issue = "partial";
@@ -357,6 +378,17 @@ export class TzzbRead {
       ids.set(id, target);
       this.targets.push(target);
     }
+    if (this.daily) {
+      const { identity } = this.daily;
+      const target = this.targets.find(t => t.identity === identity);
+      if (!target || target.blocked || target.group[3] !== stocks || !names.includes("queryDayProfitSummary") ||
+          !this.accepts(target, this.daily.currency)(target.row)) return [];
+      this.selected = target;
+      return [{ name: "queryDayProfitSummary", arguments: {
+        fundKey: "", rzrqFundKey: "", manualId: "", fundId: "", custId: "", date: this.daily.day,
+        [target.group[1]]: target.id,
+      } }];
+    }
     for (const target of this.targets) {
       if (target.blocked) continue;
       const [, param, , tool] = target.group;
@@ -364,22 +396,22 @@ export class TzzbRead {
         target.blocked = reason(tool);
         continue;
       }
-      const args = tool === stocks ? { fundKey: "", rzrqFundKey: "", manualId: "" } : { fundId: "", custId: "" };
+      const args: Record<string, string> = tool === stocks ? { fundKey: "", rzrqFundKey: "", manualId: "" } : { fundId: "", custId: "" };
       target.index = calls.length;
       calls.push({ name: tool, arguments: { ...args, [param]: target.id } });
     }
     return calls;
   }
 
-  finish(results: unknown, previous?: StoredAssets, now = Date.now()): StoredAssets {
+  private finish(results: unknown, previous?: StoredAssets, now = Date.now()): StoredAssets {
     if (this.round !== 2 || !Array.isArray(results)) throw new Error();
     if (this.issue && this.issue !== "partial") {
       return { issue: this.issue, readAt: now, accounts: previous?.accounts ?? [] };
     }
     const remaining = new Map(previous?.accounts.map(account => [account.identity, account]));
     const accounts = this.targets.map((target): StoredAccount => {
-      const { group, row, id, index, identity } = target;
-      const name = target.blocked === "conflict" ? null : label(row.name, id);
+      const { group, row, index, identity } = target;
+      const name = target.blocked === "conflict" ? null : label(row.name, this.ids);
       const last = remaining.get(identity);
       const alternate = target.alias ? remaining.get(target.alias) : undefined;
       const alias = alternate && (!alternate.balance || (name && name === alternate.name)) ? alternate : undefined;
@@ -408,6 +440,7 @@ export class TzzbRead {
       if (issue && last?.balance) return { ...last, issue };
       const prior = last ?? (!issue && next?.confirmed && alias?.balance?.confirmed && name === alias.name ? alias : undefined);
       return {
+        ...(last?.history && { history: last.history }),
         ...(prior?.portfolio && { portfolio: prior.portfolio }),
         ...(prior?.ranges && { ranges: prior.ranges }),
         identity, key: prior?.key ?? randomUUID(), kind: group[2], name,

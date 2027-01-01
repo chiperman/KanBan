@@ -1,3 +1,4 @@
+import { isManualAssetSourcePaused } from "@/domain/asset-sources";
 import { compareObservationTimes } from "@/domain/asset-history";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { createManualRecordLookup, type ManualAssetRecord } from "@/domain/manual-asset-records";
@@ -21,7 +22,7 @@ export function manualAccountsOn({ book, members }: Pick<BookLedger, "book" | "m
   sources: InvestmentBookSource[], day: string) {
   const eligible = new Set(members.filter(member => member.confirmed && isBookMemberOnDay(member, day))
     .map(member => member.sourceId));
-  return sources.flatMap(source => eligible.has(source.id) && source.kind === "manual"
+  return sources.flatMap(source => eligible.has(source.id) && source.kind === "manual" && !isManualAssetSourcePaused(source)
     ? [{ value: source.id, label: assetSourceDisplayName(source) }] : []);
 }
 

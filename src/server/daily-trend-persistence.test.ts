@@ -9,6 +9,8 @@ import { connectionReference } from "./asset-sources/longbridge-connection";
 import { DatabaseAssetFullRefreshState, DatabaseAssetSources, DatabaseDailyAssetSnapshots } from "./persistence/adapters";
 import { SqliteDashboardDatabase } from "./persistence/sqlite-database";
 import type { AssetSourceSummary } from "./ports";
+import { currentPortfolio } from "@/domain/current-portfolio";
+import { projectTotalAssetTrendObservations, scopeAssetObservations } from "@/domain/total-asset-trend";
 import { availableSnapshots, explainChange, snapshotHistory, snapshotWindowStart } from "@/domain/portfolio-snapshots";
 
 async function fixture(t: TestContext) {
@@ -152,4 +154,94 @@ test("SQLite 部分失败保留成功来源并更新新成功值，手工增量�
   assert.equal(trend.total.USD, "400");
   assert.equal(trend.status, "complete");
   assert.equal((await state.snapshots.list())[0].total.USD, "300");
+});
+
+test("停用账户的排除范围随 SQLite 观测保存，补录和恢复后总览仍按原范围读取", async t => {
+  const { database, snapshots } = await fixture(t);
+  await database.replaceSources([]);
+  const initialDay = "2026-10-02";
+  const initialAt = initialDay + "T01:00:00.000Z";
+  const pausedIds: string[] = [];
+  for (const bookId of ["a-shares", "us-stocks", "crypto", null] as const) {
+    const label = bookId ?? "未归类";
+    await database.createManualAssetSource({
+      label, ...(bookId && { enrollment: { bookId, fromDay: initialDay } }),
+    }, initialAt);
+    const account = (await database.listSources()).find(source => source.label === label)!;
+    pausedIds.push(account.id);
+    await database.recordManualAssetSource(account.id, { day: initialDay, amount: "100", currency: "CNY" }, initialAt);
+  }
+  const initialMembers = (await database.readInvestmentBooks()).members;
+  for (const id of pausedIds) await database.disconnectAssetSource(id);
+
+  const day = "2026-10-05";
+  const at = day + "T01:00:00.000Z";
+  const gap = "2026-10-03";
+  await database.createManualAssetSource({ label: "继续记账" }, at);
+  const active = (await database.listSources()).find(source => source.label === "继续记账")!;
+  await database.recordManualAssetSource(active.id, { day, amount: "20", currency: "CNY" }, at);
+  await database.recordManualAssetSource(active.id, { day: gap, amount: "15", currency: "CNY" }, at);
+
+  async function check() {
+    const sources = await database.listSources();
+    const observations = await snapshots.listTrendObservations();
+    const manualRecords = await database.listManualAssetRecords();
+    const { members } = await database.readInvestmentBooks();
+    const scoped = scopeAssetObservations({ observations, sources, currentDay: day, manualRecords, members });
+    const projected = projectTotalAssetTrendObservations(scoped);
+    assert.deepEqual(members, initialMembers);
+    assert.equal(currentPortfolio(sources, null, day, true).value("CNY").amount, "420");
+    assert.equal(projected.find(row => row.day === initialDay)?.total.CNY, "400");
+    for (const [date, amount] of [[gap, "15"], [day, "20"]]) {
+      const saved = observations.find(row => row.day === date)!;
+      assert.deepEqual(saved.sourceScope, [active.id]);
+      assert.deepEqual(saved.pausedManualSourceIds, pausedIds);
+      const value = projected.find(row => row.day === date)!;
+      assert.deepEqual(value.sources.map(source => source.sourceId), [active.id]);
+      assert.equal(value.total.CNY, amount);
+    }
+    assert.equal(scoped.find(row => row.observation.day === day)!.byId.get(pausedIds[0])?.total.CNY, "100",
+      "收益账的余额沿用与组合观测的排除范围独立");
+  }
+
+  await check();
+  for (const id of pausedIds) await database.restoreAssetSource(id, null);
+  await check();
+
+  const priorActive = (await database.listManualAssetRecords()).find(row => row.sourceId === active.id && row.day === day)!;
+  await database.recordManualAssetSource(active.id, { day, amount: "21", currency: "CNY" }, at, priorActive);
+  const edited = (await snapshots.readTrendObservation(day))!;
+  assert.deepEqual(edited.pausedManualSourceIds, pausedIds);
+  assert.deepEqual(edited.sourceScope, [active.id]);
+  assert.equal(edited.total.CNY, "21");
+
+  await database.deleteAssetSourceData(pausedIds[0]);
+  assert.deepEqual((await snapshots.readTrendObservation(day))?.pausedManualSourceIds, pausedIds.slice(1));
+
+  await database.recordManualAssetSource(pausedIds[1], { day: gap, amount: "30", currency: "CNY" }, at);
+  const corrected = (await snapshots.readTrendObservation(gap))!;
+  assert.deepEqual(corrected.pausedManualSourceIds, pausedIds.slice(1));
+  assert.deepEqual(corrected.sourceScope, [active.id, pausedIds[1]]);
+  assert.equal(corrected.total.CNY, "45");
+  assert.deepEqual((await snapshots.readTrendObservation(day))?.pausedManualSourceIds, pausedIds.slice(1));
+
+  await database.recordManualAssetSource(pausedIds[1], { day, amount: "40", currency: "CNY" }, at);
+  const explicitlyRecorded = (await snapshots.readTrendObservation(day))!;
+  assert.deepEqual(explicitlyRecorded.pausedManualSourceIds, pausedIds.slice(1));
+  assert.deepEqual(explicitlyRecorded.sourceScope, [pausedIds[1], active.id]);
+  assert.equal(explicitlyRecorded.total.CNY, "61");
+
+  for (const [date, amount] of [[gap, "15"], [day, "21"]]) {
+    const records = await database.listManualAssetRecords();
+    const added = records.find(row => row.sourceId === pausedIds[1] && row.day === date)!;
+    await database.deleteManualAssetSourceRecord(added.sourceId, date, added, at);
+    const restored = (await snapshots.readTrendObservation(date))!;
+    assert.deepEqual(restored.sourceScope, [active.id]);
+    assert.equal(restored.total.CNY, amount);
+    const projected = projectTotalAssetTrendObservations(scopeAssetObservations({
+      observations: [restored], sources: await database.listSources(),
+      manualRecords: await database.listManualAssetRecords(), members: (await database.readInvestmentBooks()).members,
+    }));
+    assert.equal(projected[0].total.CNY, amount);
+  }
 });

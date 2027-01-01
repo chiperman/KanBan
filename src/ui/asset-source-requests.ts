@@ -17,7 +17,7 @@ export type AssetSourceSettingCommand =
 
 export type AssetSourceCommand =
   | AssetSourceSettingCommand
-  | { action: "disconnect" | "restore" }
+  | { action: "disconnect" | "restore"; manual?: boolean }
   | { action: "delete-source-data"; confirmation: "DELETE_SOURCE_DATA" }
   | { action: "delete-manual-record"; previous: ManualAssetRecord };
 
@@ -64,7 +64,13 @@ export async function requestAssetSourceCommand(
   tzzbRevision?: string,
 ): Promise<AssetSourceCommandResult> {
   const signal = AbortSignal.any([cancellation, AbortSignal.timeout(tzzbRevision ? 60_000 : 30_000)]);
-  const feedback = COMMAND_FEEDBACK[command.action];
+  const lifecycleVerb = (command.action === "disconnect" || command.action === "restore") && command.manual
+    ? (command.action === "disconnect" ? "停用" : "恢复")
+    : null;
+  const feedback = lifecycleVerb ? {
+    rejected: `${lifecycleVerb}账户失败，请重试。`,
+    unconfirmed: `尚未确认账户是否${lifecycleVerb}。请先在新标签页核对账户状态，再决定是否重试。`,
+  } : COMMAND_FEEDBACK[command.action];
   const unconfirmed = {
     outcome: "unconfirmed",
     message: tzzbRevision !== undefined && command.action === "delete-source-data"
@@ -76,7 +82,9 @@ export async function requestAssetSourceCommand(
     ? { confirmation: command.confirmation }
     : command.action === "delete-manual-record"
       ? { action: "manual-record", day: command.previous.day, previous: command.previous }
-      : command;
+      : command.action === "disconnect" || command.action === "restore"
+        ? { action: command.action }
+        : command;
   try {
     const response = tzzbRevision !== undefined ? await fetch("/api/asset-sources/tzzb", {
       method: "POST", signal, redirect: "error",

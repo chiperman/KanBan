@@ -1,4 +1,4 @@
-import type { WorkbenchSource } from "@/domain/asset-sources";
+import { isManualAssetSourcePaused, type WorkbenchSource } from "@/domain/asset-sources";
 import { hasCurrentAssetBalance } from "@/domain/daily-asset-snapshots";
 import { decimalSubtract } from "@/domain/decimal";
 import {
@@ -22,7 +22,7 @@ function sourceHealth(source: OverviewSource, current: boolean): {
   tone: "error" | "success" | "warning" | "muted";
 } {
   if (source.lifecycle === "disconnected") {
-    return { label: "已断开，保留最后快照", tone: "muted" };
+    return { label: isManualAssetSourcePaused(source) ? "已停用，保留最后余额" : "已断开，保留最后快照", tone: "muted" };
   }
   const sync = sourceSyncStatus(source);
   if (sync !== null) return sync;

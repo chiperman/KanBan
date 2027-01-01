@@ -1,0 +1,101 @@
+.tzzb-stock .holding-metrics.account-metrics {
+  grid-template-columns:1.25fr repeat(4,minmax(0,1fr));
+  padding:0;
+  border:0;
+}
+.tzzb-stock .holding-metrics article + article {border:0;padding:0;}
+.tzzb-stock .holding-metrics article > div {margin-block-start:var(--vibe-space-1);}
+.tzzb-stock .holding-metrics article .asset-financial-number {font-size:var(--vibe-type-heading);}
+.tzzb-stock .holding-metrics .asset-financial-number {font-weight:700;}
+.tzzb-stock :is(.slim-table,.tzzb-trend small,.tzzb-calendar) .asset-financial-number {
+  font-family:var(--f-mono);
+  font-variant-numeric:tabular-nums;
+  letter-spacing:normal;
+}
+.tzzb-stock .account-metrics .profit-color-value .asset-financial-number {color:inherit;}
+.tzzb-stock .holding-metrics .asset-financial-unit {font-size:var(--vibe-type-caption);}
+.tzzb-trend {min-width:0;margin-block-start:var(--vibe-space-2);}
+.tzzb-trend .slim-row {margin-block-end:var(--vibe-space-2);}
+.tzzb-trend .asset-financial-number,.tzzb-calendar .slim-actions .asset-financial-number {font-size:var(--vibe-type-body-sm);}
+.tzzb-index::before {
+  content:"";
+  display:inline-block;
+  width:var(--vibe-space-4);
+  border-block-start:1px dashed currentColor;
+  margin-inline-end:var(--vibe-space-1);
+  vertical-align:middle;
+}
+.tzzb-tabs {border-block-end:.5px solid var(--line);}
+.tzzb-tabs .slim-actions {gap:var(--vibe-space-6);}
+.tzzb-stock .slim-table td small {display:block;}
+.tzzb-stock .slim-table td .tzzb-narrow {display:none;}
+.tzzb-stock .slim-table td small .asset-financial-number {font-size:var(--vibe-type-caption);}
+.tzzb-stock .slim-table td:has(>.vibe-button) {width:var(--vibe-space-8);padding-inline:0;}
+.tzzb-stock .slim-table tr.slim-child {cursor:auto;}
+.tzzb-fields {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  justify-items:start;
+  gap:var(--vibe-space-4);
+  padding-block:var(--vibe-space-2);
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.tzzb-filters,.tzzb-calendar {padding-block-start:var(--vibe-space-4);}
+.tzzb-filters {padding-block-end:var(--vibe-space-3);}
+.tzzb-calendar .calendar-body,.tzzb-calendar .calendar-main,.tzzb-calendar .calendar-detail {height:auto;}
+.tzzb-calendar .calendar-main:not(:has([data-year])) > * {min-width:0;}
+.tzzb-calendar [data-weekdays="5"] > * {grid-template-columns:repeat(5,minmax(0,1fr));}
+.tzzb-calendar .calendar-grid {grid-auto-rows:minmax(var(--vibe-space-16),auto);}
+.tzzb-calendar .calendar-grid .vibe-button.calendar-cell {padding:var(--vibe-space-2);overflow-wrap:anywhere;}
+.tzzb-calendar .calendar-cell .profit-color-value {font-variant-numeric:tabular-nums;}
+.tzzb-calendar .calendar-detail {
+  display:grid;
+  align-content:start;
+  grid-template-columns:repeat(2,minmax(0,1fr)) fit-content(50%);
+  column-gap:var(--vibe-space-2);
+}
+.tzzb-calendar .calendar-detail > * {grid-column:1/-1;}
+.tzzb-contribution {
+  display:grid;
+  align-items:center;
+  grid-template-columns:subgrid;
+  overflow-wrap:anywhere;
+}
+.tzzb-contribution > :last-child {text-align:end;}
+.tzzb-contribution small {display:block;}
+.tzzb-contribution .asset-financial-number {font-size:var(--vibe-type-body-sm);}
+.tzzb-contribution i {
+  display:block;
+  background:currentColor;
+  height:var(--vibe-space-2);
+  margin-inline-start:50%;
+}
+.tzzb-contribution [data-profit-direction="negative"] i {transform:translateX(-100%);}
+@media(max-width:1023px) {
+  .tzzb-stock .holding-metrics.account-metrics {grid-template-columns:repeat(3,minmax(0,1fr));}
+  .tzzb-stock .tzzb-wide {display:none;}
+  .tzzb-stock .slim-table td .tzzb-narrow {display:block;}
+}
+@media(max-width:639px) {
+  .tzzb-stock .holding-metrics.account-metrics,.tzzb-fields {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .tzzb-stock .tzzb-secondary {display:none;}
+  .tzzb-stock > .slim-row {display:grid;grid-template-columns:minmax(0,1fr) auto;}
+  .tzzb-stock.slim-section {gap:var(--vibe-space-3);}
+  .tzzb-tabs .slim-actions {flex:1;justify-content:space-between;}
+  .tzzb-trend .slim-actions {gap:var(--vibe-space-2);}
+  .tzzb-stock .slim-table :is(td,th) {padding-inline:var(--vibe-space-1);}
+  .tzzb-stock .slim-table td .asset-financial-number {font-size:var(--vibe-type-body-sm);}
+  .tzzb-stock .slim-table td:first-child,.tzzb-trades td:nth-child(2) {white-space:normal;overflow-wrap:anywhere;}
+  .tzzb-stock > .slim-row > .slim-actions {gap:var(--vibe-space-1);}
+  .tzzb-stock > .slim-row h1 {font-size:var(--vibe-type-title);overflow-wrap:anywhere;}
+  .tzzb-tabs,.tzzb-tabs .slim-actions {gap:var(--vibe-space-3);}
+  .tzzb-calendar .calendar-cell .profit-color-value {letter-spacing:normal;}
+  .tzzb-calendar .calendar-main:not(:has([data-year])) > * {min-width:calc(5 * 4.25rem);}
+  .tzzb-calendar .calendar-main[data-weekdays="7"]:not(:has([data-year])) > * {min-width:calc(7 * 4.25rem);}
+}
+.tzzb-calendar .calendar-compact {display:none;font-family:var(--f-ui);}
+@container calendar-cell (max-width:6rem) {
+  .tzzb-calendar .calendar-compact {display:inline;}
+  .tzzb-calendar .calendar-precise {display:none;}
+}

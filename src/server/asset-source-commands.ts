@@ -123,16 +123,10 @@ export async function executeAssetSourcePatch(
     return true;
   }
   if (body?.action === "disconnect") {
-    if (context.source.kind === "manual") {
-      throw new AssetSourceCommandError("手工资产记录不支持断开");
-    }
     await context.services.assetSourceLifecycle.disconnect(context.id);
     return true;
   }
   if (body?.action === "restore") {
-    if (context.source.kind === "manual") {
-      throw new AssetSourceCommandError("手工资产记录不支持恢复连接");
-    }
     await context.services.assetSourceLifecycle.restore(context.id);
     return true;
   }

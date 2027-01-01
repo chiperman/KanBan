@@ -27,7 +27,7 @@ export interface AssetSourceSummary {
   hasManualRecord?: boolean;
   /** 手工来源在资产类别分布中的归类；旧数据缺省为待分类。 */
   manualAssetClass?: ManualAssetClass;
-  /** 旧数据缺省为 connected；断开后仅保留历史身份与快照。 */
+  /** 缺省为 connected；disconnected 表示自动来源断开或手工账户停用。 */
   lifecycle?: "connected" | "disconnected";
 }
 
@@ -49,6 +49,10 @@ export function matchesSourceConnection(
 
 export function hasPortfolioSnapshot(source: Pick<AssetSourceSummary, "lifecycle" | "snapshot">): boolean {
   return source.lifecycle !== "disconnected" || source.snapshot.coverage?.historyOnly !== true;
+}
+
+export function isManualAssetSourcePaused(source: { kind: string; lifecycle?: string }): boolean {
+  return source.kind === "manual" && source.lifecycle === "disconnected";
 }
 
 export function hasSourceCredential(source: { credentialReference?: string | null }): boolean {

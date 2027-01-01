@@ -171,7 +171,7 @@ export function AssetSourcesWorkspace({ sources, currentDay, prior, coverage, cl
                             <SourceCoverage currentDay={currentDay} recorded={coverage[source.id]} />
                           </td>
                           <td data-label="操作"><div className="source-directory__actions">
-                            {source.kind === "manual" ? (
+                            {source.kind === "manual" && source.lifecycle !== "disconnected" ? (
                               <VibeLink variant="text" size="compact" href={`${href}&action=update`} aria-label={`更新余额 · ${name}`}>更新余额</VibeLink>
                             ) : null}
                             <VibeLink variant="text" size="compact"

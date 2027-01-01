@@ -18,11 +18,13 @@ export function DataChecksSettings({ currentDay, history, members, sources, chil
   sources: DataHealthSource[];
 }) {
   const attention = diagnoseSources(sources);
-  const disconnected = sources.filter(source => source.lifecycle === "disconnected").length;
-  const active = sources.length - disconnected;
+  const disconnected = sources.filter(source => source.kind !== "manual" && source.lifecycle === "disconnected").length;
+  const paused = sources.filter(source => source.kind === "manual" && source.lifecycle === "disconnected").length;
+  const active = sources.length - disconnected - paused;
   const summary = !sources.length ? "暂无来源" : [
     attention.length ? `${attention.length} 个来源需关注` : active && `${active} 个来源正常`,
     disconnected && `${disconnected} 个来源已断开`,
+    paused && `${paused} 个手工账户已停用`,
   ].filter(Boolean).join("，");
   const reasons = attention.flatMap(({ reasons }) => reasons);
   const tone = reasons.some(reason => reason.tone === "error")

@@ -125,8 +125,8 @@ function commandCheck(sourceId: string, command: AssetSourceCommand) {
     case "restore":
       return {
         href: `${sourceHref}?view=manage`,
-        label: "核对来源状态",
-        continueLabel: command.action === "disconnect" ? "确认未断开" : "确认未恢复",
+        label: command.manual ? "核对账户状态" : "核对来源状态",
+        continueLabel: command.action === "disconnect" ? (command.manual ? "确认未停用" : "确认未断开") : "确认未恢复",
       };
     default:
       return {

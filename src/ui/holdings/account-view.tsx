@@ -1,7 +1,7 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { useState, type ReactNode } from "react";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
-import type { WorkbenchSource } from "@/domain/asset-sources";
+import { isManualAssetSourcePaused, type WorkbenchSource } from "@/domain/asset-sources";
 import { useAccountHistory } from "./use-account-history";
 import { balanceReview, defaultManualAssetRecordCurrency, type ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { BookMember } from "@/domain/source-investment-book";
@@ -49,6 +49,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const latest = records[0];
   const firstDay = records.at(-1)?.day;
   const manual = source.kind === "manual";
+  const paused = isManualAssetSourcePaused(source);
   const { data, error, retry } = useAccountHistory(source.id, snapshot, manual);
   const history = data?.history ?? [];
   const historyError = error && <p className="trend-note" role="alert">{error}
@@ -59,6 +60,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
   const heading = <>
     <div className="slim-actions">
       <h1><SourceSymbol source={source} />{name}</h1>
+      {paused && <small>已停用</small>}
       {source.portfolio?.included === false && <small>未计入总资产</small>}
       <Popover>
         <PopoverTrigger render={<VibeButtonSurface size="compact" variant="text">切换账户<VibeIcon name="chevron" /></VibeButtonSurface>} />
@@ -66,14 +68,14 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
           <VibeSearchField fieldId="account-source-query" label="搜索账户" hideLabel placeholder="搜索账户" value={search} onValueChange={setSearch} />
           <div className="source-options">{filtered.map(row => <VibeButton type="button" variant="text" key={row.id} title={assetSourceDisplayName(row)} aria-pressed={row.id === source.id}
             onClick={() => { if (row.id !== source.id) { setEditing(null); onSource(row.id); } }}>
-            <SourceSymbol source={row} /><span>{assetSourceDisplayName(row)}<small>{categoryOf(row)}{row.lifecycle === "disconnected" && " · 已断开"}</small></span>
+            <SourceSymbol source={row} /><span>{assetSourceDisplayName(row)}<small>{categoryOf(row)}{row.lifecycle === "disconnected" && (isManualAssetSourcePaused(row) ? " · 已停用" : " · 已断开")}</small></span>
             {row.id === source.id && <VibeIcon name="check" still />}
           </VibeButton>)}
           {!filtered.length && <p className="slim-empty">没有匹配的账户</p>}</div>
         </PopoverContent>
       </Popover>
     </div>
-    {manual && <VibeButton type="button" variant="outline" onClick={() => setEditing(undefined)}>
+    {manual && !paused && <VibeButton type="button" variant="outline" onClick={() => setEditing(undefined)}>
       <VibeIcon name="plus" />更新余额</VibeButton>}
   </>;
   return <div className="slim-account slim-section">
@@ -97,7 +99,7 @@ export function AccountView({ source, sources, members, currentDay, visible, sch
               detailed showSensitiveInfo={visible} formatAmount={formatAssetAmount}
               onDeleteRecord={deletion.open} deleteDisabled={deletion.blocked} onEditRecord={setEditing} />
           </div> : undefined }} />
-      {manual && editing !== null && <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
+      {manual && !paused && editing !== null && <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
         currentDay={currentDay} defaultCurrency={defaultManualAssetRecordCurrency(records)} records={records} record={editing}
         member={members.findLast(member => member.sourceId === source.id)} onClose={() => setEditing(null)} />}
       {visible && deletion.dialog}

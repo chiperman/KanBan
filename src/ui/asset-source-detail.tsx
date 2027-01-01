@@ -16,6 +16,7 @@ import { ManualRecordDeleteDialog } from "@/ui/manual-record-delete-dialog";
 import { ManualAssetRecordCheck, ManualAssetRecordDialog } from "@/ui/manual-asset-record-dialog";
 import { SourceBookRange } from "@/ui/investment-books/scope-dialogs";
 
+import { isManualAssetSourcePaused } from "@/domain/asset-sources";
 import { assetSourceDefaultDisplayName, assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import {
   type InvestmentPerformanceCustomRange,
@@ -62,7 +63,6 @@ function permissionSummary(permissions: AssetPermission[]): string {
 }
 
 function authorizationStatus(source: DetailSource): string {
-  if (source.kind === "manual") return "无凭证手工来源";
   return source.lifecycle === "disconnected" ? "已断开" : "已连接（只读）";
 }
 
@@ -160,8 +160,11 @@ export function AssetSourceDetail({
   } = useWorkbenchDisplayPreferences();
   const realtimeSources = useMemo(() => [source], [source]);
   const { liveSources, quotes: realtimeQuotes, sourceState } = useLongbridgeRealtime(realtimeSources);
+  const manual = source.kind === "manual";
+  const paused = isManualAssetSourcePaused(source);
+  const writable = manual && !paused;
   const [editingRecord, setEditingRecord] = useState<ManualAssetRecord | null | undefined>(
-    initialUpdate && source.kind === "manual" ? undefined : null,
+    initialUpdate && writable ? undefined : null,
   );
   const [deletingRecord, setDeletingRecord] = useState<ManualAssetRecord | null>(
     null,
@@ -190,7 +193,6 @@ export function AssetSourceDetail({
   }
   if (fromDirectory) backParams.set("returnTo", "/asset-sources");
   const manage = path + "?view=manage&returnTo=" + encodeURIComponent(path + (backParams.size ? "?" + backParams : ""));
-  const manual = source.kind === "manual";
   const deleteImpact = (manual ? "手工余额记录" :
     "本机连接、余额与持仓快照" + (source.kind === "longbridge" ? "、长桥日结归档" : "")) +
     "、全部来源历史及范围引用将永久删除。含此来源的组合日结会一并移除，相关区间收益可能无法计算。保留匿名账本调整。";
@@ -212,9 +214,9 @@ export function AssetSourceDetail({
             </VibeLink>
             <span aria-hidden="true">/</span>
             <h1><SourceSymbol source={source} />{name}</h1>
-            {directory && <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>}
+            {(directory || paused) && <VibeStatusTag tone={status.tone}>{status.label}</VibeStatusTag>}
             <div className="source-account-heading__actions">
-              {manual ? (
+              {writable ? (
                 <VibeButton
                   className="manual-asset-record-button"
                   onClick={() => setEditingRecord(undefined)}
@@ -224,7 +226,7 @@ export function AssetSourceDetail({
                   <VibeIcon name="plus" />
                   <span>更新余额</span>
                 </VibeButton>
-              ) : source.lifecycle !== "disconnected" ? (
+              ) : !manual && source.lifecycle !== "disconnected" ? (
                 <AssetSourceRefreshButton sourceId={source.id} sourceName={name} />
               ) : null}
               <VibeLink variant="outline" href={manage}><VibeIcon name="sliders" />账户设置</VibeLink>
@@ -331,9 +333,11 @@ export function AssetSourceDetail({
           </section>
         ) : null}
 
-        <SourceLifecycleActions key={source.id} sourceId={source.id} name={name} hideConnectionAction={manual}
+        <SourceLifecycleActions key={source.id} sourceId={source.id} name={name} manual={manual}
           disconnected={source.lifecycle === "disconnected"} operation={destructiveOperation}
-          disconnectImpact="暂停后续同步，保留连接信息、最近快照和历史。已计入的余额仍计入总资产。"
+          disconnectImpact={manual
+            ? "暂停新增、更正和删除余额记录，保留余额及历史。已计入的余额仍计入总资产。"
+            : "暂停后续同步，保留连接信息、最近快照和历史。已计入的余额仍计入总资产。"}
           deleteImpact={deleteImpact} />
       </div>}
 
@@ -341,7 +345,7 @@ export function AssetSourceDetail({
         <AssetSourceCommandFeedback failure={destructiveOperation.failure} focusRecoveryOnMount onContinue={destructiveOperation.continueAfterCheck} />
       ) : null}
 
-      {manual && editingRecord !== null ? <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
+      {writable && editingRecord !== null ? <ManualAssetRecordDialog sourceId={source.id} sourceName={name}
         member={member}
         currentDay={currentDay}
         defaultCurrency={defaultCurrency}
@@ -349,7 +353,7 @@ export function AssetSourceDetail({
         record={editingRecord}
         onClose={() => setEditingRecord(null)} /> : null}
 
-      {manual && deletingRecord ? (
+      {writable && deletingRecord ? (
         <ManualRecordDeleteDialog
           operation={destructiveOperation}
           onClose={() => setDeletingRecord(null)}

@@ -39,6 +39,9 @@ export function scopeAssetObservations(input: {
       ...observed,
       // 明确的日期更正也能指出旧观测漏了来源，不能把漏项当零。
       ...datedMembers,
+      // 迁移的已确认成员可能没有起止日。停用只缩小组合范围，收益账本仍按原件估值。
+      ...(observation.pausedManualSourceIds ?? []).filter(id =>
+        membersById.get(id)?.some(row => row.confirmed && isBookMemberOnDay(row, observation.day))),
     ].filter(sourceId => {
       const member = membersById.get(sourceId);
       if (!member || member.some(row => !row.confirmed || isBookMemberOnDay(row, observation.day))) return true;
@@ -89,8 +92,20 @@ export function projectTotalAssetTrendObservations(
       (row.status ?? "complete") === "complete")
     .map(row => [`${row.sourceId}:${row.day}`, row]));
 
-  const calibrated = projectSourceHistory(observations, importedHistory, "portfolio");
-  return observations.map(({ observation, expected, byId }) => {
+  const portfolio = observations.map(entry => {
+    const { pausedManualSourceIds } = entry.observation;
+    if (!pausedManualSourceIds?.length) return entry;
+    // 恢复后对观测日的显式补录会重新写入分项，删除补录则恢复原排除范围。
+    const paused = new Set(pausedManualSourceIds);
+    for (const row of entry.observation.sources) paused.delete(row.sourceId);
+    return {
+      ...entry,
+      expected: new Set([...entry.expected].filter(id => !paused.has(id))),
+      byId: new Map([...entry.byId].filter(([id]) => !paused.has(id))),
+    };
+  });
+  const calibrated = projectSourceHistory(portfolio, importedHistory, "portfolio");
+  return portfolio.map(({ observation, expected, byId }) => {
     const selected = calibrated.get(observation.day) ?? byId;
     const rows = [...selected.values()].map(row => {
       const official = officialByDay.get(`${row.sourceId}:${observation.day}`);

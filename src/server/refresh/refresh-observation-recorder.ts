@@ -33,11 +33,9 @@ export class RefreshObservationRecorder {
     outcomes: SourceRefreshOutcome[],
     attemptedAt: string,
   ): Promise<void> {
-    const connectedSources = (await this.sources.list()).filter(
-      (source) => source.lifecycle !== "disconnected",
-    );
+    const currentSources = await this.sources.list();
     const successfulIds = new Set(sources.filter((_, index) => outcomes[index] === "success").map(source => source.id));
-    const next = buildDailyAssetSnapshot(connectedSources, attemptedAt, successfulIds);
+    const next = buildDailyAssetSnapshot(currentSources, attemptedAt, successfulIds);
     const previous = await this.dailySnapshots.readTrendObservation(next.day);
     const dailySnapshot = mergeDailyTrendObservation(previous, next);
     await this.dailySnapshots.record(

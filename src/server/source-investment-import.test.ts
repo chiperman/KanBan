@@ -24,9 +24,14 @@ test("来源历史事务导入、身份隔离、幂等与备份恢复", async ()
       records:[{id:"v1",day:"2026-01-01",kind:"valuation",amount:"100"},{id:"d1",day:"2026-01-06",kind:"deposit",amount:"100"},{id:"v2",day:"2026-01-11",kind:"valuation",amount:"180"}],
       reconciliation:{asOf:"2026-01-11",netInvestment:"200",total:"180",profit:"-20"},
     });
+    await database.disconnectAssetSource(aShare.id);
+    await assert.rejects(database.importSourceInvestmentHistory(history), /已停用.*恢复/);
+    assert.deepEqual(await database.listSourceInvestmentHistories(), []);
+    await database.restoreAssetSource(aShare.id, null);
     assert.deepEqual(await database.importSourceInvestmentHistory(history), {imported:true, records:3});
     assert.deepEqual(await database.importSourceInvestmentHistory(history), {imported:false, records:3});
-    assert.deepEqual(await database.listSources(), beforeSources, "不改写任何当前资产或长桥记录");
+    assert.deepEqual(await database.listSources(), [{ ...beforeSources[0], lifecycle: "connected" }, beforeSources[1]],
+      "停用、恢复和导入均保留当前资产与账户资料");
     assert.deepEqual(await database.listInvestmentCashflows(), [], "不写组合资金账本");
     assert.deepEqual(await database.listDailyAssetTrendObservations(), [], "不补造组合历史");
     assert.equal((await database.readSourceDetail({sourceId:other.id})).investmentHistory, null);

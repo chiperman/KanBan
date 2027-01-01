@@ -43,7 +43,7 @@ export function AccountDirectory({ sources, local, query, groups, manualRecords,
             `${counts.get(source.id) ?? 0} 项持仓`}
             {source.portfolio?.included === false && " · 未计入总资产"}
             {ratio && ` · 占总资产 ${ratio.label}`}
-            {source.lifecycle === "disconnected" ? " · 已断开" : source.sync.status === "expired" && " · 沿用上次同步"}
+            {source.lifecycle === "disconnected" ? (source.kind === "manual" ? " · 已停用" : " · 已断开") : source.sync.status === "expired" && " · 沿用上次同步"}
           </small>
         </VibeButton>;
       })}

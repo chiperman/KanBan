@@ -23,7 +23,7 @@ export const INVESTMENT_BOOKS = [
 ] as const;
 export type { InvestmentBookId } from "@/domain/source-investment-book";
 export type BookSource = ValuationSource & { lifecycle?: string };
-export type BookMemberSource = Pick<BookSource, "id" | "label" | "hasManualRecord" | keyof SourceBookIdentity> & {
+export type BookMemberSource = Pick<BookSource, "id" | "label" | "hasManualRecord" | "lifecycle" | keyof SourceBookIdentity> & {
   snapshot: Pick<BookSource["snapshot"], "syncedAt">;
 };
 export type BookRecord = {

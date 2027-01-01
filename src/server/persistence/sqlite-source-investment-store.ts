@@ -1,3 +1,4 @@
+import { assertManualAssetRecordsWritable } from "@/domain/manual-asset-records";
 import type { DatabaseSync } from "node:sqlite";
 import { assertHistoryAccountBindings, preservesHistoryRecords, type SourceInvestmentHistory } from "@/domain/source-investment-history";
 import { InvalidSourceInvestmentRecordError, isFundingBeforeOpening, type SourceInvestmentRecord, type SourceInvestmentRecordInput } from "@/domain/source-investment-records";
@@ -15,10 +16,16 @@ export class SqliteSourceInvestmentStore {
       .run(record.id, record.sourceId, record.day, record.kind, record.amount, record.currency, record.recordedAt);
   }
 
+  private sourceStatus(sourceId: string) {
+    return this.database.prepare("SELECT kind, lifecycle FROM asset_sources WHERE id = ?").get(sourceId) as
+      { kind: string; lifecycle?: string } | undefined;
+  }
+
   private requireManualSource(sourceId: string): void {
-    const source = this.database.prepare("SELECT kind FROM asset_sources WHERE id = ?").get(sourceId) as { kind: string } | undefined;
+    const source = this.sourceStatus(sourceId);
     if (!source) throw new InvalidSourceInvestmentRecordError("资产来源不存在");
     if (source.kind !== "manual") throw new InvalidSourceInvestmentRecordError("只有手工资产来源可以维护手动记账记录");
+    assertManualAssetRecordsWritable(source);
   }
 
   saveRecord(sourceId: string, record: SourceInvestmentRecordInput, capturedAt: string): void {
@@ -56,8 +63,9 @@ export class SqliteSourceInvestmentStore {
   }
 
   previewHistory(history: SourceInvestmentHistory) {
-    const source = this.database.prepare("SELECT kind FROM asset_sources WHERE id = ?").get(history.sourceId);
+    const source = this.sourceStatus(history.sourceId);
     if (source?.kind !== "manual" && source?.kind !== "longbridge") throw new Error("导入目标来源身份不匹配，请选择手工来源或长桥账户");
+    assertManualAssetRecordsWritable(source);
     const histories = this.readModel.listSourceInvestmentHistories();
     assertHistoryAccountBindings([...histories, history]);
     const local = this.readModel.listSourceInvestmentRecordsSync(history.sourceId);

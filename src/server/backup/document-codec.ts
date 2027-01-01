@@ -637,6 +637,7 @@ function validateReferences(state: BusinessDataState): void {
       assertHistoricalSource(source, `${snapshot.day} 的来源快照`);
     }
   }
+  const manualDays = new Set(state.manualAssetRecords.map(row => row.sourceId + ":" + row.day));
   for (const observation of state.dailyAssetTrendObservations) {
     if (observation.sourceScope !== undefined) {
       assertArray(observation.sourceScope, "趋势来源范围");
@@ -645,6 +646,19 @@ function validateReferences(state: BusinessDataState): void {
         if (!sources.has(sourceId)) throw new Error("趋势来源范围引用了不存在的来源");
       }
       assertUnique(observation.sourceScope, "趋势来源范围重复");
+    }
+    if (observation.pausedManualSourceIds !== undefined) {
+      assertArray(observation.pausedManualSourceIds, "趋势停用手工账户");
+      assertUnique(observation.pausedManualSourceIds, "趋势停用手工账户重复");
+      for (const sourceId of observation.pausedManualSourceIds) {
+        assertString(sourceId, "趋势停用手工账户 ID");
+        const present = observation.sources.some(row => row.sourceId === sourceId);
+        if (sources.get(sourceId)?.kind !== "manual" || !observation.sourceScope ||
+            observation.sourceScope.includes(sourceId) !== present ||
+            (present && !manualDays.has(sourceId + ":" + observation.day))) {
+          throw new Error("趋势停用手工账户和来源范围不一致");
+        }
+      }
     }
     assertUnique(
       observation.sources.map(({ sourceId }) => sourceId),
