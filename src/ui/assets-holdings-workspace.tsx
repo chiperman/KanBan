@@ -280,7 +280,7 @@ function CurrentAssets({ nav, connection, sources, manualRecords, members, liveS
   return <section data-testid="assets-holdings-workspace" className="slim-section slim-assets">
     {view ? <>
       {heading}
-      {view.local ? activeLocal ? <LocalDetail row={activeLocal} selected={view.local.holding} today={currentDay}
+      {view.local ? activeLocal ? <LocalDetail key={activeLocal.account.key} connection={connection} scheme={scheme} row={activeLocal} selected={view.local.holding} today={currentDay}
         visible={visible} onVisit={onLocal} /> : <p className="slim-empty">当前快照中没有这个账户。</p> :
         position && entry ? <PositionView {...common} group={position} entry={entry} back={back} context={context}
         total={position.sources[0].portfolio?.included === false ? null : portfolioTotal} focus={view.focus} onFocus={focus => { view.focus = focus; }}

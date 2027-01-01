@@ -62,11 +62,12 @@ export class DatabaseAssetSourceLifecycle implements AssetSourceLifecycle {
       (item) => item.id === sourceId,
     );
     if (!source) throw new Error("资产来源不存在");
-    if (source.kind === "manual") {
-      throw new Error("手工资产记录不支持恢复连接");
-    }
     if (source.lifecycle !== "disconnected") {
-      throw new Error("资产来源仍处于连接状态，无需恢复");
+      throw new Error(source.kind === "manual" ? "手工账户仍处于启用状态，无需恢复" : "资产来源仍处于连接状态，无需恢复");
+    }
+    if (source.kind === "manual") {
+      await this.database.restoreAssetSource(sourceId, null);
+      return;
     }
     const reference = source.credentialReference;
     if (source.kind === "longbridge" && reference && isLongbridgeExternalReference(reference)) {

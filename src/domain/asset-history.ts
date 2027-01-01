@@ -105,7 +105,10 @@ interface DailyAssetObservation {
 export interface DailyAssetBaseline extends DailyAssetObservation {}
 
 /** 每个上海自然日的最佳已有资产价值观测；同日成功刷新可以更新。 */
-export interface DailyAssetTrendObservation extends DailyAssetObservation {}
+export interface DailyAssetTrendObservation extends DailyAssetObservation {
+  /** 观测写入时已停用的手工来源。恢复后补录当日分项时保留标记，删除补录即可恢复排除。 */
+  pausedManualSourceIds?: string[];
+}
 
 /** 旧接口名称只指日初基准，避免调用方混用两类每日记录。 */
 export type DailyAssetSnapshot = DailyAssetBaseline;

@@ -102,6 +102,10 @@ export class PluginSession {
       }
       if (typeof value.id !== "string" || !/^host:\d+$/.test(value.id)) throw new Error();
       if (value.method === "tzzb.plan" && value.params === null && p.plannedReads) p.plannedReads--;
+      // One result batch may return to the TZZB planner after all its calls
+      // consumed their owner checks. Unsolicited callbacks retain the general limit.
+      else if (value.method === "tzzb.plan" && value.params !== null && p.plannedReads === 0 &&
+          this.pkg.manifest.id === "plugin:tzzb") p.plannedReads = undefined;
       else if (value.method === "tzzb.authorized" && this.pkg.manifest.id === "plugin:tzzb") {
         // Catalog checks before connecting, before each of up to 11 pages, and before returning.
         p.ownerChecks = (p.ownerChecks ?? 0) + 1;
@@ -161,7 +165,7 @@ export class PluginSession {
       (method === "tzzb.authorized" || method === "tzzb.save" || method === "tzzb.exchanging" || method === "tzzb.plan")) {
       const result = await this.callback(method, input);
       // Allow one owner-session recheck per host-planned call, independent of account count.
-      if (method === "tzzb.plan" && Array.isArray(result)) p.plannedReads = result.length;
+      if (method === "tzzb.plan" && Array.isArray(result) && result.length) p.plannedReads = result.length;
       return result;
     }
     throw new Error("不支持插件请求的核心能力");

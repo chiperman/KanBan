@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
+import { assertManualAssetRecordsWritable, assertManualRecordCurrent, InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
 import { manualAssetUpdate, type ManualTrendChange } from "./observations";
 import type { SqliteDashboardReadModel } from "./sqlite-read-model";
 import type { SqliteObservationStore } from "./sqlite-observation-store";
@@ -66,25 +66,23 @@ export class SqliteManualAssetSourceStore {
     for (const edit of changes) this.observations.updateManualTrend(updated, edit);
   }
 
-  recordManual(sourceId: string, input: ManualAssetRecordInput, capturedAt: string): void {
+  requireWritableSource(sourceId: string): AssetSourceSummary {
     const source = this.readModel.sourceById(sourceId);
-    if (!source) throw new Error("资产来源不存在");
-    if (source.kind !== "manual") {
-      throw new Error("只有手工资产记录可以编辑今日总额");
-    }
-    const record = { ...input, sourceId, recordedAt: capturedAt };
+    if (!source) throw new InvalidManualAssetRecordError("资产来源不存在");
+    if (source.kind !== "manual") throw new InvalidManualAssetRecordError("请选择手工资产来源");
+    assertManualAssetRecordsWritable(source);
+    return source;
+  }
+
+  recordManual(source: AssetSourceSummary, input: ManualAssetRecordInput, capturedAt: string): void {
+    const record = { ...input, sourceId: source.id, recordedAt: capturedAt };
     this.manualRecords.upsert(record);
     this.applyChange(source, { day: record.day, record }, capturedAt);
   }
 
-  deleteManualRecord(sourceId: string, day: string, previous: unknown, capturedAt: string): void {
-    const source = this.readModel.sourceById(sourceId);
-    if (!source) throw new Error("资产来源不存在");
-    if (source.kind !== "manual") {
-      throw new Error("只有手工资产记录可以删除");
-    }
-    assertManualRecordCurrent(this.readModel.manualRecord(sourceId, day), previous);
-    if (!this.manualRecords.delete(sourceId, day)) {
+  deleteManualRecord(source: AssetSourceSummary, day: string, previous: unknown, capturedAt: string): void {
+    assertManualRecordCurrent(this.readModel.manualRecord(source.id, day), previous);
+    if (!this.manualRecords.delete(source.id, day)) {
       throw new InvalidManualAssetRecordError("指定日期没有手工资产记录");
     }
     this.applyChange(source, { day, record: null }, capturedAt);

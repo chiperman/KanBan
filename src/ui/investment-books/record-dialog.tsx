@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { isManualAssetSourcePaused } from "@/domain/asset-sources";
+import { isBookMemberOnDay } from "@/domain/source-investment-book";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { isSourceInvestmentRecordAmount } from "@/domain/source-investment-records";
 import { matchesJoin, type ScopeChange } from "@/domain/valuation-scope";
@@ -8,7 +10,7 @@ import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import { useRecordVisibility } from "@/ui/financial-record-dialog";
 import { bookRequest } from "@/ui/financial-record-requests";
 import { VibeAmountField } from "@/ui/vibe/vibe-amount-field";
-import { VibeButton } from "@/ui/vibe/vibe-button";
+import { VibeButton, VibeLink } from "@/ui/vibe/vibe-button";
 import { VibeDateField } from "@/ui/vibe/vibe-date-field";
 import { VibeField, VibeSelectField } from "@/ui/vibe/vibe-field";
 import { VibeNotice } from "@/ui/vibe/vibe-notice";
@@ -115,6 +117,9 @@ export function RecordDialog({
   const asset = !book.automatic && !record && kind === "valuation";
   const available = asset ? accountsOn(day) : [];
   const selected = available.some(row => row.value === sourceId);
+  const pausedAccount = asset && !selected && sources.find(source => isManualAssetSourcePaused(source) &&
+    (!available.length || source.id === sourceId) && members.some(member =>
+      member.sourceId === source.id && member.confirmed && isBookMemberOnDay(member, day)));
   const showAccounts = available.length > 1 || (available.length === 1 && !selected);
   const targetUnavailable = pending && pending.sourceId !== sourceId &&
     !available.some(row => row.value === pending.sourceId);
@@ -227,7 +232,11 @@ export function RecordDialog({
         <VibeNotice tone="info" role="status">请选择记录日期，查看当天的资产金额。</VibeNotice>
       ) : asset && !selected ? (
         <VibeNotice tone="info" role="status">
-          {available.length ? "账户范围已变化，请重新选择资产账户。" : "所选日期没有可用的 A 股账户，请检查手工账户的投资分类及纳入日期。"}
+          {pausedAccount ? <>
+            手工账户已停用，请恢复后再记账。
+            <VibeLink variant="text" href={`/asset-sources/${encodeURIComponent(pausedAccount.id)}?view=manage`}>账户设置</VibeLink>
+          </> : available.length ? "账户范围已变化，请重新选择资产账户。"
+            : "所选日期没有可用的 A 股账户，请检查手工账户的投资分类及纳入日期。"}
         </VibeNotice>
       ) : hidden ? reveal : <>
         {kind === "opening" && <VibeSegmentedControl label="期初本金" value={zeroOpening ? "zero" : "known"}

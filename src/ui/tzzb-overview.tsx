@@ -194,7 +194,7 @@ function Account({ account, today, visible, number, snapshot }: {
 
 type Connection = ReturnType<typeof useTzzbConnection>;
 
-function Controls({ connection }: { connection: Connection }) {
+export function TzzbSyncButton({ connection, compact }: { connection: Connection; compact?: boolean }) {
   const { state, pending, perform } = connection;
   const status = state.phase === "connected" ? state.status : null;
   const issue = status?.issue;
@@ -202,9 +202,16 @@ function Controls({ connection }: { connection: Connection }) {
   const busy = pending === "sync" || status?.running === "sync";
   return <>
     {status && !status.cleanupPending && !status.snapshotInvalid && !status.paused && !renew && issue !== "storage" && issue !== "revokeLocal" &&
-      <VibeButton type="button" size="compact" variant="outline" disabled={busy || !!status.running} onClick={() => void perform("sync")}>
-        {busy ? "同步中…" : "同步资产"}
+      <VibeButton type="button" size="compact" variant={compact ? "text" : "outline"} title="同步此授权下的全部账户，包括股票历史与流水"
+        disabled={busy || !!status.running} onClick={() => void perform("sync")}>
+        {compact && <VibeIcon name="refresh" />}{busy ? "同步中…" : "同步资产"}
       </VibeButton>}
+  </>;
+}
+
+function Controls({ connection }: { connection: Connection }) {
+  return <>
+    <TzzbSyncButton connection={connection} />
     <VibeLink href="/asset-sources/tzzb?from=sources" prefetch={false} size="compact" variant="text" aria-label="管理 同花顺 TZZB">管理</VibeLink>
   </>;
 }

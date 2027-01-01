@@ -96,7 +96,8 @@ export function OverviewSources({
                     </strong>
                   </div>
                   {!history ? <span className="portfolio-method">
-                    {source.lifecycle === "disconnected" ? "已断开" : source.kind === "manual" ? "手动记录" : "自动同步"}
+                    {source.kind === "manual" ? (source.lifecycle === "disconnected" ? "已停用" : "手动记录")
+                      : source.lifecycle === "disconnected" ? "已断开" : "自动同步"}
                   </span> : <div className="daily-overview__source-comparison">
                     <div
                       className="daily-overview__source-change"

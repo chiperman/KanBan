@@ -1,4 +1,5 @@
 import { unavailableSourceMessage } from "@/domain/asset-source-kinds";
+import { isManualAssetSourcePaused } from "@/domain/asset-sources";
 import type { AssetSourceSummary, AssetSourceSyncState } from "@/server/ports";
 import { formatShanghaiDateTime } from "@/ui/shanghai-date-time";
 
@@ -58,7 +59,7 @@ export function sourceRecoveryAction(source: {
 }
 
 export function sourceSummaryStatus(source: Pick<AssetSourceSummary, "kind" | "lifecycle" | "hasManualRecord" | "sync">) {
-  if (source.lifecycle === "disconnected") return { label: "已断开", tone: "muted" as const };
+  if (source.lifecycle === "disconnected") return { label: isManualAssetSourcePaused(source) ? "已停用" : "已断开", tone: "muted" as const };
   if (source.kind === "manual") return source.hasManualRecord === false
     ? { label: "待记录", tone: "warning" as const }
     : { label: "手工记录", tone: "muted" as const };

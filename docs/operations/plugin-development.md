@@ -67,15 +67,22 @@
 
 ### 同花顺只读连接
 
-通过「资产 → 添加账户 → 同花顺 TZZB MCP」或插件市场的「连接 MCP」进入[接入教程](tonghuashun.md)。[内置插件](../../plugins/tzzb/manifest.json)仅声明 `extension.call`。它用 OAuth 授权码和 PKCE 连接官方 [TZZB MCP](https://tzzb.10jqka.com.cn/mcp)，只申请 `tools.read`。连接成功需要令牌核验和 [MCP 初始化](../../plugins/tzzb/src/mcp.ts)均通过。「验证连接」和命令行核对到此结束。网页授权成功后同步一次，后续在来源管理手动同步。旧授权只在用户点击「同步资产」后读取。
+通过「资产 → 添加账户 → 同花顺 TZZB MCP」或插件市场的「连接 MCP」进入[接入教程](tonghuashun.md)。[内置插件](../../plugins/tzzb/manifest.json)仅声明 `extension.call`。它用 OAuth 授权码和 PKCE 连接官方 [TZZB MCP](https://tzzb.10jqka.com.cn/mcp)，只申请 `tools.read`。连接成功需要令牌核验和 [MCP 初始化](../../plugins/tzzb/src/mcp.ts)均通过。「验证连接」和命令行核对到此结束。网页授权成功后同步一次，后续可在来源管理或股票账户详情手动同步整份授权。单日贡献只在点选日期后查询。
 
-[插件](../../plugins/tzzb/src/queries.ts)逐页核对当前会话的 `tools/list`（重复游标或超过 11 页则停止），检查工具名、用途、读写提示及参数。允许只有说明的参数，实际只传固定键的字符串。[MCP 协议](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)的默认提示组合（`readOnlyHint=false`、`destructiveHint=true`）按未提供提示处理，授权始终依赖只读令牌核验。重复声明、用途冲突、单独的写入提示或契约不符时不调用。[应用层](../../src/server/asset-source-plugins/tzzb-assets.ts)通过私有回调 `tzzb.plan` 选择查询，每次调用前重新核对本机会话和插件状态。仅支持以下读取，浏览器不能传入账户参数或指定任意工具。
+[插件](../../plugins/tzzb/src/queries.ts)逐页核对当前会话的 `tools/list`（重复游标或超过 11 页则停止），检查工具名、用途、读写提示及参数。允许只有说明的参数，实际只传固定键的字符串。[MCP 协议](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)的默认提示组合（`readOnlyHint=false`、`destructiveHint=true`）按未提供提示处理，授权始终依赖只读令牌核验。须明确说明读取用途（账户发现也可明确说明选择账户）。重复声明、用途冲突、单独的写入提示或契约不符时不调用。[应用层](../../src/server/asset-source-plugins/tzzb-assets.ts)通过私有回调 `tzzb.plan` 选择查询，每次调用前重新核对本机会话和插件状态。仅支持以下读取，浏览器不能传入上游账户标识或指定任意工具。
 
 | 工具 | 范围 |
 | --- | --- |
 | `promptAccountSelection` | `scope=all`，发现电脑端已同步账户。仅有分类范围时按声明查询 `stock`、`fund` |
 | `queryStockPosition` | 普通、融资融券或手工股票账户，每次只填 `fundKey`、`rzrqFundKey`、`manualId` 中的一项 |
 | `queryFundAccount` | 基金账本或爱基金，每次只填 `fundId`、`custId` 中的一项 |
+| `queryPnlSummary` | 股票账户从 2010-01-01 至上海当日，一次读取日余额、日盈亏、净值指数和沪深 300 |
+| `queryMoneyHistory` | 股票流水首次从 2010-01-01 至上海当日，每页 100 条。已有记录时从上次来源上传日（缺失时用查询截止日）前 7 天重读 |
+| `queryDayProfitSummary` | 用户选定已有日盈亏的日期后，重新核对目录与账户身份，仅读取当日贡献，不保存明细 |
+
+[历史查询](../../src/server/asset-source-plugins/tzzb-history.ts)沿用本次目录的单账户选择器，其他选择器传空串。走势不拼接不同基期。走势和流水分别保留读取时的账户币种，明确的账户或币种冲突拒收，切换币种时流水从头读取，不混用旧币种记录。流水无唯一编号，整段替换重叠范围，允许相同行。超过 100 页、翻页中断、页码不一致或重叠日期笔数减少时保留旧流水并标明异常。仅保存展示字段，不保存交易备注。
+
+同源 `x-kanban-tzzb: history` 必须同时提交当前 `x-kanban-revision` 和本机账户 `key`。不带 `day` 仅读取该户加密快照，带 `day` 才使用有效的只读访问权限查询单日贡献，不传续期凭据、不调用资产同步、不更新连接。状态接口不返回历史和流水。
 
 本机已登录所有者可通过同源 `POST /api/asset-sources/tzzb` 加请求头 `x-kanban-tzzb: catalog` 查看工具目录。请求体必须为空。仅使用当前有效的只读访问令牌，分页查询工具声明，不调用工具、不续期、不读写资产快照。
 

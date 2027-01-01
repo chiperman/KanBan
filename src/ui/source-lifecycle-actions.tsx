@@ -8,11 +8,12 @@ import { VibeDialog } from "./vibe/vibe-dialog";
 type SourceLifecycleAction = "disconnect" | "restore" | "delete";
 
 export function SourceLifecycleActions({
-  operation, sourceId, name, hideConnectionAction, disconnected, disconnectImpact, deleteImpact, disabled, restoreDisabled,
+  operation, sourceId, name, manual, hideConnectionAction, disconnected, disconnectImpact, deleteImpact, disabled, restoreDisabled,
 }: {
   operation: ReturnType<typeof useAssetSourceCommand>;
   sourceId: string;
   name: string;
+  manual?: boolean;
   hideConnectionAction?: boolean;
   disconnected: boolean;
   disconnectImpact: string;
@@ -26,6 +27,12 @@ export function SourceLifecycleActions({
   const { busy, needsCheck, failure } = operation;
   const blocked = operation.blocked || disabled;
   const pendingAction = operation.pendingRequest?.command.action;
+  const pauseLabel = manual ? "停用账户" : "断开来源";
+  const restoreLabel = manual ? "恢复账户" : "恢复连接";
+  const pauseVerb = manual ? "停用" : "断开";
+  const restoreImpact = manual ? "账户已停用，余额与历史可查。恢复后可继续记账。"
+    : "已断开，数据已保留。恢复连接不会立即同步。";
+  const deleteRequiresRestore = manual && disconnected;
 
   useEffect(() => {
     if (deleteStep === 2) deleteCancelRef.current?.focus({ preventScroll: true });
@@ -36,7 +43,7 @@ export function SourceLifecycleActions({
     if (action === "disconnect" && !confirmDisconnect) return;
     await operation.run(sourceId, action === "delete"
       ? { action: "delete-source-data", confirmation: "DELETE_SOURCE_DATA" }
-      : { action }, () => {
+      : { action, manual }, () => {
       setConfirmDisconnect(false);
       setDeleteStep(null);
     });
@@ -58,8 +65,8 @@ export function SourceLifecycleActions({
           {!hideConnectionAction ? (
             <div className="asset-source-detail__management-row">
               <div>
-                <h3>{disconnected ? "恢复来源连接" : "断开来源"}</h3>
-                <p>{disconnected ? "已断开，数据已保留。恢复连接不会立即同步。" : disconnectImpact}</p>
+                <h3>{disconnected && !manual ? "恢复来源连接" : disconnected ? restoreLabel : pauseLabel}</h3>
+                <p>{disconnected ? restoreImpact : disconnectImpact}</p>
               </div>
               {disconnected ? (
                 <VibeButton
@@ -68,7 +75,7 @@ export function SourceLifecycleActions({
                   type="button"
                   variant="outline"
                 >
-                  {pendingAction === "restore" ? "正在恢复…" : operation.refreshing ? "正在更新…" : "恢复连接"}
+                  {pendingAction === "restore" ? "正在恢复…" : operation.refreshing ? "正在更新…" : restoreLabel}
                 </VibeButton>
               ) : (
                 <VibeButton
@@ -78,7 +85,7 @@ export function SourceLifecycleActions({
                   variant="outline"
                   tone="danger"
                 >
-                  断开来源
+                  {pauseLabel}
                 </VibeButton>
               )}
             </div>
@@ -86,10 +93,10 @@ export function SourceLifecycleActions({
           <div className="asset-source-detail__management-row">
             <div>
               <h3>删除来源数据</h3>
-              <p>{deleteImpact}</p>
+              <p>{deleteRequiresRestore ? "请先恢复账户，再永久删除来源数据。" : deleteImpact}</p>
             </div>
             <VibeButton
-              disabled={blocked}
+              disabled={blocked || deleteRequiresRestore}
               onClick={() => { if (operation.clearFailure()) setDeleteStep(1); }}
               type="button"
               variant="outline"
@@ -113,7 +120,7 @@ export function SourceLifecycleActions({
               </VibeButton>
               {!needsCheck ? (
                 <VibeButton tone="danger" disabled={blocked} onClick={() => void run("disconnect")} type="button" variant="outline">
-                  {operation.pending ? "正在断开…" : "确认断开"}
+                  {operation.pending ? `正在${pauseVerb}…` : `确认${pauseVerb}`}
                 </VibeButton>
               ) : null}
             </>
@@ -121,7 +128,7 @@ export function SourceLifecycleActions({
           description={disconnectImpact}
           pending={busy}
           onClose={() => setConfirmDisconnect(false)}
-          title={`确认断开 ${name}`}
+          title={`确认${pauseVerb} ${name}`}
           titleId="source-disconnect-dialog-title"
         >
           {feedback}

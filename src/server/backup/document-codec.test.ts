@@ -147,6 +147,9 @@ test("备份往返保留全部受支持来源类型及手工与自动来源恢�
     state.dailyAssetTrendObservations[0].sources[0].kind = kind;
     state.importedAssetSourceHistoryObservations[0].kind = kind;
     state.assetSources[1].label = "改名后的手工账户";
+    state.assetSources[1].lifecycle = "disconnected";
+    state.dailyAssetTrendObservations[0].sourceScope = ["automatic"];
+    state.dailyAssetTrendObservations[0].pausedManualSourceIds = ["manual"];
     const before = structuredClone(state);
     const { state: restored } = decodeBackupDocument(encodeBackupDocument(state, at).contents);
     assert.equal(restored.assetSources[0].kind, kind);
@@ -155,6 +158,9 @@ test("备份往返保留全部受支持来源类型及手工与自动来源恢�
     assert.equal(restored.assetSources[0].credentialReference, null);
     assert.equal(restored.assetSources[0].lifecycle, kind === "manual" ? "connected" : "disconnected");
     assert.equal(restored.assetSources[0].sync.status, kind === "manual" ? "current" : "expired");
+    assert.equal(restored.assetSources[1].lifecycle, "disconnected");
+    assert.deepEqual(restored.dailyAssetTrendObservations[0].pausedManualSourceIds, ["manual"]);
+    assert.deepEqual(restored.manualAssetRecords, state.manualAssetRecords);
     assert.deepEqual(state, before);
   }
 });

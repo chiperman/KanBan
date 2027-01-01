@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isManualAssetSourcePaused } from "@/domain/asset-sources";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import type { ManualAssetRecord } from "@/domain/manual-asset-records";
 import type { AssetSourceView } from "@/ui/asset-source-card/types";
@@ -19,7 +20,7 @@ export function useManualRecordDeletion(sources: AssetSourceView[], records: Man
     open(target: ManualAssetRecord) {
       if (operation.clearFailure()) setRecord(target);
     },
-    dialog: source && record ? (
+    dialog: source && record && !isManualAssetSourcePaused(source) ? (
       <ManualRecordDeleteDialog
         operation={operation}
         source={{ ...source, manualRecords: records.filter(row => row.sourceId === source.id) }}

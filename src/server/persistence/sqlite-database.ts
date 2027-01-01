@@ -17,7 +17,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { CryptoHistoryError, planCryptoHistory } from "@/server/crypto-history";
 import { openSqliteDashboard, type SqliteDashboardComposition } from "./sqlite-database-composition";
 import { shanghaiDay } from "@/domain/daily-asset-snapshots";
-import { manualAssetRecordChange } from "@/domain/manual-asset-records";
+import { assertManualAssetRecordsWritable, manualAssetRecordChange } from "@/domain/manual-asset-records";
 import { SqliteLongbridgeDailyAssets } from "./sqlite-longbridge-daily-assets";
 import { sourceRefreshLeaseKey } from "./sqlite-refresh-state-store";
 import type { MarketCloseResult } from "../../../plugins/sdk/longbridge-market-close";
@@ -198,8 +198,9 @@ export class SqliteDashboardDatabase
   }
   async saveManualAsset(command: ManualAssetWrite): Promise<void> {
     this.transaction(() => {
+      const source = this.stores.manualSources.requireWritableSource(command.sourceId);
       const input = this.stores.investmentBooks.saveAsset(command);
-      if (input) this.recordManualChange(command.sourceId, input, command.capturedAt);
+      if (input) this.recordManualChange(source, input, command.capturedAt);
     });
   }
   async voidBookRecord(bookId: InvestmentBookId, id: string, previous: unknown, capturedAt: string): Promise<void> {
@@ -598,18 +599,19 @@ export class SqliteDashboardDatabase
     previous?: unknown,
   ): Promise<void> {
     this.transaction(() => {
+      const source = this.stores.manualSources.requireWritableSource(sourceId);
       const current = this.stores.readModel.manualRecord(sourceId, input.day);
       const change = manualAssetRecordChange(current, previous, input, shanghaiDay(capturedAt));
       if (change) {
         this.stores.investmentBooks.prepareManualChange(sourceId);
-        this.recordManualChange(sourceId, change, capturedAt);
+        this.recordManualChange(source, change, capturedAt);
       }
     });
   }
 
-  private recordManualChange(sourceId: string, change: ManualAssetRecordInput, capturedAt: string) {
-    this.stores.manualSources.recordManual(sourceId, change, capturedAt);
-    this.refreshManualScope(sourceId);
+  private recordManualChange(source: AssetSourceSummary, change: ManualAssetRecordInput, capturedAt: string) {
+    this.stores.manualSources.recordManual(source, change, capturedAt);
+    this.refreshManualScope(source.id);
   }
 
   private refreshManualScope(sourceId: string) {
@@ -624,8 +626,9 @@ export class SqliteDashboardDatabase
     capturedAt: string,
   ): Promise<void> {
     this.transaction(() => {
+      const source = this.stores.manualSources.requireWritableSource(sourceId);
       this.stores.investmentBooks.prepareManualChange(sourceId);
-      this.stores.manualSources.deleteManualRecord(sourceId, day, previous, capturedAt);
+      this.stores.manualSources.deleteManualRecord(source, day, previous, capturedAt);
       this.refreshManualScope(sourceId);
     });
   }
@@ -637,14 +640,16 @@ export class SqliteDashboardDatabase
 
   async disconnectAssetSource(sourceId: string): Promise<string | null> {
     return this.transaction(() => {
-      const reference = this.stores.sourceConnections.disconnect(sourceId);
-      this.revokeSourceRequests(sourceId);
-      this.clearRefreshCycleWhenNoAutomaticSources();
+      const { manual, reference } = this.stores.sourceConnections.disconnect(sourceId);
+      if (!manual) {
+        this.revokeSourceRequests(sourceId);
+        this.clearRefreshCycleWhenNoAutomaticSources();
+      }
       return reference;
     });
   }
 
-  async restoreAssetSource(sourceId: string, credentialReference: string): Promise<void> {
+  async restoreAssetSource(sourceId: string, credentialReference: string | null): Promise<void> {
     this.transaction(() => this.stores.sourceConnections.restore(sourceId, credentialReference));
   }
 
@@ -664,6 +669,7 @@ export class SqliteDashboardDatabase
     const sourceRecordIds = this.stores.readModel.listSourceInvestmentRecordsSync(sourceId).map(record => record.id);
     this.longbridgeDailyAssets.revoke(sourceId);
     const source = this.stores.readModel.sourceById(sourceId);
+    if (source) assertManualAssetRecordsWritable(source);
     this.stores.investmentBooks.removeSourceData(sourceId, sourceRecordIds, source);
     const result = this.stores.sourceConnections.delete(sourceId);
     this.stores.metadata.delete(sourceRefreshLeaseKey(sourceId));

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { VibeDisclosure } from "@/ui/vibe/vibe-disclosure";
+import { isManualAssetSourcePaused } from "@/domain/asset-sources";
 import { assetSourceDisplayName } from "@/domain/asset-source-display-name";
 import { type BookRecord, type InvestmentBookId } from "@/domain/investment-books";
 import type { ManualAssetRecord } from "@/server/ports";
@@ -44,6 +45,7 @@ export function BookRecordsView({
   onEdit,
   setVoiding,
   onUpdateAsset,
+  canUpdateAsset,
 }: {
   combined: boolean;
   showSensitiveInfo: boolean;
@@ -57,6 +59,7 @@ export function BookRecordsView({
   onEdit(record: BookRecord): void;
   setVoiding(record: BookRecord): void;
   onUpdateAsset(bookId: InvestmentBookId, day: string): void;
+  canUpdateAsset(bookId: InvestmentBookId, day: string): boolean;
 }) {
   const { recordFilter, text, setText, recordPagination, checkedRowKey, check } = list;
   const deletion = useManualRecordDeletion(sources, manualRecords);
@@ -162,17 +165,17 @@ export function BookRecordsView({
             <div className="investment-books__record-actions">
               {"assetAction" in row && row.assetAction ? (
                 <>
-                  <VibeButton
+                  {canUpdateAsset(row.book.id, row.day) && <VibeButton
                     type="button"
                     variant="text"
                     aria-label={`${row.book.name} ${row.assetAction === "更新资产" ? "更新" : row.assetAction} ${row.day} 资产金额`}
                     onClick={() => onUpdateAsset(row.book.id, row.day)}
                   >
                     {row.assetAction}
-                  </VibeButton>
+                  </VibeButton>}
                   {showSensitiveInfo && row.balances?.map(balance => {
                     const source = sources.find(item => item.id === balance.sourceId);
-                    if (!source) return null;
+                    if (!source || isManualAssetSourcePaused(source)) return null;
                     const name = assetSourceDisplayName(source);
                     return (
                       <VibeButton

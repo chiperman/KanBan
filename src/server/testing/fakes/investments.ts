@@ -3,12 +3,13 @@ import type { InMemoryDailyAssetSnapshots, InMemoryManualAssetRecords } from "./
 import { preferSourceHistory } from "@/domain/source-history-projection";
 import { manualSourceTrendEntries, sourceTrendEntries } from "@/domain/daily-trend-observations";
 import type { AssetExchangeRate, ManualAssetClass } from "@/domain/assets";
-import { manualTrendOpeningDay } from "@/domain/manual-asset-records";
+import { assertManualAssetRecordsWritable, manualTrendOpeningDay } from "@/domain/manual-asset-records";
 import { InvestmentBookLedger } from "@/server/investment-books";
 import type {
   AssetSourceDetailQuery,
   SourceHistoryQuery,
   AssetSourceDetails,
+  AssetSourceSummary,
   AssetSources,
   DailyAssetSnapshots,
   DailyAssetSourceSnapshot,
@@ -89,7 +90,7 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     private readonly snapshots: InMemoryDailyAssetSnapshots,
   ) {}
 
-  private run<T>(operation: (ledger: InvestmentBookLedger) => T | Promise<T>): Promise<T> {
+  private run<T>(operation: (ledger: InvestmentBookLedger, sources: AssetSourceSummary[]) => T | Promise<T>): Promise<T> {
     const result = this.pending.then(async () => {
       const [sources, cashflows, histories, sourceRecords, imported] = await Promise.all([
         this.sources.list(), this.cashflows.list(),
@@ -117,7 +118,7 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
         },
       });
       // 与 SQLite 事务一致：串行执行，失败时不提交本次状态。
-      const value = await operation(ledger);
+      const value = await operation(ledger, sources);
       this.state = state;
       return value;
     });
@@ -149,7 +150,9 @@ export class InMemoryInvestmentBooks implements InvestmentBookStore {
     return this.run(ledger => ledger.save(bookId, value, capturedAt, choices));
   }
   saveManualAsset(command: ManualAssetWrite) {
-    return this.run(async ledger => {
+    return this.run(async (ledger, sources) => {
+      const source = sources.find(item => item.id === command.sourceId);
+      if (source) assertManualAssetRecordsWritable(source);
       const input = ledger.saveAsset(command);
       if (input) await this.manualRecords.record(command.sourceId, input, command.previous,
         source => ledger.resolveScopeValues(source));

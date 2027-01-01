@@ -15,6 +15,7 @@ import type {
 } from "@/server/ports";
 import { walletRefresh } from "@/server/valuation-scope";
 import type { InMemoryInvestmentBooks } from "./investments";
+import { assertManualAssetRecordsWritable } from "@/domain/manual-asset-records";
 import { isRefreshableAssetSource } from "@/domain/asset-sources";
 
 export class InMemoryAssetSourceConnections implements AssetSourceConnections {
@@ -313,26 +314,20 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     const sources = await this.sources.list();
     const source = sources.find((item) => item.id === sourceId);
     if (!source) throw new Error("资产来源不存在");
-    if (source.kind === "manual") {
-      throw new Error("手工资产记录不支持断开");
-    }
     await this.sources.update({ ...source, lifecycle: "disconnected" });
-    await this.clearCycleWhenNoRefreshableSources();
+    if (source.kind !== "manual") await this.clearCycleWhenNoRefreshableSources();
   }
 
   async restore(sourceId: string): Promise<void> {
     const source = (await this.sources.list()).find((item) => item.id === sourceId);
     if (!source) throw new Error("资产来源不存在");
-    if (source.kind === "manual") {
-      throw new Error("手工资产记录不支持恢复连接");
-    }
     if (source.lifecycle !== "disconnected") {
-      throw new Error("资产来源仍处于连接状态，无需恢复");
+      throw new Error(source.kind === "manual" ? "手工账户仍处于启用状态，无需恢复" : "资产来源仍处于连接状态，无需恢复");
     }
-    if (
+    if (source.kind !== "manual" && (
       source.credentialReference === null ||
       (await this.secrets.get(source.credentialReference)) === null
-    ) {
+    )) {
       throw new Error(
         "原连接凭证已不存在，无法直接恢复。请重新输入原公开地址；原卡片和历史数据仍保留。",
       );
@@ -344,6 +339,7 @@ export class InMemoryAssetSourceLifecycle implements AssetSourceLifecycle {
     const sources = await this.sources.list();
     const source = sources.find((item) => item.id === sourceId);
     if (!source) throw new Error("资产来源不存在");
+    assertManualAssetRecordsWritable(source);
     await this.sources.replaceAll(sources.filter((item) => item.id !== sourceId));
     await this.cards.replaceAll(
       (await this.cards.list()).filter(

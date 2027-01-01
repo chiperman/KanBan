@@ -14,7 +14,7 @@ import {
   valueSourceSnapshot,
   holdingMakesTotalIncomplete,
 } from "@/domain/valuation";
-import type { AssetSourceSummary } from "@/domain/asset-sources";
+import { isManualAssetSourcePaused, type AssetSourceSummary } from "@/domain/asset-sources";
 import { compareObservationTimes, type AssetTrendClass, type DailyAssetClassTotal, type DailyAssetSnapshot, type DailyAssetSourceSnapshot, type DailyAssetTrendObservation } from "@/domain/asset-history";
 
 const shanghaiDayFormatter = new Intl.DateTimeFormat("en", {
@@ -215,8 +215,9 @@ export function buildDailyAssetSnapshot(
   sources: AssetSourceSummary[],
   capturedAt: string,
   successfulSourceIds?: ReadonlySet<string>,
-): DailyAssetSnapshot {
+): DailyAssetTrendObservation {
   const day = shanghaiDay(capturedAt);
+  const pausedManualSourceIds = sources.filter(isManualAssetSourcePaused).map(source => source.id);
   const recordedSources = sources.filter((source) =>
     source.lifecycle !== "disconnected" && hasManualAssetRecord(source),
   );
@@ -232,6 +233,7 @@ export function buildDailyAssetSnapshot(
     capturedAt,
     exchangeRates,
     sourceScope: recordedSources.map(source => source.id),
+    ...(pausedManualSourceIds.length > 0 && { pausedManualSourceIds }),
     ...dailyTotals(sourceSnapshots),
     sources: sourceSnapshots,
   };
@@ -240,13 +242,30 @@ export function buildDailyAssetSnapshot(
 export function mergeDailyTrendObservation(
   previous: DailyAssetTrendObservation | undefined,
   next: DailyAssetTrendObservation,
+  recordedManualSourceId?: string,
 ): DailyAssetTrendObservation {
   if (!previous || previous.day !== next.day) return next;
+  const paused = new Set(next.pausedManualSourceIds);
+  const excluded = new Set(paused);
+  if (recordedManualSourceId !== undefined) {
+    const present = new Set(previous.sources.map(row => row.sourceId));
+    for (const id of previous.pausedManualSourceIds ?? []) {
+      paused.add(id);
+      if (id !== recordedManualSourceId && !present.has(id)) excluded.add(id);
+    }
+  }
   const rates = next.exchangeRates ?? [];
   const retained = previous.exchangeRates?.length
     ? latestReportingRates([...rates, ...previous.exchangeRates]).filter(rate => !rates.includes(rate))
     : [];
-  const observation = retained.length ? { ...next, exchangeRates: [...rates, ...retained] } : next;
+  const observation = {
+    ...next,
+    ...(retained.length > 0 && { exchangeRates: [...rates, ...retained] }),
+    ...(paused.size > 0 && {
+      pausedManualSourceIds: [...paused],
+      ...(next.sourceScope && { sourceScope: next.sourceScope.filter(id => !excluded.has(id)) }),
+    }),
+  };
   const previousBySourceId = new Map(
     previous.sources.map((source) => [source.sourceId, source]),
   );
@@ -273,7 +292,8 @@ export function mergeDailyTrendObservation(
       shanghaiDay(previousSource.capturedAt) === next.day;
     return previousUsable && (!source.complete || timeOrder < 0) ? previousSource : source;
   }
-  const sources = next.sources.map(source => withDailyConversions(select(source), observation));
+  const sources = next.sources.filter(source => !excluded.has(source.sourceId))
+    .map(source => withDailyConversions(select(source), observation));
   const capturedAt = sources.reduce(
     (latest, source) =>
       !latest || compareObservationTimes(source.capturedAt, latest) > 0 ? source.capturedAt : latest,

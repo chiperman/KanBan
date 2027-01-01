@@ -11,7 +11,7 @@ import { hasTzzbSource, needsTzzbAuthorization, type TzzbLifecycleAction, type T
 import { FileEncryptedSecretStore } from "@/server/credentials/secret-store";
 import { hardenLocalDataPermissions } from "@/server/local-data-permissions";
 import { allowsSavedTzzbGrant, allowsTzzbRenewal, localTzzbSite } from "./tzzb-access";
-import { connectTzzb, disconnectTzzb, readTzzb, tzzbCatalog } from "./tzzb-client";
+import { connectTzzb, disconnectTzzb, readTzzb, readTzzbDay, tzzbCatalog } from "./tzzb-client";
 import { storedAssets, tzzbAssets } from "@/shared/tzzb-assets";
 
 // 仅保留归类期间的日末原币余额及切换时的金额。持仓和身份不进入普通账本。
@@ -231,6 +231,28 @@ class LocalTzzbSync {
     if (!current()) return null;
     const tools = await tzzbCatalog({ ...grant.credentials, refresh: null, refreshUntil: null }, current);
     return current() ? tools : null;
+  }
+
+  async history(key: string, day: string | undefined, revision: string, authorized: () => boolean) {
+    const current = () => authorized() && this.state.revision === revision;
+    if (!current()) return null;
+    const saved = await this.load();
+    if (!current() || !saved || saved === notice || saved.phase === "disconnecting" ||
+        this.digest(saved) !== this.runtime.digest) return null;
+    const snapshot = storedAssets.safeParse(saved.assets);
+    const account = snapshot.data?.accounts.find(row => row.key === key);
+    if (!account) return null;
+    if (!day) return { history: account.history ?? null };
+    if (account.issue || !account.history?.curve?.some(row => !row.reference && row.day === day && row.profit !== null)) return null;
+    const { credentials } = saved;
+    const canRead = () => current() && this.state.connected && !this.state.running && saved.phase === "active" &&
+      credentials.access !== credentials.refresh && allowsSavedTzzbGrant(credentials.refresh) &&
+      Date.now() < Math.min(credentials.validUntil, credentials.refreshUntil ?? Infinity);
+    if (!canRead()) return { issue: "inactive" };
+    const currency = account.history.curveCurrency ?? null;
+    if (currency !== (account.balance?.currency ?? null)) return null;
+    const result = await readTzzbDay(credentials, account.identity, day, currency, canRead);
+    return canRead() ? result : null;
   }
 
   async assets() {

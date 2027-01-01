@@ -1,3 +1,4 @@
+import { InvalidManualAssetRecordError } from "@/domain/manual-asset-records";
 import { investmentBook } from "@/domain/investment-books";
 import { ownerWrite, withOwner } from "@/server/http/owner-route";
 import { InvestmentBookCommandError, isInvestmentBookValuationConflict, parseInvestmentBookCommandInput } from "@/server/investment-book-errors";
@@ -52,7 +53,7 @@ export const POST = ownerWrite(async (services, request) => {
     if (isInvestmentBookValuationConflict(error)) {
       return Response.json({ error: error.message, valuationConflicts: error.conflicts }, { status: 409 });
     }
-    const rejected = InvestmentBookCommandError.is(error);
+    const rejected = InvestmentBookCommandError.is(error) || error instanceof InvalidManualAssetRecordError;
     return Response.json(
       { error: rejected ? error.message : "尚未确认账本保存结果，请先核对最新记录" },
       { status: rejected ? 400 : 500 },

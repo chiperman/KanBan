@@ -177,6 +177,16 @@ export class SqliteSchemaMigrationStore {
       });
       schemaVersion = "28";
     }
+    if (schemaVersion === "28") {
+      this.transaction(() => {
+        if (!this.database.prepare("SELECT 1 FROM pragma_table_info('daily_asset_trend_observations') WHERE name = 'paused_manual_source_ids_json'").get()) {
+          this.database.exec(`ALTER TABLE daily_asset_trend_observations ADD COLUMN paused_manual_source_ids_json TEXT
+            CHECK (paused_manual_source_ids_json IS NULL OR json_valid(paused_manual_source_ids_json))`);
+        }
+        this.database.prepare("UPDATE schema_metadata SET value = '29' WHERE key = 'schema_version'").run();
+      });
+      schemaVersion = "29";
+    }
     if (schemaVersion !== String(SQLITE_SCHEMA_VERSION)) {
       throw new Error(`不支持的 SQLite schema 版本: ${schemaVersion}`);
     }

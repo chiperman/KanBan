@@ -1,5 +1,6 @@
 "use client";
 
+import { isManualAssetSourcePaused } from "@/domain/asset-sources";
 import { profitDirection, type ProfitColorScheme } from "@/ui/profit-color-scheme";
 import { decimalSubtract } from "@/domain/decimal";
 import { signedAmount } from "@/ui/signed-amount";
@@ -34,6 +35,7 @@ export function ManualAssetHistory({
   onEditRecord: (record: ManualAssetRecord) => void;
   onDeleteRecord: (record: ManualAssetRecord) => void;
 }) {
+  const editable = !isManualAssetSourcePaused(source);
   const manualRecords = source.manualRecords ?? [];
   const focusDay = interaction?.selectedDay ?? reviewDay;
   const pagination = useTablePagination(manualRecords, source.id + focusDay, manualRecords.findIndex(row => row.day === focusDay));
@@ -47,7 +49,7 @@ export function ManualAssetHistory({
       <section className="manual-asset-history" aria-label={`${name}历史记录`}>
         <p className="card-label">{!detailed ? "历史记录" : "余额记录"}</p>
         {detailed && <div className="balance-columns">
-          <span>日期</span><span>余额</span><span>较上次变化</span><span>操作</span>
+          <span>日期</span><span>余额</span><span>较上次变化</span><span>{editable ? "操作" : ""}</span>
         </div>}
         <ol className="manual-asset-history-list" {...pagination.listProps}>
           {pagination.visibleItems.map(record => {
@@ -72,7 +74,7 @@ export function ManualAssetHistory({
                     ? <AssetFinancialValue>{signedAmount(change, formatAmount)}</AssetFinancialValue>
                     : "—"}
                 </span>}
-                <span className="manual-asset-history-actions">
+                {editable && <span className="manual-asset-history-actions">
                   <VibeButton
                     aria-label={`编辑 ${name} ${record.day} 数据`}
                     onClick={() => onEditRecord(record)}
@@ -91,7 +93,7 @@ export function ManualAssetHistory({
                   >
                     删除
                   </VibeButton>}
-                </span>
+                </span>}
               </li>
             );
           })}

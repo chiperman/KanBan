@@ -1,3 +1,6 @@
+import dynamic from "next/dynamic";
+import type { useTzzbConnection } from "../tzzb-connection";
+import type { ProfitColorScheme } from "../profit-color-scheme";
 import { localScopeLabel } from "@/domain/current-portfolio";
 import { share } from "./model";
 import type { TzzbAccount, TzzbHolding } from "@/shared/tzzb-assets";
@@ -17,7 +20,9 @@ export type LocalPosition = {
   value: string | null;
 };
 
-function holdingId(row: TzzbHolding) {
+const StockDetail = dynamic(() => import("./tzzb-history"));
+
+export function holdingId(row: TzzbHolding) {
   return JSON.stringify([row.code, row.currency]);
 }
 
@@ -27,7 +32,7 @@ function LocalAmount({ value, visible, unit }: { value: string | null; visible: 
   return <AssetFinancialValue unit={unit}>{formatRecordedAmount(value)}</AssetFinancialValue>;
 }
 
-function emptyHoldings(account: TzzbAccount) {
+export function emptyHoldings(account: TzzbAccount) {
   if (!account.balance) return "未读取到持仓";
   if (account.balance.partial) return "持仓待核对";
   return account.balance.holdings ? "暂无持仓" : "同花顺未提供持仓明细";
@@ -88,13 +93,17 @@ export function LocalRow({ row, visible, onVisit, total }: {
   </tr>;
 }
 
-export function LocalDetail({ row, selected, today, visible, onVisit }: {
+export function LocalDetail({ row, selected, today, visible, onVisit, connection, scheme }: {
+  connection: ReturnType<typeof useTzzbConnection>; scheme: ProfitColorScheme;
   row: LocalAccount; selected?: string; today: string; visible: boolean; onVisit(key: string, holding?: string): void;
 }) {
   const { account, title, messages } = row;
   const data = account.balance;
   const holding = selected && visible ? data?.holdings?.find(h => holdingId(h) === selected) : undefined;
   if (selected && visible && !holding) return <p className="slim-empty">当前快照中没有这项持仓。</p>;
+  if (!selected && visible && ["普通股票", "融资融券", "手工股票"].includes(account.kind)) {
+    return <StockDetail row={row} scheme={scheme} connection={connection} onVisit={onVisit} />;
+  }
   const name = holding ? [holding.code, holding.name].filter(Boolean).join(" ") : title;
   const unit = (holding ? holding.currency : data?.currency) ?? "币种未知";
   const date = holding ? holding.date : data?.date;

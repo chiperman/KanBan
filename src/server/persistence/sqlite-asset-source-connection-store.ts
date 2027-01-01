@@ -136,25 +136,23 @@ export class SqliteAssetSourceConnectionStore {
     this.recordExternalCleanup({ id: randomUUID(), sourceId, credentialReference, longbridgeAccount: null });
   }
 
-  disconnect(sourceId: string): string | null {
+  disconnect(sourceId: string): { manual: boolean; reference: string | null } {
     const source = this.database
       .prepare(
         "SELECT kind, credential_reference FROM asset_sources WHERE id = ?",
       )
       .get(sourceId) as SqliteRow | undefined;
     if (source === undefined) throw new Error("资产来源不存在");
-    if (source.kind === "manual") {
-      throw new Error("手工资产记录不支持断开");
-    }
     this.database
       .prepare("UPDATE asset_sources SET lifecycle = 'disconnected' WHERE id = ?")
       .run(sourceId);
-    return typeof source.credential_reference === "string"
-      ? source.credential_reference
-      : null;
+    return {
+      manual: source.kind === "manual",
+      reference: typeof source.credential_reference === "string" ? source.credential_reference : null,
+    };
   }
 
-  restore(sourceId: string, credentialReference: string): void {
+  restore(sourceId: string, credentialReference: string | null): void {
     const reference = this.longbridgeReference(sourceId);
     if (reference !== undefined) {
       this.boundAccount(sourceId, reference);
@@ -165,9 +163,9 @@ export class SqliteAssetSourceConnectionStore {
     }
     const result = this.database.prepare(`
       UPDATE asset_sources SET lifecycle = 'connected'
-      WHERE id = ? AND kind <> 'manual' AND lifecycle = 'disconnected'
-        AND credential_reference = ?
-    `).run(sourceId, credentialReference);
+      WHERE id = ? AND lifecycle = 'disconnected'
+        AND ((kind = 'manual' AND ? IS NULL) OR (kind <> 'manual' AND credential_reference = ?))
+    `).run(sourceId, credentialReference, credentialReference);
     if (result.changes === 0) throw new Error("资产来源连接已改变，请刷新后重试");
   }
 
@@ -326,6 +324,11 @@ export class SqliteAssetSourceConnectionStore {
     this.database.prepare(`UPDATE daily_asset_trend_observations
       SET source_scope_json = (SELECT json_group_array(value) FROM json_each(source_scope_json) WHERE value != ?)
       WHERE source_scope_json IS NOT NULL`).run(sourceId);
+    this.database.prepare(`UPDATE daily_asset_trend_observations
+      SET paused_manual_source_ids_json = NULLIF((
+        SELECT json_group_array(value) FROM json_each(paused_manual_source_ids_json) WHERE value != ?
+      ), '[]')
+      WHERE EXISTS (SELECT 1 FROM json_each(paused_manual_source_ids_json) WHERE value = ?)`).run(sourceId, sourceId);
     compactPositions(this.database, "asset_sources");
     for (const { day } of baselineDays) {
       this.observations.recalculate(day as string, {

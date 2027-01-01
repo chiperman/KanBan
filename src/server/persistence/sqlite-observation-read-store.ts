@@ -149,7 +149,7 @@ export class SqliteObservationReadStore {
     snapshotTable: DailyObservationTable,
     sourceTable: DailySourceTable,
     day?: string | readonly string[],
-  ): DailyAssetSnapshot[] {
+  ): DailyAssetTrendObservation[] {
     const { where, args } = observationFilters(undefined, day);
     const rows = this.database.prepare("SELECT * FROM " + snapshotTable + where + " ORDER BY day").all(...args) as SqliteRow[];
     const children = this.database.prepare("SELECT * FROM " + sourceTable + where + " ORDER BY day, source_id")
@@ -165,6 +165,8 @@ export class SqliteObservationReadStore {
       exchangeRates: JSON.parse((row.exchange_rates_json as string | null) ?? "[]"),
       ...(typeof row.source_scope_json === "string"
         ? { sourceScope: JSON.parse(row.source_scope_json) as string[] } : {}),
+      ...(typeof row.paused_manual_source_ids_json === "string"
+        ? { pausedManualSourceIds: JSON.parse(row.paused_manual_source_ids_json) as string[] } : {}),
       sources: (byDay.get(row.day as string) ?? []).map((source) => ({
         ...sourceFields(source),
         ...(source.asset_class_totals_json === null ? {} : {

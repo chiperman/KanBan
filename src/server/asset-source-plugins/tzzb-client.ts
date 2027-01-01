@@ -80,18 +80,35 @@ export async function connectTzzb(signal: AbortSignal, send: (event: TzzbEvent) 
 
 export async function readTzzb(action: "verify" | "sync", input: TzzbCredentials, beforeExchange: () => Promise<void>, save: Save,
   authorized: () => boolean, previous?: StoredAssets): Promise<StoredAssets | TzzbIssue | null> {
-  const query = action === "sync" ? new TzzbRead() : null;
+  const query = action === "sync" ? new TzzbRead(previous) : null;
   const read = query ? (input: unknown) => {
     if (!authorized()) throw new Error();
-    return input === null ? true : query.plan(input);
+    return input === null ? true : query.next(input);
   } : undefined;
   const worker = workerFor({ authorized, save, beforeExchange, read });
   try {
     const result = await worker.invoke("extension.call", { method: action, input }, context(180_000), 180_000);
-    if (isRecord(result) && result.phase === "verified") return query ? query.finish(result.results, previous) : null;
+    if (isRecord(result) && result.phase === "verified") return query ? query.assets ?? "connection" : null;
     if (isRecord(result) && result.phase === "error" && typeof result.issue === "string" &&
         Object.hasOwn(previewIssues, result.issue)) return result.issue as TzzbIssue;
     throw new Error();
+  } finally { worker.close(); }
+}
+
+export async function readTzzbDay(input: TzzbCredentials, identity: string, day: string, currency: string | null, authorized: () => boolean) {
+  const stop = async () => { throw new Error("查询单日盈亏不更新授权"); };
+  const query = new TzzbRead(undefined, { identity, day, currency });
+  const worker = workerFor({ authorized, beforeExchange: stop, save: stop, read: data => {
+    if (!authorized()) throw new Error();
+    return data === null ? true : query.next(data);
+  } });
+  try {
+    const result = await worker.invoke("extension.call", {
+      method: "day", input: { ...input, refresh: null, refreshUntil: null },
+    }, context(60_000), 60_000);
+    if (!isRecord(result)) return null;
+    if (result.phase === "error" && result.issue === "reauthorize") return { issue: "denied" };
+    return result.phase === "verified" && query.detail ? { detail: query.detail } : null;
   } finally { worker.close(); }
 }
 
